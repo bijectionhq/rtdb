@@ -3,7 +3,8 @@ use std::{
     ops::Bound::{Included, Unbounded},
 };
 
-use rtdb_fold::store::{Projection, StoreRead, StoreView, closure_fence::EPOCH, closure_fence::EPOCH_SEED};
+use rtdb_types::store::read::{Projection, StoreRead};
+use rtdb_fold::store::{StoreView, closure_fence::EPOCH, closure_fence::EPOCH_SEED};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

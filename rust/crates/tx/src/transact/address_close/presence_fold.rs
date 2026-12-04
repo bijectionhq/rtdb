@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::store::{Stamp, keys, layout::{Place, ROOT_WORLD}, order::prefix_successor, segment};
-use rtdb_fold::store::{KeyRange, Projection, StoreEntry, StoreRead, StoreStamp, StoreView, StoreWrite, closure_fence::PRESENCE_FOLD_HEAD, closure_fence::PRESENCE_FOLD_MEMBER, closure_fence::PRESENCE_FOLD_REQUEST};
+use rtdb_types::store::read::{KeyRange, Projection, StoreEntry, StoreRead};
+use rtdb_fold::store::{StoreStamp, StoreView, StoreWrite, closure_fence::PRESENCE_FOLD_HEAD, closure_fence::PRESENCE_FOLD_MEMBER, closure_fence::PRESENCE_FOLD_REQUEST};
 use rtdb_format::protected_row::written_basis;
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};

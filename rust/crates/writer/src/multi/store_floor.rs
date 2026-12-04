@@ -1,6 +1,7 @@
 use rtdb_log::no_writer;
 use rtdb_format::db_log::{Record, StorePurgeClock};
-use rtdb_fold::store::{KeyRange, StoreView};
+use rtdb_types::store::read::KeyRange;
+use rtdb_fold::store::{StoreView};
 use rtdb_fold::meta::store_rows::store_table;
 use rtdb_fold::table_catalog::Admission;
 use rtdb_types::store::writer::StoreWriterClaim;

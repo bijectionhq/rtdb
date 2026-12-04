@@ -58,7 +58,7 @@ mod writer_fence;
 #[path = "../../../rust/crates/fold/src/store/stamp.rs"]
 mod stamp;
 
-#[path = "../../../rust/crates/fold/src/store/range.rs"]
+#[path = "../../../rust/crates/types/src/store/read/range.rs"]
 mod range;
 
 mod laws;

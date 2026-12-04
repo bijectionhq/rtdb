@@ -2,7 +2,8 @@ use ::store::{layout::{Place, ROOT_WORLD, stored}, order::prefix_successor, segm
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, Timestamp, rtdb_v1::Basis};
 
-use super::{KeyRange, Projection, StoreRead, StoreReads, StoreStamp, StoreView, value_of};
+use rtdb_types::store::read::{KeyRange, Projection, StoreRead};
+use super::{StoreReads, StoreStamp, StoreView, value_of};
 use rtdb_format::{protected_row::custody_payload, protected_row::written_basis};
 use rtdb_format::custody_group;
 use sha2::{Digest, Sha256};

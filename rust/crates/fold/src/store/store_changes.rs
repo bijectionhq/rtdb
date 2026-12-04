@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::store::{KeyRange, MAX_PAGE_ENTRIES};
+use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES};
 use crate::meta::RestoreMark;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 

@@ -7,7 +7,7 @@ use rtdb_keys::storage::crypt::{database_keys::DatabaseKeys, token_keys::StoredT
 use rtdb_format::db_log::Record;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_fold::store::KeyRange;
+use rtdb_types::store::read::KeyRange;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::{FoldMetaEffect};
 use logkeeper_contract::Lsn;

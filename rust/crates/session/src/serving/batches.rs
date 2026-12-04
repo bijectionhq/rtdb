@@ -152,7 +152,7 @@ mod tests {
         let below = store_touches(&head, &storage, &memory, at(1), tip).await.unwrap();
         assert_eq!((below.restored, below.through), (None, at(2)), "a watch from below the cap stops at the cap");
 
-        let ranges = || vec![rtdb_fold::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        let ranges = || vec![rtdb_types::store::read::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let from_cap = StoreChanges::new(ranges(), at(2), tip, None, 10).unwrap();
         let page = changed_store_keys(&head, &storage, &memory, &from_cap, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)));

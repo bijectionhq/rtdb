@@ -5,7 +5,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold::head::HeadState;
-use rtdb_fold::store::KeyRange;
+use rtdb_types::store::read::KeyRange;
 use rtdb_fold::meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn;

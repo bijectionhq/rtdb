@@ -6621,6 +6621,7 @@ dependencies = [
  "arrow-select",
  "base64 0.22.1",
  "bigdecimal",
+ "bijection-store-filter",
  "bytes",
  "chrono",
  "chrono-tz",

@@ -8,7 +8,8 @@ use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, prefetch};
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_fold::meta::store_rows::store_table;
-use rtdb_fold::store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
+use rtdb_types::store::read::KeyRange;
+use rtdb_fold::store::{StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
 use rtdb_log::{DbLogError, db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next}};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 

@@ -19,7 +19,7 @@ use rtdb_tx::transact::{
 };
 use rtdb_fold::{PartitionValue, head::HeadState};
 use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
-use rtdb_fold::store::KeyRange;
+use rtdb_types::store::read::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};

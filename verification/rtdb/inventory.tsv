@@ -122,16 +122,16 @@ rust/crates/fold/src/branches/store/page.rs	hosted_ordinary_replay_pages	verus	r
 rust/crates/fold/src/branches/store/page.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/fold/src/branches/store/page.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/page.rs (a774d655cb)	inferred	retired
 rust/crates/fold/src/branches/store/page.rs	retired_store_range	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/page.rs (a774d655cb)	design	retired
-rust/crates/fold/src/branches/store/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/range.rs (a774d655cb)	inferred	retired
+rust/crates/fold/src/branches/store/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/types/src/store/read/range.rs (a774d655cb)	inferred	retired
 rust/crates/fold/src/branches/store/range.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
-rust/crates/fold/src/branches/store/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/range.rs (a774d655cb)	inferred	retired
+rust/crates/fold/src/branches/store/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/types/src/store/read/range.rs (a774d655cb)	inferred	retired
 rust/crates/fold/src/branches/store/range.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/fold/src/branches/store/range.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
 rust/crates/fold/src/branches/store/range.rs	hosted_ordinary_replay_pages	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 787e811835	inferred	retired
 rust/crates/fold/src/branches/store/range.rs	hosted_ordinary_replay_prefix	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
-rust/crates/fold/src/branches/store/range.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/range.rs (a774d655cb)	inferred	retired
-rust/crates/fold/src/branches/store/range.rs	retired_store_range	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/range.rs (a774d655cb)	design	retired
-rust/crates/fold/src/branches/store/range.rs	store_append_application	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/fold/src/store/range.rs (a774d655cb)	design	retired
+rust/crates/fold/src/branches/store/range.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/types/src/store/read/range.rs (a774d655cb)	inferred	retired
+rust/crates/fold/src/branches/store/range.rs	retired_store_range	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/types/src/store/read/range.rs (a774d655cb)	design	retired
+rust/crates/fold/src/branches/store/range.rs	store_append_application	verus	move	r-w9-retire-docs	byte-identical EG-W3 move to rust/crates/types/src/store/read/range.rs (a774d655cb)	design	retired
 rust/crates/fold/src/branches/store/replayed_row.rs	hosted_held_index_apply	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 8d1599edb3	inferred	retired
 rust/crates/fold/src/branches/store/replayed_row.rs	hosted_ordinary_checkpoint_prefix	verus	retire	r-w9-retire-docs	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/fold/src/branches/store/replayed_row.rs	hosted_ordinary_multikey_replay	verus	retire	r-w9-retire-docs	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired
@@ -172,11 +172,11 @@ rust/crates/fold/src/store/page.rs	hosted_held_event_page	verus	keep	r-w9-retire
 rust/crates/fold/src/store/page.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 rust/crates/fold/src/store/page.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
 rust/crates/fold/src/store/page.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold/src/store/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
-rust/crates/fold/src/store/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
-rust/crates/fold/src/store/range.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/fold/src/store/range.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/fold/src/store/range.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/types/src/store/read/range.rs	hosted_held_event_page	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_event_page	inferred	active
+rust/crates/types/src/store/read/range.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
+rust/crates/types/src/store/read/range.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+rust/crates/types/src/store/read/range.rs	retired_store_range	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/types/src/store/read/range.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/fold/src/store/stamp.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/fold/src/store/stamp.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/fold/src/store/watch/decision.rs	retained_store_watch	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active

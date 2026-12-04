@@ -2,7 +2,7 @@ use std::{future::Future, sync::{Arc, Weak}};
 
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::{FoldMeta};
-use rtdb_fold::store::{StorePage, StoreRead};
+use rtdb_types::store::read::{StorePage, StoreRead};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::{At, Basis}};
 
 #[derive(Debug)]

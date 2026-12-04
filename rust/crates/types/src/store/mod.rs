@@ -3,6 +3,7 @@
 mod error;
 mod key;
 pub mod page_view;
+pub mod read;
 
 pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
 pub use key::{KEY_HOME_PREFIX, ObjectKey};

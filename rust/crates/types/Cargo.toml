@@ -11,6 +11,7 @@ default = ["arrow"]
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 
 [dependencies]
+store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 logkeeper-contract.workspace = true
 bytes.workspace = true
 thiserror.workspace = true

@@ -8,7 +8,7 @@ mod close_cut;
 mod writer_fence;
 #[path = "../../../rust/crates/fold/src/store/page.rs"]
 mod page;
-#[path = "../../../rust/crates/fold/src/store/range.rs"]
+#[path = "../../../rust/crates/types/src/store/read/range.rs"]
 mod range;
 #[path = "../../../rust/crates/flight-sql/src/v1/store/read_reply.rs"]
 mod read_reply;

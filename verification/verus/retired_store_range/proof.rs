@@ -3,7 +3,7 @@
 
 #[path = "../../../rust/crates/fold/src/store/page.rs"]
 mod page;
-#[path = "../../../rust/crates/fold/src/store/range.rs"]
+#[path = "../../../rust/crates/types/src/store/read/range.rs"]
 mod range;
 #[path = "../../../rust/crates/tx/src/transact/store_writer/close_cut.rs"]
 mod close_cut;
