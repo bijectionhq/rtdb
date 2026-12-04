@@ -73,6 +73,20 @@ impl Value {
         crate::calendar_value::physical_value(date).unwrap_or(Self::Date(date))
     }
 
+    /// The wall-clock microseconds a date or timestamp reads as in the session timezone.
+    pub fn local_micros(&self, timezone: &str) -> Option<i64> {
+        if let Some(days) = self.date_days() { return TimeUnit::Microsecond.midnight_ticks(days).ok(); }
+        let (value, unit, zone) = match self {
+            Self::Timestamp { value, unit, timezone: source } => {
+                let zone = source.as_ref().map(|_| rtdb_java_date::ZoneId::parse(timezone)).transpose().ok()?;
+                (*value, *unit, zone)
+            }
+            Self::Duration { value, unit } | Self::Time { value, unit, .. } => (*value, *unit, None),
+            _ => return None,
+        };
+        unit.rescale_ticks(unit.local_ticks(value, zone.as_ref()).ok()?, TimeUnit::Microsecond).ok()
+    }
+
     /// Returns epoch days for calendar objects and physical date cells.
     /// A millisecond value resolves to the UTC calendar day containing it.
     pub fn date_days(&self) -> Option<i64> {
@@ -266,3 +280,14 @@ impl Value {
 }
 
 fn size_overflow() -> Anomaly { Anomaly::incorrect("rtdb/value-size-overflow", "Retained value memory exceeds usize").with_kind(crate::AnomalyKind::ProgramLimitExceeded) }
+
+pub fn float_order(left: f64, right: f64) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+
+    match (left.is_nan(), right.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => left.total_cmp(&right),
+    }
+}

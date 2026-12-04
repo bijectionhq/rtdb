@@ -95,7 +95,7 @@ pub(super) fn order<'a>(left: EvalValue<'a>,right: EvalValue<'a>,frame: &'a Eval
                 {
                     for index in 0..a.min(b) {
                         let order = match (left.float_component(left_offset + index), right.float_component(right_offset + index)) {
-                            (Some(left), Some(right)) => crate::compare::float_order(left, right),
+                            (Some(left), Some(right)) => rtdb_types::float_order(left, right),
                             (None, Some(_)) => Ordering::Greater,
                             (Some(_), None) => Ordering::Less,
                             (None, None) => Ordering::Equal,

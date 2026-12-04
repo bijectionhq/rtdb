@@ -315,11 +315,10 @@ pub enum AgeOperand<'a> {
 }
 
 pub(crate) fn calendar_age(end: AgeOperand<'_>, start: AgeOperand<'_>) -> Result<IntervalParts> {
-    use crate::temporal::{date_timestamp, local_timestamp};
 
     let local = |operand| match operand {
-        AgeOperand::Date(days) => age_local(date_timestamp(days, U::Microsecond)?, U::Microsecond),
-        AgeOperand::Timestamp(value, unit, zone) => age_local(local_timestamp(value, unit, zone)?, unit),
+        AgeOperand::Date(days) => age_local(U::Microsecond.midnight_ticks(days)?, U::Microsecond),
+        AgeOperand::Timestamp(value, unit, zone) => age_local(unit.local_ticks(value, zone)?, unit),
     };
     let nano = [&end, &start].iter().any(|operand| matches!(operand, AgeOperand::Timestamp(_, U::Nanosecond, _)));
     age_parts(local(end)?, local(start)?, nano)
@@ -365,7 +364,7 @@ impl DateBinInput<'_> {
 
     fn rescale(&self, value: i64, target: U, mixed_zones: bool, timezone: &str) -> Result<i64> {
         match self {
-            Self::Date => crate::temporal::date_timestamp(value, target),
+            Self::Date => target.midnight_ticks(value),
             Self::Timestamp(unit, zone) =>
                 crate::temporal::rescale_timestamp(value, *unit, target, mixed_zones && zone.is_some(), timezone),
         }

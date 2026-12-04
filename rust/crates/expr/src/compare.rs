@@ -1,3 +1,4 @@
+use rtdb_types::float_order;
 use crate::numeric::{exact_decimal, inapplicable, integer, number};
 use crate::temporal::{date_days, timestamp_units, IntervalParts};
 use rtdb_types::{Anomaly, ListView, NumericCell, NumericSpan, Result, TimeUnit, Value};
@@ -334,15 +335,6 @@ fn interval_order(left: &Value, right: &Value, a: IntervalParts, b: IntervalPart
     }
     let nanos = |value: IntervalParts| i64::from(value.days).wrapping_mul(86_400_000_000_000).wrapping_add(value.nanos);
     Ok(nanos(a).cmp(&nanos(b)))
-}
-
-pub fn float_order(left: f64, right: f64) -> Ordering {
-    match (left.is_nan(), right.is_nan()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (false, false) => left.total_cmp(&right),
-    }
 }
 
 pub(crate) fn predicate_order(left: &Value, right: &Value, timezone: &str) -> Result<Ordering> {

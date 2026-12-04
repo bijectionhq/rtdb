@@ -128,7 +128,7 @@ fn decimal_order(
         decimal.compare(&exact(number, frame)?, frame.context).map(Some)?
     } else {
         let (left, right) = (decimal.as_f64(frame.context)?, number.as_f64().expect("floating-point number"));
-        if total { Some(crate::compare::float_order(left, right)) } else { left.partial_cmp(&right) }
+        if total { Some(rtdb_types::float_order(left, right)) } else { left.partial_cmp(&right) }
     };
     Ok(order.map(|order| if reversed { order.reverse() } else { order }))
 }

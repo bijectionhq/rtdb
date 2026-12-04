@@ -1,9 +1,8 @@
-use std::sync::Arc;
+use rtdb_types::{LogicalType, Value};
 
-use rtdb_expr::null_eq_in_timezone;
-use rtdb_types::{LogicalType, Result, Value};
-
-use crate::{ScalarKey, hash_values};
+use crate::ScalarKey;
+#[cfg(test)]
+use {crate::hash_values, rtdb_expr::null_eq_in_timezone, rtdb_types::Result, std::sync::Arc};
 
 pub fn has_uri(value: &Value) -> bool {
     match value {
@@ -16,13 +15,15 @@ pub fn has_uri(value: &Value) -> bool {
     }
 }
 
-pub fn uri_hashes_match(left: &[Value], right: &[Value], memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<bool> {
+#[cfg(test)]
+fn uri_hashes_match(left: &[Value], right: &[Value], memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<bool> {
     if !left.iter().chain(right).any(has_uri) { return Ok(true); }
     let _scratch = memory.reserve(4096)?;
     Ok(hash_values(left)? == hash_values(right)?)
 }
 
-pub fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<bool> {
+#[cfg(test)]
+fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<bool> {
     if left.len() != right.len() || !uri_hashes_match(left,right,memory)? { return Ok(false); }
     for (left, right) in left.iter().zip(right) {
         let allocation = rtdb_expr::EvaluationScope::new(memory)?;
@@ -30,7 +31,7 @@ pub fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<
     }
     Ok(true)
 }
-/// A hash that rows equal under `rows_equal` share.
+/// Hashes rows under SQL equality in the session zone.
 /// A date or timestamp equals one of another unit or zone once the session zone localizes it, so it hashes as the
 /// wall-clock time it reads as there, at any depth inside lists and structs.
 pub fn equality_hash(values: &[Value], timezone: &str) -> u32 {
@@ -60,7 +61,7 @@ fn holds_temporal(value: &Value) -> bool {
 pub fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
     match value {
         Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) =>
-            local_micros_equality_hash(rtdb_expr::local_micros(value, timezone)),
+            local_micros_equality_hash(value.local_micros(timezone)),
         // Lists and structs compare element by element under the session zone, so their date-times hash as above.
         Value::List(values) | Value::FixedSizeList(values) if holds_temporal(value) => values.iter()
             .fold(TEMPORAL_HASH ^ values.len() as u32, |hash, value| combine_equality_hash(hash, equality_cell_hash(value.as_ref(), timezone))),

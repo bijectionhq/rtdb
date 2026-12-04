@@ -54,15 +54,7 @@ pub(crate) fn absolute(value: &Value) -> Option<Result<Value>> {
         })
 }
 
-pub(crate) fn rescale(value: i64, source: TimeUnit, target: TimeUnit) -> Result<i64> {
-    i64::try_from(i128::from(value) * i128::from(target.units_per_second()) / i128::from(source.units_per_second())).map_err(|_| overflow())
-}
 pub(crate) fn date_days(value: &Value) -> Option<i64> { value.date_days() }
-pub(crate) fn date_timestamp(days: i64, unit: TimeUnit) -> Result<i64> {
-    days.checked_mul(86_400).and_then(|seconds| seconds.checked_mul(unit.units_per_second())).ok_or_else(overflow)
-}
-/// The wall-clock microseconds a date or timestamp reads as in `timezone`: date-times that compare equal share it.
-pub fn local_micros(value: &Value, timezone: &str) -> Option<i64> { timestamp_units(value, TimeUnit::Microsecond, true, timezone).ok() }
 
 pub fn local_timestamp_micros(value: i64, source: TimeUnit, zoned: bool, timezone: &str) -> Option<i64> {
     rescale_timestamp(value, source, TimeUnit::Microsecond, zoned, timezone).ok()
@@ -70,23 +62,17 @@ pub fn local_timestamp_micros(value: i64, source: TimeUnit, zoned: bool, timezon
 
 pub(crate) fn rescale_timestamp(value: i64, source: TimeUnit, target: TimeUnit, localize: bool, timezone: &str) -> Result<i64> {
     let zone = localize.then(|| zone(timezone)).transpose()?;
-    rescale(local_timestamp(value, source, zone.as_ref())?, source, target)
+    source.rescale_ticks(source.local_ticks(value, zone.as_ref())?, target)
 }
 
 pub(crate) fn timestamp_units(value: &Value, unit: TimeUnit, localize: bool, timezone: &str) -> Result<i64> {
-    if let Some(days) = date_days(value) { return date_timestamp(days, unit); }
+    if let Some(days) = date_days(value) { return unit.midnight_ticks(days); }
     match value {
         Value::Timestamp { value, unit: source, timezone: source_zone } =>
             rescale_timestamp(*value, *source, unit, localize && source_zone.is_some(), timezone),
-        Value::Duration { value, unit: source } | Value::Time { value, unit: source, .. } => rescale(*value, *source, unit),
+        Value::Duration { value, unit: source } | Value::Time { value, unit: source, .. } => source.rescale_ticks(*value, unit),
         _ => Err(inapplicable("temporal arithmetic", &[value])),
     }
-}
-
-pub(crate) fn local_timestamp(value: i64, unit: TimeUnit, zone: Option<&Zone>) -> Result<i64> {
-    let Some(zone) = zone else { return Ok(value); };
-    let offset = i64::from(offset_at(value, unit, zone)?);
-    value.checked_add(offset.checked_mul(unit.units_per_second()).ok_or_else(overflow)?).ok_or_else(overflow)
 }
 
 fn offset_at(value: i64, unit: TimeUnit, zone: &Zone) -> Result<i32> {
@@ -176,7 +162,7 @@ fn arithmetic_value(op: BinaryOp, left: &Value, right: &Value, target: &ScalarTy
         let Value::Duration { value, unit } = duration else { return Err(inapplicable("duration arithmetic", &[left, right])); };
         if let Value::Duration { value: other, unit: other_unit } = factor {
             let common = (*unit).max(*other_unit);
-            let (a, b) = (rescale(*value, *unit, common)?, rescale(*other, *other_unit, common)?);
+            let (a, b) = (unit.rescale_ticks(*value, common)?, other_unit.rescale_ticks(*other, common)?);
             return signed_quotient(a, b).map(Value::I64);
         }
         if IntervalParts::of(factor).is_some() {

@@ -6,9 +6,29 @@ use crate::{StructFields, OrderedSet};
 pub enum TimeUnit { Second, Millisecond, Microsecond, Nanosecond }
 
 impl TimeUnit {
+    pub fn rescale_ticks(self, value: i64, target: Self) -> Result<i64> {
+        i64::try_from(i128::from(value) * i128::from(target.units_per_second()) / i128::from(self.units_per_second()))
+            .map_err(|_| tick_overflow())
+    }
+
+    pub fn midnight_ticks(self, epoch_day: i64) -> Result<i64> {
+        epoch_day.checked_mul(86_400).and_then(|seconds| seconds.checked_mul(self.units_per_second())).ok_or_else(tick_overflow)
+    }
+
+    pub fn local_ticks(self, value: i64, zone: Option<&rtdb_java_date::ZoneId>) -> Result<i64> {
+        let Some(zone) = zone else { return Ok(value); };
+        let per_second = self.units_per_second();
+        let offset = i64::from(zone.offset_at(value.div_euclid(per_second))?.seconds());
+        value.checked_add(offset.checked_mul(per_second).ok_or_else(tick_overflow)?).ok_or_else(tick_overflow)
+    }
+
     pub fn units_per_second(self) -> i64 {
         match self { Self::Second => 1, Self::Millisecond => 1_000, Self::Microsecond => 1_000_000, Self::Nanosecond => 1_000_000_000 }
     }
+}
+
+fn tick_overflow() -> Anomaly {
+    Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

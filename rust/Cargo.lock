@@ -6309,6 +6309,7 @@ dependencies = [
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
+ "half",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-java-date",

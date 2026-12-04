@@ -50,18 +50,6 @@ pub fn cast_timestamp_epoch_day_in(ticks: i64, unit: rtdb_types::TimeUnit, zone:
     crate::cast::timestamp_epoch_day_in(ticks, unit, zone)
 }
 
-/// The wall-clock ticks a zoned timestamp cell is ordered by against a local timestamp or a date, in the session
-/// `zone`, with the scalar comparison's errors.
-pub fn local_timestamp_ticks(ticks: i64, unit: rtdb_types::TimeUnit, zone: &rtdb_java_date::ZoneId) -> Result<i64> {
-    crate::temporal::local_timestamp(ticks, unit, Some(zone))
-}
-
-/// The ticks of an epoch day's midnight, which a date is ordered by against a timestamp, with the scalar comparison's
-/// overflow.
-pub fn date_midnight_ticks(days: i64, unit: rtdb_types::TimeUnit) -> Result<i64> {
-    crate::temporal::date_timestamp(days, unit)
-}
-
 /// Admits an epoch day as a projected DATE, with the scalar cast's calendar error and expression admission's overflow.
 pub fn admit_epoch_day(days: i64) -> Result<i32> {
     let mut date = Value::calendar_date(rtdb_java_date::CivilDate::from_epoch_day(days)?, rtdb_java_date::DateUnit::Day);
@@ -80,7 +68,7 @@ pub fn calendar_age(end: AgeOperand<'_>, start: AgeOperand<'_>) -> Result<(i32, 
 pub fn timestamp_interval_ticks(ticks: i64, source: rtdb_types::TimeUnit, unit: rtdb_types::TimeUnit, timezone: Option<&str>,
     (months, days, nanos): (i32, i32, i64), sign: i64) -> Result<i64>
 {
-    let ticks = crate::temporal::rescale(ticks, source, unit)?;
+    let ticks = source.rescale_ticks(ticks, unit)?;
     crate::temporal::add_timestamp_interval(ticks, unit, timezone, crate::temporal::IntervalParts { months, days, nanos }, sign)
 }
 
@@ -93,8 +81,8 @@ pub fn timestamp_duration_ticks(ticks: i64, duration: i64, subtract: bool) -> Re
 pub fn timestamp_difference_ticks(left: i64, left_unit: rtdb_types::TimeUnit, right: i64, right_unit: rtdb_types::TimeUnit,
     unit: rtdb_types::TimeUnit) -> Result<i64>
 {
-    let left = crate::temporal::rescale(left, left_unit, unit)?;
-    let right = crate::temporal::rescale(right, right_unit, unit)?;
+    let left = left_unit.rescale_ticks(left, unit)?;
+    let right = right_unit.rescale_ticks(right, unit)?;
     left.checked_sub(right).ok_or_else(crate::numeric::overflow)
 }
 
@@ -277,7 +265,7 @@ impl Comparable for TimestampMicrosecondType {
 impl Comparable for Float64Type {
     fn equal(left: f64, right: f64) -> bool { left == right }
     fn order(left: f64, right: f64) -> Ordering {
-        if left.is_nan() || right.is_nan() { Ordering::Equal } else { crate::compare::float_order(left, right) }
+        if left.is_nan() || right.is_nan() { Ordering::Equal } else { rtdb_types::float_order(left, right) }
     }
 }
 

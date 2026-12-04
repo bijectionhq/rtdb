@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
 
-use rtdb_expr::kernels;
 use rtdb_java_date::ZoneId;
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
@@ -121,7 +120,7 @@ pub fn scalar(value: &Value, half: bool) -> Result<Option<Cell<'_>>, ()> {
         Value::I16(value) => Some(Cell::Int(i64::from(*value))),
         Value::I32(value) => Some(Cell::Int(i64::from(*value))),
         Value::I64(value) => Some(Cell::Int(*value)),
-        Value::F16(_) if half => Some(Cell::Float(rtdb_expr::number(value).ok_or(())?)),
+        Value::F16(bits) if half => Some(Cell::Float(half::f16::from_bits(*bits).to_f64())),
         Value::F32(value) => Some(Cell::Float(f64::from(*value))),
         Value::F64(value) => Some(Cell::Float(*value)),
         Value::Utf8(value) => Some(Cell::Text(value)),
@@ -177,9 +176,9 @@ pub fn order_in(left: Cell<'_>, right: Cell<'_>, equality_only: bool, zone: Opti
     let localize = zoned(left) != zoned(right);
     let wall = |cell: Cell<'_>| -> rtdb_types::Result<Result<i64, ()>> {
         Ok(Ok(match cell {
-            Cell::Date(days) => kernels::date_midnight_ticks(days, TimeUnit::Microsecond)?,
+            Cell::Date(days) => TimeUnit::Microsecond.midnight_ticks(days)?,
             Cell::Micros(ticks, Some(_)) if localize => match zone {
-                Some(zone) => kernels::local_timestamp_ticks(ticks, TimeUnit::Microsecond, zone)?,
+                Some(zone) => TimeUnit::Microsecond.local_ticks(ticks, Some(zone))?,
                 None => return Ok(Err(())),
             },
             Cell::Micros(ticks, _) => ticks,
@@ -209,4 +208,19 @@ pub fn identical(left: Option<Cell<'_>>, right: Option<Cell<'_>>) -> Result<bool
         (Some(Cell::Micros(a, zone)), Some(Cell::Micros(b, other))) => zone == other && a == b,
         _ => return Err(()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wall_clock_comparison_applies_the_session_offset_and_reports_overflow() {
+        let zone = ZoneId::parse("+01:00").unwrap();
+        let midnight = Cell::Date(0);
+        let local_midnight = Cell::Micros(-3_600_000_000, Some("UTC"));
+        assert_eq!(order_in(midnight, local_midnight, false, Some(&zone)).unwrap().unwrap(), Some(Ordering::Equal));
+        let extreme = Cell::Micros(i64::MAX, Some("UTC"));
+        assert_eq!(order_in(midnight, extreme, false, Some(&zone)).unwrap_err().code, "xtdb.expression/overflow-error");
+    }
 }

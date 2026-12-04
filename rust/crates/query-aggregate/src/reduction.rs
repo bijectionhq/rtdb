@@ -126,7 +126,7 @@ impl NumericCell {
     pub fn ordered_compare(self, other: Self) -> Ordering {
         match (self, other) {
             (Self::Integer(left), Self::Integer(right)) => left.cmp(&right),
-            (left, right) => rtdb_expr::float_order(left.as_f64(), right.as_f64()),
+            (left, right) => rtdb_types::float_order(left.as_f64(), right.as_f64()),
         }
     }
 }

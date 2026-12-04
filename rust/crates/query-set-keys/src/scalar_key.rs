@@ -244,9 +244,9 @@ impl<'a> ScalarKey<'a> {
     pub fn ordered_compare(self, other: Self) -> Option<Ordering> {
         Some(match (self, other) {
             (Self::Signed(left), Self::Signed(right)) => left.cmp(&right),
-            (Self::Signed(left), Self::Float(right)) => rtdb_expr::float_order(left as f64, right),
-            (Self::Float(left), Self::Signed(right)) => rtdb_expr::float_order(left, right as f64),
-            (Self::Float(left), Self::Float(right)) => rtdb_expr::float_order(left, right),
+            (Self::Signed(left), Self::Float(right)) => rtdb_types::float_order(left as f64, right),
+            (Self::Float(left), Self::Signed(right)) => rtdb_types::float_order(left, right as f64),
+            (Self::Float(left), Self::Float(right)) => rtdb_types::float_order(left, right),
             (Self::Bool(left), Self::Bool(right)) => left.cmp(&right),
             (Self::Text(left), Self::Text(right)) => left.as_bytes().cmp(right.as_bytes()),
             (Self::Bytes(left), Self::Bytes(right)) => left.cmp(right),

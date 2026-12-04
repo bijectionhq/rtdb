@@ -53,7 +53,7 @@ pub use numeric_list::{NumericCell, NumericSpan};
 #[cfg(feature = "arrow")]
 pub use scalar_list::ScalarList;
 #[cfg(feature = "arrow")]
-pub use value::{DecimalValue, Value};
+pub use value::{DecimalValue, Value, float_order};
 pub use uri::UriParts;
 pub use utf8::decode_java_utf8;
 pub use version::{BuildInfo, DEFAULT_RUNTIME_VERSION, XTDB_COMPATIBLE_VERSION, compiled_build_info, install_runtime_version, runtime_version, runtime_revision};
