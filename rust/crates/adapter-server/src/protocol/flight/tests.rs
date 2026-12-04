@@ -231,7 +231,7 @@ impl ChangesBackend for TestBackend {
     async fn changes(
         &self,
         request: &proto::ChangesRequest,
-        wait: ChangeWait,
+        wait: Wait,
     ) -> Outcome<ChangePoll> {
         if let Some((cap, at)) = self.restored {
             return Ok(Poll::Ready(ChangeResponse::Restored {
@@ -246,7 +246,7 @@ impl ChangesBackend for TestBackend {
             ));
         };
         if !ready.load(Ordering::Acquire) {
-            assert_eq!(wait, ChangeWait::BeforeDeadline);
+            assert_eq!(wait, Wait::BeforeDeadline);
             return Ok(Poll::Pending { observed: 4 });
         }
         Ok(Poll::Ready(ChangeResponse::Page(

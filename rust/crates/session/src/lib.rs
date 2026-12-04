@@ -2,6 +2,7 @@
 
 pub mod cut;
 pub mod serving;
+pub mod retained_changes;
 pub mod node_runtime;
 
 mod ranked_ivf;

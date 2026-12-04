@@ -13,7 +13,7 @@ use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_fold::meta::Cut;
-use rtdb_fold::persisted::{KeySeek, OrderedWork, TableWork};
+use rtdb_fold::persisted::KeySeek;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -68,8 +68,15 @@ pub struct AdapterPage {
 /// whose ranges route through the store's key index; and what the read's seeks decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterWork {
-    pub scan: Option<TableWork>,
-    pub ordered: OrderedWork,
+    pub scan: Option<AdapterScanWork>,
+    pub ordered_pages: u64,
+    pub ordered_versions: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdapterScanWork {
+    pub files: u64,
+    pub versions: Option<u64>,
 }
 
 /// The page of each requested range at one cut, and when asked for, the SHA-256 of the stored frame committed at the
@@ -143,7 +150,11 @@ pub(crate) async fn read_adapter_ranges_at(
         let seek = rtdb_fold::persisted::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
         let scan = rtdb_fold::persisted::range_work(head, &table, cut)?;
-        work.insert(table, AdapterWork { scan, ordered: seek.work });
+        work.insert(table, AdapterWork {
+            scan: scan.map(|work| AdapterScanWork { files: work.files, versions: work.versions }),
+            ordered_pages: seek.work.pages,
+            ordered_versions: seek.work.versions,
+        });
     }
     let own = cut.basis.database_id();
     let mut read = Vec::with_capacity(ranges.len());

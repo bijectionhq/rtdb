@@ -6,10 +6,9 @@ use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
 use crate::protocol::{
-    ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
+    ChangePoll, ChangeResponse, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
     SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit,
-    feed_history::{Effect, GroupAdmission, KeyRange, Poll, Retained},
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, read_refusal_frame, receipt_submit, select_changes, submit_exchange,
 };
@@ -17,6 +16,7 @@ use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
 use rtdb_session::auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_columnar::MemoryBudget;
+use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycle};
 use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
 use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
@@ -196,19 +196,19 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Adap
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
     let mut tables = Vec::with_capacity(work.len());
     for (table, work) in work {
-        let Some(rtdb_fold::persisted::TableWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
-        tables.push((table, files, versions, work.ordered));
+        let Some(rtdb_session::AdapterScanWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
+        tables.push((table, files, versions, work.ordered_pages, work.ordered_versions));
     }
-    let files = tables.iter().map(|(_, files, _, _)| files).sum::<u64>();
-    let versions = tables.iter().try_fold(0u64, |total, (_, _, versions, _)| total.checked_add(*versions));
+    let files = tables.iter().map(|(_, files, _, _, _)| files).sum::<u64>();
+    let versions = tables.iter().try_fold(0u64, |total, (_, _, versions, _, _)| total.checked_add(*versions));
     let Some(versions) = versions else { return unavailable };
-    let pages = tables.iter().fold(0u64, |total, (_, _, _, ordered)| total.saturating_add(ordered.pages));
-    let decoded = tables.iter().fold(0u64, |total, (_, _, _, ordered)| total.saturating_add(ordered.versions));
+    let pages = tables.iter().fold(0u64, |total, (_, _, _, pages, _)| total.saturating_add(*pages));
+    let decoded = tables.iter().fold(0u64, |total, (_, _, _, _, versions)| total.saturating_add(*versions));
     let mut rows = 0u64;
     for read in &request.ranges {
         let table = read.range.as_ref().and_then(|range| range.table.as_ref())
             .map(|table| rtdb_types::TableRef::new(&table.schema, &table.name));
-        let Some((_, _, scanned, _)) = tables.iter().find(|(named, _, _, _)| Some(*named) == table.as_ref()) else { return unavailable };
+        let Some((_, _, scanned, _, _)) = tables.iter().find(|(named, _, _, _, _)| Some(*named) == table.as_ref()) else { return unavailable };
         let limit = page_limit(read.limit, request.stream_all).map_or(u64::MAX, |limit| limit.get() as u64);
         rows = rows.saturating_add((*scanned).min(limit));
     }
@@ -622,7 +622,7 @@ pub trait AdapterChangesRoute<D: AdapterAttachment>: Debug + Send + Sync {
         attached_database(call)
     }
 
-    async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll>;
+    async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll>;
 
     async fn wait_for_changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, observed: u64) -> Outcome<()>;
 }
@@ -637,7 +637,7 @@ pub struct NodeChanges;
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
-    async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
+    async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         use rtdb_session::{AdapterChange, AdapterChanges, AdapterChangesRequest};
 
         let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
@@ -664,8 +664,8 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
         };
         if request.through.is_some_and(|requested| requested > seen) {
             return match wait {
-                ChangeWait::BeforeDeadline => Ok(Poll::Pending { observed: seen }),
-                ChangeWait::Immediate | ChangeWait::Expired => Err(Reason::Unindexed(proto::Empty {})),
+                Wait::BeforeDeadline => Ok(Poll::Pending { observed: seen }),
+                Wait::Immediate | Wait::Expired => Err(Reason::Unindexed(proto::Empty {})),
             };
         }
         let after = request.after;
@@ -745,7 +745,7 @@ struct AdmittedChanges<D: AdapterAttachment> {
 impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
     fn clock(&self) -> &dyn rtdb_types::HostClock { self.call.clock }
 
-    async fn changes(&self, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
+    async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         self.call.bound_scope().await?;
         let page = self.route.changes(&self.call, request, wait).await;
         self.call.bound_scope().await?;
@@ -1382,8 +1382,9 @@ mod tests {
         };
         let request = ReadRequest { ranges: vec![ranged(2), ranged(0)], preparation_estimate: true, ..Default::default() };
         let work = |versions| AdapterWork {
-            scan: Some(rtdb_fold::persisted::TableWork { files: 2, versions }),
-            ordered: rtdb_fold::persisted::OrderedWork { pages: 1, versions: 3 },
+            scan: Some(rtdb_session::AdapterScanWork { files: 2, versions }),
+            ordered_pages: 1,
+            ordered_versions: 3,
         };
         let scanned = BTreeMap::from([(table.clone(), work(Some(5)))]);
         let Some(Estimate::Compared(compared)) = preparation(&request, &scanned).estimate else { panic!("the catalog counts every version") };

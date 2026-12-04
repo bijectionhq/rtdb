@@ -41,7 +41,7 @@
     }
   },
   "retained_change_history": {
-    "rust/crates/fold/src/changes.rs": {
+    "rust/crates/session/src/retained_changes.rs": {
       "pending": "RTDB.Read.Changes.shouldWait"
     },
     "verification/verus/retained_change_history/kernel_laws.rs": {

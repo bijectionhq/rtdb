@@ -3221,11 +3221,11 @@ mod tests {
         assert_eq!(wide.scan.map(|scan| scan.files), Some(keys.len() as u64 - 1), "each flushed write is a file of its own");
         assert_eq!(narrow.scan, wide.scan, "a complete scan reads the same population whatever the range");
         assert_eq!(wide.scan.and_then(|scan| scan.versions), Some(keys.len() as u64));
-        assert!(narrow.ordered.pages < wide.ordered.pages, "{narrow:?} {wide:?}");
-        assert!(narrow.ordered.versions < wide.ordered.versions, "{narrow:?} {wide:?}");
+        assert!(narrow.ordered_pages < wide.ordered_pages, "{narrow:?} {wide:?}");
+        assert!(narrow.ordered_versions < wide.ordered_versions, "{narrow:?} {wide:?}");
 
         let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
-        assert!(limited.work[&table].ordered.pages < wide.ordered.pages, "a limited page stops seeking once it is full");
+        assert!(limited.work[&table].ordered_pages < wide.ordered_pages, "a limited page stops seeking once it is full");
     }
 
     #[tokio::test]

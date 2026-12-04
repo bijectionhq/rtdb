@@ -1373,3 +1373,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(tx): admit value diagnostics below the evaluator` (cut-query): built: no. Run `cargo test --locked -p rtdb-types text_allocation_bound`, `cargo test --locked -p rtdb-expr --lib packed_float_lists_print_and_bound`, and `cargo test --locked -p rtdb-tx --lib missing_arrow_id`.
 
 - `refactor(cell): admit adapter reads against history floors` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib history::tests`, `cargo test --locked -p rtdb-adapter-server --lib adapter_retention`, and `cargo test --locked -p rtdb-reclaim --test kernel history_floor`.
+
+- `refactor(session): own the retained adapter read and feed projections` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib retained_changes`, `cargo test --locked -p rtdb-adapter-server --lib`, and the retained_change_history Verus area.

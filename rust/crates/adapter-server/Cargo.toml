@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 tokio.workspace = true
 rtdb-cell.workspace = true
-rtdb-fold.workspace = true
 logkeeper-contract.workspace = true
 arrow-ipc.workspace = true
 arrow-buffer.workspace = true

@@ -44,12 +44,6 @@ pub use native::{
     DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, receipt_submit, resolve_submit,
 };
 pub use retention::{FeedHoldRequest, admit_read_floor};
-pub use rtdb_fold::changes::feed::Wait as ChangeWait;
-/// The selected-feed kernel's history and effects, for a backend assembling the retained touches it selects from.
-pub mod feed_history {
-    pub use rtdb_fold::changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll}};
-}
-
 #[cfg(test)]
 struct TestClock;
 

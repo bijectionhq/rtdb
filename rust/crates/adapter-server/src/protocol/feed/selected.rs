@@ -1,6 +1,6 @@
 use std::{future::Future, num::NonZeroUsize, time::Duration};
 
-use rtdb_fold::changes::{
+use rtdb_session::retained_changes::{
     Basis, GroupAdmission, Retained,
     feed::{self, Effect, FirstTouchPage, KeyRange, Poll, Request, SelectedPage, Selection, Wait},
 };
@@ -133,7 +133,7 @@ where
 mod tests {
     use std::cell::Cell;
 
-    use rtdb_fold::changes::feed::Touch;
+    use rtdb_session::retained_changes::feed::Touch;
 
     use super::*;
 

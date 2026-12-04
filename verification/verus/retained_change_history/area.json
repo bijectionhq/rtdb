@@ -11,9 +11,9 @@
     "kernel_laws"
   ],
   "required_functions": {
-    "proof::changes::admit_window": "rust/crates/fold/src/changes.rs",
-    "proof::changes::group_visible": "rust/crates/fold/src/changes.rs",
-    "proof::changes::pending": "rust/crates/fold/src/changes.rs",
+    "proof::changes::admit_window": "rust/crates/session/src/retained_changes.rs",
+    "proof::changes::group_visible": "rust/crates/session/src/retained_changes.rs",
+    "proof::changes::pending": "rust/crates/session/src/retained_changes.rs",
     "proof::kernel_laws::admission_needs_every_position_through_the_observed_head": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::changes_projects_window": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::erasure_mask_projects": "verification/verus/retained_change_history/kernel_laws.rs",
@@ -27,14 +27,14 @@
       "defect": "A feed with no touch keeps waiting after its deadline.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "find": "    !touches && !complete && time_remaining\n}",
           "replace": "    !touches && !complete\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "function": "pending",
           "category": "postcondition not satisfied"
         }
@@ -44,14 +44,14 @@
       "defect": "An erased group can be delivered through an older read basis.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "find": "    Ok(erasure <= at)\n}",
           "replace": "    Ok(true)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "function": "group_visible",
           "category": "postcondition not satisfied"
         }
@@ -61,14 +61,14 @@
       "defect": "A cursor below the trimmed prefix is reported as regressed instead of expired.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "find": "    if after < trimmed || after < floor {\n        return Err(Refusal::CursorExpired);\n    }",
           "replace": "    if after < trimmed || after < floor {\n        if after < trimmed { return Err(Refusal::Regressed); }\n        return Err(Refusal::CursorExpired);\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "function": "admit_window",
           "category": "postcondition not satisfied"
         }
@@ -78,14 +78,14 @@
       "defect": "A cursor below the history floor is reported as regressed instead of expired.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "find": "    if after < trimmed || after < floor {\n        return Err(Refusal::CursorExpired);\n    }",
           "replace": "    if after < trimmed || after < floor {\n        if after >= trimmed && after < floor { return Err(Refusal::Regressed); }\n        return Err(Refusal::CursorExpired);\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/changes.rs",
+          "file": "rust/crates/session/src/retained_changes.rs",
           "function": "admit_window",
           "category": "postcondition not satisfied"
         }

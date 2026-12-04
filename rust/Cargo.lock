@@ -4991,7 +4991,6 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-cell",
  "rtdb-columnar",
- "rtdb-fold",
  "rtdb-keys",
  "rtdb-native-api",
  "rtdb-session",

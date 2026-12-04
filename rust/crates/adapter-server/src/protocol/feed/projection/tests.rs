@@ -1,9 +1,9 @@
 use std::num::NonZeroUsize;
 
-use rtdb_fold::changes::{GroupAdmission, Retained, feed::Poll};
+use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Poll, Wait}};
 
 use super::*;
-use crate::protocol::{ChangeWait, Row, select_changes, validate};
+use crate::protocol::{Row, select_changes, validate};
 
 fn effects() -> Vec<Effect<'static, FeedValue<'static>>> {
     vec![
@@ -50,7 +50,7 @@ fn selected<'a>(
         history,
         request,
         2,
-        ChangeWait::Immediate,
+        Wait::Immediate,
         NonZeroUsize::new(2).unwrap(),
         |_, _| GroupAdmission {
             visible: true,

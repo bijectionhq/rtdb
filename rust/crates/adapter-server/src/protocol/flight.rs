@@ -18,7 +18,7 @@ use async_stream::try_stream;
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
-use rtdb_fold::changes::feed::Poll;
+use rtdb_session::retained_changes::feed::{Poll, Wait};
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 
 use crate::protocol::DatabaseId;
@@ -26,7 +26,7 @@ use std::time::Duration;
 use tonic::Status;
 
 use crate::protocol::{
-    ChangeWait, FeedHoldRequest,
+    FeedHoldRequest,
     feed::{poll_changes, refusal},
     proto, validate,
 };
@@ -349,7 +349,7 @@ pub trait ChangesBackend: Send + Sync + 'static {
     async fn changes(
         &self,
         request: &proto::ChangesRequest,
-        wait: ChangeWait,
+        wait: Wait,
     ) -> Outcome<ChangePoll>;
     /// Observe an applied position strictly above observed, including one reached before this call.
     async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
