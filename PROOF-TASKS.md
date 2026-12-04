@@ -324,7 +324,12 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SEALREC-v1 Terminal receipt replay and fence verification
 
-- status: open (proof)
+- status: claimed
+- claimed: codex-rtdb 2026-12-05T00:48:36+01:00
+- proof: The dropped terminal register keeps its original pool and name.
+  Replay authorizes that pool, reads the decision and evidence by database id, and answers the original bytes for either verified evidence arm.
+  A rebind does not change the replay target, and new orders still use live name resolution.
+  P29 retains the offline checkpoint binding and Exact-only batch checks.
 - answered: Replay resolves the database id recorded by the dropped name and authorizes against the original decision's recorded pool.
   A matching replay returns the retained decision and its original Exact or FenceBacked evidence until the terminal register is collected.
   A new order on the dropped name returns Gone.

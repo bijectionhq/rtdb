@@ -86,6 +86,46 @@ def transition : Record → Action → Option Record
   | .sealed decision, .drop | .dropped decision, .drop => some (.dropped decision)
   | _, _ => none
 
+structure Scope where
+  pool : String
+  name : String
+
+structure ScopedRecord where
+  scope : Scope
+  state : Record
+
+def dropScoped (record : ScopedRecord) : Option ScopedRecord :=
+  (transition record.state .drop).map fun state => { record with state := state }
+
+theorem a_terminal_drop_preserves_the_original_scope (scope : Scope) (decision : Decision) :
+    dropScoped ⟨scope, .sealed decision⟩ = some ⟨scope, .dropped decision⟩ := rfl
+
+def terminalTarget (replayOnly : Bool) (authorized : String → Bool) (database : Nat)
+    (serving : Option Scope) (register : Nat → Option ScopedRecord) : Option Scope :=
+  if replayOnly then
+    (register database).bind fun kept => if authorized kept.scope.pool then some kept.scope else none
+  else serving
+
+theorem a_dropped_terminal_replay_uses_its_original_pool_and_name
+    (scope : Scope) (decision : Decision) (authorized : String → Bool) (database : Nat)
+    (serving : Option Scope) (register : Nat → Option ScopedRecord)
+    (recorded : register database = some ⟨scope, .dropped decision⟩)
+    (allowed : authorized scope.pool = true) :
+    terminalTarget true authorized database serving register = some scope := by
+  simp [terminalTarget, recorded, allowed]
+
+theorem authorization_of_the_live_name_does_not_authorize_an_old_terminal_replay
+    (scope : Scope) (record : Record) (authorized : String → Bool) (database : Nat)
+    (serving : Option Scope) (register : Nat → Option ScopedRecord)
+    (recorded : register database = some ⟨scope, record⟩)
+    (denied : authorized scope.pool = false) :
+    terminalTarget true authorized database serving register = none := by
+  simp [terminalTarget, recorded, denied]
+
+theorem an_order_without_a_serving_name_has_no_target
+    (authorized : String → Bool) (database : Nat) (register : Nat → Option ScopedRecord) :
+    terminalTarget false authorized database none register = none := rfl
+
 def Allowed : Record → Record → Prop
   | .refused _ _, .deciding _ => True
   | .deciding old, .sealed next | .deciding old, .refused next _

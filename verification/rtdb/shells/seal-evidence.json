@@ -239,6 +239,30 @@
       "require": {
         "collection retires packs strictly below the published floor": "range\\.last < floor"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/terminal/order.rs"
+      ],
+      "require": {
+        "terminal replay checks the recorded pool and returns only a standing decision": "let db = Db\\(log\\.database\\(\\)\\);\\s*let current = registers\\.terminals\\(\\)\\.terminal\\(cell, db\\)\\.await\\?;\\s*if current\\.as_ref\\(\\)\\.is_some_and\\(\\|record\\| record\\.value\\.pool\\.as_str\\(\\) != log\\.db\\.pool\\.as_str\\(\\)\\) \\{[\\s\\S]*?if mode == TerminalMode::ReplayOnly \\{\\s*let Some\\(current\\) = current else \\{ return Ok\\(TerminalReply::NoRecord\\) \\};\\s*return Ok\\(match current\\.value\\.record\\.replay\\(\\) \\{\\s*Some\\(stands\\) => standing\\(stands\\.clone\\(\\), &decision\\),\\s*None => TerminalReply::NoDecision,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/registers/terminal.rs"
+      ],
+      "require": {
+        "the terminal drop preserves the recorded pool and name by database id": "pub async fn drop_terminal[\\s\\S]*?let Some\\(current\\) = self\\.terminal\\(cell, db\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let Some\\(dropping\\) = current\\.value\\.record\\.dropping\\(\\) else \\{ return Ok\\(None\\) \\};\\s*if current\\.value\\.record != dropping \\{\\s*let record = ScopedTerminalRecord \\{ record: dropping\\.clone\\(\\), \\.\\.current\\.value \\};\\s*match self\\.put_terminal\\(cell, db, Some\\(&current\\.tag\\), &record\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/lifecycle_api.rs"
+      ],
+      "require": {
+        "a new terminal order resolves only through its serving database": "\\} else \\{\\s*let resolved = self\\.resolve\\(caller, &request\\.database_id\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\?;\\s*let act = Act::SealTerminal \\{ name: resolved\\.name\\.clone\\(\\), decision, replay: false \\};\\s*let acted = self\\.acts\\.act\\(&resolved\\.pool, Some\\(resolved\\.db\\), &act\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*\\(acted, Some\\(resolved\\)\\)"
+      }
     }
   ]
 }

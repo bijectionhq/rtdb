@@ -490,6 +490,37 @@ theorem a_terminal_register_replays_the_same_kept_evidence_after_drop
       replayKept (.sealed decision) (some first) := rfl
 
 open RTDB.Serve.Terminal in
+def scopedReceipt (authorized : String → Bool) (database : Nat) (asked : Decision)
+    (register : Nat → Option ScopedRecord) (kept : Nat → Option TerminalEvidence) :
+    Option (Decision × TerminalEvidence) := do
+  let saved ← register database
+  if authorized saved.scope.pool then
+    (replayKept saved.state (kept database)).filter fun entry => decide (entry.1 = asked)
+  else none
+
+open RTDB.Serve.Terminal in
+theorem a_matching_public_replay_after_drop_returns_the_original_evidence
+    (scope : Scope) (decision : Decision) (authorized : String → Bool) (database : Nat)
+    (beforeDrop afterDrop : Nat → Option ScopedRecord) (kept : Nat → Option TerminalEvidence)
+    (evidence : TerminalEvidence)
+    (sealed : beforeDrop database = some ⟨scope, .sealed decision⟩)
+    (dropped : afterDrop database = some ⟨scope, .dropped decision⟩)
+    (retained : kept database = some evidence) (allowed : authorized scope.pool = true) :
+    scopedReceipt authorized database decision beforeDrop kept = some (decision, evidence) ∧
+      scopedReceipt authorized database decision afterDrop kept = some (decision, evidence) := by
+  simp [scopedReceipt, replayKept, sealed, dropped, retained, allowed, RTDB.Serve.Terminal.replay, Option.filter]
+
+open RTDB.Serve.Terminal in
+theorem replay_cannot_return_a_receipt_for_another_decision
+    (scope : Scope) (decision asked : Decision) (authorized : String → Bool) (database : Nat)
+    (register : Nat → Option ScopedRecord) (kept : Nat → Option TerminalEvidence)
+    (recorded : register database = some ⟨scope, .dropped decision⟩) (other : decision ≠ asked) :
+    scopedReceipt authorized database asked register kept = none := by
+  cases currentEvidence : kept database <;>
+    cases permitted : authorized scope.pool <;>
+    simp [scopedReceipt, replayKept, recorded, RTDB.Serve.Terminal.replay, currentEvidence, permitted, other, Option.filter]
+
+open RTDB.Serve.Terminal in
 noncomputable def recoverSplit (verifiedUnderGenesis : Evidence → Prop)
     (trusted : Nat → FenceReply → Prop) (quorum : Nat) (cut : FenceCut)
     (decision : Decision) (head : Head) (kept : Option TerminalEvidence)

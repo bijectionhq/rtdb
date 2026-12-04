@@ -51,6 +51,7 @@
 | P29 original and competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_sealed`, `multi/src/control.rs`, and `adapter-server/src/protocol/anomaly.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | H6 parked fence provenance and terminal settlement | `cell/src/lifecycle/terminal/order.rs` `keep_seal` and `fence_matches`, `types/src/fence_backed.rs`, and the pinned Logkeeper `Checkpoint::verify_evidence`, `FenceCertificate::admits_for` and `law::fence_end` | `RTDB.Serve.SealEvidence` terminal recovery and trusted quorum laws, and `shells/seal-evidence.json` |
 | P29 clause (5) terminal and parked evidence | `adapter-server/src/protocol/{validate,seal_evidence}.rs`, `cell/src/lifecycle/terminal/order.rs` `terminal_evidence`, `store/src/directory/registers/terminal.rs`, and `rust/proto/rtdb.adapter.v1.proto` | `RTDB.Serve.SealEvidence` offline binding, Exact projection and retained-register replay; `shells/seal-evidence.json` |
+| SEALREC-v1 public terminal replay and original scope | `multi/src/lifecycle_api.rs` `seal_terminal`, `cell/src/lifecycle/terminal{.rs,/order.rs}`, and `store/src/directory/registers/terminal.rs` `ScopedTerminalRecord` | `RTDB.Serve.Terminal` scoped routing, `RTDB.Serve.SealEvidence` matching receipt replay, and `shells/{seal-evidence,terminal-split}.json` |
 | P30 recorded drop deadline and disposal judgement, including an unreadable register | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `erasure/src/passes/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 | P31 funded clocks and placed session claims | `tx/src/{system_time,decision_clock,transact/decide,transact/funding,transact/funding/appointment}.rs`, `node/src/sql_write.rs` and `fold/src/temporal/event_step.rs` | `system_time`, `temporal_admission`, `RTDB.Writer.SessionClaim`, `shells/funded-clock-range.json` and the placed-writer replay mutation |
 | P32 durable retirement ordering and finished disposal | `writer/src/domain.rs`, `erasure/src/passes/{collector,collection,erasure/plan}.rs` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
@@ -260,7 +261,9 @@ Offline terminal verification checks the certified cut against the receipt's dat
 Parked heads also bind the observation's scope, basis and root.
 The batch verifier accepts only the Exact arm.
 The terminal register preserves the kept evidence when it records Dropped.
-Terminal split correspondence binds the new database-ID replay route when name resolution returns Gone and the authorized route and terminal decision are retained.
+Public replay looks up the terminal decision by database id and authorizes and routes to its recorded pool and name.
+The drop preserves this scope, even when the name is rebound.
+A matching replay reads the same kept evidence, and a new order must resolve a live serving name.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The parked path checks the recorded time, including absence, and the successor before ordering the terminal decision.

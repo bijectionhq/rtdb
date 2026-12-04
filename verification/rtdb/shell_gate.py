@@ -620,6 +620,27 @@ class ShellTests(unittest.TestCase):
             ("message Forked {\n  FenceBacked sealed = 3;",),
         )
 
+    def test_public_terminal_replay_uses_the_retained_database_and_pool(self):
+        for original, replacement in (
+            ("terminals.terminal(self.cell(), db).await", "terminals.terminal(self.cell(), replacement_db).await"),
+            ("if !caller.admits(&kept.value.pool) {", "if false {"),
+            ("self.acts.act(&kept.value.pool, Some(db), &act)", "self.acts.act(&replacement_pool, Some(db), &act)"),
+        ):
+            self.check_rejected_replacements(
+                "terminal-split", "a dropped terminal database replays through its retained decision",
+                original, (replacement,),
+            )
+        for law, original, replacement in (
+            ("terminal replay checks the recorded pool and returns only a standing decision",
+             "record.value.pool.as_str() != log.db.pool.as_str()", "false"),
+            ("the terminal drop preserves the recorded pool and name by database id",
+             "record: dropping.clone(), ..current.value", "record: dropping.clone(), ..replacement_scope"),
+            ("a new terminal order resolves only through its serving database",
+             "let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay: false };",
+             "let act = Act::ReplayTerminal { name: resolved.name.clone(), db: resolved.db, decision };"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
     def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
             ("exact submit retries use the original receipt position",
@@ -733,8 +754,8 @@ class ShellTests(unittest.TestCase):
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
              "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
             ("a dropped terminal database replays through its retained decision",
-             "let act = Act::ReplayTerminal { name: name.clone(), db, decision };",
-             "let act = Act::SealTerminal { name: name.clone(), decision, replay };"),
+             "let act = Act::ReplayTerminal { name: kept.value.name, db, decision };",
+             "let act = Act::SealTerminal { name: kept.value.name, decision, replay: false };"),
         ):
             self.check_rejected_replacements("terminal-split", law, original, (replacement,))
 
