@@ -467,6 +467,34 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// The ordered custody catalog: its current head, original receipts, and trusted releases.
+#[async_trait]
+pub trait Custody: Send + Sync {
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState>;
+
+    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<rtdb_types::MemoryBudget>)>;
+
+    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt>;
+
+    async fn store_writer_handoff_receipt(&self, _handoff: StoreWriterHandoff, _cancellation: &CancellationToken) -> Result<Receipt> {
+        Err(Anomaly::unsupported("rtdb.store/handoff-unsupported", "This route cannot confirm a writer handoff"))
+    }
+
+    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+        self.original_custody_receipt(key, basis, cancellation).await
+    }
+
+    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt>;
+
+    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
+                                            generation: Option<u64>, cancellation: &CancellationToken) -> Result<()>;
+}
+
+/// The custody capability of `driver`, refused where the attachment has no ordered custody catalog.
+pub fn custody(driver: &dyn ServingDriver) -> Result<&dyn Custody> {
+    driver.custody().ok_or_else(|| Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
+}
+
 /// Reads and writes under a caller's row-visibility labels.
 #[async_trait]
 pub trait RowVisibility: Send + Sync {
@@ -596,32 +624,7 @@ pub trait ServingDriver: Send + Sync {
         Ok(None)
     }
 
-    async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<HeadState> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
-    }
-
-    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<rtdb_types::MemoryBudget>)> { None }
-
-    async fn original_custody_receipt(&self, _key: &[u8], _basis: Basis, _cancellation: &CancellationToken) -> Result<Receipt> {
-        Err(custody_release::release_unavailable())
-    }
-
-    async fn store_writer_handoff_receipt(&self, _handoff: StoreWriterHandoff, _cancellation: &CancellationToken) -> Result<Receipt> {
-        Err(Anomaly::unsupported("rtdb.store/handoff-unsupported", "This route cannot confirm a writer handoff"))
-    }
-
-    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.original_custody_receipt(key, basis, cancellation).await
-    }
-
-    async fn submit_custody_release(&self, _command: TrustedCustodyCommand, _cancellation: &CancellationToken) -> Result<Receipt> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no trusted release submission"))
-    }
-
-    async fn check_custody_release_delivery(&self, _groups: &BTreeSet<CustodyGroupId>, _writer: &CustodyWriterFence,
-                                            _generation: Option<u64>, _cancellation: &CancellationToken) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no original release delivery authority"))
-    }
+    fn custody(&self) -> Option<&dyn Custody> { None }
 
     /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
     #[cfg(feature = "multi")]

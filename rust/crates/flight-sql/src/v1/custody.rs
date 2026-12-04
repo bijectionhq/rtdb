@@ -8,7 +8,7 @@ use rtdb_auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
 use rtdb_crypt::tokens::CustodyReadProof;
 use rtdb_node::{
     Database, DatabaseAccess, SessionIdentity, SystemClock,
-    serving::ServingDriver,
+    serving::Custody,
     serving::custody_release::{
         ClosureSurvivorAttestation, CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
@@ -446,13 +446,13 @@ impl Service {
             .map(Timestamp).ok_or_else(unavailable)?;
         let mut inventory = proto::CustodyReadInventory::default();
         if !contributors.is_empty() {
-            let driver = database.serving_driver().ok_or_else(unavailable)?;
-            let head = &driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+            let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
+            let head = &custody.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
                 let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment).map_err(error::anomaly)?;
                 let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
-                inventory.contributors.push(confirmed_occurrence(call, driver, head, database, group, original, occurrence, written_at).await?);
+                inventory.contributors.push(confirmed_occurrence(call, custody, head, database, group, original, occurrence, written_at).await?);
             }
         }
         let proof = CustodyReadProof {
@@ -508,14 +508,14 @@ impl Service {
     async fn resolve_scoped_contributors(
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
-        let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let head = &driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
+        let head = &custody.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
             let written = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?;
-            let receipt = driver.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
+            let receipt = custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
                 .await.map_err(error::anomaly)?;
             if receipt.key != occurrence.receipt_key || receipt.basis != written.basis
                 || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })
@@ -537,14 +537,14 @@ impl Service {
         if read.contributors.is_empty() {
             return Ok(inventory);
         }
-        let driver = database.serving_driver().ok_or_else(unavailable)?;
-        let head = &driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+        let custody = database.serving_driver().and_then(|driver| driver.custody()).ok_or_else(unavailable)?;
+        let head = &custody.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
             let (original, occurrence) = head.meta.custody_read_occurrence(read.source, group, commitment)
                 .map_err(error::anomaly)?;
             let written_at = rtdb_node::serving::cut::exact(head, database.storage(), occurrence.written).await.map_err(error::anomaly)?.system_time;
-            let evidence = confirmed_occurrence(call, driver, head, database, group, original, occurrence, written_at).await?;
+            let evidence = confirmed_occurrence(call, custody, head, database, group, original, occurrence, written_at).await?;
             // Include the repeated field tag and length prefix.
             let evidence_length = evidence.encoded_len();
             encoded_length += 1 + prost::length_delimiter_len(evidence_length) + evidence_length;
@@ -811,7 +811,7 @@ impl Service {
                             .map(|contributor| contributor.registration(authority, part, cutoff))
                             .collect::<Result<Vec<_>, _>>()?
                     } else {
-                        let head = release.driver.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+                        let head = release.custody().map_err(error::anomaly)?.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
                         head.meta.promoted_custody_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
                     };
                     if registrations.iter().any(|registration| registration.expires_at > latest_cutoff) {
@@ -913,10 +913,10 @@ impl Service {
 
 #[allow(clippy::too_many_arguments)]
 async fn confirmed_occurrence(
-    call: &Call, driver: &dyn ServingDriver, head: &rtdb_index::head::HeadState, database: &Database, group: CustodyGroupId,
+    call: &Call, custody: &dyn Custody, head: &rtdb_index::head::HeadState, database: &Database, group: CustodyGroupId,
     original: [u8; 32], occurrence: &CustodyOccurrence, written_at: Timestamp,
 ) -> Result<proto::CustodyReadContributor, Status> {
-    let receipt = driver.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
+    let receipt = custody.original_custody_receipt(&occurrence.receipt_key, occurrence.written, &call.cancellation)
         .await.map_err(error::anomaly)?;
     if receipt.key != occurrence.receipt_key || receipt.basis != occurrence.written || receipt.system_time != written_at
         || matches!(receipt.outcome, Outcome::Refused { .. })

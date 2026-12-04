@@ -152,7 +152,8 @@ impl Service {
         handle: &[u8],
     ) -> Result<rtdb_node::serving::ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
-        let head = driver
+        let head = rtdb_node::serving::custody(driver)
+            .map_err(error::anomaly)?
             .current_custody(&call.cancellation)
             .await
             .map_err(error::anomaly)?;

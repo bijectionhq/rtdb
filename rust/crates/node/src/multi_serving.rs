@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Custody, RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -828,6 +828,8 @@ impl ServingDriver for MultiServing {
 
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { Some(self) }
 
+    fn custody(&self) -> Option<&dyn Custody> { Some(self) }
+
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.serve(async {
@@ -1063,43 +1065,6 @@ impl ServingDriver for MultiServing {
         }).await.ok_or_else(interrupted)?
     }
 
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
-        self.custody_head(cancellation).await
-    }
-
-    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
-        Some((&self.storage, &self.memory))
-    }
-
-    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            let request = command.into_request()?;
-            cancellation.run_until_cancelled(async {
-                if let Some(route) = &self.route
-                    && let Some(receipt) = route.forward(
-                        self.database_id, &request, MultiWriteAdmission::CustodyResponse,
-                    ).await?
-                {
-                    return Ok(receipt);
-                }
-                self.submit_response_local(request).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
-                                            _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
-                for &group in groups { vault.check_readable(group).await?; }
-                head.meta.require_local_custody()?;
-                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&crate::SystemClock), cancellation).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
     async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -1112,30 +1077,6 @@ impl ServingDriver for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.database.lock().await.tx_status(key).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_custody_receipt(key, basis).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_writer_handoff_receipt(handoff).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_writer_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1182,6 +1123,70 @@ impl ServingDriver for MultiServing {
                 })
                 .await
                 .ok_or_else(interrupted)?
+        }).await
+    }
+}
+
+#[async_trait]
+impl Custody for MultiServing {
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
+        self.custody_head(cancellation).await
+    }
+
+    fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
+        Some((&self.storage, &self.memory))
+    }
+
+    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
+        self.serve(async {
+            let request = command.into_request()?;
+            cancellation.run_until_cancelled(async {
+                if let Some(route) = &self.route
+                    && let Some(receipt) = route.forward(
+                        self.database_id, &request, MultiWriteAdmission::CustodyResponse,
+                    ).await?
+                {
+                    return Ok(receipt);
+                }
+                self.submit_response_local(request).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
+                                            _generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let head = self.current_head().await?;
+                let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
+                for &group in groups { vault.check_readable(group).await?; }
+                head.meta.require_local_custody()?;
+                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&crate::SystemClock), cancellation).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.original_custody_receipt(key, basis).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.store_writer_handoff_receipt(handoff).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.original_writer_receipt(key, basis).await
+            }).await.ok_or_else(interrupted)?
         }).await
     }
 }

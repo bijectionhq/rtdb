@@ -116,8 +116,9 @@ impl Service {
         if scope.is_some() {
             return Err(Status::permission_denied("A key-scoped Store credential cannot read writer handoff receipts"));
         }
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported(READ_WRITER_HANDOFF))?;
-        let receipt = driver.store_writer_handoff_receipt(handoff, &call.cancellation).await.map_err(error::anomaly)?;
+        let custody = database.serving_driver().and_then(|driver| driver.custody())
+            .ok_or_else(|| error::unsupported(READ_WRITER_HANDOFF))?;
+        let receipt = custody.store_writer_handoff_receipt(handoff, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         handoff_reply(request, receipt, expected)

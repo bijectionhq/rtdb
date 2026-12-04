@@ -226,7 +226,10 @@ impl Service {
                                 features.push(ROW_VISIBILITY.into());
                             }
                             if driver.features().contains(&ROW_CUSTODY) {
-                                if database.read_only() || driver.current_custody(&call.cancellation).await.is_err() {
+                                if database.read_only() || match driver.custody() {
+                                    Some(custody) => custody.current_custody(&call.cancellation).await.is_err(),
+                                    None => true,
+                                } {
                                     features.retain(|feature| feature != ROW_CUSTODY);
                                 }
                             }

@@ -5,7 +5,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
-use super::ServingDriver;
+use super::{Custody, ServingDriver};
 use crate::Clock;
 
 mod derivative_retirement;
@@ -70,6 +70,11 @@ pub struct ResponseRelease<'a> {
 }
 
 impl ResponseRelease<'_> {
+    /// The attachment's custody capability; an attachment without one cannot release.
+    pub fn custody(&self) -> Result<&dyn Custody> {
+        self.driver.custody().ok_or_else(release_unavailable)
+    }
+
     /// A caller persists these coordinates at the original recovery registry before staging.
     pub async fn prepare(
         &self,
@@ -241,7 +246,7 @@ impl ResponseRelease<'_> {
                 _ => return Err(release_unavailable()),
             }
         }
-        self.driver
+        self.custody()?
             .check_custody_release_delivery(&groups, &writer, generation, self.cancellation)
             .await?;
         self.require_authority(first.authority)?;
@@ -261,9 +266,10 @@ impl ResponseRelease<'_> {
     ) -> Result<(HeadState, CustodyWriterFence)> {
         self.require_authority(authority)?;
         let writer = self.original.writer_fence(self.cancellation).await?;
-        let head = self.driver.current_custody(self.cancellation).await?;
+        let custody = self.custody()?;
+        let head = custody.current_custody(self.cancellation).await?;
         self.require_authority(authority)?;
-        if !writer_matches(self.driver, &head, &writer, self.clock.now(), self.cancellation).await? {
+        if !writer_matches(custody, &head, &writer, self.clock.now(), self.cancellation).await? {
             return Err(release_unavailable());
         }
         Ok((head, writer))
@@ -323,7 +329,7 @@ impl ResponseRelease<'_> {
 
     async fn order_command(&self, command: TrustedCustodyCommand) -> Result<Receipt> {
         let receipt = self
-            .driver
+            .custody()?
             .submit_custody_release(command, self.cancellation)
             .await?;
         match receipt.outcome {
@@ -338,10 +344,10 @@ impl ResponseRelease<'_> {
 }
 
 async fn custody_lookup<T>(
-    driver: &dyn ServingDriver, head: &HeadState, first: BTreeSet<ReadKey>,
+    custody: &dyn Custody, head: &HeadState, first: BTreeSet<ReadKey>,
     cancellation: &CancellationToken, query: impl FnMut(&ReadSet) -> Result<Lookup<T>>,
 ) -> Result<T> {
-    let (storage, memory) = driver.custody_read_resources().ok_or_else(release_unavailable)?;
+    let (storage, memory) = custody.custody_read_resources().ok_or_else(release_unavailable)?;
     let mut admission = Admission::read(memory)?;
     let (found, _) = cancellation.run_until_cancelled(read_until(head, storage, &mut admission, first, query))
         .await.ok_or_else(release_unavailable)??;
@@ -349,22 +355,22 @@ async fn custody_lookup<T>(
 }
 
 async fn writer_matches(
-    driver: &dyn ServingDriver, head: &HeadState, writer: &CustodyWriterFence, now: Timestamp,
+    custody: &dyn Custody, head: &HeadState, writer: &CustodyWriterFence, now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<bool> {
     let key = writer.read_key(head.snapshot.lineage_keys());
-    custody_lookup(driver, head, BTreeSet::from([key]), cancellation, |set| writer.matches_at(head, set, now)).await
+    custody_lookup(custody, head, BTreeSet::from([key]), cancellation, |set| writer.matches_at(head, set, now)).await
 }
 
 pub(crate) async fn check_release_cut(
-    driver: &dyn ServingDriver,
+    custody: &dyn Custody,
     head: &HeadState,
     writer: &CustodyWriterFence,
     groups: &BTreeSet<CustodyGroupId>,
     now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<()> {
-    if !writer_matches(driver, head, writer, now, cancellation).await? {
+    if !writer_matches(custody, head, writer, now, cancellation).await? {
         return Err(release_unavailable());
     }
     for &group in groups {
@@ -445,34 +451,8 @@ mod tests {
         fn features(&self) -> &[&str] {
             &[]
         }
-        fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
-            Some((&self.storage, &self.memory))
-        }
-
-        async fn current_custody(&self, _: &CancellationToken) -> Result<HeadState> {
-            Ok(self.state.lock().await.head().clone())
-        }
-
-        async fn submit_custody_release(
-            &self,
-            command: TrustedCustodyCommand,
-            cancellation: &CancellationToken,
-        ) -> Result<Receipt> {
-            self.transact(command.into_request()?, cancellation).await
-        }
-
-        async fn check_custody_release_delivery(
-            &self,
-            groups: &BTreeSet<CustodyGroupId>,
-            writer: &CustodyWriterFence,
-            generation: Option<u64>,
-            cancellation: &CancellationToken,
-        ) -> Result<()> {
-            if generation == Some(7) {
-                return Err(rtdb_crypt::erased_under_view());
-            }
-            let head = self.current_custody(cancellation).await?;
-            check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
+        fn custody(&self) -> Option<&dyn Custody> {
+            Some(self)
         }
 
         async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
@@ -505,6 +485,39 @@ mod tests {
             let state = self.state.lock().await;
             let keys = BTreeSet::from([ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
             custody_lookup(self, state.head(), keys, cancellation, |reads| state.tx_status(reads, key, None)).await
+        }
+    }
+
+    #[async_trait]
+    impl Custody for Driver {
+        fn custody_read_resources(&self) -> Option<(&Arc<BufferPool>, &Arc<MemoryBudget>)> {
+            Some((&self.storage, &self.memory))
+        }
+
+        async fn current_custody(&self, _: &CancellationToken) -> Result<HeadState> {
+            Ok(self.state.lock().await.head().clone())
+        }
+
+        async fn submit_custody_release(
+            &self,
+            command: TrustedCustodyCommand,
+            cancellation: &CancellationToken,
+        ) -> Result<Receipt> {
+            self.transact(command.into_request()?, cancellation).await
+        }
+
+        async fn check_custody_release_delivery(
+            &self,
+            groups: &BTreeSet<CustodyGroupId>,
+            writer: &CustodyWriterFence,
+            generation: Option<u64>,
+            cancellation: &CancellationToken,
+        ) -> Result<()> {
+            if generation == Some(7) {
+                return Err(rtdb_crypt::erased_under_view());
+            }
+            let head = self.current_custody(cancellation).await?;
+            check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
         }
 
         async fn original_custody_receipt(&self, key: &[u8], _: Basis, cancellation: &CancellationToken) -> Result<Receipt> {

@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt
 use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, RankedIvf, RowVisibility, ServingDriver, ServingScope, StoreChangedKeys,
+use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, Custody, RankedIvf, RowVisibility, ServingDriver, ServingScope, StoreChangedKeys,
     StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, CustodyScan, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
@@ -75,6 +75,7 @@ impl DefaultServing {
 impl ServingDriver for DefaultServing {
     fn database_id(&self) -> [u8; 16] { self.handle.authority().database_id }
     fn uses_database_tokens(&self) -> bool { true }
+    fn custody(&self) -> Option<&dyn Custody> { Some(self) }
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { self.tokens.supported().then_some(self as &dyn RowVisibility) }
 
     fn features(&self) -> &[&str] {
@@ -166,37 +167,6 @@ impl ServingDriver for DefaultServing {
         self.handle.check_read_generation(generation).await
     }
 
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
-        Ok(self.handle.view(At::Linearizable, cancellation).await?.head)
-    }
-
-    fn custody_read_resources(&self) -> Option<(&Arc<rtdb_storage::cache::BufferPool>, &Arc<MemoryBudget>)> {
-        Some((&self.storage, &self.memory))
-    }
-
-    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.handle.original_custody_receipt(key.to_vec(), basis, cancellation).await
-    }
-
-    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
-        if !self.writable { return Err(super::custody_release::release_unavailable()); }
-        self.handle.submit_custody_release(command, cancellation).await
-    }
-
-    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
-                                            generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
-        if !groups.is_empty() {
-            let vault = self.tokens.authority().await?.custody_vault();
-            for &group in groups { vault.check_readable(group).await?; }
-        }
-        let head = self.current_custody(cancellation).await?;
-        super::custody_release::check_release_cut(self, &head, writer, groups, self.clock.now(), cancellation).await?;
-        if let Some(generation) = generation {
-            self.handle.check_read_generation(generation).await?;
-        }
-        Ok(())
-    }
-
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
         self.handle.tx_status(key.to_vec(), None, cancellation).await
     }
@@ -247,6 +217,40 @@ impl ServingDriver for DefaultServing {
                 Err(_) => return self.open_change_page(&view, page).await,
             }
         }
+    }
+}
+
+#[async_trait]
+impl Custody for DefaultServing {
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
+        Ok(self.handle.view(At::Linearizable, cancellation).await?.head)
+    }
+
+    fn custody_read_resources(&self) -> Option<(&Arc<rtdb_storage::cache::BufferPool>, &Arc<MemoryBudget>)> {
+        Some((&self.storage, &self.memory))
+    }
+
+    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
+        self.handle.original_custody_receipt(key.to_vec(), basis, cancellation).await
+    }
+
+    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
+        if !self.writable { return Err(super::custody_release::release_unavailable()); }
+        self.handle.submit_custody_release(command, cancellation).await
+    }
+
+    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
+                                            generation: Option<u64>, cancellation: &CancellationToken) -> Result<()> {
+        if !groups.is_empty() {
+            let vault = self.tokens.authority().await?.custody_vault();
+            for &group in groups { vault.check_readable(group).await?; }
+        }
+        let head = self.current_custody(cancellation).await?;
+        super::custody_release::check_release_cut(self, &head, writer, groups, self.clock.now(), cancellation).await?;
+        if let Some(generation) = generation {
+            self.handle.check_read_generation(generation).await?;
+        }
+        Ok(())
     }
 }
 

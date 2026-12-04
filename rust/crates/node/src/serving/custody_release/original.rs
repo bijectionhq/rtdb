@@ -251,6 +251,10 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
         self.attachment
     }
 
+    fn custody(&self) -> Result<&dyn Custody> {
+        self.attachment.custody().ok_or_else(release_unavailable)
+    }
+
     fn confirm_receipt(&self, expected: &OriginalReceipt, receipt: &Receipt) -> Result<()> {
         if expected.basis.database_id() != self.authority.database_id
             || receipt.key != expected.key
@@ -274,12 +278,12 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
         {
             return Err(release_unavailable());
         }
-        let receipt = self
-            .attachment
+        let custody = self.custody()?;
+        let receipt = custody
             .original_custody_receipt(&observed.receipt.key, observed.receipt.basis, cancellation)
             .await?;
         self.confirm_receipt(&observed.receipt, &receipt)?;
-        let head = self.attachment.current_custody(cancellation).await?;
+        let head = custody.current_custody(cancellation).await?;
         head.meta.check_custody_carrier_receipt(
             registration,
             observed.receipt.basis,
@@ -318,7 +322,7 @@ impl CustodyCarrierLog for AttachedCustodyCarrierLog<'_> {
         {
             return Err(release_unavailable());
         }
-        let receipt = self.attachment.original_writer_receipt(&observed.key, observed.basis, cancellation).await?;
+        let receipt = self.custody()?.original_writer_receipt(&observed.key, observed.basis, cancellation).await?;
         self.confirm_receipt(&observed, &receipt)?;
         if receipt.outcome != Outcome::Then { return Err(release_unavailable()); }
         Ok(CustodyWriterFence {

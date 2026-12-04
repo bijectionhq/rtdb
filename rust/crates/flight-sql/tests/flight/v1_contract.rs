@@ -4243,11 +4243,11 @@ async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_own
     let writer = rtdb_tx::transact::CustodyWriterFence {
         table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: observed.system_time, written: observed.basis,
     };
-    driver.check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation).await.unwrap();
+    driver.custody().unwrap().check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation).await.unwrap();
     keys.destroy(&condemn(selected)).await.unwrap();
-    assert_eq!(driver.check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation)
+    assert_eq!(driver.custody().unwrap().check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation)
         .await.unwrap_err().code, "rtdb/erased-under-view");
-    driver.check_custody_release_delivery(&Default::default(), &writer, Some(successor.generation), &cancellation).await.unwrap();
+    driver.custody().unwrap().check_custody_release_delivery(&Default::default(), &writer, Some(successor.generation), &cancellation).await.unwrap();
     let owner = catalog.original_custody_response_owner("xtdb").unwrap();
     let release = owner.response_release(&rtdb_node::SystemClock, &cancellation).unwrap();
     let source = || QuerySource::new(

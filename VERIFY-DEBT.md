@@ -41,6 +41,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(db,log): one database's log moves into rtdb-log` (w2-db): run `cargo check --locked -p rtdb-log -p rtdb-db -p rtdb-multi --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, `cargo test --locked -p rtdb-log`, and `cargo test --locked -p rtdb-db quorum_head`; nothing was compiled.
 - `refactor(multi,db,storage,logkeeper,tx): pacing reads the runtime clock and certificates an injected one` (w5-clock): run `cargo check --locked -p rtdb-multi -p rtdb-db -p rtdb-log -p rtdb-storage -p rtdb-logkeeper -p rtdb-tx --tests`, `cargo check --locked -p rtdb-multi --features aws --bins`, `cargo test --locked -p rtdb-multi on_the_runtime_clock` and `cargo test --locked -p rtdb-db a_skewed_node_clock_cannot_delete`; nothing was compiled.
 - `test(db,node): an owed custody destroy outlives no lineage, and a read held before a revocation masks the group` (w5-custody): not built; run `cargo test --locked -p rtdb-db a_disposal_with_an_owed_destroy` and `cargo test --locked -p rtdb-node --features multi --lib a_read_at_a_cut_before_its_parent_revoked`.
+- `refactor(node): custody is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, `cargo test --locked -p rtdb-node custody_release` and `cargo test --locked -p rtdb-flight-sql --features multi custody`; nothing was compiled.
 
 ## Regressions
 
