@@ -14,8 +14,7 @@ use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, Scalar
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
-use crate::bounded_retry::BOUNDED_RETRY_METADATA_KEY;
-pub use crate::bounded_retry::BoundedRetry;
+use crate::bounded_retry::{BOUNDED_RETRY_METADATA_KEY, BoundedRetry};
 use crate::replay_submission::ReplaySubmission;
 use crate::values::{DecodedDocumentLayout, contains_fixed_size_list};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell, float_field};

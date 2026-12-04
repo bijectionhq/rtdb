@@ -32,7 +32,7 @@ pub use tx_resolver::TxResolver;
 pub use replica::{ReplayedTransaction, decode_replica};
 
 pub use idempotency_window::{RECEIPT_WINDOW_MICROS, expiration as idempotency_expiration};
-pub use bounded_retry::{BOUNDED_RETRY_METADATA_KEY, bounded_retry_original};
+pub use bounded_retry::BOUNDED_RETRY_METADATA_KEY;
 
 pub mod funded_control;
 pub use funded_control::FundedControl;

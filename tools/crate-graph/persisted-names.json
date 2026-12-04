@@ -714,7 +714,6 @@
    "rtdb.tx/acceptance-stage",
    "rtdb.tx/allocation-overflow",
    "rtdb.tx/argument-schema",
-   "rtdb.tx/bounded-retry-outcome",
    "rtdb.tx/bounded-retry-receipt",
    "rtdb.tx/byte-reservation",
    "rtdb.tx/declaration-schema",

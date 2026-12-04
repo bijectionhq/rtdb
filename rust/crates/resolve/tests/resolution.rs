@@ -878,7 +878,11 @@ async fn a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_p
     let original = resolve(0, request("original/history", 1)).await;
     assert!(original.result().committed());
     let duplicate = resolve(1, request("original/history", 2)).await;
-    assert_eq!(bounded_retry_original(duplicate.result().error().unwrap()).unwrap(), Some(original.result().tx_key()));
+    let error = duplicate.result().error().unwrap();
+    let key = original.result().tx_key();
+    assert_eq!(error.code, "rtdb/idempotency-bounded-duplicate");
+    assert_eq!(error.context["original-tx-id"], key.tx_id.0);
+    assert_eq!(error.context["original-system-time-micros"], key.system_time.0);
     let fork = resolve(2, request("fork/history", 1)).await;
     assert!(fork.result().committed());
 }
@@ -968,16 +972,16 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
             let duplicate = retry(2, 102, original).await;
             let error = duplicate.result().error().unwrap();
             if bounded {
-                assert_eq!(bounded_retry_original(error).unwrap(), Some(key));
+                assert_eq!(error.code, "rtdb/idempotency-bounded-duplicate");
                 for (position, time) in [(3, 200), (4, 103)] {
                     let expired = retry(position, time, original).await;
                     assert_eq!(expired.result().error().unwrap().code, "rtdb/idempotency-expired");
                 }
             } else {
                 assert_eq!(error.code, "rtdb/idempotency-duplicate");
-                assert_eq!(error.context["original-tx-id"], key.tx_id.0);
-                assert_eq!(error.context["original-system-time-micros"], key.system_time.0);
             }
+            assert_eq!(error.context["original-tx-id"], key.tx_id.0);
+            assert_eq!(error.context["original-system-time-micros"], key.system_time.0);
         }
     }
 }
@@ -1115,7 +1119,10 @@ async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> 
         let retry = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(100), source()?).await?;
         let refusal = retry.result().error().unwrap();
         if bounded {
-            assert_eq!(bounded_retry_original(refusal)?, Some(first.result().tx_key()));
+            let key = first.result().tx_key();
+            assert_eq!(refusal.code, "rtdb/idempotency-bounded-duplicate");
+            assert_eq!(refusal.context["original-tx-id"], key.tx_id.0);
+            assert_eq!(refusal.context["original-system-time-micros"], key.system_time.0);
         } else {
             assert_eq!(refusal.code, "rtdb/idempotency-duplicate");
             assert_eq!(refusal.context["original-system-time-micros"], 100);
