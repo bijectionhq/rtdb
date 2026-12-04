@@ -1098,9 +1098,9 @@ mod capture_tests {
             attachment: std::sync::Weak::new(),
             read: QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: None },
         });
-        let residency = CaptureResidency { capture, database: "xtdb".into(), others: BTreeMap::new() };
+        let residency = CaptureResidency { capture, database: "xtdb".into(), others: BTreeSet::new() };
 
-        let partitions = residency.resident("xtdb", &[docs()]).await.unwrap();
+        let partitions = residency.resident("xtdb", &[docs()]).await.unwrap().unwrap();
         assert_eq!(partitions.len(), 1);
         assert_eq!(partitions[0].trie_entries(&docs()).len(), 1);
         assert!(partitions[0].trie_entries(&other()).is_empty());
@@ -1113,7 +1113,7 @@ mod capture_tests {
         let read = QueryHead { head, cut, custody_groups: Default::default(), custody_scan: None, key_generation: Some(1) };
         let residency = HeadResidency::new(read, "xtdb");
 
-        let partitions = residency.resident("xtdb", &[other()]).await.unwrap();
+        let partitions = residency.resident("xtdb", &[other()]).await.unwrap().unwrap();
         assert_eq!(partitions.len(), 1);
         assert_eq!(partitions[0].trie_entries(&other()).len(), 1);
         assert!(partitions[0].trie_entries(&docs()).is_empty());

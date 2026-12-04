@@ -1694,9 +1694,9 @@ mod tests {
             QueryContext::new(catalog, Arc::clone(&memory), first.system_time, "UTC", QueryOptions::default(), &cancellation)
                 .unwrap().with_wire_cut(first.system_time, first.system_time.into()).unwrap()
         };
-        let original = context(original.into_snapshot(), None);
+        let original = context(original, None);
         let unloaded = cut::read(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
-        let retained = context(unloaded.into_snapshot(), Some(cut::HeadResidency::new(scope, "xtdb")));
+        let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
         retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
         for (sql, expected) in [
             ("SELECT title FROM notes WHERE _id = 1", vec![Value::Utf8("one".into())]),
