@@ -24,13 +24,17 @@ use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, RootBasi
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
-    self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, Reseal, Unbound, Wake, WakeRefused, check_loss_evidence,
-    check_window, create_window, loss_undeclared, not_lost, successor_ended, unended,
+    self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, Reseal, Wake, WakeRefused, check_loss_evidence,
+    check_window, loss_undeclared, not_lost, successor_ended,
 };
-use super::seam::{ChildWindow, ForkAt, ForkPoint, RestoreMark, RestorePoints, Storage, Writer};
+use super::seam::{RestorePoints, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id};
 use rtdb_directory::now_ms;
+
+mod create;
+mod fork;
+mod restore;
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
 #[derive(Clone, Copy, Debug)]
@@ -175,81 +179,12 @@ impl CellLifecycle {
         Ok(())
     }
 
-    // ---------------------------------------------------------------------------------------------
-    // Create
-
-    /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
-    /// then a re-read of the head. Storage refuses a window of zero or past 35 days before the head; the tier's cap is
-    /// the caller's.
-    pub async fn create(&self, name: &str, window: Duration) -> Result<Outcome> { self.create_as(name, window, None).await }
-
-    /// [`CellLifecycle::create`] of the database `planned`, when the caller chose its id before acting (the adapter's
-    /// lifecycle API records it under the request's retry key). A repeat with the same id finds the head and the name
-    /// its earlier attempt made and finishes that attempt, rather than make another database. A planned head its
-    /// `unbound` timer already ended refuses [`PLANNED_ENDED`]: that attempt made nothing, and a new id may be planned.
-    pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Db>) -> Result<Outcome> {
-        rtdb_lineage::validate_deployment_name(name)?;
-        let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
-        if planned.is_some() && let Some(done) = self.planned_done(name, db).await? { return Ok(done); }
-        // Step 1: a creator that crashes after step 2 leaves one unbound head, which this timer ends.
-        let timer = self.timer(DueKind::Unbound, db, self.options.timing.bind);
-        self.arm(&timer, Some(name)).await?;
-        // Step 2: the decision. A fresh `DbId` cannot meet another database; a planned one meets only its own attempt.
-        let created = match self.head(db).await? {
-            Some(existing) => unended(name, existing)?,
-            None => {
-                let root = self.storage.empty_root(db, window).await?;
-                match self.own.create(db_id(db), root).await {
-                    Ok(created) => created,
-                    Err(LogError::Exists) => unended(name, self.head(db).await?.ok_or_else(|| unknown(name))?)?,
-                    Err(error) => return Err(log_error(error)),
-                }
-            }
-        };
-        // Step 3: a taken name refuses here, after nothing visible happened; the timer ends the head.
-        self.bind(name, db).await?;
-        // Step 4: the timer may have ended the head between 2 and 3; never report success on an ended database.
-        if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
-            self.unbind(name, db).await?;
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}: the new database ended before its name bound; retry")));
-        }
-        self.clear(&timer).await;
-        Ok(Outcome::Created { db })
-    }
-
     /// A planned create's or fork's earlier attempt that finished: `Created` when `name` binds `db` already.
     async fn planned_done(&self, name: &str, db: Db) -> Result<Option<Outcome>> {
         Ok(match self.registers.name(&self.options.pool, name).await? {
             Some(observed) if observed.value.serving() == Some(db) => Some(Outcome::Created { db }),
             _ => None,
         })
-    }
-
-    /// An `unbound` or `fork` timer fired: if no name binds `db`, end its head. Never ends a bound database.
-    pub async fn end_unbound(&self, db: Db, name: Option<&str>) -> Result<Outcome> {
-        if let Some(name) = name
-            && let Some(observed) = self.registers.name(&self.options.pool, name).await?
-            && observed.value.serving() == Some(db)
-        {
-            return Ok(Outcome::Done);
-        }
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        match decide::unbound(self.head(db).await?.as_ref()) {
-            Unbound::End { version, root } => {
-                match self.own.seal(db_id(db), version, decide::end(root, None)).await {
-                    Ok(_) => self.arm(&disposal_marker(&self.options.pool, db), None).await?,
-                    Err(LogError::Ended | LogError::Moved { .. }) => {}
-                    Err(error) => return Err(log_error(error)),
-                }
-                Ok(Outcome::Gone)
-            }
-            Unbound::Disposal => {
-                self.arm(&disposal_marker(&self.options.pool, db), None).await?;
-                Ok(Outcome::Done)
-            }
-            Unbound::Nothing => Ok(Outcome::Done),
-        }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -685,150 +620,6 @@ impl CellLifecycle {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Fork
-
-    /// Fork `parent → child` at `as_of_micros`, or at the head: `fork` timer, then storage's edge and root (which wakes
-    /// or flushes the parent when the cut is above its newest root, §9 Q15), then `Cold{ForkRoot}`, then the name,
-    /// then the edge closes.
-    /// The child is born keeping `window` resolved over the parent's.
-    pub async fn fork(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: ChildWindow) -> Result<Outcome> {
-        self.fork_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
-    }
-
-    async fn fork_root(&self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow) -> Result<ForkPoint> {
-        let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-        writer.fork_root(db, from, window).await
-    }
-
-    /// [`CellLifecycle::fork`] to the child database `planned`, when the caller chose its id before acting, as
-    /// [`CellLifecycle::create_as`]: a repeat finds the child its earlier attempt made and binds it, rather than fork
-    /// again.
-    pub async fn fork_as(&self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>) -> Result<Outcome> {
-        rtdb_lineage::validate_deployment_name(child)?;
-        // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
-        let (parent_db, _) = match self.bound(parent).await? {
-            Ok(bound) => bound,
-            Err(outcome) => return Ok(outcome),
-        };
-        let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
-        if planned.is_some() && let Some(done) = self.planned_done(child, db).await? { return Ok(done); }
-        // Step 1: an abandoned fork ends by this timer, and its edge closes by the second.
-        let timer = self.timer(DueKind::Fork, db, self.options.timing.bind);
-        self.arm(&timer, Some(child)).await?;
-        let edge = self.timer(DueKind::ForkEdge, db, self.options.timing.bind);
-        self.arm(&edge, Some(&parent_db.to_string())).await?;
-        // A planned child whose head an earlier attempt created: only its name is left (steps 5 and 6). Its edge closes
-        // by the `fork_edge` timer that attempt armed.
-        if planned.is_some() && let Some(existing) = self.head(db).await? {
-            let existing = unended(child, existing)?;
-            self.bind(child, db).await?;
-            if decide::ended_before_bind(self.head(db).await?.as_ref(), existing.version) {
-                self.unbind(child, db).await?;
-                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
-            }
-            self.clear(&timer).await;
-            return Ok(Outcome::Created { db });
-        }
-        // Steps 2 to 4: the edge before the root, the root reaching the cut. The child's basis names the parent's parked
-        // root, or the root an awake parent's head continues, whose writer keeps writing while it flushes the root the
-        // child inherits.
-        let point = {
-            let turn = self.turn(parent_db);
-            let _turn = turn.lock().await;
-            let Some(current) = self.head(parent_db).await? else { return Err(unknown(parent)) };
-            match decide::place(&current, self.options.me) {
-                Place::Ended { .. } => return Ok(Outcome::Gone),
-                Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
-                Place::Here => {
-                    if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
-                    // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it:
-                    // roll first, and once more from a fresh segment of this node if it expired under the fork.
-                    self.reseal_locked(parent_db).await?;
-                    match self.fork_root(parent_db, db, from, window).await {
-                        Err(error) if decide::expired(&error.code) => {
-                            self.drop_writer(parent_db).await;
-                            self.wake_locked(parent_db, true).await?;
-                            self.fork_root(parent_db, db, from, window).await?
-                        }
-                        point => point?,
-                    }
-                }
-                Place::Parked { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
-            }
-        };
-        // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
-        let settled = self.settle_child(child, db, point).await;
-        match self.storage.close_fork_edge(parent_db, db).await {
-            Ok(()) => self.clear(&edge).await,
-            Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
-        }
-        settled?;
-        self.clear(&timer).await;
-        Ok(Outcome::Created { db })
-    }
-
-    /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
-    /// the adopt's head re-check.
-    async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
-        let created = rtdb_db::adopt_child(self.own.as_ref(), db_id(db), point.fork_root, point.basis).await.map_err(log_error)?;
-        self.bind(child, db).await?;
-        if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
-            self.unbind(child, db).await?;
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{child}: the fork ended before its name bound; retry")));
-        }
-        Ok(())
-    }
-
-    // ---------------------------------------------------------------------------------------------
-    // Restore
-
-    /// Restore in place to `as_of_micros` (SPEC r4 §3.3). With `keep_as`, the head is first forked to a database
-    /// bound to `keep_as` in the same request; a taken name refuses before the restore begins. Hot: an append of
-    /// `Restored` under the writer, no seal. Cold: one CAS to a catalog-only root.
-    /// Answers the outcome, the kept fork, and the restore's marker (`None` when the restore changed nothing).
-    pub async fn restore(&self, name: &str, as_of_micros: i64, keep_as: Option<&str>) -> Result<(Outcome, Option<Db>, Option<RestoreMark>)> {
-        self.restore_as(name, as_of_micros, keep_as, None).await
-    }
-
-    /// [`CellLifecycle::restore`] whose kept fork is the database `kept`, when the caller chose its id before acting
-    /// ([`CellLifecycle::fork_as`]). A repeat finds the kept fork bound and the restore landed (the writer's
-    /// `restore_to` is idempotent at the same time), and answers the same marker.
-    pub async fn restore_as(&self, name: &str, as_of_micros: i64, keep_as: Option<&str>, kept: Option<Db>) -> Result<(Outcome, Option<Db>, Option<RestoreMark>)> {
-        let (db, _) = match self.bound(name).await? {
-            Ok(bound) => bound,
-            Err(outcome) => return Ok((outcome, None, None)),
-        };
-        // Step 0: keep the undone head as a fork, name included.
-        let kept = match keep_as {
-            // The kept fork's route carries the restored name's tier (the control process writes it so), and its window
-            // is the restored name's, capped by that tier.
-            Some(keep_as) => {
-                let window = ChildWindow { asked: None, cap: self.tier(name).await?.max_history_window() };
-                match self.fork_as(name, keep_as, ForkAt::Head, window, kept).await? {
-                    Outcome::Created { db } => Some(db),
-                    other => return Ok((other, None, None)),
-                }
-            }
-            None => None,
-        };
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let mark = match decide::place(&current, self.options.me) {
-            Place::Ended { .. } => return Ok((Outcome::Gone, kept, None)),
-            Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, kept, None)),
-            Place::Here => {
-                if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
-                let writer = self.writer(db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restore", "The writer is not here"))?;
-                writer.restore_to(as_of_micros).await?
-            }
-            // One CAS to a catalog-only root, done by storage on an opened database with no writer (step 1c).
-            Place::Parked { .. } => self.storage.cold_restore(db, Arc::clone(&self.own), as_of_micros).await?,
-        };
-        Ok((Outcome::Done, kept, mark))
-    }
-
-    // ---------------------------------------------------------------------------------------------
     // History window (O7)
 
     /// O7: set `name`'s history window, on its writer. A parked database wakes for it: the window is a logged
@@ -850,53 +641,6 @@ impl CellLifecycle {
     /// routes are inert (T9), so this only bounds what an operator may ask.
     pub async fn tier(&self, name: &str) -> Result<Tier> {
         Ok(self.registers.route(&self.options.cell, name).await?.map_or_else(Tier::default, |route| route.value.tier))
-    }
-
-    /// Create with a history window: `window`, or the route's tier's default, checked against the tier before anything
-    /// is written. The database is born keeping it from its first record ([`CellLifecycle::create`]): a create either
-    /// exists with its window or does not exist.
-    pub async fn create_windowed(&self, name: &str, window: Option<Duration>) -> Result<Outcome> {
-        self.create_windowed_as(name, window, None).await
-    }
-
-    /// [`CellLifecycle::create_windowed`] of the database `planned` ([`CellLifecycle::create_as`]).
-    pub async fn create_windowed_as(&self, name: &str, window: Option<Duration>, planned: Option<Db>) -> Result<Outcome> {
-        let window = create_window(self.tier(name).await?, window)?;
-        self.create_as(name, window, planned).await
-    }
-
-    /// Fork with a history window: `window`, checked against the child's tier first, else the parent's window at the
-    /// fork point; either way at most the child's tier's cap. The child is born keeping it ([`ChildWindow`]): a fork
-    /// either exists with its window or does not exist.
-    pub async fn fork_windowed(&self, parent: &str, child: &str, as_of_micros: Option<i64>, window: Option<Duration>) -> Result<Outcome> {
-        self.fork_windowed_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
-    }
-
-    /// [`CellLifecycle::fork_windowed`] to the child database `planned` ([`CellLifecycle::fork_as`]).
-    pub async fn fork_windowed_as(&self, parent: &str, child: &str, from: ForkAt, window: Option<Duration>, planned: Option<Db>) -> Result<Outcome> {
-        let tier = self.tier(child).await?;
-        if let Some(window) = window { check_window(tier, window)?; }
-        self.fork_as(parent, child, from, ChildWindow { asked: window, cap: tier.max_history_window() }, planned).await
-    }
-
-    /// The system time of `parent`'s cut at `position`, which a fork there read: its last batch at or below `position`,
-    /// `None` at position zero. A batch at or below a fork's position stays, so a retry re-driven after the parent moved
-    /// on reads the same time.
-    pub async fn cut_time(&self, parent: &str, position: u64) -> Result<Option<i64>> {
-        if position == 0 { return Ok(None); }
-        let unreadable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cut-time", format!("{parent}'s cut at {position} is not readable here; retry"));
-        let Ok((db, _)) = self.bound(parent).await? else { return Err(unreadable()) };
-        let turn = self.turn(db);
-        let _turn = turn.lock().await;
-        let Some(current) = self.head(db).await? else { return Err(unknown(parent)) };
-        match decide::place(&current, self.options.me) {
-            Place::Here => {
-                if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
-                self.writer(db).ok_or_else(unreadable)?.cut_time(position).await
-            }
-            Place::Parked { .. } => self.storage.cold_cut_time(db, position).await,
-            Place::Writer(_) | Place::Ended { .. } => Err(unreadable()),
-        }
     }
 
     /// The writer tick's beacons: each database this node writes whose keeper witness has waited `beta` with no append
