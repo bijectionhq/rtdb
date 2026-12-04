@@ -376,7 +376,7 @@ impl DataFileReader {
         point_trace::finish_query(QueryStage::ReadPage, read_started);
         tracing::debug!(target: "rtdb::query::point", extent = %self.key, page, columns = ?put_columns, "Read point event page");
         let decode_started = read_started.map(|_| point_trace::now_ns());
-        let started = rtdb_metrics::authority_trace::enabled().then(std::time::Instant::now);
+        let sample = rtdb_metrics::authority_trace::PointPageDecode::start();
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
         let decoded = match self.decode_admitted_page(page, wire, bound, memory)? {
             Ok((batch, charged)) => {
@@ -395,13 +395,7 @@ impl DataFileReader {
             }
         };
         point_trace::finish_query(QueryStage::DecodePage, decode_started);
-        if let Some(started) = started {
-            let elapsed_ns = started.elapsed().as_nanos() as u64;
-            let end_ns = crate::trace::observed_wall_nanos();
-            rtdb_metrics::authority_trace::record("point-page-decode", || serde_json::json!({
-                "end_ns": end_ns, "elapsed_ns": elapsed_ns,
-            }));
-        }
+        if let Some(sample) = sample { sample.record(); }
         decoded
     }
 
@@ -2561,7 +2555,7 @@ impl ScanVerifier<'_> {
         let started = sampled.then(point_trace::now_ns);
         let point = self.resolve_point_batch(scan, bounds, read, iids, sampled);
         let result = if rtdb_metrics::authority_trace::enabled() {
-            crate::trace::observe_point_scheduling(point).await
+            rtdb_metrics::authority_trace::observe_point_scheduling(point).await
         } else {
             point.await
         };
