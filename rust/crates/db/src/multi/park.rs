@@ -63,6 +63,7 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
                     "A write is still applying or a timed write is undecided; park again once it settles"));
             }
+            self.drop_rolled_for_park(tenure).await?;
             // An idle writer opened from the root at this position. Order a beacon so the
             // next park keeps the original root object and its checkpoint immutable.
             if self.state().head == opened {
@@ -123,6 +124,28 @@ impl MultiDatabase {
             Err(LogError::TailBeyondRoot { .. }) => Err(tail_moving()),
             Err(error) => Err(log_anomaly(error)),
         }
+    }
+
+    /// Drops every rolled segment before the Cold seal, cutting a root first where no checkpoint covers them yet: the
+    /// Cold head names no segment, so a segment left in the tail would keep its `K_S` with no writer to reach it.
+    /// Refuses `rtdb/park-tail-retained` while one stays, which a Store watch's change history can keep.
+    async fn drop_rolled_for_park(&mut self, tenure: Tenure) -> Result<()> {
+        let rolled_end = match self.stream.seat() {
+            Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment.genesis.base.0.saturating_sub(1)),
+            Some(_) => return Ok(()),
+            None => return Err(no_writer()),
+        };
+        let covered = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
+            .is_some_and(|coverage| coverage.through >= rolled_end);
+        if !covered {
+            self.publish_current_root(tenure).await?;
+        }
+        self.drop_covered_segments(tenure).await?;
+        if self.stream.seat().is_some_and(|seat| !seat.tail.is_empty()) {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-retained",
+                "A rolled segment is still retained; park again once it drops"));
+        }
+        Ok(())
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the

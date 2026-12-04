@@ -574,7 +574,7 @@ impl MultiDatabase {
         super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root, checkpoint).await
     }
 
-    async fn publish_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
+    pub(super) async fn publish_current_root(&mut self, tenure: Tenure) -> Result<Lsn> {
         if !self.settled_for_flush(tenure)? {
             return Err(Anomaly::fault("rtdb/root-unsettled", "A root would be cut below an appended record"));
         }

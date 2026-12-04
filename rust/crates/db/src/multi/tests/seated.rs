@@ -99,6 +99,40 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
     woken.transact(&put(2, 2, "after wake")).await.unwrap();
 }
 
+/// Parks a database rolled from S1 onto S2, with `after` written on S2, and checks that the park dropped S1 before its
+/// Cold seal and that the woken database reads every write from the root.
+async fn park_after_a_roll(after: bool) {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let mut last = first.transact(&put(1, 1, "on S1")).await.unwrap();
+    let s1 = segment(&handle).await;
+    let (mut second, won) = resealed(&cell, &log, &handle, first).await;
+    assert_eq!(won.tail, vec![s1.clone()]);
+    if after {
+        last = second.transact(&put(2, 2, "on S2")).await.unwrap();
+    }
+    let parked = second.park_cold().await.unwrap();
+    let sealed = second.seal_parked(parked).await.unwrap();
+    assert!(!log.holds_key(s1.id), "the park dropped S1's K_S before sealing Cold");
+    assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
+
+    let woken = wake(&cell, &handle, sealed).await;
+    assert_eq!(woken.head().cut().basis, last.basis);
+    assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
+}
+
+#[tokio::test]
+async fn a_park_after_a_roll_drops_the_rolled_segment_and_wakes_from_the_root() {
+    park_after_a_roll(true).await;
+}
+
+#[tokio::test]
+async fn a_park_right_after_a_roll_cuts_a_root_to_cover_the_rolled_segment_and_drops_it() {
+    park_after_a_roll(false).await;
+}
+
 #[tokio::test]
 async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
     let cell = Cell::new();
