@@ -1266,3 +1266,7 @@ verification/verus/trie_leaf_merge/**	r-w5-compaction
 rust/crates/fold/src/catalog/publish_step.rs	r-w5-compaction
 rust/crates/fold/src/visibility/**	r-w4-query
 rust/crates/fold/src/store_rows/effect_key.rs	r-w9-retire-docs
+rust/crates/fold/src/trie_catalog.rs	r-w5-compaction
+rust/crates/fold/src/trie_membership.rs	r-w5-compaction
+rust/crates/fold/src/replayed_reset_epochs.rs	r-w5-compaction
+rust/crates/fold/src/tiered_publication.rs	r-w5-compaction

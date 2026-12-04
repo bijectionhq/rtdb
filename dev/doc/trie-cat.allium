@@ -525,7 +525,7 @@ rule RetireTable {
     -- A table the catalog does not yet hold is recorded too, so the tries a later flush cut gives it arrive as garbage.
     -- Its active search runs retire with it, for collection to release as it does superseded ones.
     -- The top page carries the first retirement position and recorded time of each retired table, so reopening a root preserves both with cold leaves.
-    -- See: index/src/trie_catalog.rs (with_retired_tables)
+    -- See: fold/src/trie_catalog.rs (with_retired_tables)
     when: RetireTable(table, as_of)
 
     ensures:

@@ -77,7 +77,7 @@
 | Deliverable | Steps the boundary marks **[Codex]** or "Yes" | Steps that belong to another workstream |
 | --- | --- | --- |
 | W2 = LF 1–16 | 12, 13, 14 (callers), 16 (`db/src/multi/pipeline.rs`); the `node` parts of 6, 9 and 10 | LF 1 (package skeleton) and LF 3 (link tool) are W1's under X1 |
-| W3 = RK | S11 (`node`), S12, S13; S8 call sites | S3 edits `maintenance/src/{publication,merge}.rs` and `index/src/trie_catalog.rs` (W5) |
+| W3 = RK | S11 (`node`), S12, S13; S8 call sites | S3 edits `maintenance/src/{publication,merge}.rs` and `fold/src/trie_catalog.rs` (W5) |
 | W4 = B3 S0–S18 | S13, S14, S15, S16, S17 | S1 creates the lakefile with toolchain **v4.36.0** and S9 creates `verification/link/**` (both W1's under X1) |
 | W5 = B4 S0–S18 | S9 ("entirely") | S0 adds `run.py --only`, which collides with W1's `run_area.py` |
 | W6 = WF0–WF15 | WF8–WF12 (README already moves WF8 to W8) | WF7 is in the Logkeeper repository |
@@ -128,7 +128,7 @@
 | `replication/src/driver.rs` (3,208 lines) | W2 | W5 (B4 S8, S11), W6 (WF4, WF5), W7 (E-S7 `driver/default_erasure_runtime.rs`) |
 | `tx/src/transact.rs` (2,629 lines) | W4 | W2 (LF 11, 14), W7 (E-S5) |
 | `query/src/scan.rs` (7,774 lines) | W4 | W5 (B4 S5 heap key, S12 test), W7 (E-S8) |
-| `index/src/trie_catalog.rs` | W5 | W2 (LF 6), W3 (RK S3, S6) |
+| `fold/src/trie_catalog.rs` | W5 | W2 (LF 6), W3 (RK S3, S6) |
 | `index/src/partition.rs` | W5 | W3 (RK S7 "invert `partition.rs:727`") |
 | `maintenance/src/{publication,merge}.rs` | W5 | W3 (RK S3 allocation sites), W7 (E-S4) |
 | `maintenance/src/retirement_intent.rs` | W5 | W3 (RK S7) |
@@ -160,7 +160,7 @@
 - Copy Logkeeper's G.1 rules (LK README G.1 plus DECISIONS "Registration lines"):
   - "A path not listed belongs to W*k*." Pick W9 for docs and models, and an integration owner for Rust.
   - "The owner of a new child adds its own registration line (`mod x;`, an aggregator `import`, a `specs.json` entry, an `RTDB.tla` `INSTANCE`, a `[workspace.dependencies]` line) and rebases to resolve conflicts".
-- For the four hot files (`replication/src/driver.rs`, `tx/src/transact.rs`, `query/src/scan.rs`, `index/src/trie_catalog.rs`):
+- For the four hot files (`replication/src/driver.rs`, `tx/src/transact.rs`, `query/src/scan.rs`, `fold/src/trie_catalog.rs`):
   - add a **tidy-first carve** in phase 1, by its owner, that splits out the regions other workstreams need into separate files (for example `driver/{claim,ack,erasure,catalog_apply}.rs`, `scan/{basis,heap_key,erase_gate}.rs`);
   - then assign each new file to its user.
 - Generate the ownership table mechanically, as the union of every section 6 file list. Make it a G.2 appendix, and check it with a script that fails on any path with zero or two owners.
@@ -250,7 +250,7 @@
 - **TLA, `verification/tla`.** 26 of the 97 modules match neither a name nor a glob in C.4: `CacheGeneration`, `CheckpointPackEvidence`, `DelegatedScan`, `ExactMarkerSettlement`, `ForkPublication`, `FragmentResidence`, `FrozenReceiptCut`, `JournalProvenance`, `LineageRetirementAdmission`, `MonotoneReferenceManifest`, `OffloadedReplicaReclamation`, `OrderedReaderRelease`, `PackPublicationObservation`, `PublicationTagIdentity`, `PublicationVersion`, `ReplicaHoldLifecycle`, `ReplicaTrimArchive`, `ResetRetirement`, `ResidenceCompositionReplay`, `ResidenceReaderRetention`, `ResidenceRetirement`, `RetainedReleaseReceipt`, `SharedReferenceRevision`, `SourceRetirementSettlement`, `SystemClock`, `UnversionedRetirement`.
 - **Tools.** Many TLA modules are checked by **Apalache** (`run.py` l.3651–3750: `ExactMarkerSettlement`, `SystemClock`, `PublicationVersion`, `ResidenceRetirement`, `SourceRetirementSettlement`, …), not TLC. Apalache and AutoHyper are tools in their own right. "Nine tools" undercounts them, and the consolidation target ("TLC allowed for bounded exploration") needs an explicit Apalache verdict.
 - **D.3 contradictions.**
-  - `replayed_reset` is "Kept and re-linked", but its only included file `index/src/replayed_reset_epochs.rs` is deleted by B4 S10.
+  - `replayed_reset` is "Kept and re-linked", but its only included file `fold/src/replayed_reset_epochs.rs` is deleted by B4 S10.
   - `retired_store_range` and `root_store_tombstone` are "Merged into `reclaim_kernel`", but they include `index/src/branches/store/{page,range,effect_key,replayed_row}.rs` and `tx/src/transact/{store_writer/close_cut,publication}.rs`. That is Store code, which E26 moves out.
 - **D.3 inferences are resolvable.** The README says ten areas are "inferences from area names". The `#[path]` includes settle them:
   - `limit_bounds` → `query/src/limit_bounds.rs`;
@@ -381,7 +381,7 @@
 **Evidence.**
 - The ported link translator accepts a fixed subset. `lk-kernel-design/verification/link/translate.py` raises `Unsupported` on anything else; its types are `Seq`→`List`, `Map`→`PartialMap`, and `Set`/`ISet`→predicates (README "Representations").
 - D.4 promises links for:
-  - `publish` over `TableCat` (today `index/src/trie_catalog.rs` uses `imbl::OrdMap` and `BTreeMap<Shard, ShardValue>`);
+  - `publish` over `TableCat` (today `fold/src/trie_catalog.rs` uses `imbl::OrdMap` and `BTreeMap<Shard, ShardValue>`);
   - `reach` (a transitive closure);
   - `merge_step` over a heap of pieces;
   - `summarize` over `PageSummary`.

@@ -677,11 +677,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Trie inventory source after the index split
 
-- status: open
-- Move `rust/crates/index/src/trie_catalog.rs`, `rust/crates/index/src/trie_membership.rs`, `rust/crates/index/src/replayed_reset_epochs.rs` and `rust/crates/index/src/tiered_publication.rs` into `rust/crates/index-inventory/src/` when their bindings can move together.
-- In `verification/run.py`, replace `rust/crates/index/src/trie_catalog.rs` with `rust/crates/index-inventory/src/trie_catalog.rs`.
-- In `verification/verus/replayed_reset/{proof.rs,area.json}` and `verification/verus/tiered_publication/{proof.rs,area.json}`, replace the prefix `rust/crates/index/src/` on the moved source paths with `rust/crates/index-inventory/src/`.
-- Remove the cross-crate path attributes in `index-inventory/src/lib.rs` and `trie_catalog.rs`, and restore `#[path = "../replayed_reset_epochs.rs"]` in `index-inventory/src/trie_catalog/naming.rs`.
+- status: landing
+- The catalog, membership, replayed reset and tiered publication sources now live at their respective paths under `rust/crates/fold/src/`.
+- The current trie inventory package mounts these sources while its package consolidation is pending.
+- The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Catalog publication decisions after the paged catalog split
 

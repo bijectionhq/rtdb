@@ -4,7 +4,7 @@ use rtdb_types::{kernel::Pos, Result, Timestamp};
 
 use super::{TrieCatalog, TrieState, invalid};
 
-#[path = "../../../index/src/replayed_reset_epochs.rs"]
+#[path = "../../../fold/src/replayed_reset_epochs.rs"]
 mod reset_epochs;
 
 impl TrieCatalog {
