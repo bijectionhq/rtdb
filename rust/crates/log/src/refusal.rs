@@ -117,6 +117,8 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
             "The database still needs the segment"),
         Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
             "The read is below what the log retains; its records are in the root a trim was covered by"),
+        Refusal::CursorExpired { .. } => Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
+            "The log feed cursor is below the retained floor"),
         memo @ Refusal::MemoTooLarge { .. } => crate::log_error(memo),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::Uncommitted { .. } => {
@@ -155,6 +157,13 @@ mod tests {
             crate::db_log::write_error(WriteError::Definite(refusal)),
             crate::db_log::DbLogError::TooLarge { max },
         );
+    }
+
+    #[test]
+    fn a_log_feed_cursor_below_its_floor_is_expired() {
+        let refusal = Refusal::CursorExpired { interval: 0, floor: 42, incarnation: 1 };
+        let anomaly = log_anomaly(refusal);
+        assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
     }
 
     fn seal(last: u64, previous_last: u64) -> BatchSeal {

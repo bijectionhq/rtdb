@@ -282,8 +282,8 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let shared = Arc::clone(&hints) as Arc<dyn HintStore>;
     let directory = keeper_directory(Arc::clone(&shared), "cell", &zones(&KEEPER_ZONES), keeper_discovery(shared, "cell", &zones(&KEEPER_ZONES)));
     let tier = LogTier::new(
-        Arc::clone(&port), Arc::clone(&registers), Vec::new(), cell.clone(), 1000, LogConfig::new(Q), keepers.identities(),
-        Arc::clone(&keys), Arc::new(NoRoots),
+        port.clone(), registers.clone(), Vec::new(), cell.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+        keys.clone(), Arc::new(NoRoots),
     )
     .unwrap();
     tier.refresh_keepers(&directory, &pool).await.unwrap();
