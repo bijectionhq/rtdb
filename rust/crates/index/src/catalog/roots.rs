@@ -185,7 +185,7 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
     if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
-    let parent_meta = catalog.fold_meta()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
+    let parent_meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused(&"the parent's root records no fold metadata"))?;
     FormatFloor::require(parent_meta.format_floor().into())?;
     let cut = match pin.cap {
         Some(time) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),

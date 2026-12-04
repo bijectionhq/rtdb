@@ -21,6 +21,7 @@ mod cursor_decision;
 pub mod digest;
 pub mod history;
 pub mod install;
+pub mod root_metadata;
 pub mod sketch;
 pub mod search;
 #[allow(unexpected_cfgs)]

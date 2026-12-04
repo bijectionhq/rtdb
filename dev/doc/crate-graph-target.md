@@ -439,6 +439,9 @@ Artefact builders also use its passive file input adapters to open Arrow input, 
 The derived-file I/O adapter projects the borrowed inventory through the publication port.
 
 `rtdb-index-pages` owns the passive paged catalog, including the root image and publication steps.
+
+The root image accepts the fold metadata and its schema names through a port in `rtdb-fold`.
+The fold metadata also supplies recorded custody revocation positions for catalog taints.
 The composed head supplies the passive output-sketch reader, which uses the published trie descriptor and the catalog's transient read budget.
 
 ### Remaining fold composition

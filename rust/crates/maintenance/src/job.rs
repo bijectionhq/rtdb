@@ -226,7 +226,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 {
     let base = catalog.at();
     let horizon = horizon.filter(|_| catalog.image_complete(base));
-    let meta = catalog.fold_meta()?;
+    let meta = catalog.fold_meta::<FoldMeta>()?;
     let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Pos>) =
         meta.as_ref().map(|meta| meta.custody().revoked_positions().unzip()).unwrap_or_default();
     let mut jobs = Vec::new();
@@ -250,7 +250,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
-    let Some(fold) = catalog.fold_meta()? else { return Ok(false) };
+    let Some(fold) = catalog.fold_meta::<FoldMeta>()? else { return Ok(false) };
     if !fold.lineage().fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;

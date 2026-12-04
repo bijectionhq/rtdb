@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(session): store watches carry session state` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head`, `cargo test --locked -p rtdb-node --lib the_store_feeds_report_a_restore`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
+- `refactor(index-pages): write root metadata through the fold port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages --lib && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-maintenance -p rtdb-tx -p rtdb-writer --tests`.
 
 - `docs(writer): record database ownership after the split` (codex-writer-split): built: no. Static module inventory, crate-graph whatif and usage, vocabulary gate and thin shells only. No Cargo run for documentation.
 - `refactor(store): the store fold owns change pagination` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-flight-sql --test flight store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail` and `cargo check --locked -p rtdb-index-store -p rtdb-node --tests`.

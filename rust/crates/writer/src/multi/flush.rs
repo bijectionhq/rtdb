@@ -497,7 +497,7 @@ impl FlushWriter<'_> {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
-        let catalog = head.catalog.with_fold_meta(&meta)?;
+        let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&rtdb_index::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
@@ -687,7 +687,7 @@ impl FlushWriter<'_> {
             return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
         }
         let meta = Arc::clone(&head.meta);
-        let catalog = head.catalog.with_fold_meta(&meta)?;
+        let catalog = head.catalog.with_fold_meta(meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&rtdb_index::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),

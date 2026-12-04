@@ -551,7 +551,7 @@ impl Collector {
         let writer_epoch = rtdb_index::root_registry::registered_epoch(self.storage.store().as_ref(), issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
-            Some(own) => own.catalog.fold_meta()?.map(|meta| (own, meta)),
+            Some(own) => own.catalog.fold_meta::<rtdb_index_meta::FoldMeta>()?.map(|meta| (own, meta)),
             None => None,
         };
         let Some((own, own_meta)) = resolved else {

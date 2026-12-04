@@ -1584,7 +1584,7 @@ mod tests {
 
         let installed = BoundedCatalog::install(root, &store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let encode = |meta: &FoldMeta| { let mut bytes = Vec::new(); ciborium::into_writer(meta, &mut bytes).unwrap(); bytes };
-        assert_eq!(encode(&installed.fold_meta().unwrap().unwrap()), encode(&meta));
+        assert_eq!(encode(&installed.fold_meta::<FoldMeta>().unwrap().unwrap()), encode(&meta));
         assert_eq!(installed.fold(), first.fold());
         assert_eq!(installed.fold_digest().unwrap(), first.fold_digest().unwrap(), "replay to the same image reproduces sigma_cat");
         assert_ne!(first.fold_digest().unwrap(), first.top_digest().unwrap());
@@ -1606,7 +1606,7 @@ mod tests {
 
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        assert_eq!(installed.fold_meta().unwrap().unwrap().format_floor(), 2);
+        assert_eq!(installed.fold_meta::<FoldMeta>().unwrap().unwrap().format_floor(), 2);
         assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 
@@ -1686,7 +1686,7 @@ mod tests {
         let installed = BoundedCatalog::install(delta.root().unwrap(), &store, rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.tables().collect::<Vec<_>>(), [&secret], "the top page's oid resolves to the table's name");
         assert_eq!(installed.table_catalog().entry(&secret), catalog.table_catalog().entry(&secret));
-        let restored = installed.fold_meta().unwrap().unwrap();
+        let restored = installed.fold_meta::<FoldMeta>().unwrap().unwrap();
         assert_eq!(restored.definitions().definition(&secret, restored.head().basis), Some(&definition));
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());

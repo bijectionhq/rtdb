@@ -63,7 +63,7 @@ impl HeadState {
     /// The head of a published image: the catalog installed from `root`, the fold metadata its top page records, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store, lineage_keys.object_names().clone(), cache).await?;
-        let meta = catalog.fold_meta()?
+        let meta = catalog.fold_meta::<FoldMeta>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
         Self::from_parts(catalog, Arc::new(meta), live, lineage_keys)
     }
@@ -128,7 +128,7 @@ impl HeadState {
     }
 
     /// The catalog image a flush writes and publishes: the folded catalog recording this head's fold metadata.
-    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog.with_fold_meta(&self.meta) }
+    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog.with_fold_meta(self.meta.as_ref()) }
 
     pub fn cut(&self) -> Cut { self.meta.head() }
 

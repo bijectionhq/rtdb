@@ -438,6 +438,23 @@ pub struct NamedMeta {
     kept_names: Map<[u8; 16], String>,
 }
 
+impl rtdb_fold::root_metadata::RootMetadata for FoldMeta {
+    type Names = NamedMeta;
+
+    fn schema_names(&self) -> Option<NamedMeta> {
+        let names = self.named();
+        (!names.is_empty()).then_some(names)
+    }
+
+    fn with_schema_names(self, names: NamedMeta) -> Self { self.with_named(names) }
+}
+
+impl rtdb_fold::root_metadata::CustodyRevocations for FoldMeta {
+    fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_types::kernel::Pos> {
+        self.custody().revoked_positions().find(|(revoked, _)| *revoked == group).map(|(_, at)| at)
+    }
+}
+
 impl NamedMeta {
     pub fn is_empty(&self) -> bool {
         self.definitions.is_empty() && self.pins.is_empty() && self.kept_names.is_empty()

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
 
 use super::CatalogEvent;
-use rtdb_index_meta::{CustodyGroupId, FoldMeta};
+use rtdb_fold::root_metadata::CustodyRevocations;
 
 /// One table's step of `last_erase` to `at`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,19 +68,19 @@ impl Taint {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Revocation {
     at: Pos,
-    group: CustodyGroupId,
+    group: [u8; 16],
 }
 
 impl Revocation {
     pub fn at(&self) -> Pos { self.at }
-    pub fn group(&self) -> &CustodyGroupId { &self.group }
+    pub fn group(&self) -> &[u8; 16] { &self.group }
 
     /// The revocation of `group` at `at`, where `meta` records it there; none where it records an earlier one, which
     /// tainted the files then.
-    pub fn of(meta: &FoldMeta, group: CustodyGroupId, at: Pos) -> Result<Option<CatalogEvent>> {
-        match meta.custody().revoked_positions().find(|(revoked, _)| *revoked == group) {
-            Some((_, revoked)) if revoked == at => Ok(Some(CatalogEvent::Revoke(Revocation { at, group }))),
-            Some((_, revoked)) if revoked < at => Ok(None),
+    pub fn of(meta: &impl CustodyRevocations, group: [u8; 16], at: Pos) -> Result<Option<CatalogEvent>> {
+        match meta.revoked_at(group) {
+            Some(revoked) if revoked == at => Ok(Some(CatalogEvent::Revoke(Revocation { at, group }))),
+            Some(revoked) if revoked < at => Ok(None),
             _ => Err(Anomaly::fault("rtdb.index/revocation-taint", "The fold records no revocation of the custody group here")),
         }
     }
@@ -92,12 +92,13 @@ impl Revocation {
     }
 
     /// Restores a revocation a catalog page recorded.
-    pub(super) fn recorded(at: Pos, group: CustodyGroupId) -> Self { Self { at, group } }
+    pub(super) fn recorded(at: Pos, group: [u8; 16]) -> Self { Self { at, group } }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_index_meta::FoldMeta;
 
     #[test]
     fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {

@@ -765,11 +765,11 @@ impl Committed {
                     // from it reads.
                     let (image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                         (Some(root), _) if self.names_newest_root()? => {
-                            let meta = root.fold_meta()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
+                            let meta = root.fold_meta::<FoldMeta>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
                             ((**root).clone(), meta.retention().readable_window())
                         }
                         (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
-                        (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(&cut.meta)?, cut.meta.retention().readable_window()),
+                        (None, Some(cut)) => (self.transactions.head().catalog.with_fold_meta(cut.meta.as_ref())?, cut.meta.retention().readable_window()),
                         (None, None) => (self.transactions.head().image()?, self.transactions.head().meta.retention().readable_window()),
                     };
                     // An image naming a sketch page the root does not name as it does has no digest, and differs.

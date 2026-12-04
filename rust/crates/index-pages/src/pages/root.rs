@@ -15,7 +15,7 @@ use super::{
     corrupt, decode, encode, root_name, sha256, tables::TopTables,
 };
 use crate::NoSuccessors;
-use rtdb_index_meta::FoldMeta;
+use rtdb_fold::root_metadata::RootMetadata;
 use rtdb_index_catalog::{TableCatalog, TableMeta};
 
 /// The serialized `FoldMeta`: inline in the top page while it is small, otherwise split over pages the top page names.
@@ -126,9 +126,8 @@ impl RootImage {
         self.stats_page.bytes = bytes;
     }
 
-    fn record_fold_meta(&mut self, meta: &FoldMeta, schema: &TableCatalog) -> Result<()> {
-        let named = meta.named();
-        let names = if named.is_empty() { Vec::new() } else { cbor(&named)? };
+    fn record_fold_meta(&mut self, meta: &impl RootMetadata, schema: &TableCatalog) -> Result<()> {
+        let names = meta.schema_names().as_ref().map(cbor).transpose()?.unwrap_or_default();
         if *self.schema_page.names != names {
             self.schema_page.names = Arc::new(names);
             self.rename_schema(schema);
@@ -145,12 +144,12 @@ impl RootImage {
         Ok(())
     }
     /// The fold metadata of the installed image, if one was recorded.
-    fn fold_meta(&self) -> Result<Option<FoldMeta>> {
+    fn fold_meta<M: RootMetadata>(&self) -> Result<Option<M>> {
         if self.fold_meta.bytes.is_empty() { return Ok(None); }
-        let meta: FoldMeta = ciborium::from_reader(self.fold_meta.bytes.as_slice()).map_err(|error| corrupt(error.to_string()))?;
+        let meta: M = ciborium::from_reader(self.fold_meta.bytes.as_slice()).map_err(|error| corrupt(error.to_string()))?;
         if self.schema_page.names.is_empty() { return Ok(Some(meta)); }
         let named = ciborium::from_reader(self.schema_page.names.as_slice()).map_err(|error| corrupt(error.to_string()))?;
-        Ok(Some(meta.with_named(named)))
+        Ok(Some(meta.with_schema_names(named)))
     }
 }
 
@@ -279,14 +278,14 @@ impl BoundedCatalog {
     }
     /// The catalog recording `meta` as its fold metadata; past `INLINE_META_BYTES` it is written as pages under the top page.
     /// Its name-bearing part goes to the schema page.
-    pub fn with_fold_meta(&self, meta: &FoldMeta) -> Result<Self> {
+    pub fn with_fold_meta(&self, meta: &impl RootMetadata) -> Result<Self> {
         let mut next = self.clone();
         next.root.record_fold_meta(meta, &next.schema)?;
         Ok(next)
     }
 
     /// The fold metadata of the installed image, if one was recorded.
-    pub fn fold_meta(&self) -> Result<Option<FoldMeta>> { self.root.fold_meta() }
+    pub fn fold_meta<M: RootMetadata>(&self) -> Result<Option<M>> { self.root.fold_meta() }
 
     /// `σ_cat`: what an `RootPublish` names as `fold`, binding the top page with the intake high-water marks and the history
     /// floor, so replay to the same position reproduces it.
