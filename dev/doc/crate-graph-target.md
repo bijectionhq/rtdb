@@ -213,6 +213,7 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `RunDescription` is the passive value describing a written logical run and the source it covers.
 `RecordedSearch` is the passive value for opening a catalogued search artefact against its definition and identity.
 `OwnedCorpusQuery` is the passive value for reading one owned search path’s corpus at a held valid time.
+`L0Source` is the passive value for locating the catalogued level-zero blocks of a logical run.
 About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
 
 ### SQL binding composes passive objects

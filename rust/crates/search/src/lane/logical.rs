@@ -751,8 +751,9 @@ impl SearchBuilder {
         Ok(())
     }
 
-    async fn read_l0_contents(&self, slug: &TableSlug, catalog: &TrieCatalog, table: &TableRef, blocks: &[i64], columns: &[String], analyzer: rtdb_text::Analyzer, documents: bool,
+    async fn read_l0_contents(&self, source: L0Source<'_>, columns: &[String], analyzer: rtdb_text::Analyzer, documents: bool,
         cancellation: &CancellationToken) -> Result<(RunContents, Arc<rtdb_types::MemoryReservation>, i64)> {
+        let L0Source { slug, catalog, table, blocks } = source;
         let mut contents = RunContents::default();
         let mut charge = self.memory.reserve(4096)?;
         let mut count = 0i64;
@@ -821,7 +822,8 @@ impl SearchBuilder {
                     Ok(Some(RecoveredRun { contents, charge, receipt })) => (contents, charge, receipt.source_rows(), Some(receipt)),
                     Err(error) if !super::is_search_gap(&error, cancellation) => return Err(error),
                     Ok(None) | Err(_) => {
-                        let (mut contents, charge, source_rows) = self.read_l0_contents(&entry.slug, snapshot.trie_catalog(), &definition.table, &blocks, &definition.columns, definition.analyzer, true, cancellation).await?;
+                        let source = L0Source { slug: &entry.slug, catalog: snapshot.trie_catalog(), table: &definition.table, blocks: &blocks };
+                        let (mut contents, charge, source_rows) = self.read_l0_contents(source, &definition.columns, definition.analyzer, true, cancellation).await?;
                         if source_rows != target.source_rows() { return Err(fault("Search repair covers a different number of source events")); }
                         for run in index.records(&snapshot).into_iter().filter(|run| run.has_erases() && run.digest() != target.digest()) {
                             let erases = async {
@@ -831,7 +833,10 @@ impl SearchBuilder {
                             match erases {
                                 Ok((erases, _charge)) => scrub_documents(&mut contents.documents, &erases),
                                 Err(error) if super::is_search_gap(&error, cancellation) => {
-                                    let (restored, _charge, rows) = self.read_l0_contents(&entry.slug, snapshot.trie_catalog(), &definition.table, &run.blocks, &[], definition.analyzer, false, cancellation).await?;
+                                    let source = L0Source {
+                                        slug: &entry.slug, catalog: snapshot.trie_catalog(), table: &definition.table, blocks: &run.blocks,
+                                    };
+                                    let (restored, _charge, rows) = self.read_l0_contents(source, &[], definition.analyzer, false, cancellation).await?;
                                     if rows != run.source_rows() { return Err(fault("Search erase replay covers a different number of source events")); }
                                     scrub_documents(&mut contents.documents, &restored.erases)
                                 }
@@ -976,6 +981,13 @@ struct TrieInput {
     source: Pos,
     input: File,
     size: i64,
+}
+
+struct L0Source<'a> {
+    slug: &'a TableSlug,
+    catalog: &'a TrieCatalog,
+    table: &'a TableRef,
+    blocks: &'a [i64],
 }
 
 struct RunDescription {

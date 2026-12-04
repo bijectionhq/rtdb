@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(search): group the source for logical search repairs` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib lane::logical`, `cargo test --locked -p rtdb-node --features search --test search a_missing_logical_run_becomes_gap_work`.
 - `refactor(search): use the rank request for owned search batches` (codex-params): built: no. Run `cargo check --locked -p rtdb-search -p rtdb-node --features rtdb-node/search --tests` and `cargo test --locked -p rtdb-search --lib held_corpus::tests`. The placed node’s `owned_search` integration cases are currently ignored.
 - `refactor(search): use the rank request for owned search pages` (codex-params): built: no. Run `cargo check --locked -p rtdb-search -p rtdb-node --features rtdb-node/search --tests` and `cargo test --locked -p rtdb-search --lib held_corpus::tests`. The placed node’s `owned_search` integration cases are currently ignored.
 - `refactor(search): group the covered owned corpus query` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib held_corpus::tests`. The placed node’s `an_owned_corpus_reads_a_published_format` integration cases are currently ignored.
