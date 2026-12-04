@@ -20,7 +20,7 @@ fn booking_missing() -> Anomaly {
 }
 
 pub(crate) async fn check(
-    context: &Arc<rtdb_query::QueryContext>, predecessor: &rtdb_index::snapshot::Snapshot,
+    context: &Arc<rtdb_query::QueryContext>, predecessor: &rtdb_fold::snapshot::Snapshot,
     operations: &[Operation], scope: Option<PlacedAttemptScope>, slot: Option<FundedClockSlot>,
 ) -> Result<()> {
     let mut controls = operations.iter().filter_map(|operation| match operation {

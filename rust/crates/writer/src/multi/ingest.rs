@@ -7,7 +7,7 @@
 use rtdb_log::no_writer;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_index::meta::{EraseRef, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
+use rtdb_fold::meta::{EraseRef, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
 use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
 use rtdb_tx::transact::{Cell, Op, Outcome, Receipt, Row, Transact, ValidTime};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interval, Result, TableRef, Timestamp};

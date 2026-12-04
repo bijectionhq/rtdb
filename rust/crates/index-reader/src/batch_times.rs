@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_index::snapshot::ReadBasis;
+use rtdb_fold::snapshot::ReadBasis;
 use rtdb_fold::temporal::time_map::batches_table;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 

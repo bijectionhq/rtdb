@@ -8,10 +8,10 @@ publish.workspace = true
 
 [features]
 default = ["connect-ingest"]
-connect-ingest = ["dep:rtdb-index", "dep:rtdb-keys", "dep:rtdb-tx", "dep:uuid"]
+connect-ingest = ["dep:rtdb-fold", "dep:rtdb-keys", "dep:rtdb-tx", "dep:uuid"]
 
 [dependencies]
-rtdb-index = { workspace = true, optional = true }
+rtdb-fold = { workspace = true, optional = true }
 rtdb-keys = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true

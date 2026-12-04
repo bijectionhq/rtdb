@@ -23,7 +23,7 @@ impl std::fmt::Debug for SnapshotMemos {
 #[derive(Clone, Debug, Default)]
 pub struct ReadHolds {
     catalog: Option<CatalogRead>,
-    custody: Option<(CatalogRead, tokio::time::Instant)>,
+    custody: Option<(CatalogRead, std::time::Instant)>,
     certified: Option<Arc<rtdb_observe::storage_trace::CertifiedRead>>,
 }
 
@@ -35,11 +35,11 @@ impl ReadHolds {
         self.catalog = Some(CatalogRead { permit });
     }
 
-    pub fn hold_custody(&mut self, permit: Arc<dyn Any + Send + Sync>, deadline: tokio::time::Instant) {
+    pub fn hold_custody(&mut self, permit: Arc<dyn Any + Send + Sync>, deadline: std::time::Instant) {
         self.custody = Some((CatalogRead { permit }, deadline));
     }
 
-    pub fn custody_deadline(&self) -> Option<tokio::time::Instant> {
+    pub fn custody_deadline(&self) -> Option<std::time::Instant> {
         self.custody.as_ref().map(|(_, deadline)| *deadline)
     }
 

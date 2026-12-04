@@ -11,7 +11,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::{TxOp};
-use rtdb_index::meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_fold::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Receipt, Row, ValidTime};
 use rtdb_types::{EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
 
@@ -768,7 +768,7 @@ fn a_ranked_snapshot_combines_a_tree_and_an_older_search_format() {
 }
 
 async fn verify_ranked_snapshot_with_mixed_search_formats() {
-    use rtdb_index::snapshot::Snapshot;
+    use rtdb_fold::snapshot::Snapshot;
     use rtdb_fold::live::LiveIndex;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
 
@@ -891,7 +891,7 @@ impl rtdb_query::ScanAccelerator for FrontierProbe {
 }
 
 async fn partition_search(
-    partitions: &[rtdb_index::snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
+    partitions: &[rtdb_fold::snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
     sql: &str, accelerator: Option<Arc<dyn rtdb_query::ScanAccelerator>>,
 ) -> Vec<Vec<Value>> {
     let memory = rtdb_columnar::MemoryBudget::new(1 << 30);

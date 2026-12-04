@@ -175,7 +175,7 @@ impl<'a> ErasePlan<'a> {
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
             let catalog = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
-            let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_index::meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().iter()
+            let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().iter()
                 .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
             // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
             let ancestors = match born_of {
@@ -266,7 +266,7 @@ impl<'a> ErasePlan<'a> {
         let predicate = self.open_predicate(issuer, position, request).await?;
         let table = erase_ledger::predicate_table(entry)?;
         for member in due {
-            let cut = member.catalog.fold_meta::<rtdb_index::meta::FoldMeta>()?.map(|meta| meta.head().system_time)
+            let cut = member.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.head().system_time)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let iids = self.predicate_iids(member, table, &predicate, entry.t_e).await?;
             let resolver = Resolver::Root { through: member.through, cut };
@@ -336,7 +336,7 @@ impl<'a> ErasePlan<'a> {
     async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], database: Uuid) -> Result<()> {
         let members = self.members(issuer).await?;
         let own_meta = members.iter().find(|member| member.database == issuer)
-            .and_then(|own| own.catalog.fold_meta::<rtdb_index::meta::FoldMeta>().transpose())
+            .and_then(|own| own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),

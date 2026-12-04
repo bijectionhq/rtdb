@@ -5,8 +5,9 @@ use parking_lot::Mutex;
 use rtdb_fold::table_catalog::Admission;
 use rtdb_format::protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN, CustodyPayload};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
-use rtdb_index::{HeadState, snapshot::Snapshot};
-use rtdb_index::meta::{CustodyGroupId, FoldMeta};
+use rtdb_fold::snapshot::Snapshot;
+use rtdb_index::HeadState;
+use rtdb_fold::meta::{CustodyGroupId, FoldMeta};
 use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
@@ -78,7 +79,7 @@ impl CustodyScan {
     fn admission(&self) -> Result<Admission> { rtdb_index_reader::read_admission(self.bytes) }
 
     /// The sealed cells, or `None` where the group is revoked in the read's fold state, or its key is missing and
-    /// [`rtdb_index::meta::Custody::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
+    /// [`rtdb_fold::meta::Custody::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
     async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
         if !self.meta.custody().group_live(sealed.group)? { return Ok(None); }
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
@@ -454,7 +455,7 @@ mod tests {
         let (head, vault, _, retirement) = sealed().await;
         vault.destroy(GROUP, &retirement, &condemn(vault.generation(GROUP))).await.unwrap();
         let scan = CustodyScan::at(&head, vault).unwrap();
-        assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index::meta::UNIT_UNREADABLE);
+        assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_fold::meta::UNIT_UNREADABLE);
     }
 
     #[tokio::test]

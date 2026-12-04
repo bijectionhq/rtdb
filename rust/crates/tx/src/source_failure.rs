@@ -1,7 +1,7 @@
 //! A source transaction that failed for a reason other than the caller's, with what the reference's `CrashLogger.withCrashLog`
 //! is given when the failure came from a put, delete or erase.
 
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use std::sync::Arc;
 
 use rtdb_fold::live::TransactionBuffer;

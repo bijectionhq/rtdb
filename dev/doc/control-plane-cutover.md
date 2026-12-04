@@ -118,7 +118,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
     It is only the value a create, fork or window change uses when its request gives none. The resolved value is always written to the item, so only an item written before the field reads `None` (and takes the default).
   - **Create, fork and restore.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`.
     A fork uses the request's window, else its parent's, else the default. A restore keeps the log's own window. A salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
-  - **Validated before any intent.** A window over `rtdb_index::meta::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
+  - **Validated before any intent.** A window over `rtdb_fold::meta::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
   - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new database id.
     To apply it, the drive activates the database id and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
     A redirect sends the request to the new database id's writer. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
@@ -456,8 +456,8 @@ process writes.
 - `route/<cell>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_store::directory::registers::route::Tier`, `free` or `standard`), register
   format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
-- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_index::meta::MAX_HISTORY_WINDOW`) for
-  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_index::meta::DEFAULT_HISTORY_WINDOW`).
+- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold::meta::MAX_HISTORY_WINDOW`) for
+  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_fold::meta::DEFAULT_HISTORY_WINDOW`).
 - A database is born with its history window: the window rides in its birth root (`Storage::empty_root(db, window)`
   for a create, `ForkRoot{.., window}` for a fork), so it holds from the first record. There is no second step: a
   create or fork either exists with its window or does not exist. Storage refuses a window of 0 or past 35 days
@@ -576,7 +576,7 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   after a flush), read as of the system time of the batch there, and refuses `rtdb/history-window` below the parent's
   restorable range, before the child exists.
 - **Restore marker.** `Writer::restore_to` and `Storage::cold_restore` answer the fold's newest restore as
-  `RestoreMark{cap, at}` (`rtdb_index::meta::Restore{position, at}`), carried in `Acted.restored` to
+  `RestoreMark{cap, at}` (`rtdb_fold::meta::Restore{position, at}`), carried in `Acted.restored` to
   `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with
   `RestoreDone` and no marker.
 

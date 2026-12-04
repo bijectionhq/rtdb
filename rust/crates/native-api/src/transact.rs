@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
 use rtdb_tx::transact::{self as tx, Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
-use rtdb_index::meta::{CountRange, GroupedCount, IndexDefinition, CustodyGroupId, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
+use rtdb_fold::meta::{CountRange, GroupedCount, IndexDefinition, CustodyGroupId, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
     rtdb_v1::{Basis, Claim},
@@ -314,7 +314,7 @@ fn declaration(
                 Declaration::Constraint { name: constraint.name, range }
             }
             Change::Drop(_) => Declaration::Drop,
-            Change::Visibility(value) => Declaration::Visibility(rtdb_index::meta::Visibility { column: value.column }),
+            Change::Visibility(value) => Declaration::Visibility(rtdb_fold::meta::Visibility { column: value.column }),
             Change::SingleLabelPerTx(_) => Declaration::SingleLabelPerTx,
             Change::Erasable(_) => Declaration::Erasable,
         },

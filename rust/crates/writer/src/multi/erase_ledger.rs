@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_index::exact_mirror::ExactMasking;
 use rtdb_index::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
-use rtdb_index::meta::EraseBy;
+use rtdb_fold::meta::EraseBy;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_types::{Anomaly, Result};

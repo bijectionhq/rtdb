@@ -23,9 +23,9 @@ use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
 use crate::HeadState;
 use rtdb_fold::live::TransactionBuffer;
-use crate::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::live::StagedWrite;
-use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
+use rtdb_fold::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
 
@@ -116,7 +116,7 @@ impl Read {
     }
 }
 
-impl crate::meta::erase_inflight::EraseBasis for Read {
+impl rtdb_fold::meta::erase_inflight::EraseBasis for Read {
     fn erase_position(&self) -> u64 { self.head().cut().basis.position() }
     fn erase_masks(&self) -> Arc<LineageErasures> { Arc::clone(self.snapshot().lineage_erasures()) }
 }
@@ -194,7 +194,7 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 #[cfg(test)]
 mod tests {
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use crate::snapshot::hides_stored_event;
+    use rtdb_fold::snapshot::hides_stored_event;
     use rtdb_types::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
         use rtdb_fold::live::LiveIndex;
-        use crate::meta::FoldMetaEffect;
+        use rtdb_fold::meta::FoldMetaEffect;
         use rtdb_types::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
@@ -302,7 +302,7 @@ mod tests {
         use rtdb_types::{EntityId, Interval};
         use sha2::{Digest, Sha256};
         use rtdb_fold::live::LiveIndex;
-        use crate::meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
+        use rtdb_fold::meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
         use rtdb_fold::table_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;
         let keys = rtdb_testkit::keys::lineage_keys();

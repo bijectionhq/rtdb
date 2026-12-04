@@ -125,7 +125,7 @@ pub struct SuspendedReads {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoundSource {
     pub source: SourceDeclaration,
-    pub cursor: Option<rtdb_index::meta::SourceCursor>,
+    pub cursor: Option<rtdb_fold::meta::SourceCursor>,
 }
 
 /// What the databases' folds hold of their sources, as the writer double appends source commands: each database's
@@ -191,7 +191,7 @@ impl RootFetch for FakeRoots {
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
 fn birth_window(window: Duration) -> Result<Duration> {
-    if window.is_zero() || window > rtdb_index::meta::MAX_HISTORY_WINDOW {
+    if window.is_zero() || window > rtdb_fold::meta::MAX_HISTORY_WINDOW {
         return Err(Anomaly::incorrect("rtdb.multi/history-window", "birth window out of bounds"));
     }
     Ok(window)
@@ -350,7 +350,7 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
-                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_index::meta::DEFAULT_HISTORY_WINDOW)
+                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW)
             } else {
                 set
             };
@@ -364,7 +364,7 @@ impl Writer for FakeWriter {
         *self.window.lock() = window;
         ok(())
     }
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_index::meta::SourceCursor>) -> Fut<'_, u64> {
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_fold::meta::SourceCursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
             if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_tx::external_source::unknown_source_kind(&source.kind)); }
@@ -619,7 +619,7 @@ impl Storage for FakeStorage {
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_index::meta::DEFAULT_HISTORY_WINDOW);
+            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW);
             birth_window(window.of(parent_window))?;
             let Some(from) = self.newest(parent).await? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
@@ -1013,7 +1013,7 @@ pub async fn head(log: &PoolLog, db: Db) -> Versioned<Head> { log.database(db.0)
 
 #[cfg(test)]
 async fn created(node: &Node, name: &str) -> Db {
-    match node.lifecycle.create(name, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.expect("create") {
+    match node.lifecycle.create(name, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.expect("create") {
         Outcome::Created { db } => db,
         other => panic!("create answered {other:?}"),
     }

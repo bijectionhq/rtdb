@@ -15,8 +15,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
-use rtdb_index::meta::store_rows::StoreReads;
-use rtdb_index::meta::{FeedRestore, RestoreCoverage};
+use rtdb_fold::meta::store_rows::StoreReads;
+use rtdb_fold::meta::{FeedRestore, RestoreCoverage};
 use rtdb_fold::erase_mask::EraseMark;
 use rtdb_index_reader::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;
@@ -165,7 +165,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
                 }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    rtdb_index::snapshot::hides_stored_event(&erasures, table, event)
+                    rtdb_fold::snapshot::hides_stored_event(&erasures, table, event)
                         || erased_from.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
                 };
                 let (stamped, change) = match &event.operation {

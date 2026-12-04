@@ -926,7 +926,7 @@ def verify_native_transaction_catalog_hold(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
         raise ValueError("a transaction cursor must keep its catalog until drop")
 
-    path = source / "rust/crates/index/src/snapshot/snapshot.rs"
+    path = source / "rust/crates/fold/src/snapshot/snapshot.rs"
     original = path.read_bytes()
     try:
         marker = "        for (table, segment) in segments { next.layered"
@@ -1325,7 +1325,7 @@ def main():
         "rust/crates/format/src/reset_retirement_step.rs",
         "rust/crates/format/src/trie_retirement_step.rs",
         "rust/crates/index/src/partition.rs",
-        "rust/crates/index/src/snapshot/snapshot.rs",
+        "rust/crates/fold/src/snapshot/snapshot.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/query/src/fragment.rs",
         "rust/crates/query/src/scan.rs",

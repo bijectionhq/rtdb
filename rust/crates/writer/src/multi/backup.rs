@@ -1,12 +1,12 @@
 //! Pins at a time in the history window.
 //!
 //! A pin is a folded, named hold on a time in this database's own history: it keeps the history floor and the
-//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_index::meta::MAX_HISTORY_WINDOW) after it.
+//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_fold::meta::MAX_HISTORY_WINDOW) after it.
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::db_log::Record;
-use rtdb_index::meta::{FoldMetaEffect, HeldPin};
+use rtdb_fold::meta::{FoldMetaEffect, HeldPin};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
 use rtdb_index_reader::history::basis_retired;
@@ -17,7 +17,7 @@ impl Forks<'_> {
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
-    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_index::meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
+    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_fold::meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
         self.pin_from(name, time, expires, None).await
@@ -58,7 +58,7 @@ impl Forks<'_> {
     /// cut and appends nothing, so a retried hold is idempotent.
     /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
     /// exactly rather than by the cursor's batch time.
-    pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_index::meta::Cut> {
+    pub async fn hold_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_fold::meta::Cut> {
         self.database.refresh().await?;
         let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
         let held = match self.database.head().meta.pin(name) {
@@ -74,7 +74,7 @@ impl Forks<'_> {
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
         let system_time = rtdb_index_reader::batch_time(&self.database.head(), &self.database.buffers, at).await?;
-        Ok(rtdb_index::meta::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
+        Ok(rtdb_fold::meta::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
 
@@ -91,8 +91,8 @@ impl ForkHistory<'_> {
 }
 
 impl Forks<'_> {
-    /// The pin `name` while it is live by this database's folded witness ([`rtdb_index::meta::FoldMeta::live_pins`]).
-    fn live_pin(&self, meta: &rtdb_index::meta::FoldMeta, name: &str) -> Option<HeldPin> {
+    /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold::meta::FoldMeta::live_pins`]).
+    fn live_pin(&self, meta: &rtdb_fold::meta::FoldMeta, name: &str) -> Option<HeldPin> {
         meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))
     }
 }

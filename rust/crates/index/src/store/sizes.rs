@@ -6,7 +6,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use crate::meta::store_rows::STORE_SCHEMA;
+use rtdb_fold::meta::store_rows::STORE_SCHEMA;
 
 pub fn store_sizes_table() -> TableRef { TableRef::new(STORE_SCHEMA, "sizes") }
 

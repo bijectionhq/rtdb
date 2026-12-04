@@ -21,7 +21,7 @@ use rtdb_index::{PartitionValue, head::HeadState};
 use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_index::store::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
-use rtdb_index::meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
+use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_index_reader::{ReadKey, ReadSet, prefetch};
@@ -2082,7 +2082,7 @@ impl Writes<'_> {
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
         let planned = match self.decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_index::meta::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_fold::meta::UNIT_UNREADABLE => {
                 self.database.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.database.erasure_work().refresh_ledgers_now().await?;
@@ -2418,7 +2418,7 @@ async fn project_scoped_receipt(
     head: &rtdb_index::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
-    let cut = rtdb_index::meta::Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let cut = rtdb_fold::meta::Cut { basis: receipt.basis, system_time: receipt.system_time };
     let position = rtdb_index_reader::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_types::rtdb_v1::Basis::new(receipt.basis.database_id(), position);
     Ok(receipt)

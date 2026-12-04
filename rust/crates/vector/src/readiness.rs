@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold::inventory::TrieState;
-use rtdb_index::meta::{RankedIndexDeclaration, RankedIndexKind};
+use rtdb_fold::meta::{RankedIndexDeclaration, RankedIndexKind};
 use rtdb_query::QueryContext;
 use rtdb_keys::storage::cache::CacheLease;
 use rtdb_types::{Anomaly, Result, TableRef, TemporalBounds};

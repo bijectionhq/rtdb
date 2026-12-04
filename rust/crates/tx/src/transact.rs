@@ -1,11 +1,11 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-pub(crate) use rtdb_index::meta::{BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyRelease, CustodyReservation, CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest, IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind, PgPosition, Reinstated, ScopedHoldCommand, SourceBinding, SourceCursor};
+pub(crate) use rtdb_fold::meta::{BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyRelease, CustodyReservation, CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest, IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind, PgPosition, Reinstated, ScopedHoldCommand, SourceBinding, SourceCursor};
 use rtdb_format::protected_row::CustodyPayload;
 pub use rtdb_index::store::{KeyRange, StoreBound, StoreWrite};
 use rtdb_index::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND, StoreStamp, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, closure_fence::is_contribution_key, closure_fence::owns_address_key, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes};
-use rtdb_index::meta::store_rows::store_table;
+use rtdb_fold::meta::store_rows::store_table;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, Result, StructFields, TableRef,
@@ -35,7 +35,7 @@ mod funding;
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState};
 use rtdb_fold::temporal::time_map::receipts_table;
-pub(crate) use rtdb_index::meta::{Cut, FoldMeta, FoldMetaEffect};
+pub(crate) use rtdb_fold::meta::{Cut, FoldMeta, FoldMetaEffect};
 use rtdb_index_reader::{ReadKey, ReadSet};
 pub mod peer;
 mod pipeline;
@@ -794,7 +794,7 @@ impl ResolvedTransact {
     pub fn writes_beyond_erasure(&self) -> bool {
         self.effects.iter().any(|effect| match effect {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseScope { .. } | Effect::StoreSize { .. } | Effect::CountGroup { .. }
-            | Effect::Meta(rtdb_index::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
+            | Effect::Meta(rtdb_fold::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,
             Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,
         })
     }

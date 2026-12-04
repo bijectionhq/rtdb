@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::data::{StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_fold::live::{IndexBatch, TransactionBuffer};
-use crate::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp, TransactionKey, Value};
 

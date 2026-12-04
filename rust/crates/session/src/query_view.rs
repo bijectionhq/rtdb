@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use rtdb_index::{HeadState, meta::{CustodyGroupId, Cut}, read::Read};
+use rtdb_fold::meta::{CustodyGroupId, Cut};
+use rtdb_index::{HeadState, read::Read};
 use rtdb_types::{Result, TableRef, rtdb_v1::{Basis, Claim}};
 
 use crate::{CustodyContributors, CustodyScan, HeldQueryRead, ScopedLabels, cut};

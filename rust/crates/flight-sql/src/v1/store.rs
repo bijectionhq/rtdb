@@ -696,7 +696,7 @@ impl Service {
 #[cfg(test)]
 mod read_batch_tests {
     use super::*;
-    use rtdb_index::meta::Cut;
+    use rtdb_fold::meta::Cut;
     use tonic::Code;
 
     const DATABASE_ID: [u8; 16] = [7; 16];
@@ -732,7 +732,7 @@ mod read_batch_tests {
     }
 }
 
-fn store_restored(mark: rtdb_index::meta::RestoreMark) -> proto::StoreRestored {
+fn store_restored(mark: rtdb_fold::meta::RestoreMark) -> proto::StoreRestored {
     proto::StoreRestored { cap: mark.position, at: mark.at, cap_micros: mark.cap.0 }
 }
 

@@ -19,7 +19,7 @@ arrow-array.workspace = true
 tokio-util.workspace = true
 rtdb-keys.workspace = true
 futures.workspace = true
-rtdb-index.workspace = true
+rtdb-fold.workspace = true
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
 bytes.workspace = true
 async-trait.workspace = true

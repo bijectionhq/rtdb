@@ -6,7 +6,7 @@ use rtdb_format::db_log::Record;
 use crate::pages::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use rtdb_fold::live::LiveIndex;
-use crate::meta::{FoldMeta, Cut};
+use rtdb_fold::meta::{FoldMeta, Cut};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
@@ -29,7 +29,7 @@ pub struct Catalogs {
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_types::MemoryBudget>,
     /// The caps on the fold metadata's maps, which an installed root does not carry.
-    pub fold_meta_limits: crate::meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_fold::meta::FoldMetaLimits,
     /// The key of the database's lineage, which every head it opens derives iids under.
     pub lineage_keys: rtdb_types::LineageKeys,
     /// The successors each head of the database reads its files through.
@@ -258,7 +258,7 @@ pub async fn write_root(
 mod tests {
     use rtdb_store::ObjectStore as _;
     use crate::pages::PageCache;
-    use crate::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
+    use rtdb_fold::meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 

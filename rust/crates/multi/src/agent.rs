@@ -31,7 +31,7 @@ use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_index::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_index_reader::history::ForkFrom;
 use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, Roll};
-use rtdb_index::meta::{SourceBinding, SourceCursor};
+use rtdb_fold::meta::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};

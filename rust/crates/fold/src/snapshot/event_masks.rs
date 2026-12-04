@@ -1,5 +1,5 @@
 use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
-use rtdb_fold::erase_mask::LineageErasures;
+use crate::erase_mask::LineageErasures;
 use rtdb_types::TableRef;
 
 /// Applies lineage and custody masks to a decoded event while retaining erase markers.

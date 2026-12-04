@@ -119,7 +119,7 @@ pub(crate) struct LineageSuccessors {
 impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
-    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_index::meta::FoldMeta) -> Self {
+    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold::meta::FoldMeta) -> Self {
         let ancestors = meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
     }
@@ -219,7 +219,7 @@ impl LineageScope {
 }
 
 impl rtdb_index::catalog::roots::FollowedSuccessors for LineageScope {
-    fn of(&self, meta: &rtdb_index::meta::FoldMeta) -> Arc<dyn Successors> {
+    fn of(&self, meta: &rtdb_fold::meta::FoldMeta) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, meta))
     }
 }
@@ -552,7 +552,7 @@ impl Collector {
         let writer_epoch = rtdb_keys::storage::root_registry::registered_epoch(self.storage.store().as_ref(), issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
-            Some(own) => own.catalog.fold_meta::<rtdb_index::meta::FoldMeta>()?.map(|meta| (own, meta)),
+            Some(own) => own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| (own, meta)),
             None => None,
         };
         let Some((own, own_meta)) = resolved else {

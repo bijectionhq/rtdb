@@ -1,4 +1,4 @@
-use rtdb_index::meta::CustodyCarrierAuthority;
+use rtdb_fold::meta::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, Result, Timestamp};
 use rtdb_tx::transact::workload::{Authority, FundedAppointmentScope, ManagedAppointment, Point};
 use serde::{Deserialize, Serialize};

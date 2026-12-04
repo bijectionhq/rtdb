@@ -1,4 +1,4 @@
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_plan::{Scan, Schema, TemporalFilter};
 use rtdb_fold::temporal::basis::{Basis, Selector, window};
 use rtdb_types::{Interval, Result, TemporalBounds, Timestamp, Value};

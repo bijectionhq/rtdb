@@ -26,7 +26,7 @@ mod capture_tests {
     use rtdb_index::head::HeadState;
     use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
     use rtdb_fold::live::IndexBatch;
-    use rtdb_index::meta::FoldMeta;
+    use rtdb_fold::meta::FoldMeta;
     use rtdb_query::StatementResidency;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};

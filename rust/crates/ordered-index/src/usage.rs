@@ -15,7 +15,7 @@ use super::{
 async fn checkpoint_file_bytes(
     context: &QueryContext,
     storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
-    snapshot: &rtdb_index::snapshot::Snapshot,
+    snapshot: &rtdb_fold::snapshot::Snapshot,
     definition: &super::Definition,
 ) -> Result<Option<(i64, i64)>> {
     let (pages, Some(manifest)) = open_index(storage, snapshot, definition, &context.memory).await? else {

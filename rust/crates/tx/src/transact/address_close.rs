@@ -1,7 +1,7 @@
 use std::{collections::BTreeSet, fmt};
 
 use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::CLOSED, closure_fence::EPOCH, closure_fence::EPOCH_CLOSE_ROUTES, closure_fence::EPOCH_CLOSE_WINDOW, closure_fence::FACT_CLOSED, closure_fence::FACT_CLOSE_LOG, closure_fence::FACT_CLOSE_POLICY, closure_fence::FACT_CLOSE_ROUTES, closure_fence::PendingClosure, closure_fence::QUEUE, closure_fence::SCAN_ROUTES, closure_fence::is_contribution_key, closure_fence::owns_address_key};
-use rtdb_index::meta::store_rows::store_table;
+use rtdb_fold::meta::store_rows::store_table;
 
 use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};

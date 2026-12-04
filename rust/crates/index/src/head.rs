@@ -5,11 +5,11 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 
 use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
-use crate::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_fold::live::LiveIndex;
 use rtdb_fold::table_catalog::TableCatalog;
-use crate::meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
+use rtdb_fold::meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
 
 mod sketches;
 
@@ -336,7 +336,7 @@ impl HeadState {
 
 /// The live index without the rows at or below `hi`, once every table holding such rows has published them.
 #[async_trait::async_trait]
-impl crate::snapshot::ReadBasis for HeadState {
+impl rtdb_fold::snapshot::ReadBasis for HeadState {
     fn snapshot(&self) -> &Snapshot { &self.snapshot }
     fn cut(&self) -> Cut { HeadState::cut(self) }
 
@@ -349,12 +349,12 @@ impl crate::snapshot::ReadBasis for HeadState {
     }
 }
 
-impl crate::meta::erase_inflight::EraseBasis for HeadState {
+impl rtdb_fold::meta::erase_inflight::EraseBasis for HeadState {
     fn erase_position(&self) -> u64 { self.cut().basis.position() }
     fn erase_masks(&self) -> Arc<rtdb_fold::erase_mask::LineageErasures> { crate::read::masks(self) }
 }
 
-impl crate::meta::erase_inflight::EraseHead for HeadState {
+impl rtdb_fold::meta::erase_inflight::EraseHead for HeadState {
     fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> { self.meta.erasure().erases_above(position) }
 }
 

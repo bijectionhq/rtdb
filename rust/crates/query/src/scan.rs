@@ -31,7 +31,7 @@ use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
 use rtdb_fold::inventory::{CatalogTrie, TrieState};
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::live::{LiveTable, LocatedRows};
 use rtdb_fold::live::{IndexBatch, RowSource};
 use rtdb_format::metadata::iid_path::{MAX_IID_DEPTH, path_range};
@@ -2050,7 +2050,7 @@ impl PartitionScan {
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
     async fn load(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
         match self.load_page(index, wire, filter).await {
-            Err(error) if error.code == rtdb_index::meta::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_fold::meta::UNIT_UNREADABLE => {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
                 let Some(temporal) = page.summary.temporal else { return Err(error) };

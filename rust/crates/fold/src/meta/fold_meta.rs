@@ -62,7 +62,7 @@ pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHol
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
 use crate::meta::Cut;
-use rtdb_fold::store_writer::{StoreWriterFence, StoreWriterHandoff, WriterHistory};
+use crate::store_writer::{StoreWriterFence, StoreWriterHandoff, WriterHistory};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {
@@ -438,7 +438,7 @@ pub struct NamedMeta {
     kept_names: Map<[u8; 16], String>,
 }
 
-impl rtdb_fold::root_metadata::RootMetadata for FoldMeta {
+impl crate::root_metadata::RootMetadata for FoldMeta {
     type Names = NamedMeta;
 
     fn schema_names(&self) -> Option<NamedMeta> {
@@ -449,7 +449,7 @@ impl rtdb_fold::root_metadata::RootMetadata for FoldMeta {
     fn with_schema_names(self, names: NamedMeta) -> Self { self.with_named(names) }
 }
 
-impl rtdb_fold::root_metadata::CustodyRevocations for FoldMeta {
+impl crate::root_metadata::CustodyRevocations for FoldMeta {
     fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_types::kernel::Pos> {
         self.custody().revoked_positions().find(|(revoked, _)| *revoked == group).map(|(_, at)| at)
     }
@@ -980,7 +980,7 @@ mod tests {
     }
 
     fn define_at(meta: &FoldMeta, table: &TableRef, position: u64, definition: BranchTable, floor: Timestamp) -> Result<FoldMeta> {
-        let (catalog, key) = (rtdb_fold::table_catalog::TableCatalog::default(), rtdb_testkit::keys::lineage_keys());
+        let (catalog, key) = (crate::table_catalog::TableCatalog::default(), rtdb_testkit::keys::lineage_keys());
         meta.advance(timed(position, position as i64 * 10))?
             .apply_above(FoldMetaEffect::Define { table: table.clone(), definition }, floor, &Addresses::new(&catalog, &key))
     }
@@ -1084,7 +1084,7 @@ mod tests {
     #[test]
     fn a_scoped_hold_keeps_the_floor_it_was_decided_under_until_it_is_released() -> Result<()> {
         let docs = TableRef::new("public", "docs");
-        let (catalog, key) = (rtdb_fold::table_catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_testkit::keys::lineage_keys());
+        let (catalog, key) = (crate::table_catalog::TableCatalog::default().with_entries_for([docs.clone()])?, rtdb_testkit::keys::lineage_keys());
         let addresses = Addresses::new(&catalog, &key);
         let hold = hold_request(docs.clone(), EntityId::Integer(1));
         let retain = FoldMetaEffect::ScopedHold { command: ScopedHoldCommand::Retain(hold), observed_at: Timestamp(10), floor: Timestamp(5) };
@@ -1115,7 +1115,7 @@ mod tests {
         let publications = TableRef::new("public", "press_releases");
         let secret = EntityId::String("patient-4711-record".into());
         let publication = EntityId::String("release-2026-ward-b".into());
-        let catalog = rtdb_fold::table_catalog::TableCatalog::default().with_entries_for([secrets.clone(), publications.clone()])?;
+        let catalog = crate::table_catalog::TableCatalog::default().with_entries_for([secrets.clone(), publications.clone()])?;
         let key = rtdb_testkit::keys::lineage_keys();
         let addresses = Addresses::new(&catalog, &key);
         let group = [5; 16];

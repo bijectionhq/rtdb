@@ -9,13 +9,13 @@ use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_index::meta::{erase_inflight::ERASED_SINCE_BASIS, erase_inflight::InflightBasis};
+use rtdb_fold::meta::{erase_inflight::ERASED_SINCE_BASIS, erase_inflight::InflightBasis};
 use rtdb_index::head::HeadState;
-use rtdb_index::meta::{FoldMeta, SourceBinding, SourceCursor, Cut};
+use rtdb_fold::meta::{FoldMeta, SourceBinding, SourceCursor, Cut};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload};
-use rtdb_index::meta::CustodyGroupId;
+use rtdb_fold::meta::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{At, Basis, ClaimEvidence},
@@ -853,7 +853,7 @@ impl ServingDriver for MultiServing {
                 (missed.deadline(|position| Ok(bounds[&position]))?, witnesses)
             };
             match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
-                Ok(now) => rtdb_index::meta::erase_inflight::require_within(deadline, now.lower),
+                Ok(now) => rtdb_fold::meta::erase_inflight::require_within(deadline, now.lower),
                 Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
                     "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
                     deadline.0, error.code))),
@@ -1144,7 +1144,7 @@ impl TimedStore for MultiServing {
 
 #[async_trait]
 impl AdapterLifecycle for MultiServing {
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::meta::Cut> {
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_fold::meta::Cut> {
         self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
     }
 
@@ -2064,7 +2064,7 @@ mod tests {
     #[tokio::test]
     async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         use rtdb_tx::transact::{Declaration, Guard, REQUIREMENT_FAILED, Version};
-        use rtdb_index::meta::Visibility;
+        use rtdb_fold::meta::Visibility;
         use rtdb_types::rtdb_v1::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -2471,7 +2471,7 @@ mod tests {
         writer.check_erased_since(&basis, &cancellation).await.unwrap();
 
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_index::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -2502,7 +2502,7 @@ mod tests {
         let basis = InflightBasis::of(&rtdb_index::read::with_own_writes(&opened, &buffer).unwrap());
 
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_index::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -2512,7 +2512,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
-        use rtdb_index::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
+        use rtdb_fold::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
@@ -2577,7 +2577,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let own = child.transact(note(3, 3, "own"), &cancellation).await.unwrap().basis;
@@ -2616,7 +2616,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2659,7 +2659,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2701,7 +2701,7 @@ mod tests {
         parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
         let own = child.transact(note(5, 3, "own"), &cancellation).await.unwrap().basis;
 
@@ -2749,7 +2749,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         child.transact(note(2, 1, "pii"), &cancellation).await.unwrap();
@@ -2772,7 +2772,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(cell.writer(child_id, 1).await, Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.transact(note(2, 1, "pii"), &cancellation).await.unwrap().basis;
@@ -2812,7 +2812,7 @@ mod tests {
         parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
         let (at, root) = parent.database().lock().await.forks().retained_root(None).await.unwrap();
         parent.database().lock().await.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_index::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
         let child = MultiServing::new(if custody { child.with_row_custody().unwrap() } else { child }, Arc::clone(&cell.memory));
         if custody {
@@ -2905,7 +2905,7 @@ mod tests {
         parent.database().lock().await.token_authority().custody_vault().revoke([5; 16]).await.unwrap();
         cell.advance_lease(L_KEY / 2);
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_index::meta::UNIT_UNREADABLE);
+        assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_fold::meta::UNIT_UNREADABLE);
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
@@ -2991,7 +2991,7 @@ mod tests {
     #[tokio::test]
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
-        use rtdb_index::meta::Visibility;
+        use rtdb_fold::meta::Visibility;
         use rtdb_types::rtdb_v1::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));

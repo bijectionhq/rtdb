@@ -544,7 +544,7 @@ mod tests {
         use rtdb_index::HeadState;
         use rtdb_fold::live::TransactionBuffer;
         use rtdb_index::pages::PageCache;
-        use rtdb_index::meta::FoldMeta;
+        use rtdb_fold::meta::FoldMeta;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::DatabaseId};
 

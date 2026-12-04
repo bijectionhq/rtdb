@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};

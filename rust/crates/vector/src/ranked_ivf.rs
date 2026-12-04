@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_index::meta::RankedIndexDeclaration;
+use rtdb_fold::meta::RankedIndexDeclaration;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_query::{QueryContext, QueryCursor, ranked_ivf::{RankedCatalog, Request, Target}};
 use rtdb_types::Result;
@@ -48,7 +48,7 @@ impl RankedCatalog for RankedIvfCatalog {
         #[cfg(feature = "native-ivf")]
         {
             use rtdb_columnar::EntityIdRef;
-            use rtdb_index::meta::RankedIndexKind;
+            use rtdb_fold::meta::RankedIndexKind;
             use crate::{HeldVectorOverlay, NativeNearest, NearestQuery};
 
             if request.target != self.target {

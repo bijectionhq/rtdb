@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_index::meta::Visibility;
+use rtdb_fold::meta::Visibility;
 use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
 use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::LabelScope};
 

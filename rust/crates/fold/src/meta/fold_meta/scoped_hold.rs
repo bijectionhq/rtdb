@@ -203,7 +203,7 @@ mod tests {
     use crate::meta::fold_meta::FoldMetaEffect;
     use crate::meta::Cut;
     use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
-    use rtdb_fold::table_catalog::TableCatalog;
+    use crate::table_catalog::TableCatalog;
 
     #[test]
     fn a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded() -> Result<()> {

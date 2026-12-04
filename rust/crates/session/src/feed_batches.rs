@@ -4,9 +4,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
-use rtdb_index::meta::{store_rows::StoreReads, store_rows::store_key};
+use rtdb_fold::meta::{store_rows::StoreReads, store_rows::store_key};
 use rtdb_index::store::watch::StoreWatchIndex;
-use rtdb_index::meta::Cut;
+use rtdb_fold::meta::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_index_reader::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;
@@ -83,7 +83,7 @@ pub async fn read_applied_batches(
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
-            if rtdb_index::snapshot::hides_stored_event(erased, &table, &event) { return Ok(()); }
+            if rtdb_fold::snapshot::hides_stored_event(erased, &table, &event) { return Ok(()); }
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),

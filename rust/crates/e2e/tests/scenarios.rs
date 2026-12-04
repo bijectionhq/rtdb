@@ -35,7 +35,7 @@ async fn head(node: &Node, db: Db) -> Head {
     node.lifecycle().log().database(db.0).head().await.expect("the database has a head").value
 }
 
-const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_index::meta::MAX_HISTORY_WINDOW };
+const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_fold::meta::MAX_HISTORY_WINDOW };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M4 joint end-to-end plan (RTDB + Logkeeper, IDEAL §0).

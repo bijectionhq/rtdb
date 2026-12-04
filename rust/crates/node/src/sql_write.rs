@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_index::meta::CustodyGroupId;
+use rtdb_fold::meta::CustodyGroupId;
 use rtdb_resolve::{SqlResolve, WriterBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::ScheduledOperation;
@@ -47,7 +47,7 @@ impl OpenWriteBackend for PlacedWrite {
         let capture = TransactionCapture {
             attachment: self.attachment.clone(),
             read: self.batch.read()?,
-            inflight: rtdb_index::meta::erase_inflight::InflightBasis::of(self.batch.base()),
+            inflight: rtdb_fold::meta::erase_inflight::InflightBasis::of(self.batch.base()),
             groups: self.groups.clone(),
             current_time: self.batch.system_time()?,
             claim_reads: Arc::clone(self.batch.claim_reads()),

@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
-use rtdb_index::meta::Cut;
+use rtdb_fold::meta::Cut;
 use rtdb_index_reader::{KeySeek, OrderedWork, TableWork};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
@@ -125,7 +125,7 @@ pub async fn read_adapter_ranges(
             seeks.push(KeySeek { range: bounds, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
         }
         let counts = |events: &[StoredEvent]| {
-            visible(events, cut.system_time, |event| rtdb_index::snapshot::hides_stored_event(&erasures, &table, event)).is_some()
+            visible(events, cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&erasures, &table, event)).is_some()
         };
         let seek = rtdb_index_reader::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
@@ -138,7 +138,7 @@ pub async fn read_adapter_ranges(
         let mut rows = Vec::new();
         for (id, events) in entries {
             let EntityId::Binary(key) = id else { return Err(not_a_byte_table(&range.table)) };
-            let Some(version) = visible(&events, cut.system_time, |event| rtdb_index::snapshot::hides_stored_event(&erasures, &range.table, event)) else { continue };
+            let Some(version) = visible(&events, cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&erasures, &range.table, event)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },

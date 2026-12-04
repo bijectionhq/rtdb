@@ -7,7 +7,7 @@ use rtdb_index::io::ObjectPageStore;
 use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_index::PartitionValue;
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::artefact_contracts::{StagedDerived, StagingDirectory, stage_blocking};
@@ -1092,7 +1092,7 @@ mod tests {
     use rtdb_index::PartitionState;
     use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
     use rtdb_index::artefact_contracts::DerivedPublisher;
-    use rtdb_index::meta::FoldMeta;
+    use rtdb_fold::meta::FoldMeta;
     use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;

@@ -24,7 +24,7 @@ use std::{collections::BTreeSet, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::db_log::Record;
-use crate::meta::MAX_HISTORY_WINDOW;
+use rtdb_fold::meta::MAX_HISTORY_WINDOW;
 use rtdb_keys::storage::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;

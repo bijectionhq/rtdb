@@ -2,7 +2,7 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_index::read::Read;
-use rtdb_index::meta::Cut;
+use rtdb_fold::meta::Cut;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
 use crate::SessionCapture;
@@ -55,8 +55,8 @@ pub struct TransactionCapture<A> {
     pub attachment: Weak<A>,
     pub read: rtdb_index::read::Read,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
-    pub inflight: rtdb_index::meta::erase_inflight::InflightBasis,
-    pub groups: std::collections::BTreeSet<rtdb_index::meta::CustodyGroupId>,
+    pub inflight: rtdb_fold::meta::erase_inflight::InflightBasis,
+    pub groups: std::collections::BTreeSet<rtdb_fold::meta::CustodyGroupId>,
     pub claim_reads: Arc<rtdb_query::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
     pub current_time: Timestamp,

@@ -202,7 +202,7 @@ fn table_changes(
     let mut seen = BTreeSet::new();
     for range in ranges {
         let (start, end) = range.bounds();
-        for (key, events) in rtdb_index::meta::store_rows::StoreReads::range(view.reads, table, start, end.unwrap_or_default())? {
+        for (key, events) in rtdb_fold::meta::store_rows::StoreReads::range(view.reads, table, start, end.unwrap_or_default())? {
             if !seen.insert(key.clone()) { continue; }
             for event in events.iter().filter(|event| event.system_from > after) {
                 changes.push(event_change(key, event, latest));

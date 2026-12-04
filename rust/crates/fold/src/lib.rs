@@ -69,3 +69,6 @@ pub mod temporal;
 pub mod live;
 
 pub mod inventory;
+
+pub mod meta;
+pub mod snapshot;

@@ -7,7 +7,7 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::{PartitionState, StoredOperation};
 use rtdb_fold::live::TransactionBuffer;
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::live::StagedWrite;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, LineageKeys, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};

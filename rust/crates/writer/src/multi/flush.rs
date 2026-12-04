@@ -14,7 +14,7 @@ use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::Limits;
 use rtdb_fold::live::FrozenLive;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index::meta::FoldMeta;
+use rtdb_fold::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_index::catalog::roots::write_root;

@@ -98,7 +98,7 @@ impl Revocation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::meta::FoldMeta;
+    use rtdb_fold::meta::FoldMeta;
 
     #[test]
     fn an_erase_taints_each_table_it_erased_from_once_and_owes_the_notice_naming_its_rows() {

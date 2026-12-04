@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fmt, ops::Deref, sync::Arc, time::Duration};
 use rdkafka::{Message, Offset, TopicPartitionList, client::ClientContext, consumer::{BaseConsumer, Consumer, ConsumerContext}, error::KafkaError, message::{Headers, Timestamp as KafkaTimestamp}, statistics::Statistics};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index::meta::{SourceCursor, SourcePosition};
+use rtdb_fold::meta::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
 use rtdb_types::{AllocationScope, Anomaly, Result};
 use tokio::sync::watch;
@@ -321,7 +321,7 @@ mod tests {
         let cursor = SourceCursor::Partitions(BTreeMap::from([(0, 9)]));
         assert_eq!(resume_offset(Some(&cursor), 0, 4).unwrap(), 9);
         assert_eq!(resume_offset(Some(&cursor), 1, 4).unwrap(), 4);
-        let pg = SourceCursor::Pg(rtdb_index::meta::PgPosition::Stream { lsn: 1 });
+        let pg = SourceCursor::Pg(rtdb_fold::meta::PgPosition::Stream { lsn: 1 });
         assert!(resume_offset(Some(&pg), 0, 4).unwrap_err().code.ends_with("invalid-cursor"));
     }
 }

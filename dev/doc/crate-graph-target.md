@@ -198,7 +198,8 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The scan contract owns candidate IID selections and passive search and ordered scan ports.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
   The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
-- `rtdb-index-reader` implements the scan-source port over its funded page reader and buffer pool and owns the physical trie diagnostics.
+- `rtdb-query` implements the scan-source port over the funded page reader and buffer pool.
+  `rtdb-index-reader` owns persisted reads and physical trie diagnostics.
   The node and other capture owners supply it when constructing a database snapshot for execution.
 - `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.
   The executor chooses page tasks and coordinates visibility, projections and extensions through the injected scan source.
@@ -394,7 +395,7 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
-`rtdb-index::snapshot` owns the passive holds attached to a captured read and the monitor for snapshot-local memos.
+`rtdb-fold::snapshot` owns the passive holds attached to a captured read and the monitor for snapshot-local memos.
 Delivery can retain the holds independently of the captured rows.
 
 `rtdb-fold::table_catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
@@ -414,7 +415,7 @@ The build contract takes those values when it prepares an artefact against a cap
 The composed partition supplies its read, database and staged write types through the artefact view port.
 `rtdb-fold` defines the serving-search value and deltas shared by the live index and builders.
 
-`rtdb-index::meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
+`rtdb-fold::meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
 The in-flight erasure check compares the passive captured erase basis with the current masks and folded erase history.
 The fold addresses rows through the table registry's passive oid lookup.
 A read keeps its typed mask memo with the fold-metadata version it read.
@@ -459,7 +460,7 @@ The composed head supplies the passive output-sketch reader, which uses the publ
 `rtdb-fold::live` owns the passive transaction buffer and its single-writer staging state.
 The captured snapshot implements the transaction base port that supplies the initial cut, lineage, table presence and overlay composition.
 
-`rtdb-index::snapshot` owns captured read views over the passive trie inventory and live row segments.
+`rtdb-fold::snapshot` owns captured read views over the passive trie inventory and live row segments.
 The snapshot cap and read admission share the fold's history-window refusal.
 
 `rtdb-index-reader` owns the passive file adapter and read sets that service point, range and retained batch-time lookups.

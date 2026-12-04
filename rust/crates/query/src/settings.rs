@@ -322,7 +322,7 @@ impl QueryContext {
         });
         let snapshot_time = upper.map(Instant::as_micros).transpose()?;
         if let Some(cap) = snapshot_time { times = times.map(|times| times.capped_at(cap.into())); }
-        let visible = |name: &str, index: usize, partition: &rtdb_index::snapshot::Snapshot| -> Result<Option<Timestamp>> {
+        let visible = |name: &str, index: usize, partition: &rtdb_fold::snapshot::Snapshot| -> Result<Option<Timestamp>> {
             if let Some(basis) = &token_basis { return portable_partition_cap(basis, name, index, partition); }
             let cap = times.as_ref().and_then(|basis| basis.databases.get(name)).and_then(|times| times.get(index)).copied().flatten().map(|time| time.as_micros()).transpose()?;
             Ok(cap.or(snapshot_time).zip(partition.tx_basis()).map(|(cap, head)| cap.min(head.system_time)))
@@ -364,10 +364,10 @@ fn setting_value<'a>(expression: &'a SettingValue, parameters: rtdb_expr::Parame
 }
 
 fn captured_caps(catalog: &CatalogSnapshot) -> Option<TimeBasis> {
-    captured_times(catalog, rtdb_index::snapshot::Snapshot::system_time_cap)
+    captured_times(catalog, rtdb_fold::snapshot::Snapshot::system_time_cap)
 }
 
-fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_index::snapshot::Snapshot) -> Option<Timestamp>) -> Option<TimeBasis> {
+fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_fold::snapshot::Snapshot) -> Option<Timestamp>) -> Option<TimeBasis> {
     let databases: BTreeMap<_, _> = catalog.database_snapshots().filter_map(|(name, database)| {
         let times: Vec<_> = database.partitions().iter().map(|snapshot| time(snapshot).map(Into::into)).collect();
         times.iter().any(Option::is_some).then(|| (name.clone(), times))
@@ -375,7 +375,7 @@ fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_index::snapshot
     (!databases.is_empty()).then_some(TimeBasis { databases })
 }
 
-fn portable_partition_cap(basis: &TimeBasis, name: &str, index: usize, partition: &rtdb_index::snapshot::Snapshot) -> Result<Option<Timestamp>> {
+fn portable_partition_cap(basis: &TimeBasis, name: &str, index: usize, partition: &rtdb_fold::snapshot::Snapshot) -> Result<Option<Timestamp>> {
     let Some(head) = partition.tx_basis() else { return Ok(None); };
     let time = basis.databases.get(name).and_then(|times| times.get(index)).copied().flatten();
     Ok(Some(match time {

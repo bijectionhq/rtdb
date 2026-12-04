@@ -7,7 +7,7 @@
 use rtdb_index::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
-use rtdb_index::meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_types::lineage::Digest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -154,7 +154,7 @@ impl Forks<'_> {
                 return Ok((head, unchanged));
             }
             let at = next(through)?;
-            let restore = rtdb_index::meta::Restore {
+            let restore = rtdb_fold::meta::Restore {
                 position: rtdb_index_reader::batch_at(&current, &self.database.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
@@ -229,7 +229,7 @@ impl ForkHistory<'_> {
 /// name.
 /// Refuses [`super::seat::REROOT_LEAVES`] when that restore's record is not at `at` or kept a fork, which a cold
 /// restore never does.
-pub(super) fn folded_restore_leaf(meta: &rtdb_index::meta::FoldMeta, at: u64) -> Result<Digest32> {
+pub(super) fn folded_restore_leaf(meta: &rtdb_fold::meta::FoldMeta, at: u64) -> Result<Digest32> {
     let restore = meta.lineage().restores().last().filter(|restore| restore.at == at && restore.kept.is_none())
         .ok_or_else(|| Anomaly::fault(super::seat::REROOT_LEAVES, "A re-root's root folds no Restored record at its position"))?;
     let record = Record::Restored { cap: restore.cap.0, position: restore.position, at: restore.through, root: restore.root, kept: None };

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::read_value;
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_index::read::Read;
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeUnit, Timestamp, TransactionKey, TxId, Value};

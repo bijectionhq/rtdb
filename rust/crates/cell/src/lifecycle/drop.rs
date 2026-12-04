@@ -147,7 +147,7 @@ impl CellLifecycle {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
                 format!("The keepers' time witness for {db}'s drop does not check ({error}); retry"))
         })?;
-        let bound = i64::try_from(rtdb_index::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let bound = i64::try_from(rtdb_fold::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let record = DropRecord { unreadable_by_micros: time.lo.saturating_add(bound) };
         self.registers.drops().record_drop(&self.options.pool, db, &record).await
     }

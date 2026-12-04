@@ -11,7 +11,7 @@ use rtdb_session::{Adapter, AdapterLifecycle, Feed, StoreWatch, StoreWatchResult
 use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
-use rtdb_index::meta::CustodyGroupId;
+use rtdb_fold::meta::CustodyGroupId;
 pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
@@ -251,7 +251,7 @@ pub trait ServingDriver: Send + Sync {
 
     /// Refuses `rtdb/erased-since-basis` once work opened under `basis` has outlived `T_INFLIGHT` past an erase its
     /// masks miss; a route over no erase ledger has none to miss.
-    async fn check_erased_since(&self, _basis: &rtdb_index::meta::erase_inflight::InflightBasis, _cancellation: &CancellationToken) -> Result<()> {
+    async fn check_erased_since(&self, _basis: &rtdb_fold::meta::erase_inflight::InflightBasis, _cancellation: &CancellationToken) -> Result<()> {
         Ok(())
     }
 

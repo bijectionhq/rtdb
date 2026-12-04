@@ -2,7 +2,7 @@
 //! The log band frames the bytes (`DbLog::frame`); what a record means is the writer's.
 
 use rtdb_format::db_log::Record;
-use rtdb_index::meta::FoldMetaEffect;
+use rtdb_fold::meta::FoldMetaEffect;
 use rtdb_log::db_log::{DbLog, Entry, Epoch, retained_charge, unframe};
 use logkeeper_contract::{Lsn, Record as DbLogRecord};
 use crate::transact::{Effect, TransactionRecord};

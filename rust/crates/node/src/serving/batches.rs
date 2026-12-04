@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
-use rtdb_index::meta::Cut;
+use rtdb_fold::meta::Cut;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 
@@ -19,7 +19,7 @@ mod tests {
         use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache};
         use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_fold::live::IndexBatch;
-        use rtdb_index::meta::FoldMeta;
+        use rtdb_fold::meta::FoldMeta;
         use rtdb_fold::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
@@ -69,7 +69,7 @@ mod tests {
     async fn page_from_the_cap(until: u64) -> rtdb_session::ChangePage {
         use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_index::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
         let head = HeadState { meta: Arc::new(meta), ..head };
         let memory = MemoryBudget::new(1 << 20);
@@ -84,7 +84,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_change_page_from_the_cap_reports_the_marker_with_no_selected_batch_and_ending_exactly_at_the_record() {
-        let mark = rtdb_index::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
+        let mark = rtdb_fold::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let page = page_from_the_cap(10).await;
         assert!(page.groups.is_empty(), "no batch past the record is selected");
         assert_eq!((page.restored, page.through.position()), (Some(mark), 10), "the marker comes with the page that crosses the record");
@@ -99,7 +99,7 @@ mod tests {
         use rtdb_index_reader::projected;
         use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_index::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
@@ -114,7 +114,7 @@ mod tests {
         };
         let page = scope.changes(source, &request).await.unwrap();
         assert!(page.groups.is_empty(), "the head lies below the record, so no batch past it is read");
-        assert_eq!(page.restored, Some(rtdb_index::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 }));
+        assert_eq!(page.restored, Some(rtdb_fold::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 }));
         assert_eq!(page.through, cap, "the reader stands at the cap with the marker, never inside the undone interval");
     }
 
@@ -122,7 +122,7 @@ mod tests {
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
         use rtdb_index_reader::{projected, source_cut};
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_index::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
@@ -139,10 +139,10 @@ mod tests {
         use rtdb_session::{changed_store_keys, store_touches};
         use rtdb_index::store::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_index::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
-        let mark = rtdb_index::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
+        let mark = rtdb_fold::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let tip = head.cut().basis;
         let at = |position| Basis::new(tip.database_id(), position);
 

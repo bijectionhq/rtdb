@@ -10,9 +10,9 @@ mod storage {
     use rtdb_writer::{DomainOptions, DomainStorage};
     use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
     use rtdb_erasure::ByReachability;
-    use rtdb_index::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
+    use rtdb_fold::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
     use rtdb_fold::table_catalog::Limits;
-    use rtdb_index::meta::FoldMetaLimits;
+    use rtdb_fold::meta::FoldMetaLimits;
     use rtdb_keys::storage::{IoRegion, ObjectStore};
     use rtdb_store_fs::LocalStore;
     use rtdb_keys::storage::disk_cache::DiskCache;

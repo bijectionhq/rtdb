@@ -10,7 +10,7 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index::{PartitionState, PartitionValue};
 use rtdb_fold::live::TransactionBuffer;
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
@@ -802,7 +802,7 @@ async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
 }
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
     use rtdb_index::pages::{BoundedCatalog, PageCache};
-    use rtdb_index::meta::FoldMeta;
+    use rtdb_fold::meta::FoldMeta;
     use rtdb_types::kernel::DatabaseId;
 
     let frozen = state.freeze().unwrap();

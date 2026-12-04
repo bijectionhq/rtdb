@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
 
 use rtdb_index::store::holds::{StoreHolds, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, hold_unavailable};
 use rtdb_format::db_log::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
-use rtdb_index::meta::FoldMeta;
+use rtdb_fold::meta::FoldMeta;
 use rtdb_keys::storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{Lookup};
 use rtdb_index_reader::ReadKey;

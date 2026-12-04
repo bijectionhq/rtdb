@@ -130,7 +130,7 @@
     }
   },
   "label_projection": {
-    "rust/crates/index/src/meta/visibility.rs": {
+    "rust/crates/fold/src/meta/visibility.rs": {
       "project": "RTDB.Read.Visibility.project"
     }
   },

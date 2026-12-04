@@ -4,7 +4,7 @@
 use rtdb_types::Timestamp;
 
 use super::{Map, StoreHeld};
-use rtdb_fold::store_writer::WriterHistory;
+use crate::store_writer::WriterHistory;
 
 #[derive(Clone, Debug, Default)]
 pub struct StoreFence {

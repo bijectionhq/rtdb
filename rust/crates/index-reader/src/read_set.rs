@@ -1,12 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use crate::{StoredEvent, StoredOperation};
-use rtdb_index::snapshot::{ReadBasis, hides_stored_event};
-use rtdb_index::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
+use rtdb_fold::snapshot::{ReadBasis, hides_stored_event};
+use rtdb_fold::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use rtdb_fold::table_catalog::Admission;
-use rtdb_index::meta::Cut;
+use rtdb_fold::meta::Cut;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_fold::temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
 use rtdb_types::{

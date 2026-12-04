@@ -14,7 +14,7 @@
 use std::time::Duration;
 
 use rtdb_format::db_log::Record;
-use rtdb_index::meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_index_reader::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_types::lineage::{Digest, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
@@ -41,7 +41,7 @@ impl ForkOrigin {
     /// The `Cold` head a fork child is born with: `Cold { ForkRoot(root, cut, depth, window) }` on [`Self::basis`]
     /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
     /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
-    /// [`rtdb_index::meta::MAX_HISTORY_WINDOW`].
+    /// [`rtdb_fold::meta::MAX_HISTORY_WINDOW`].
     /// Its creator writes it as the child's root object with [`rtdb_index::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
     /// creates the head.
     pub fn cold(&self, window: Duration) -> Result<ColdImage> {
@@ -327,7 +327,7 @@ impl Forks<'_> {
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
     async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
         let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
-            .ok_or_else(rtdb_index::meta::fork_too_deep)?;
+            .ok_or_else(rtdb_fold::meta::fork_too_deep)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         rtdb_keys::storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
         rtdb_keys::storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
@@ -349,9 +349,9 @@ impl Forks<'_> {
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.
-fn child_depth(meta: &rtdb_index::meta::FoldMeta) -> Result<u32> {
+fn child_depth(meta: &rtdb_fold::meta::FoldMeta) -> Result<u32> {
     meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
-        .ok_or_else(rtdb_index::meta::fork_too_deep)
+        .ok_or_else(rtdb_fold::meta::fork_too_deep)
 }
 
 /// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of

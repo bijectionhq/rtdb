@@ -1,4 +1,4 @@
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_fold::live::TransactionBuffer;

@@ -80,7 +80,7 @@ impl StoreWatchIndex {
 #[cfg(test)]
 mod tests {
     use rtdb_types::{EntityId, TableRef};
-    use crate::meta::store_rows::{store_key, store_table};
+    use rtdb_fold::meta::store_rows::{store_key, store_table};
 
     use super::{KeyRange, StoreTouch, StoreWatchIndex};
 

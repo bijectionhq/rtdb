@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index::snapshot::Snapshot;
+use rtdb_fold::snapshot::Snapshot;
 use rtdb_index::read::Read;
 use rtdb_fold::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
@@ -245,7 +245,7 @@ impl CatalogSnapshot {
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_keys::storage::ReadLease>> {
         let cutoff = self.databases.values().flat_map(|database| &database.snapshot().partitions)
-            .filter_map(|snapshot| snapshot.read_custody_deadline().map(|deadline| deadline.into_std()))
+            .filter_map(|snapshot| snapshot.read_custody_deadline())
             .chain(self.delivery_owner.as_ref().map(|(_, cutoff)| *cutoff)).min();
         match (self.read_lease.clone(), cutoff) {
             (lease, None) => lease,
@@ -1253,7 +1253,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live, rtdb_testkit::keys::lineage_keys())
         .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
-        .with_read_custody(Arc::clone(&read_permit) as Arc<dyn std::any::Any + Send + Sync>, deadline);
+        .with_read_custody(Arc::clone(&read_permit) as Arc<dyn std::any::Any + Send + Sync>, deadline.into_std());
     assert!(memory.used_bytes() > 0);
 
     let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));

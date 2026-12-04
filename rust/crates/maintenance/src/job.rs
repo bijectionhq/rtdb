@@ -3,7 +3,7 @@ use rtdb_format::{CustodyIndex, PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold::inventory::CatalogTrie;
 use rtdb_index::pages::{BoundedCatalog, TableTries};
-use rtdb_index::meta::FoldMeta;
+use rtdb_fold::meta::FoldMeta;
 use rtdb_store::ExpectedObject;
 use rtdb_types::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
@@ -488,7 +488,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_ordered_index_only_tables_cap_rewrite_ranks_before_compaction() {
-        use rtdb_index::meta::{BranchTable, FoldMetaEffect, IndexDefinition};
+        use rtdb_fold::meta::{BranchTable, FoldMetaEffect, IndexDefinition};
         let (ordered, plain) = (TableRef::new("public", "ordered"), TableRef::new("public", "plain"));
         let index = IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() };
         let definition = BranchTable { indexes: BTreeMap::from([(index.name.clone(), index)]), ..BranchTable::default() };

@@ -2,18 +2,18 @@
   "summary": "The FoldMeta format floor is the maximum of the current floor and the ordered version.",
   "flags": ["--no-external-by-default", "--verify-module", "format_floor", "--rlimit", "20"],
   "required_functions": {
-    "proof::format_floor::FormatFloor::raise": "rust/crates/index/src/meta/format_floor.rs"
+    "proof::format_floor::FormatFloor::raise": "rust/crates/fold/src/meta/format_floor.rs"
   },
   "controls": {
     "lowering_the_floor": {
       "defect": "An ordered version smaller than the current floor can lower the floor.",
       "mutate": [{
-        "file": "rust/crates/index/src/meta/format_floor.rs",
+        "file": "rust/crates/fold/src/meta/format_floor.rs",
         "find": "{ self.0 = self.0.max(version); }",
         "replace": "{ self.0 = version; }"
       }],
       "expect": [{
-        "file": "rust/crates/index/src/meta/format_floor.rs",
+        "file": "rust/crates/fold/src/meta/format_floor.rs",
         "function": "raise",
         "category": "postcondition not satisfied"
       }]

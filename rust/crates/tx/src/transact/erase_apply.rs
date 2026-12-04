@@ -1,6 +1,6 @@
 use super::*;
 
-use rtdb_index::meta::EraseBy;
+use rtdb_fold::meta::EraseBy;
 
 impl TransactState {
     pub fn pending_erasure(&self) -> Option<Basis> {

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_index::meta::Cut;
+use rtdb_fold::meta::Cut;
 use rtdb_types::{Result, Timestamp};
 use tokio_util::sync::CancellationToken;
 

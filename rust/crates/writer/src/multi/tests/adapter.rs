@@ -269,7 +269,7 @@ async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declarat
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     submit(&mut writer, epoch, write).await;
 
-    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_index::meta::Visibility { column: "label".into() });
+    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold::meta::Visibility { column: "label".into() });
     let declared = writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }
