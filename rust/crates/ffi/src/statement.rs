@@ -2,7 +2,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{DeclaredBatch, DeclaredSchema, MemoryReservation, OwnedBatch};
-use rtdb_node::Node;
+use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_plan::ControlStatement;

@@ -24,7 +24,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{PreparedStreamRow, RowStreamEncoder};
 use rtdb_fold::meta::RestoreMark;
 use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes};
-use rtdb_node::{Database};
+use rtdb_session::node_runtime::Database;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, rtdb_v1::Basis};

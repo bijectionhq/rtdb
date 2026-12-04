@@ -23,7 +23,7 @@ use rtdb_types::object_keys::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_simulation::scheduler::{Effect, Io, Owner};
-use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::Clock;
@@ -284,7 +284,7 @@ impl Mount {
         .await?;
         let services = NodeServices {
             clock: clock.clone(),
-            ..NodeServices::local(
+            ..rtdb_node::local_services(
                 authenticator.clone(),
                 authenticator.clone(),
                 Arc::new(Metrics), &rtdb_metrics::ProcessClock,
@@ -294,7 +294,7 @@ impl Mount {
             execution_memory_bytes: MEMORY,
             ..NodeOptions::default()
         };
-        let (node, driver) = Node::open(options, services).await?;
+        let (node, driver) = rtdb_node::open(options, services).await?;
         let permit = node
             .try_reserve_placed_open()?
             .context("RTDB could not reserve a placed open")?;

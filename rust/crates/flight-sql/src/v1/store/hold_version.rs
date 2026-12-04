@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use prost::Message;
 use rtdb_types::store_watch_drain::Proof as WatchDrainProof;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_fold::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_types::{Timestamp, rtdb_v1::Basis};

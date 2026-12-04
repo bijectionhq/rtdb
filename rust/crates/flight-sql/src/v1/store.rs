@@ -68,7 +68,7 @@ struct StoreBatch {
 
 /// Retain the selected cut until the action response is handed to Flight.
 pub(crate) struct StoreReplyGuard {
-    pub(crate) database: std::sync::Arc<rtdb_node::Database>,
+    pub(crate) database: std::sync::Arc<rtdb_session::node_runtime::Database>,
     pub(crate) basis: Basis,
     ranges: Vec<KeyRange>,
     #[cfg(feature = "multi")]
@@ -244,7 +244,7 @@ impl Service {
     /// every key it touches inside it before any effect.
     async fn store_database<'c>(
         &self, call: &'c Call, access: DatabaseAccess, stated: Option<&[u8]>,
-    ) -> Result<(std::sync::Arc<rtdb_node::Database>, [u8; 16], Option<&'c StoreScope>), Status> {
+    ) -> Result<(std::sync::Arc<rtdb_session::node_runtime::Database>, [u8; 16], Option<&'c StoreScope>), Status> {
         if call.session.caller.principal.label_scope().is_some() {
             return Err(error::unsupported("rtdb.store.v1 on a scoped route"));
         }
@@ -284,7 +284,7 @@ impl Service {
     }
 
     async fn check_declaration_attachment<'c>(
-        &self, call: &'c Call, database: &rtdb_node::Database,
+        &self, call: &'c Call, database: &rtdb_session::node_runtime::Database,
     ) -> Result<&'c StoreScope, Status> {
         let (admission, _) = call.store_admission.as_ref()
             .ok_or_else(|| Status::permission_denied("A serving grant must admit this declaration call"))?;
@@ -780,6 +780,6 @@ fn store_restored(mark: rtdb_fold::meta::RestoreMark) -> proto::StoreRestored {
     proto::StoreRestored { cap: mark.position, at: mark.at, cap_micros: mark.cap.0 }
 }
 
-fn store_surface(database: &rtdb_node::Database) -> Result<&dyn StoreSurface, Status> {
+fn store_surface(database: &rtdb_session::node_runtime::Database) -> Result<&dyn StoreSurface, Status> {
     database.serving_driver().store().ok_or_else(|| error::unsupported("rtdb.store.v1"))
 }

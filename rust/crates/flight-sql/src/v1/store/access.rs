@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 

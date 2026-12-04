@@ -13,7 +13,7 @@ use rtdb_adapter_server::protocol::{DatabaseId, Outcome, Rows, SubmitResult, Wri
 use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterServer, AdapterSubmitRoute};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
@@ -556,7 +556,7 @@ mod writer_scope {
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
     use rtdb_adapter_server::{NodeChanges, NodeRead};
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
-    use rtdb_node::NodeOptions;
+    use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
     use rtdb_store::directory::{Cell, Db, FileStore, Put, Registers, registers::{
@@ -771,7 +771,7 @@ mod erase {
     use rtdb_adapter_server::protocol::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
     use rtdb_adapter_server::{AdapterServer, NodeErase};
     use rtdb_flight_sql::FlightConfig;
-    use rtdb_node::NodeOptions;
+    use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
     use rtdb_session::cut::{QuerySource, Reads};

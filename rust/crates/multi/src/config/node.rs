@@ -1,4 +1,4 @@
-use rtdb_node::NodeOptions;
+use rtdb_session::node_runtime::NodeOptions;
 use rtdb_types::Result;
 
 use super::{NodeConfiguration, invalid};

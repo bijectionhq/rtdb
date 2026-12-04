@@ -15,7 +15,7 @@ use prost::Message;
 use rtdb_session::serving::ServingDriver;
 use rtdb_session::{ROW_VISIBILITY, RowVisibility, ServingScope, TransactionWriter, Workload};
 use rtdb_session::{Feed, Writer};
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};

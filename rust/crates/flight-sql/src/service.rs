@@ -7,7 +7,7 @@ use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_session::auth::Authenticator;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_node::Node;
+use rtdb_session::node_runtime::Node;
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
@@ -123,9 +123,9 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     pub(crate) store_epoch: Option<u64>,
-    pub(crate) store_admission: Option<(rtdb_session::auth::ServingAdmission, Arc<rtdb_node::Database>)>,
+    pub(crate) store_admission: Option<(rtdb_session::auth::ServingAdmission, Arc<rtdb_session::node_runtime::Database>)>,
     #[cfg(feature = "multi")]
-    pub(crate) adapter_attachment: Option<Arc<rtdb_node::Database>>,
+    pub(crate) adapter_attachment: Option<Arc<rtdb_session::node_runtime::Database>>,
     store_read: Option<Arc<StoreReadLease>>,
     _reservation: Arc<MemoryReservation>,
     store_reply: std::sync::Mutex<Option<crate::store::StoreReplyGuard>>,
@@ -155,7 +155,7 @@ impl Drop for Call {
 }
 impl Call {
     pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.service.0.node.runtime_clock() }
-    pub(crate) fn hold_attachment(&mut self, database: &rtdb_node::Database) {
+    pub(crate) fn hold_attachment(&mut self, database: &rtdb_session::node_runtime::Database) {
         if self._active_call.is_none() {
             self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
         }
@@ -273,7 +273,7 @@ struct AdapterExchangeCall {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_session::auth::Principal> for AdapterExchangeCall {
+impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_session::auth::Principal> for AdapterExchangeCall {
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn principal(&self) -> &Arc<rtdb_session::auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
@@ -281,7 +281,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_s
     fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.call.runtime_clock() }
     fn memory(&self) -> &Arc<MemoryBudget> { self.call.memory() }
 
-    fn attachment(&mut self) -> Result<Arc<rtdb_node::Database>, Status> {
+    fn attachment(&mut self) -> Result<Arc<rtdb_session::node_runtime::Database>, Status> {
         let catalog = self.service.0.node.catalog();
         let database = match self.call.adapter_attachment.take() {
             Some(database) => database,
@@ -298,7 +298,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_s
         Ok(database)
     }
 
-    fn check_attachment(&self, database: &Arc<rtdb_node::Database>) -> Result<(), Status> {
+    fn check_attachment(&self, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
         self.service.check_attachment(&self.call, database)
     }
 
@@ -419,7 +419,7 @@ impl Service {
         })?;
         let reservation = self.memory().reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(status)?;
         let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
-        let follower_attachment: Option<Arc<rtdb_node::Database>> = None;
+        let follower_attachment: Option<Arc<rtdb_session::node_runtime::Database>> = None;
         #[cfg(feature = "multi")]
         let (requested_database, follower_attachment) = if let Some(follower) = self.follower() {
             (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::follower)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::follower)?))

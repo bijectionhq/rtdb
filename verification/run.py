@@ -873,7 +873,7 @@ def verify_replay_prefix(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("native checkpoint selection after replica prefix trimming failed")
 
-    database = source / "rust/crates/node/src/database.rs"
+    database = source / "rust/crates/session/src/node_runtime/database.rs"
     original = database.read_bytes()
     gate = "let recovered = if self.options.replication.enabled {"
     try:
@@ -901,7 +901,7 @@ def verify_native_trie_gc_retry(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
         raise ValueError("trie collection must resume after the held query finishes")
 
-    path = source / "rust/crates/node/src/database.rs"
+    path = source / "rust/crates/session/src/node_runtime/database.rs"
     original = path.read_bytes()
     try:
         replace_once(path, "_ = trie_retry.tick(), if self.options.automatic_gc && region.is_some() => {",
@@ -1331,7 +1331,7 @@ def main():
         "rust/crates/query/src/scan.rs",
         "rust/crates/query-scan/src/partition.rs",
         "rust/crates/query/tests/scan.rs",
-        "rust/crates/node/src/node.rs",
+        "rust/crates/session/src/node_runtime.rs",
         "rust/crates/keys/src/storage/io_region.rs",
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/maintenance/src/merge/planner.rs",
@@ -1339,7 +1339,7 @@ def main():
         "rust/crates/conformance/src/faults.rs",
         "rust/crates/node/tests/native.rs",
         "rust/crates/node/tests/statement.rs",
-        "rust/crates/node/src/database.rs",
+        "rust/crates/session/src/node_runtime/database.rs",
         "rust/crates/resolve/src/resolver/writer_batch.rs",
         "rust/crates/tx/src/transact/decide.rs",
         "rust/crates/tx/src/transact/funding.rs",
@@ -1380,7 +1380,7 @@ def main():
         "rust/crates/pg-source/src/stream.rs",
         "rust/crates/pg-source/src/token.rs",
         "rust/crates/store/src/directory/mod.rs",
-        "rust/crates/node/src/node.rs",
+        "rust/crates/session/src/node_runtime.rs",
         "rust/crates/session/src/placed_receipts.rs",
         "rust/crates/multi/src/agent.rs",
         "rust/crates/multi/src/control.rs",

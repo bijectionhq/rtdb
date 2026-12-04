@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::NativeSessionService;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
@@ -34,7 +35,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
+    rtdb_node::local_services_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
 }
 async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     let mut rows = Vec::new();

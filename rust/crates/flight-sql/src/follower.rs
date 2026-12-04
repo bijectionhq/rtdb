@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Weak},
 };
 
-use rtdb_node::{Database, Node};
+use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::serving::MultiFollower;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;

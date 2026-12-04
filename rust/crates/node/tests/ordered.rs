@@ -6,6 +6,7 @@ use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_node::*;
+use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::NativeSessionService;
 use rtdb_session::serving::MultiServing;
@@ -40,7 +41,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn local() -> NodeServices {
-    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
+    rtdb_node::local_services_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
 }
 
 async fn ids(mut cursor: QueryCursor) -> Vec<i64> {

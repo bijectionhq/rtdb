@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_types::Result;
 
-use rtdb_node::{Database, Node};
+use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::serving::{AttachmentHealth, Health};
 
 #[derive(Clone, Debug, PartialEq, Eq)]

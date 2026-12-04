@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_session::auth::VerifiedWorkloadGrant;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_tx::transact::workload::{
     self, Applied, Authority, Evidence, Family, Fence, Writer, Operation, Placement, Predecessor,
     Previous,

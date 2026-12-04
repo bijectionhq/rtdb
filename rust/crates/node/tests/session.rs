@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::{OpenWrite, PlacedWrite, QueryCapture, QueryHead, Session, SessionService};
 use rtdb_session::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
 use rtdb_plan::AccessMode;

@@ -2,7 +2,7 @@ use super::Error;
 use crate::sql_logic::{Running, combine};
 use crate::{ObservationReceipt, Outcome};
 use rtdb_columnar::read_value;
-use rtdb_node::Node;
+use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
 use rtdb_session::auth::Clock;
 use rtdb_session::NativeSession;

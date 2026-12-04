@@ -6,7 +6,7 @@ use arrow_flight::FlightData;
 use bytes::Bytes;
 use prost::Message as _;
 use rtdb_log::LogId;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_log::SignedTime;

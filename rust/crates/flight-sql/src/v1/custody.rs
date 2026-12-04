@@ -12,7 +12,7 @@ use rtdb_fold::meta::{
     CustodyResponseAdmission, CustodyResponsePart,
 };
 use rtdb_session::serving::ConfirmedCustodyOccurrence;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::custody_release::{
     CustodyProviderInstallation, CustodyProviderMount, CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement,
 };

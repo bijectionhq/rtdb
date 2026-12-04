@@ -45,7 +45,7 @@ use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
 use rtdb_log::{DatabaseLog, KeeperWitness, PoolLog, WitnessSource, log_error};
-use rtdb_node::Node;
+use rtdb_session::node_runtime::Node;
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};

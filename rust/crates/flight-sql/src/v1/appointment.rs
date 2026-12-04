@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_tx::transact::{FUNDED_APPOINTMENT, FundedReceipt, Receipt, workload};
 use rtdb_types::Timestamp;
 use tonic::Status;

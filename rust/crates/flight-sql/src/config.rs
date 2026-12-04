@@ -1,6 +1,6 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_tx::CertifiedDecisionClock;
 use rtdb_keys::storage::cache::BufferPool;

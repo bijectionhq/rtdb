@@ -5,7 +5,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::SharedPlans;
 use rtdb_types::{Anomaly, Result};
 use rtdb_cell::LocalCatalog;
-use crate::{Database, database::DatabaseFactory};
+use super::{Database, database::DatabaseFactory};
 
 /// Transactions refused `rtdb/serialization-failure` at commit after their client read inside them; Prometheus shows it
 /// as `rtdb_sql_interactive_conflict_total`.
@@ -40,7 +40,7 @@ impl CatalogMetrics for NodeMetrics {
         };
         rows.push(CatalogMetric::Counter {
             name: INTERACTIVE_CONFLICTS.into(), tags: BTreeMap::new(),
-            count: rtdb_session::interactive_conflicts() as f64,
+            count: crate::interactive_conflicts() as f64,
         });
         for database in databases.rows() {
             push_allocator(&mut rows, "buffer-pool", database.name(), database.storage.pool_retained_bytes(), database.storage.scan_byte_limit());

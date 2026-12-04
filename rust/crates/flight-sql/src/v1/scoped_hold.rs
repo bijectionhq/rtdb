@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_session::ServingScope;
 use rtdb_session::auth::DatabaseAccess;

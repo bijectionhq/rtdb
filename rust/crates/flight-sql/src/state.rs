@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_session::auth::Principal;
 use rtdb_columnar::MemoryReservation;
-use rtdb_node::{Database, Node};
+use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::NativeSessionService;
 use rtdb_session::NativeSession;
 use rtdb_session::PreparedSql;

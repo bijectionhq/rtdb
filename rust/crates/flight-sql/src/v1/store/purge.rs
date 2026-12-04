@@ -5,7 +5,7 @@ use std::sync::Arc;
 use prost::Message;
 use rtdb_fold::store::KeyRange;
 use rtdb_fold::store_writer::StoreWriterClaim;
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, rtdb_v1::Basis};
 use tonic::Status;

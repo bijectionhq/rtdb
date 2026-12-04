@@ -178,7 +178,7 @@ impl AdmissionOptions {
 
 impl Default for AdmissionOptions {
     /// The limits for the default node's execution memory.
-    fn default() -> Self { Self::for_memory(rtdb_node::NodeOptions::default().execution_memory_bytes as u64) }
+    fn default() -> Self { Self::for_memory(rtdb_session::node_runtime::NodeOptions::default().execution_memory_bytes as u64) }
 }
 
 /// The node's own load, which the agent reads at each decision.

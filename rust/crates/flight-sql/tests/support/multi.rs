@@ -14,7 +14,7 @@ use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, H
 use rtdb_columnar::MemoryBudget;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
-use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::serving::ServingDriver;
@@ -106,8 +106,8 @@ impl Running {
         let node_clock: Arc<dyn Clock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),
-            ..NodeServices::local(auth.clone(), auth.clone(), Arc::new(Metrics), &rtdb_metrics::ProcessClock) };
-        let (node, driver) = Node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
+            ..rtdb_node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics), &rtdb_metrics::ProcessClock) };
+        let (node, driver) = rtdb_node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());
         let config = FlightConfig { address: "127.0.0.1:0".parse().unwrap(), ..setup.config.clone() };
         let clock = Arc::new(ManualClock(AtomicI64::new(0)));
         let (server, driver) = ServerDriver::bind_with_clock(config, node.clone(), auth, clock.clone()).await.unwrap(); let server_task = tokio::spawn(driver.run());

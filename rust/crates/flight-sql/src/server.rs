@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use arrow_flight::flight_service_server::FlightServiceServer;
 use futures::{Stream, StreamExt, task::AtomicWaker};
 use rtdb_session::auth::Authenticator;
-use rtdb_node::Node;
+use rtdb_session::node_runtime::Node;
 use rtdb_session::auth::Clock;
 use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use rtdb_types::{Anomaly, Result};
@@ -99,7 +99,7 @@ impl ServerDriver {
     #[cfg(feature = "multi")]
     pub async fn bind_follower(
         address: SocketAddr, node: Node, authenticator: Arc<Authenticator>, mut tls: rustls::ServerConfig,
-        assignment: crate::NativeFollowerAssignment, attachment: &Arc<rtdb_node::Database>, reader: rtdb_session::serving::MultiFollower,
+        assignment: crate::NativeFollowerAssignment, attachment: &Arc<rtdb_session::node_runtime::Database>, reader: rtdb_session::serving::MultiFollower,
     ) -> Result<(ServerHandle, Self)> {
         if !address.ip().is_loopback() {
             return Err(Anomaly::incorrect("rtdb/follower-assignment", "The follower listener requires a loopback address"));

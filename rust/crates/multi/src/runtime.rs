@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use rtdb_session::auth::Authenticator;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::Registry;
-use rtdb_node::{Node, NodeDriver, NodeServices};
+use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
@@ -16,7 +16,7 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     /// Accepts capabilities minted by the cell's gateways in place of a password.
-    pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier<rtdb_node::Database>>>,
+    pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier<rtdb_session::node_runtime::Database>>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
 }
@@ -39,7 +39,7 @@ impl ServerHandle {
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_keys::storage::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_session::serving::custody_release::CustodyProviderInstallation,
-    ) -> Result<rtdb_session::serving::custody_release::CustodyProviderMount<rtdb_node::Database>> {
+    ) -> Result<rtdb_session::serving::custody_release::CustodyProviderMount<rtdb_session::node_runtime::Database>> {
         rtdb_session::serving::custody_release::CustodyProviderMount::install(
             self.node.catalog(), database, installation, self.node.clock().as_ref(), &self.cancellation,
         ).await
@@ -119,12 +119,12 @@ impl ServerDriver {
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, clock)?;
         let PlacedOptions { decision_clock, capabilities, flight_peer, exact_replicas } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
-            ..NodeServices::local_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
+            ..rtdb_node::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
         if !config.search.enabled {
             services.scan_accelerators.clear();
             services.artefact_kinds.clear();
         }
-        let (node, driver) = match Node::open_with_memory(options, services, memory).await {
+        let (node, driver) = match rtdb_node::open_with_memory(options, services, memory).await {
             Ok(opened) => opened,
             Err(error) => {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }

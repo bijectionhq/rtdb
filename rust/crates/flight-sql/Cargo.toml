@@ -27,7 +27,6 @@ rtdb-query-functions.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
 rtdb-log = { workspace = true, optional = true }
-rtdb-node.workspace = true
 rtdb-erasure.workspace = true
 rtdb-writer.workspace = true
 rtdb-keys.workspace = true
@@ -58,6 +57,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-node.workspace = true
 rtdb-metrics.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true

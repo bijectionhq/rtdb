@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use crate::Database;
+use rtdb_cell::LocalAttachment;
+use rtdb_session::node_runtime::{Database, Node, NodeOptions};
 use rtdb_session::serving::{HeldQueryDelivery, MultiServing};
 use rtdb_testkit::placed::TestCell;
 use rtdb_types::{Anomaly, Result, Timestamp};
@@ -18,7 +19,7 @@ impl rtdb_observe::CatalogMetrics for Placed {
 }
 
 /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.
-async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
+async fn attach(node: &Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
     let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
     let placement = rtdb_cell::PlacementAt { database: db_id, version, segment };
@@ -27,8 +28,8 @@ async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid, ve
 
 #[tokio::test]
 async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-    let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
-    let (node, driver) = crate::Node::open(crate::NodeOptions::default(), services)
+    let services = crate::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
+    let (node, driver) = crate::open(NodeOptions::default(), services)
         .await.unwrap();
     tokio::spawn(driver.run());
     let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -37,7 +38,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     let produced = attach(&node, &cell, "tenant", db_id, 2, 1).await;
     let delivery = |attachment: &Arc<Database>| HeldQueryDelivery::new(
         node.runtime_clock(), Arc::clone(node.catalog()), "tenant".into(), Arc::downgrade(attachment),
-        Arc::clone(attachment.placement_token()), BTreeSet::new(), None,
+        Arc::clone(LocalAttachment::placement_token(attachment.as_ref())), BTreeSet::new(), None,
     );
     let under_a = delivery(&produced);
     assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
@@ -51,7 +52,7 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
 
     node.detach_local("tenant".into()).await.unwrap();
     let placed_afresh = attach(&node, &cell, "tenant", db_id, 4, 3).await;
-    assert!(!placed_afresh.placement_token().continues(reopened.placement_token()));
+    assert!(!LocalAttachment::placement_token(placed_afresh.as_ref()).continues(LocalAttachment::placement_token(reopened.as_ref())));
     assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
         "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
 }

@@ -2051,7 +2051,7 @@ mod tests {
     }
 
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
-    async fn test_frontend() -> (ProtocolSession<rtdb_node::Node>, rtdb_node::NodeDriver, rtdb_testkit::placed::TestCell) {
+    async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, rtdb_testkit::placed::TestCell) {
         use rtdb_columnar::MemoryBudget;
         use rtdb_session::auth::Clock;
 
@@ -2074,8 +2074,8 @@ mod tests {
             MemoryBudget::new(1 << 20), Arc::new(rtdb_session::auth::SystemClock), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
-        let services = rtdb_node::NodeServices::local(auth.clone(), auth, fixtures, &rtdb_metrics::ProcessClock);
-        let (node, driver) = rtdb_node::Node::open(rtdb_node::NodeOptions::default(), services).await.unwrap();
+        let services = rtdb_node::local_services(auth.clone(), auth, fixtures, &rtdb_metrics::ProcessClock);
+        let (node, driver) = rtdb_node::open(rtdb_session::node_runtime::NodeOptions::default(), services).await.unwrap();
         let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_session::auth::SystemClock.now()));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
         cell.create(database).await;

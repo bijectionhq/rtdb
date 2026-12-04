@@ -376,7 +376,7 @@ async fn a_forwarded_reader_checks_the_release_before_issuing_a_session() {
     struct FreshPeer;
 
     impl rtdb_flight_sql::FlightPeerVerifier for FreshPeer {
-        fn verify(&self, proof: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+        fn verify(&self, proof: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
             assert_eq!(proof, "fresh-fixture");
             Ok((std::net::Ipv4Addr::LOCALHOST.into(), true))
         }
@@ -448,7 +448,7 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
     struct WriterPeer;
 
     impl rtdb_flight_sql::FlightPeerVerifier for WriterPeer {
-        fn verify(&self, proof: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+        fn verify(&self, proof: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
             assert_eq!(proof, "writer-fixture");
             Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
         }
@@ -494,13 +494,13 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     #[derive(Debug)]
     struct ExactPeer { installation: uuid::Uuid, instance: uuid::Uuid }
     impl rtdb_flight_sql::FlightPeerVerifier for ExactPeer {
-        fn verify(&self, _: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+        fn verify(&self, _: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
             Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
         }
         fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {
             Ok((proof == "exact-replica").then_some((std::net::Ipv4Addr::LOCALHOST.into(), self.installation, self.instance)))
         }
-        fn verify_exact_writer(&self, proof: &str, _: &rtdb_node::Database) -> Result<Option<std::net::IpAddr>> {
+        fn verify_exact_writer(&self, proof: &str, _: &rtdb_session::node_runtime::Database) -> Result<Option<std::net::IpAddr>> {
             Ok((proof == "exact-writer").then_some(std::net::Ipv4Addr::LOCALHOST.into()))
         }
     }
@@ -752,7 +752,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     #[derive(Debug)]
     struct ExactPeer { installation: uuid::Uuid, instance: uuid::Uuid }
     impl rtdb_flight_sql::FlightPeerVerifier for ExactPeer {
-        fn verify(&self, _: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+        fn verify(&self, _: &str, _: &rtdb_session::node_runtime::Database) -> Result<(std::net::IpAddr, bool)> {
             Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
         }
         fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {

@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::Clock;
@@ -47,11 +47,11 @@ pub struct Running {
 }
 
 impl Running {
-    pub async fn start(config: ServerConfig<rtdb_node::Database>, password: Option<&str>) -> Self { Self::start_with(config, AuthConfig::SingleRootUser { password: password.map(Secret::new) }).await }
-    pub async fn start_with(config: ServerConfig<rtdb_node::Database>, authentication: AuthConfig) -> Self {
+    pub async fn start(config: ServerConfig<rtdb_session::node_runtime::Database>, password: Option<&str>) -> Self { Self::start_with(config, AuthConfig::SingleRootUser { password: password.map(Secret::new) }).await }
+    pub async fn start_with(config: ServerConfig<rtdb_session::node_runtime::Database>, authentication: AuthConfig) -> Self {
         Self::start_with_services(config, authentication, |_| {}).await
     }
-    pub async fn start_with_services(config: ServerConfig<rtdb_node::Database>, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
+    pub async fn start_with_services(config: ServerConfig<rtdb_session::node_runtime::Database>, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
         let cell = TestCell::new({
             let clock = clock.clone();
@@ -62,9 +62,9 @@ impl Running {
 
         let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();
-        let mut services = NodeServices { clock: node_clock, ..NodeServices::local(auth.clone(), auth.clone(), Arc::new(Metrics), &rtdb_metrics::ProcessClock) };
+        let mut services = NodeServices { clock: node_clock, ..rtdb_node::local_services(auth.clone(), auth.clone(), Arc::new(Metrics), &rtdb_metrics::ProcessClock) };
         configure(&mut services);
-        let (node, driver) = Node::open(NodeOptions::default(), services).await.unwrap();
+        let (node, driver) = rtdb_node::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };

@@ -4,6 +4,7 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::node_runtime::{NodeOptions, NodeServices};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
@@ -34,7 +35,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn services() -> NodeServices {
-    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
+    rtdb_node::local_services_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
 }
 fn options() -> NodeOptions { Placed::options() }
 /// A placed node with `xtdb` attached, opened with `options` and `services`, whose writer builds the artefacts of

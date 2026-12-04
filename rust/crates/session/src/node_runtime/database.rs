@@ -2,7 +2,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_keys::storage::ObjectStore;
-use rtdb_session::placed_receipts::AwaitAuthority;
+use crate::placed_receipts::AwaitAuthority;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::TransactionAuthorization;
@@ -11,11 +11,11 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::{LocalAttachment, PlacementAt, PlacementToken};
 
-use crate::NodeOptions;
-use rtdb_session::serving::{
+use super::NodeOptions;
+use crate::serving::{
     ServingAttachment, ServingDriver, custody_release::{CustodyAttachment, CustodyProviderSlot},
 };
-use rtdb_session::auth::Clock;
+use crate::auth::Clock;
 
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<dyn ServingDriver>,
@@ -108,20 +108,20 @@ impl CustodyAttachment for Database {
     fn token_authority(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenAuthority> { Database::token_authority(self) }
 }
 
-impl rtdb_session::AdapterAttachment for Database {
+impl crate::AdapterAttachment for Database {
     fn database_id(&self) -> [u8; 16] { self.database_id() }
 
-    fn adapter(&self) -> Option<&dyn rtdb_session::Adapter> {
+    fn adapter(&self) -> Option<&dyn crate::Adapter> {
         self.serving_driver().adapter()
     }
 
-    fn adapter_lifecycle(&self) -> Option<&dyn rtdb_session::AdapterLifecycle> {
-        self.serving_driver().lifecycle().map(|driver| driver as &dyn rtdb_session::AdapterLifecycle)
+    fn adapter_lifecycle(&self) -> Option<&dyn crate::AdapterLifecycle> {
+        self.serving_driver().lifecycle().map(|driver| driver as &dyn crate::AdapterLifecycle)
     }
 }
 
 #[async_trait::async_trait]
-impl rtdb_session::PlacedWriteHost for Database {
+impl crate::PlacedWriteHost for Database {
     type Batch = rtdb_resolve::WriterBatch;
 
     fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
@@ -140,8 +140,8 @@ impl rtdb_session::PlacedWriteHost for Database {
         batch.apply(operation).await
     }
 
-    fn batch_read(batch: &Self::Batch) -> Result<rtdb_session::PlacedBatchRead> {
-        Ok(rtdb_session::PlacedBatchRead {
+    fn batch_read(batch: &Self::Batch) -> Result<crate::PlacedBatchRead> {
+        Ok(crate::PlacedBatchRead {
             read: batch.read()?,
             inflight: rtdb_fold::meta::erase_inflight::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,

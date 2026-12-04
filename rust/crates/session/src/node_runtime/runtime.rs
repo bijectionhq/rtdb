@@ -6,10 +6,10 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Result, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{MembershipRead, role_memberships};
+use crate::{MembershipRead, role_memberships};
 
 use rtdb_cell::LocalCatalog;
-use crate::{Database, database::DatabaseFactory};
+use super::{Database, database::DatabaseFactory};
 
 /// What a query's catalog runtime reads from its node, shared by every query on the node.
 pub(crate) struct RuntimeProviders {

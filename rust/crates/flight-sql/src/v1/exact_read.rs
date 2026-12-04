@@ -2,7 +2,7 @@ use std::sync::Arc;
 #[cfg(feature = "multi")]
 use std::time::Duration;
 
-use rtdb_node::Database;
+use rtdb_session::node_runtime::Database;
 use rtdb_query::QueryContext;
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
 use tokio::{sync::OwnedSemaphorePermit, time::Instant};

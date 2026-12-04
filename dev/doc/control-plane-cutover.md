@@ -694,7 +694,7 @@ pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) ->
 Install refusals must carry `rtdb.fold/install-refused` (deterministic, quarantines) or `rtdb.fold/format-unsupported` (redirects).
 The agent also relies on these existing `rtdb_node` and `rtdb_server` items:
 
-- `rtdb_node::Node::{try_reserve_placed_open, attach_multi, detach_local, catalog().detached, memory, cancellation}`;
+- `rtdb_session::node_runtime::Node::{try_reserve_placed_open, attach_multi, detach_local, catalog().detached, memory, cancellation}`;
 - `MultiServing::new`, `MultiServing::confirm_linearizable`, `NOT_HELD` and `WORKER_STACK_BYTES`;
 - `rtdb_server::{PlacedOptions, ServerDriver::open_placed_application, NodeConfiguration::from_hosted_yaml}`.
 

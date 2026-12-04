@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use regex::Regex;
 use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_session::NativeSessionService;
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
@@ -63,8 +63,8 @@ impl Running {
         let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
         let options = NodeOptions { default_timezone: timezone.into(), ..NodeOptions::default() };
         let services = NodeServices { clock: clock.clone(),
-            ..NodeServices::local(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog), &rtdb_metrics::ProcessClock) };
-        let (node, driver) = Node::open(options, services).await?;
+            ..rtdb_node::local_services(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog), &rtdb_metrics::ProcessClock) };
+        let (node, driver) = rtdb_node::open(options, services).await?;
         let owner = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open()?.ok_or_else(|| gap("A fresh node has no placed open slot"))?;
         let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
