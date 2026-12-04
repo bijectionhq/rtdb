@@ -1,13 +1,13 @@
 use std::{collections::VecDeque, sync::Arc};
 use rtdb_columnar::{MemoryBudget,MemoryReservation};
 use rtdb_types::{Iid,Result};
-use crate::invalid;
 
-pub(super) const SCAN_LOOK_AHEAD_TASKS: usize = 63;
+
+pub const SCAN_LOOK_AHEAD_TASKS: usize = 63;
 const READY_TASK_BYTES: usize = SCAN_LOOK_AHEAD_TASKS * std::mem::size_of::<ScanTask>() + 256;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(super) struct PageRange { pub lower: Iid, pub upper: Iid }
+pub struct PageRange { pub lower: Iid, pub upper: Iid }
 impl PageRange {
     fn intersects(self,other: Self) -> bool { self.lower <= other.upper && other.lower <= self.upper }
     fn contains(self,other: Self) -> bool { self.lower <= other.lower && self.upper >= other.upper }
@@ -18,11 +18,11 @@ impl PageRange {
     }
 }
 
-pub(super) struct ScanTask { pub range: PageRange, pub pages: Vec<usize>, _reservation: Arc<MemoryReservation> }
+pub struct ScanTask { pub range: PageRange, pub pages: Vec<usize>, _reservation: Arc<MemoryReservation> }
 struct Work { task: ScanTask, depth: u8 }
 struct ReadyTasks { tasks: VecDeque<ScanTask>, _reservation: Arc<MemoryReservation> }
 /// Tasks leave the plan in ascending order of their IID ranges.
-pub(super) struct ScanTaskPlan { ranges: Vec<PageRange>, stack: Vec<Work>, ready: Option<ReadyTasks>, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
+pub struct ScanTaskPlan { ranges: Vec<PageRange>, stack: Vec<Work>, ready: Option<ReadyTasks>, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation> }
 impl ScanTaskPlan {
     pub fn new(ranges: impl ExactSizeIterator<Item=PageRange>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bound = ranges.len().checked_mul(std::mem::size_of::<PageRange>()).and_then(|bytes|bytes.checked_add(193 * std::mem::size_of::<Work>() + 512)).ok_or_else(size)?;
@@ -141,4 +141,8 @@ mod tests {
         let small = MemoryBudget::new(32);
         assert!(ScanTaskPlan::new([root()].into_iter(),&small).is_err());assert_eq!(small.used_bytes(),0);
     }
+}
+
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

@@ -38,7 +38,6 @@ mod fragment;
 mod columnar;
 mod cosine;
 mod page_metadata;
-mod scan_tasks;
 mod spill;
 mod patch;
 mod system;

@@ -6048,6 +6048,7 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",
+ "rtdb-query-scan",
  "rtdb-query-system",
  "rtdb-sql",
  "rtdb-storage",
@@ -6064,6 +6065,15 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "rtdb-query-scan"
+version = "0.1.0"
+dependencies = [
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-types",
 ]
 
 [[package]]

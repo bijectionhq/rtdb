@@ -1,10 +1,10 @@
 pub(crate) mod basis;
 pub(crate) mod erase_gate;
-mod heap_key;
 mod retained_metadata;
 mod visibility;
 
-use self::{basis::bounds, heap_key::Head, visibility::covers_history};
+use self::{basis::bounds, visibility::covers_history};
+use rtdb_query_scan::{Head, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
@@ -40,7 +40,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
 use crate::compiled::{Admission, Predicates};
-use crate::{CandidateIids, ConstantEvaluator, DatabaseSnapshot, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, scan_tasks::{PageRange,ScanTask,ScanTaskPlan,SCAN_LOOK_AHEAD_TASKS}, invalid};
+use crate::{CandidateIids, ConstantEvaluator, DatabaseSnapshot, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, invalid};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
 const SCAN_BATCH_PAGES: usize = 4;

@@ -142,6 +142,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-scan` owns iID page planning and merge ordering for scans.
+  The scan task plan and queue are passive, caller-owned transients.
 - `rtdb-query-system` owns system-table definitions, catalog bindings and allocation bounds.
   Definitions and bindings are passive values.
 ## God objects and the primitives that replace them

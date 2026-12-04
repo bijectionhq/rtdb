@@ -4,11 +4,11 @@ use rtdb_format::data::PieceKey;
 use rtdb_types::EventHeader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Head {
-    pub(super) header: EventHeader,
-    pub(super) active: usize,
-    pub(super) priority: usize,
-    pub(super) ordinal: usize,
+pub struct Head {
+    pub header: EventHeader,
+    pub active: usize,
+    pub priority: usize,
+    pub ordinal: usize,
 }
 impl Ord for Head {
     fn cmp(&self, other: &Self) -> Ordering {
@@ -30,15 +30,15 @@ impl PartialOrd for Head {
 
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug)]
-pub(super) struct OrderedHead {
+pub struct OrderedHead {
     key: PieceKey,
-    pub(super) active: usize,
-    pub(super) ordinal: usize,
+    pub active: usize,
+    pub ordinal: usize,
 }
 
 #[allow(dead_code)]
 impl OrderedHead {
-    pub(super) const fn new(key: PieceKey, active: usize, ordinal: usize) -> Self {
+    pub const fn new(key: PieceKey, active: usize, ordinal: usize) -> Self {
         Self {
             key,
             active,
@@ -46,7 +46,7 @@ impl OrderedHead {
         }
     }
 
-    pub(super) const fn key(self) -> PieceKey {
+    pub const fn key(self) -> PieceKey {
         self.key
     }
 }
