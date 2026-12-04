@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle.rs"
+      ],
+      "require": {
+        "a declared loss samples confirmed termination before its quiet deadline": "fn loss_deadline\\([^\\n]*\\n\\s*check_loss_evidence\\(evidence\\)\\?;[\\s\\S]*?let quiet_ms = self\\.own\\.limits\\.map_or\\(0, \\|limits\\| limits\\.quiet_ms\\);\\s*Ok\\(self\\.clock\\.runtime_now\\(\\) \\+ Duration::from_millis\\(quiet_ms\\)\\)",
+        "a loss waits until its deadline": "async fn wait_for_loss_deadline\\([^\\n]*\\n\\s*if self\\.clock\\.runtime_now\\(\\) < deadline \\{\\s*tokio::time::sleep_until\\(tokio::time::Instant::from_std\\(deadline\\)\\)\\.await;",
+        "both parts of a one-call declaration share the deadline": "pub async fn declare_lost_surviving\\([^\\n]*\\n\\s*let deadline = self\\.loss_deadline\\(evidence\\)\\?;\\s*let planned = Db\\(uuid::Uuid::new_v4\\(\\)\\);\\s*let \\(outcome, surviving\\) = self\\.prepare_loss_at\\(name, evidence, planned, deadline\\)\\.await\\?;\\s*let Outcome::Created \\{ db: successor \\} = outcome else \\{ return Ok\\(\\(outcome, surviving\\)\\) \\};\\s*Ok\\(\\(self\\.seal_loss_at\\(name, evidence, successor, deadline\\)\\.await\\?, surviving\\)\\)",
+        "loss preparation waits before taking the database turn": "async fn prepare_loss_at\\([\\s\\S]*?if db == successor \\{ return self\\.prepared\\(successor\\)\\.await; \\}\\s*self\\.wait_for_loss_deadline\\(deadline\\)\\.await;\\s*let turn = self\\.turn\\(db\\);\\s*let _turn = turn\\.lock\\(\\)\\.await;",
+        "loss seal preparation waits before taking the database turn": "async fn seal_loss_at\\([\\s\\S]*?if db == successor \\{ return Ok\\(Outcome::Created \\{ db: successor \\}\\); \\}\\s*self\\.wait_for_loss_deadline\\(deadline\\)\\.await;\\s*let turn = self\\.turn\\(db\\);\\s*let _turn = turn\\.lock\\(\\)\\.await;",
+        "a loss seal waits before replacing the head": "async fn seal_lost_head\\([^\\{]*\\{\\s*self\\.wait_for_loss_deadline\\(deadline\\)\\.await;\\s*self\\.seal\\(db, expected, decide::lost\\(evidence, continued\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/park.rs"
+      ],
+      "require": {
+        "a park invalidates the segment lease before sending its voluntary fence": "let recorded = RecordedCut::parked\\([^\\n]*;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await",
+        "a move invalidates the segment lease before sending its voluntary fence": "pub async fn fence_for_move\\([^\\n]*\\{[\\s\\S]*?seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(end, _\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seat_writer.rs"
+      ],
+      "require": {
+        "a rolled stand starts with an empty acknowledgement and a withdrawn stand has no capability": "fn seated\\([^\\n]*\\{\\s*Self \\{ segment, tail, installed, fence_seen: Arc::default\\(\\), acknowledged_send: Arc::default\\(\\) \\}[\\s\\S]*?\\*published = Arc::new\\(Stand::seated\\(segment, tail, \\(self\\.runtime_now\\)\\(\\)\\)\\);[\\s\\S]*?pub async fn withdraw\\([^\\n]*\\{\\s*let mut held = self\\.held\\.write\\(\\)\\.await;\\s*self\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*held\\.take\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/adapter.rs"
+      ],
+      "require": {
+        "the read handoff still checks its custody delivery grant": "let view = delivery\\.lock\\(\\)\\.unwrap\\(\\)\\.take\\(\\);\\s*if let Some\\(view\\) = view \\{\\s*let grant = read_grant\\(call\\.as_ref\\(\\), view\\.as_ref\\(\\)\\)\\.await\\?;\\s*database\\.check\\(call\\.as_ref\\(\\)\\)\\?;\\s*call\\.handoff\\(grant\\.into_transport\\(\\), cutoff\\)\\?;\\s*\\}\\s*yield retain_frame\\(frame, call\\.memory\\(\\), 1\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/heads.rs"
+      ],
+      "require": {
+        "a scoped head reply compares the epoch of its remote observation": "let observed = head_evidence::observe\\(&log, db\\)\\.await[\\s\\S]*?if let Some\\(epoch\\) = writer_epoch \\{\\s*head_evidence::require_scope\\(&self\\.registers, &self\\.cell, &log, db, &observed, epoch\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*\\}\\s*let head = self\\.evidence\\(&log, db, &observed\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_evidence.rs"
+      ],
+      "require": {
+        "head scope validation uses a fresh suspension register read": "let admission = registers\\.suspensions\\(\\)\\.admission\\(cell, db\\)\\.await\\?;\\s*admission\\.require_scope\\(&pool\\.database\\(db\\.0\\)\\.db, observed\\.writer_epoch, asked_epoch\\)"
+      }
+    }
+  ]
+}

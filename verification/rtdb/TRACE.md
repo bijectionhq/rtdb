@@ -64,6 +64,7 @@
 | P35 pinned cold restore, obligations, and two park scans | `cell/src/lifecycle/{restore,suspend}.rs`, `writer/src/multi/{restore,flush,suspension}.rs`, and `tx/src/transact.rs` | `RTDB.Writer.Suspension.both_park_reads_extend_the_verified_prefix` and `shells/suspension.json` |
 | P35 rolled-segment release and breach recording | `cell/src/lifecycle.rs`, `directory/src/registers/suspension.rs`, `writer/src/multi/{suspension,flush}.rs`, and `log/src/db_log.rs` | `RTDB.Writer.Suspension` release and recorded-breach laws and `shells/suspension.json` |
 | P35 route scope, retry and observed epoch retirement | `adapter-server/src/adapter.rs`, `multi/src/lifecycle_api.rs`, `cell/src/lifecycle/{suspend,wake,handoff}.rs`, and `cell/src/lifecycle/terminal/order.rs` | `RTDB.Writer.Suspension` route and retirement laws and `shells/suspension.json` |
+| Scoped delivery under the segment head lease | `log/src/seat_writer.rs`, `writer/src/multi/{suspension,park}.rs`, `cell/src/lifecycle.rs`, `adapter-server/src/adapter.rs`, and the pinned Logkeeper keeper append/fence laws | `RTDB.Serve.ScopedDelivery` and `shells/{scoped-delivery,seat-roll,suspension}.json` |
 | Installed table retirement after FORMAT 96 | `format/src/envelope/chained.rs` refuses field 10, and `fold/src/catalog/pages.rs` installs retirement directly in the differential fixture | `RTDB.Repr.Catalog` lifetime and checkpoint laws, `RTDB.Repr.Exec` catalog observations, and `RTDB.System.Execution.CatalogReceipts` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
@@ -275,3 +276,14 @@ It compares the birth position, recorded time and filter with the order.
 The split disposal witness requires the exact end and ordered child IDs and filter bytes from the dropped decision.
 For a positive split cut, settlement and receipt replay use the parent's Exact writer evidence or the verified FenceBacked checkpoint.
 The same kept receipt is replayed from both the sealed and dropped register states.
+
+
+A scoped read batch or changes page linearizes at its final scope check after capture.
+The lease begins at the acknowledged send, and the proof uses the common keeper of the acknowledgement and fence quorums.
+Ceiling drift and one millisecond of keeper timer precision make the lease expire before a successor's quiet fence.
+Voluntary fencing invalidates local lease admission, and a roll needs a new segment acknowledgement even when it keeps the epoch.
+A current suspension read gates the final check, and failure of the local lease selects a remote head read.
+Both phases of a declared loss wait for the same deadline before taking the database turn.
+Encoding and handoff may follow the fence, with the read's custody grant still checked at handoff.
+Scoped Heads uses its remote observation with the suspension check before reply.
+The pre-selection epoch check described by Allium remains open.

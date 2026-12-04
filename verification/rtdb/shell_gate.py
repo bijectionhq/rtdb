@@ -977,7 +977,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_roll_cannot_install_without_calling_reseal(self):
-        reseal = "match writer.reseal(checkpoint).await {"
+        reseal = "match crate::scoped_head::ROLLING_FROM.scope(from, writer.reseal(checkpoint)).await {"
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
             reseal, ("match Ok(writer) {",),
@@ -1012,26 +1012,28 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_roll_marks_unknown_fenced_and_equivocated_results_for_admission(self):
-        observed = "Err(WriteError::Definite(Refusal::Fenced | Refusal::Equivocated { .. }) | WriteError::Unknown(_))"
+        observed = ("Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | "
+                    "Refusal::Equivocated { .. }) | WriteError::Unknown(_))")
         self.check_rejected_replacements(
             "seat-roll", "capability observations mark fenced and unknown outcomes on the stand",
             observed, (observed.replace(" | WriteError::Unknown(_)", ""),
                        observed.replace("Refusal::Fenced | ", ""),
+                       observed.replace(" | Refusal::HeadMoved { .. }", ""),
                        observed.replace(" | Refusal::Equivocated { .. }", "")),
         )
 
     def test_roll_checks_the_fence_signal_after_draining(self):
-        guard = "if stand.fence_seen.load(Ordering::Acquire) {"
+        guard = "if stand.fence_seen() {\n            return Err(WriteError::Definite(Refusal::Fenced));"
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
-            guard, ("if false {",),
+            guard, (guard.replace("stand.fence_seen()", "false"),),
         )
 
     def test_a_lost_roll_cannot_keep_rolling_in_place(self):
-        signal = "stand.fence_seen.store(true, Ordering::Release);"
+        signal = "self.observed(Err(failed.error))"
         self.check_rejected_replacements(
             "seat-roll", "a CAS loser marks the old segment before returning its failed writer",
-            signal, ("",),
+            signal, ("Err(failed.error)",),
         )
         self.check_rejected_replacements(
             "seat-roll", "the lifecycle tears down a fenced or lost roll and never tries it again in place",
@@ -1452,12 +1454,12 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_checks_bound_calls_but_allows_erases_and_tallies(self):
         for law, original, replacement in (
-            ("reads check the writer scope before delivery",
-             "admitted.bound_scope().await?;\n                let read = route.read(admitted, request).await?;",
-             "let read = route.read(admitted, request).await?;"),
-            ("changes check the writer scope before polling",
-             "self.call.bound_scope().await?;\n        self.route.changes(&self.call, request, wait).await",
-             "self.route.changes(&self.call, request, wait).await"),
+            ("reads check the writer scope after capturing each chunk",
+             "let snapshot = reading.clock.runtime_now();\n                        reading.bound_scope_after_snapshot(snapshot).await?;",
+             "reading.bound_scope().await?;"),
+            ("changes check the writer scope before polling and after capturing the page",
+             "let snapshot = self.call.clock.runtime_now();\n        self.call.bound_scope_after_snapshot(snapshot).await?;",
+             ""),
             ("erases check the writer scope before dispatch",
              "self.call.bound_scope().await?;\n        self.route.erase(&self.call, request).await",
              "self.route.erase(&self.call, request).await"),
@@ -1475,6 +1477,56 @@ class ShellTests(unittest.TestCase):
              "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+
+    def test_scoped_delivery_checks_the_captured_page_with_the_conservative_lease(self):
+        for shell, law, original, replacement in (
+            ("suspension", "reads check the writer scope after capturing each chunk",
+             "reading.bound_scope_after_snapshot(snapshot).await?;", ""),
+            ("suspension", "changes check the writer scope before polling and after capturing the page",
+             "let page = self.route.changes(&self.call, request, wait).await;\n"
+             "        let snapshot = self.call.clock.runtime_now();\n"
+             "        self.call.bound_scope_after_snapshot(snapshot).await?;",
+             "let snapshot = self.call.clock.runtime_now();\n"
+             "        self.call.bound_scope_after_snapshot(snapshot).await?;\n"
+             "        let page = self.route.changes(&self.call, request, wait).await;"),
+            ("suspension", "writer scope is checked against the live register and the writer seat",
+             "registers.suspensions().suspension(", "registers.suspensions().cached_suspension("),
+            ("suspension", "writer scope is checked against the live register and the writer seat",
+             "seat.writer.observe_head(log).await", "cached_head(log).await"),
+            ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
+             "elapsed.checked_add(margin)? < quiet", "elapsed < quiet"),
+            ("seat-roll", "the segment lease checks monotonic elapsed time and both fence signals",
+             "rate_drift_ms.saturating_add(1)", "rate_drift_ms"),
+            ("seat-roll", "only a quorum-acknowledged nonempty append publishes its send time",
+             "*last = (*last).max(Some(sent));", "*last = (*last).max(Some((self.runtime_now)()));"),
+            ("scoped-delivery", "a park invalidates the segment lease before sending its voluntary fence",
+             "seat.stand().mark_fenced();\n            let (fenced, recovered)",
+             "let (fenced, recovered)"),
+            ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
+             "seat.stand().mark_fenced();\n        let (end, _)", "let (end, _)"),
+            ("scoped-delivery", "the read handoff still checks its custody delivery grant",
+             "call.handoff(grant.into_transport(), cutoff)?;\n                }\n                yield retain_frame(frame,",
+             "}\n                yield retain_frame(frame,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
+        for law, original, replacement in (
+            ("a declared loss samples confirmed termination before its quiet deadline",
+             "self.clock.runtime_now() + Duration::from_millis(quiet_ms)", "self.clock.runtime_now()"),
+            ("both parts of a one-call declaration share the deadline",
+             "self.seal_loss_at(name, evidence, successor, deadline).await?, surviving",
+             "self.seal_loss_at(name, evidence, successor, self.loss_deadline(evidence)?).await?, surviving"),
+            ("loss preparation waits before taking the database turn",
+             "if db == successor { return self.prepared(successor).await; }\n"
+             "        self.wait_for_loss_deadline(deadline).await;\n        let turn = self.turn(db);",
+             "if db == successor { return self.prepared(successor).await; }\n        let turn = self.turn(db);"),
+            ("loss seal preparation waits before taking the database turn",
+             "if db == successor { return Ok(Outcome::Created { db: successor }); }\n"
+             "        self.wait_for_loss_deadline(deadline).await;\n        let turn = self.turn(db);",
+             "if db == successor { return Ok(Outcome::Created { db: successor }); }\n        let turn = self.turn(db);"),
+        ):
+            self.check_rejected_replacements("scoped-delivery", law, original, (replacement,))
 
     def test_page_values_cannot_survive_in_children_or_stale_statistics(self):
         redacted = ("let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;\n"

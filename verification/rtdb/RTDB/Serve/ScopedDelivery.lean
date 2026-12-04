@@ -1,0 +1,190 @@
+import RTDB.Serve.Lease
+import RTDB.Writer.SeatRoll
+import RTDB.Writer.Suspension
+
+namespace RTDB.Serve.ScopedDelivery
+
+open RTDB.Serve.Lease
+open RTDB.Writer.SeatRoll (Quorum keepers_quorums_intersect)
+
+def nanosPerMillisecond : Nat := 1000000
+
+def driftMillis (quietMs error : Nat) : Nat :=
+  (quietMs * 2 * error + 999999) / scale
+
+def headLeaseWindow (quietMs error : Nat) : Nat :=
+  quietMs * nanosPerMillisecond - (driftMillis quietMs error + 1) * nanosPerMillisecond
+
+theorem drift_margin_rounds_up (quietMs error : Nat) :
+    quietMs * 2 * error ≤ driftMillis quietMs error * scale := by
+  simp only [driftMillis, scale]
+  omega
+
+private theorem quiet_covers_the_shortened_window {quiet margin precision error : Nat}
+    (rate : error < scale) (enough : quiet * 2 * error ≤ margin * scale)
+    (nonempty : 0 < quiet - (margin + precision)) :
+    quietFloorCoversLease (quiet - (margin + precision)) error (quiet - precision) := by
+  let window := quiet - (margin + precision)
+  let effective := quiet - precision
+  have splitQuiet : window + margin = effective := by
+    dsimp [window, effective]
+    omega
+  have spent : window + effective ≤ quiet * 2 := by
+    dsimp [window, effective]
+    omega
+  have coversDrift := (Nat.mul_le_mul_right error spent).trans enough
+  have before : window * (scale + error) + effective * error ≤ effective * scale := calc
+    _ = window * scale + (window + effective) * error := by
+      rw [Nat.mul_add, Nat.add_mul]
+    _ ≤ window * scale + margin * scale := Nat.add_le_add_left coversDrift _
+    _ = effective * scale := by rw [← Nat.add_mul, splitQuiet]
+  have sumRates : effective * (scale - error) + effective * error = effective * scale := by
+    rw [← Nat.mul_add, Nat.sub_add_cancel (Nat.le_of_lt rate)]
+  rw [← sumRates] at before
+  have scaled : window * (scale + error) ≤ effective * (scale - error) := by omega
+  exact ⟨rate, scaled⟩
+
+theorem integer_margin_covers_clock_rate_and_timer_precision {quietMs error : Nat}
+    (rate : error < scale) (nonempty : 0 < headLeaseWindow quietMs error) :
+    quietFloorCoversLease (headLeaseWindow quietMs error) error
+      (quietMs * nanosPerMillisecond - nanosPerMillisecond) := by
+  have rounded := Nat.mul_le_mul_right nanosPerMillisecond (drift_margin_rounds_up quietMs error)
+  have covers : (quietMs * nanosPerMillisecond) * 2 * error ≤
+      (driftMillis quietMs error * nanosPerMillisecond) * scale := by
+    simpa [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using rounded
+  simpa only [headLeaseWindow, Nat.add_mul, Nat.one_mul] using
+    (quiet_covers_the_shortened_window (precision := nanosPerMillisecond) rate covers
+      (by simpa only [headLeaseWindow, Nat.add_mul, Nat.one_mul] using nonempty))
+
+theorem keeper_counter_rounding_costs_at_most_one_millisecond {from to quietMs : Nat}
+    (waited : quietMs ≤ to / nanosPerMillisecond - from / nanosPerMillisecond) :
+    quietMs * nanosPerMillisecond - nanosPerMillisecond ≤ to - from := by
+  unfold nanosPerMillisecond at *
+  omega
+
+theorem a_final_local_check_precedes_a_successors_quiet_fence
+    {error sent acknowledged snapshot checked fenced quietMs : Nat}
+    (writer : Rate error) (keeper : Nat → Rate error)
+    (acks fence : Quorum) (received signed : Nat → Nat)
+    (rate : error < scale) (ackSeen : acknowledged ≤ checked) (captured : snapshot ≤ checked)
+    (receipts : ∀ member ∈ acks.members, sent ≤ received member ∧ received member ≤ acknowledged)
+    (quietFence : ∀ member ∈ fence.members, member ∈ acks.members →
+      received member ≤ signed member ∧
+        (keeper member).reading (received member) ≤ (keeper member).reading (signed member) ∧
+        quietMs ≤ (keeper member).reading (signed member) / nanosPerMillisecond -
+          (keeper member).reading (received member) / nanosPerMillisecond)
+    (assembled : ∀ member ∈ fence.members, signed member ≤ fenced)
+    (leased : valid (writer.reading sent) (writer.reading checked) (headLeaseWindow quietMs error)) :
+    snapshot ≤ checked ∧ checked < fenced := by
+  obtain ⟨member, acked, signing⟩ := keepers_quorums_intersect acks fence
+  obtain ⟨sentBefore, heard⟩ := receipts member acked
+  obtain ⟨signedAfterReceipt, monotone, quiet⟩ := quietFence member signing acked
+  have beforeSignature := quiet_claim_excludes_prior_service writer (keeper member)
+    sentBefore signedAfterReceipt (Nat.le_trans sentBefore (Nat.le_trans heard ackSeen))
+    leased monotone (keeper_counter_rounding_costs_at_most_one_millisecond quiet)
+    (integer_margin_covers_clock_rate_and_timer_precision rate
+      (Nat.lt_of_le_of_lt (Nat.zero_le _) leased.2))
+  exact ⟨captured, Nat.lt_of_lt_of_le beforeSignature (assembled member signing)⟩
+
+theorem delayed_acknowledgement_cannot_renew_the_send_time_window
+    {sent acknowledged checked quietMs error : Nat}
+    (arrivesLate : headLeaseWindow quietMs error ≤ acknowledged - sent)
+    (ackSeen : acknowledged ≤ checked) :
+    ¬ valid sent checked (headLeaseWindow quietMs error) := by
+  intro validAtCheck
+  have expires := validAtCheck.2
+  omega
+
+structure Stand where
+  segment : Nat
+  epoch : Nat
+  acknowledgedSend : Option Nat
+  fenceSeen : Bool
+  needsReseal : Bool
+  capability : Bool
+
+def excludesFence (stand : Stand) (checked quietMs error : Nat) : Prop :=
+  stand.capability = true ∧ stand.fenceSeen = false ∧ stand.needsReseal = false ∧
+    ∃ sent, stand.acknowledgedSend = some sent ∧ valid sent checked (headLeaseWindow quietMs error)
+
+inductive ScopeSource where
+  | local (epoch : Nat)
+  | readHead
+  deriving DecidableEq
+
+open Classical in
+noncomputable def scopeSource (stand : Stand) (checked quietMs error : Nat) : ScopeSource :=
+  if excludesFence stand checked quietMs error then .local stand.epoch else .readHead
+
+theorem scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
+    (stand : Stand) (checked quietMs error : Nat)
+    (expired : ¬ excludesFence stand checked quietMs error) :
+    scopeSource stand checked quietMs error = .readHead := by
+  simp [scopeSource, expired]
+
+theorem a_voluntary_fence_invalidates_the_local_check
+    (stand : Stand) (checked quietMs error : Nat) :
+    scopeSource { stand with fenceSeen := true } checked quietMs error = .readHead := by
+  apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
+  simp [excludesFence]
+
+def roll (stand : Stand) (segment : Nat) : Stand :=
+  { stand with segment := segment, acknowledgedSend := none, fenceSeen := false, needsReseal := false }
+
+theorem a_roll_keeps_the_epoch_and_needs_a_new_acknowledgement
+    (stand : Stand) (segment checked quietMs error : Nat) :
+    (roll stand segment).epoch = stand.epoch ∧ scopeSource (roll stand segment) checked quietMs error = .readHead := by
+  refine ⟨rfl, ?_⟩
+  apply scope_checks_read_the_head_when_the_lease_cannot_exclude_a_fence
+  simp [excludesFence, roll]
+
+open RTDB.Writer.Suspension in
+def scopePermits (observed : Record) (asked selected : Nat) (ownsHead : Bool) : Prop :=
+  ownsHead = true ∧ asked = selected ∧ selected ≠ 0 ∧ scopeDecision observed (some asked) = .allowed
+
+open RTDB.Writer.Suspension in
+theorem a_final_check_that_observes_suspending_refuses_even_during_a_lease
+    (prior observed : Record) (asked : Nat) (admitted : scopePermits prior asked asked true)
+    (suspending : observed.blocksCommits = true) :
+    scopePermits prior asked asked true ∧ ¬ scopePermits observed asked asked true := by
+  refine ⟨admitted, ?_⟩
+  intro final
+  exact an_epoch_call_is_rejected_under_suspension observed asked suspending final.2.2.2
+
+open RTDB.Writer.Suspension in
+theorem a_remote_observation_of_a_foreign_head_cannot_admit_the_seat
+    (observed : Record) (asked recordedEpoch : Nat) :
+    ¬ scopePermits observed asked recordedEpoch false := by
+  simp [scopePermits]
+
+example : valid 0 (97 * nanosPerMillisecond) (headLeaseWindow 100 1000) ∧
+    ¬ valid 0 (98 * nanosPerMillisecond) (headLeaseWindow 100 1000) := by
+  unfold valid
+  decide
+
+example : valid 0 (98 * nanosPerMillisecond)
+    ((100 - driftMillis 100 1000) * nanosPerMillisecond) := by
+  unfold valid
+  decide
+
+def lossDeadline (receiptReading quietMs : Nat) : Nat :=
+  receiptReading + quietMs * nanosPerMillisecond
+
+theorem the_loss_deadline_outlasts_a_lease_started_before_termination
+    {error sent terminated observed turn checked quietMs : Nat} (writer declarer : Rate error)
+    (rate : error < scale) (oldSend : sent ≤ terminated) (confirmed : terminated ≤ observed)
+    (takeTurn : observed ≤ turn) (sentBeforeCheck : sent ≤ checked)
+    (monotone : declarer.reading observed ≤ declarer.reading turn)
+    (waited : lossDeadline (declarer.reading observed) quietMs ≤ declarer.reading turn)
+    (leased : valid (writer.reading sent) (writer.reading checked) (headLeaseWindow quietMs error)) :
+    checked < turn := by
+  have elapsed : quietMs * nanosPerMillisecond - nanosPerMillisecond ≤
+      declarer.reading turn - declarer.reading observed := by
+    unfold lossDeadline at waited
+    omega
+  exact quiet_claim_excludes_prior_service writer declarer (Nat.le_trans oldSend confirmed)
+    takeTurn sentBeforeCheck leased monotone elapsed
+    (integer_margin_covers_clock_rate_and_timer_precision rate
+      (Nat.lt_of_le_of_lt (Nat.zero_le _) leased.2))
+
+end RTDB.Serve.ScopedDelivery
