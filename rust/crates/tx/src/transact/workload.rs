@@ -810,7 +810,7 @@ impl Point {
         if request.ops.is_empty() && request.otherwise.is_empty()
             || request.uses_custody() != custody
             || request.custody_request_digest.is_some()
-            || index.has_visibility_history()
+            || index.definitions().has_visibility_history()
         {
             return Err(denied());
         }
@@ -894,7 +894,7 @@ impl Point {
             Authority::AdvancePlacement { previous, .. } => match previous {
                 Previous::Empty => {
                     if state.reads.history(&self.table, &self.id)?.is_empty()
-                        && state.meta().definition(&self.table, state.cut.basis).is_none_or(|table| {
+                        && state.meta().definitions().definition(&self.table, state.cut.basis).is_none_or(|table| {
                             table.ttl_micros.is_none()
                                 && table.visibility.is_none()
                                 && !table.dropped

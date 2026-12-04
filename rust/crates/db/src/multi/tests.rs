@@ -1704,7 +1704,7 @@ async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() 
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap(),
         "the follower folds the definition once, from the root alone");
     let ttl_at = |database: &MultiDatabase| database.head().meta
-        .definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
+        .definitions().definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
     assert_eq!(ttl_at(&follower), Some(1_000_000));
 
     writer.transact(&put(3, 3, "after")).await.unwrap();
@@ -1776,7 +1776,7 @@ async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     let head = child.head();
-    assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+    assert_eq!(head.meta.definitions().definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000));
     assert!(child.tx_status(&[1; 16]).await.is_ok());
 }
@@ -1816,7 +1816,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
         assert!(follower.tx_status(&[key; 16]).await.is_ok(), "the follower has write {key}");
     }
     let head = follower.head();
-    assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+    assert_eq!(head.meta.definitions().definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000), "the definition after the cut folds once, from the log");
     assert_eq!(head.image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
@@ -2293,7 +2293,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     assert!(narrow > wide, "narrowing the window raises the floor");
     let evicting = writer.transact(&ttl(4, 4_000_000)).await.unwrap();
     assert!(matches!(evicting.outcome, rtdb_tx::transact::Outcome::Then), "{evicting:?}");
-    assert_eq!(writer.head().meta.definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
+    assert_eq!(writer.head().meta.definitions().definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
     writer.set_history_window(crate::MAX_HISTORY_WINDOW).await.unwrap();
@@ -3144,7 +3144,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     }
     let floor = writer.history_floor();
     let head = writer.head();
-    assert_eq!(head.meta.definition_at(&table(), floor).and_then(|definition| definition.ttl_micros), Some(5_000_000),
+    assert_eq!(head.meta.definitions().definition_at(&table(), floor).and_then(|definition| definition.ttl_micros), Some(5_000_000),
         "a read at the floor resolves the definition in force there");
 
     let follower = cell.reader(DATABASE).await;

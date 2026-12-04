@@ -44,7 +44,7 @@ impl Changes {
             declare_catalogs(buffer)?;
         }
         for (table, definition) in &self.declared {
-            let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
+            let previous = before.definitions().definition(table, before.head().basis).cloned().unwrap_or_default();
             write_definition(buffer, cut, table, &previous, definition)?;
         }
         if !self.groups.is_empty() {

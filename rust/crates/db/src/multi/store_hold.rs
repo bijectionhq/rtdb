@@ -312,7 +312,7 @@ pub(super) enum StoreReadPoint {
 }
 
 fn require_plain_store(meta: &FoldMeta) -> Result<()> {
-    if meta.has_custody_groups() || meta.has_visibility_history() {
+    if meta.has_custody_groups() || meta.definitions().has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb.store/unsupported",
             "The ordered-bytes store serves only an unlabelled database"));
     }

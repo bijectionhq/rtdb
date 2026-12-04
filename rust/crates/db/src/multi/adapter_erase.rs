@@ -131,7 +131,7 @@ impl AdapterErase<'_> {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, ERASE_FAMILY_FORBIDDEN,
                 "Only the lineage root may erase across its family"));
         }
-        let erasable = match head.meta.definition(&table, head.meta.head().basis) {
+        let erasable = match head.meta.definitions().definition(&table, head.meta.head().basis) {
             Some(definition) => definition.erasable,
             None if head.snapshot.tables().contains(&table) => false,
             _ => return Err(Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_TABLE, format!("The table {table} is not defined"))),

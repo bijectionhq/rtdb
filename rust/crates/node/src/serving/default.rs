@@ -347,7 +347,7 @@ impl RankedIvf for DefaultServing {
         }
         let selected = self.handle.view(source.at, cancellation).await?;
         let meta = &selected.head.meta;
-        if meta.has_custody_groups() || meta.has_visibility_history() {
+        if meta.has_custody_groups() || meta.definitions().has_visibility_history() {
             return Err(ranked_ivf::unsupported());
         }
         let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;

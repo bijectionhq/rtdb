@@ -356,7 +356,7 @@ mod tests {
         let head = open_fork(CHILD, PARENT, pin, &catalogs).await.unwrap();
         let meta = &head.meta;
         assert_eq!(meta.head().basis, Basis::new(*CHILD.as_bytes(), pin.at));
-        assert_eq!(meta.definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
+        assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
         assert_eq!(meta.custody_group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));

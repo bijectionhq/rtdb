@@ -4,16 +4,78 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, rtdb_v1::Basis};
 
-use super::{BranchTable, Carried, Cut, Defined, Map};
+use super::{BranchTable, Carried, CountRange, Cut, Defined, GroupedCount, IndexDefinition, Map};
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct Definitions {
+pub struct Definitions {
     pub(super) tables: Map<TableRef, Arc<Vec<Defined>>>,
     /// Set by a definition or a restore; a fork child starts without one.
     pub(super) changed: Option<Basis>,
 }
 
 impl Definitions {
+    pub fn changed_catalog(&self) -> Option<Basis> { self.changed }
+
+    pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
+        self.tables.get(table)?.iter().rev().find(|defined| defined.basis <= basis).map(|defined| &defined.definition)
+    }
+
+    /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
+    /// An as-of read resolves its tables' definitions here at its cut's system time.
+    pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
+        self.tables.get(table)?.iter().rev().find(|defined| defined.set_by(time)).map(|defined| &defined.definition)
+    }
+
+    /// The tables live at system time `time`, with their definitions then.
+    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.tables.keys().filter_map(move |table| {
+            let definition = self.definition_at(table, time)?;
+            (!definition.dropped).then_some((table, definition))
+        })
+    }
+
+    /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
+    pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
+        let mut since = None;
+        for (offset, defined) in self.tables.get(table)?.iter().enumerate().rev().skip_while(|(_, defined)| defined.basis > at) {
+            if defined.definition.dropped || defined.definition.indexes.get(&index.name) != Some(index) { break; }
+            since = Some(match offset {
+                0 => defined.carried.index_since.get(&index.name).copied().unwrap_or(defined.basis),
+                _ => defined.basis,
+            });
+        }
+        since
+    }
+
+    /// The basis of the newest definition of `table`, if any.
+    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
+        self.tables.get(table)?.last().map(|defined| defined.basis)
+    }
+
+    pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
+        self.tables.keys().filter_map(move |table| {
+            let definition = self.definition(table, basis)?;
+            (!definition.dropped).then_some((table, definition))
+        })
+    }
+
+    pub fn count_constraints(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &str, &CountRange)> {
+        self.tables(basis).flat_map(|(table, definition)| {
+            definition.constraints.iter().map(move |(name, range)| (table, name.as_str(), range))
+        })
+    }
+
+    pub fn grouped_constraints(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &str, &GroupedCount)> {
+        self.tables(basis).flat_map(|(table, definition)| {
+            definition.grouped_constraints.iter().map(move |(name, rule)| (table, name.as_str(), rule))
+        })
+    }
+
+    /// Retained definitions also carry visibility rules for historical reads.
+    pub fn has_visibility_history(&self) -> bool {
+        self.tables.values().any(|history| history.iter().any(|defined| defined.definition.visibility.is_some()))
+    }
+
     /// Appends `definition` to `table`'s history at `head`, first evicting what no read at or after `floor` resolves
     /// to once the history holds `limit`.
     pub(super) fn define(&mut self, table: TableRef, definition: BranchTable, head: Cut, floor: Timestamp, limit: usize) -> Result<()> {

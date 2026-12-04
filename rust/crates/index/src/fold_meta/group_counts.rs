@@ -17,7 +17,7 @@
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, LineageKeys, Result, StructFields, TableRef, Timestamp, Value};
 use serde::{Deserialize, Serialize};
 
-use super::{BranchTable, FoldMeta};
+use super::{BranchTable, Definitions};
 use crate::store::STORE_SCHEMA;
 
 /// The most steps one group's row holds; a write that would exceed it is refused `Busy`.
@@ -118,11 +118,11 @@ fn negative() -> Anomaly {
     Anomaly::fault("rtdb/group-count", "A grouped count would fall below zero")
 }
 
-impl FoldMeta {
+impl Definitions {
     /// The position since which the fold has kept the counts of `table`'s `constraint` at the head: the newest
     /// definition from which every later one kept them. `None` where the table, live, has no such constraint.
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {
-        let history = self.definitions.tables.get(table)?;
+        let history = self.tables.get(table)?;
         let newest = history.last()?;
         let mut current = &newest.definition;
         if current.dropped || !current.grouped_constraints.contains_key(constraint) { return None; }
@@ -153,7 +153,7 @@ mod tests {
     use rtdb_types::rtdb_v1::Basis;
 
     use super::*;
-    use crate::fold_meta::{Cut, FoldMetaEffect, GroupedCount};
+    use crate::fold_meta::{Cut, FoldMeta, FoldMetaEffect, GroupedCount};
 
     const DATABASE_ID: [u8; 16] = [3; 16];
 
@@ -211,14 +211,14 @@ mod tests {
     #[test]
     fn changing_or_dropping_a_grouped_constraint_starts_a_new_counting_epoch() {
         let meta = define(&FoldMeta::new(DATABASE_ID), 1, definition(2));
-        assert_eq!(meta.group_count_epoch(&table(), "per_room"), Some(1));
+        assert_eq!(meta.definitions().group_count_epoch(&table(), "per_room"), Some(1));
         let kept = define(&meta, 2, definition(2));
-        assert_eq!(kept.group_count_epoch(&table(), "per_room"), Some(1));
+        assert_eq!(kept.definitions().group_count_epoch(&table(), "per_room"), Some(1));
         let changed = define(&kept, 3, definition(3));
-        assert_eq!(changed.group_count_epoch(&table(), "per_room"), Some(3));
+        assert_eq!(changed.definitions().group_count_epoch(&table(), "per_room"), Some(3));
         let restored = define(&changed, 4, definition(2));
-        assert_eq!(restored.group_count_epoch(&table(), "per_room"), Some(4), "a restored rule does not read its old counts");
+        assert_eq!(restored.definitions().group_count_epoch(&table(), "per_room"), Some(4), "a restored rule does not read its old counts");
         let dropped = define(&restored, 5, BranchTable { generation: 2, dropped: true, ..BranchTable::default() });
-        assert_eq!(dropped.group_count_epoch(&table(), "per_room"), None);
+        assert_eq!(dropped.definitions().group_count_epoch(&table(), "per_room"), None);
     }
 }

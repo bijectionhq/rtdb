@@ -243,7 +243,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
 
 /// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.
 fn readable(head: &HeadState, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
-    let visibility = head.meta.definition_at(table, event.system_from)
+    let visibility = head.meta.definitions().definition_at(table, event.system_from)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref());
     super::visibility::visible(visibility, event, labels)
 }

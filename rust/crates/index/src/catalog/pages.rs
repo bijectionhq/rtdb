@@ -1924,7 +1924,7 @@ mod tests {
         assert_eq!(installed.tables().collect::<Vec<_>>(), [&secret], "the top page's oid resolves to the table's name");
         assert_eq!(installed.table_catalog().entry(&secret), catalog.table_catalog().entry(&secret));
         let restored = installed.fold_meta().unwrap().unwrap();
-        assert_eq!(restored.definition(&secret, restored.head().basis), Some(&definition));
+        assert_eq!(restored.definitions().definition(&secret, restored.head().basis), Some(&definition));
         assert_eq!(restored.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secret_database"]);
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());

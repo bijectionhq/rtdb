@@ -75,7 +75,7 @@ impl ServingScope {
             };
             head.meta.check_scoped_hold_view(id, self.receipt_namespace, now, basis, publication.as_ref())?;
         }
-        let governed = head.meta.tables_at(raw.system_time)
+        let governed = head.meta.definitions().tables_at(raw.system_time)
             .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
             .collect();
         let view = QueryView {
@@ -157,7 +157,7 @@ impl ServingScope {
             ).await?;
             let mut rows = Vec::new();
             for write in writes {
-                let visibility = head.meta.definition_at(&write.table, batch.cut.system_time)
+                let visibility = head.meta.definitions().definition_at(&write.table, batch.cut.system_time)
                     .filter(|table| !table.dropped).and_then(|table| table.visibility.as_ref());
                 let visible_before = before.point(&write.table, write.event.iid)?.iter()
                     .filter(|event| visible(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
@@ -204,7 +204,7 @@ async fn scoped_hold_publication(
     head: &HeadState, storage: &Arc<BufferPool>, hold: &ScopedHold, at: Cut, labels: &LabelScope,
 ) -> Result<Option<StoredEvent>> {
     let Some(table) = head.snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
-    let Some(visibility) = head.meta.definition_at(table, at.system_time)
+    let Some(visibility) = head.meta.definitions().definition_at(table, at.system_time)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref()) else {
         return Ok(None);
     };

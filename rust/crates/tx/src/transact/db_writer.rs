@@ -384,7 +384,7 @@ fn stage_over(
 fn renewed_tables(before: &FoldMeta, effects: &[Effect]) -> BTreeSet<TableRef> {
     effects.iter().filter_map(|effect| match effect {
         Effect::Meta(FoldMetaEffect::Define { table, definition })
-            if !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped) =>
+            if !definition.dropped && before.definitions().definition(table, before.head().basis).is_some_and(|previous| previous.dropped) =>
                 Some(table.clone()),
         _ => None,
     }).collect()

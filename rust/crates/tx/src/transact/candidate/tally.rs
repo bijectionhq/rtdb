@@ -63,7 +63,7 @@ impl Candidate<'_> {
             }
             let rules = self.meta.table(&table).map(|definition| definition.grouped_constraints.clone()).unwrap_or_default();
             for (constraint, rule) in rules {
-                let Some(epoch) = self.meta.group_count_epoch(&table, &constraint) else { continue; };
+                let Some(epoch) = self.meta.definitions().group_count_epoch(&table, &constraint) else { continue; };
                 for (sign, history) in [(-1, &before), (1, &after)] {
                     for (group, steps) in contribution(&rule, history, now)? {
                         let into = groups.entry(CountedGroup::keyed(&keys, &table, &constraint, epoch, &group)).or_default();
@@ -92,7 +92,7 @@ impl Candidate<'_> {
         let now = self.cut.system_time;
         let declared = definition.grouped_constraints.iter()
             .filter(|(name, _)| !keeps_group_counts(previous, definition, name))
-            .filter_map(|(name, rule)| Some((name.clone(), self.meta.group_count_epoch(table, name)?, rule.clone())))
+            .filter_map(|(name, rule)| Some((name.clone(), self.meta.definitions().group_count_epoch(table, name)?, rule.clone())))
             .collect::<Vec<_>>();
         if declared.is_empty() || definition.dropped { return Ok(()); }
         self.counts.retain(|counted, _| !(counted.table == *table
@@ -120,7 +120,7 @@ impl Candidate<'_> {
     pub(super) fn check_grouped_counts(&self) -> Result<()> {
         for (counted, count) in &self.counts {
             let Some(rule) = self.meta.table(&counted.table).and_then(|definition| definition.grouped_constraints.get(&counted.constraint)) else { continue; };
-            if self.meta.group_count_epoch(&counted.table, &counted.constraint) != Some(counted.epoch) { continue; }
+            if self.meta.definitions().group_count_epoch(&counted.table, &counted.constraint) != Some(counted.epoch) { continue; }
             if count.at(rule.valid_at.unwrap_or(self.cut.system_time)) > rule.n {
                 return Err(conflict("rtdb/grouped-count-constraint", format!("Grouped count constraint {} failed", counted.constraint)));
             }

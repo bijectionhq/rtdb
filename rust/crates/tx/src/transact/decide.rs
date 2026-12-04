@@ -443,10 +443,10 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
     let changed = |history: &[db_writer::Version]| history.iter().any(|version| {
         version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())
     });
-    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
+    let redeclared = |table: &TableRef| meta.definitions().defined_at(table).is_some_and(|at| at > basis);
     let Some(regions) = claim.footprint.regions() else {
-        if meta.changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
-        for (table, _) in meta.tables(meta.head().basis) {
+        if meta.definitions().changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
+        for (table, _) in meta.definitions().tables(meta.head().basis) {
             if rows.reads().table_erased_after(table, cut.system_time)?
                 || rows.entities(table)?.iter().any(|(_, history)| changed(history))
             {
@@ -493,7 +493,7 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
     let ScopedHoldCommand::Retain(hold) = command else { return Ok(None); };
     let table = &hold.publication.table;
     let cut = view.exact(hold.basis)?;
-    let Some(visibility) = view.meta().definition_at(table, cut.system_time)
+    let Some(visibility) = view.meta().definitions().definition_at(table, cut.system_time)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };

@@ -186,11 +186,11 @@ mod tests {
         let table = TableRef::new("public", "docs");
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) });
-        assert_eq!(child.definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1),
+        assert_eq!(child.definitions().definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1),
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(2));
-        assert_eq!(child.definition(&table, Basis::new(CHILD, 1)).map(|definition| definition.generation), Some(1));
-        assert_eq!(child.defined_at(&table), Some(Basis::new(CHILD, 2)));
+        assert_eq!(child.definitions().definition(&table, Basis::new(CHILD, 1)).map(|definition| definition.generation), Some(1));
+        assert_eq!(child.definitions().defined_at(&table), Some(Basis::new(CHILD, 2)));
         assert_eq!(child.custody_group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live));
         assert_eq!(child.custody_group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
         assert_eq!(child.custody_group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(child.latest_custody_revocation(), None);
         assert!(!child.has_store_writer_fence());
         assert_eq!(child.attachments().attached_databases().count(), 0);
-        assert_eq!(child.changed_catalog(), None);
+        assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())
     }
 

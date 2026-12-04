@@ -49,7 +49,7 @@ pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPaylo
 use custody::Custody;
 pub use lineage::Lineage;
 pub use attachments::Attachments;
-use definitions::Definitions;
+pub use definitions::Definitions;
 use format_floor::FormatFloor;
 use source::Source;
 use retention::Retention;
@@ -650,7 +650,7 @@ impl FoldMeta {
     pub fn lineage(&self) -> &Lineage { &self.lineage }
     pub fn attachments(&self) -> &Attachments { &self.attachments }
     pub fn erasure(&self) -> &Erasure { &self.erasure }
-    pub fn changed_catalog(&self) -> Option<Basis> { self.definitions.changed }
+    pub fn definitions(&self) -> &Definitions { &self.definitions }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 
@@ -833,27 +833,9 @@ impl FoldMeta {
         self.store.writer_fences.values().any(|state| state.claim.is_some())
     }
 
-    pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {
-        self.definitions.tables.get(table)?.iter().rev().find(|defined| defined.basis <= basis).map(|defined| &defined.definition)
-    }
-
-    /// The definition of `table` current at system time `time`: the newest set by a transaction at or before it.
-    /// An as-of read resolves its tables' definitions here at its cut's system time.
-    pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> {
-        self.definitions.tables.get(table)?.iter().rev().find(|defined| defined.set_by(time)).map(|defined| &defined.definition)
-    }
-
-    /// The tables live at system time `time`, with their definitions then.
-    pub fn tables_at(&self, time: Timestamp) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.definitions.tables.keys().filter_map(move |table| {
-            let definition = self.definition_at(table, time)?;
-            (!definition.dropped).then_some((table, definition))
-        })
-    }
-
     /// The live definition of `table` at the head.
     pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.definition(table, self.head.cut.basis).filter(|definition| !definition.dropped)
+        self.definitions.definition(table, self.head.cut.basis).filter(|definition| !definition.dropped)
     }
 
     /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered
@@ -862,54 +844,12 @@ impl FoldMeta {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
     }
 
-    /// The basis since which `index` has been declared unchanged on `table`, as of `at`.
-    pub fn index_version(&self, table: &TableRef, index: &IndexDefinition, at: Basis) -> Option<Basis> {
-        let mut since = None;
-        for (offset, defined) in self.definitions.tables.get(table)?.iter().enumerate().rev().skip_while(|(_, defined)| defined.basis > at) {
-            if defined.definition.dropped || defined.definition.indexes.get(&index.name) != Some(index) { break; }
-            since = Some(match offset {
-                0 => defined.carried.index_since.get(&index.name).copied().unwrap_or(defined.basis),
-                _ => defined.basis,
-            });
-        }
-        since
-    }
-
-    /// The basis of the newest definition of `table`, if any.
-    pub fn defined_at(&self, table: &TableRef) -> Option<Basis> {
-        self.definitions.tables.get(table)?.last().map(|defined| defined.basis)
-    }
-
     /// Admits the column types a Classic write puts into a table at the head.
     pub fn require_declared_columns(&self, table: &TableRef, types: &StructFields<LogicalType>) -> Result<()> {
         match self.table(table) {
             Some(definition) => definition.schema.admit_types(types),
             None => Ok(()),
         }
-    }
-
-    pub fn tables(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.definitions.tables.keys().filter_map(move |table| {
-            let definition = self.definition(table, basis)?;
-            (!definition.dropped).then_some((table, definition))
-        })
-    }
-
-    pub fn count_constraints(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &str, &CountRange)> {
-        self.tables(basis).flat_map(|(table, definition)| {
-            definition.constraints.iter().map(move |(name, range)| (table, name.as_str(), range))
-        })
-    }
-
-    pub fn grouped_constraints(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &str, &GroupedCount)> {
-        self.tables(basis).flat_map(|(table, definition)| {
-            definition.grouped_constraints.iter().map(move |(name, rule)| (table, name.as_str(), rule))
-        })
-    }
-
-    /// Retained definitions also carry visibility rules for historical reads.
-    pub fn has_visibility_history(&self) -> bool {
-        self.definitions.tables.values().any(|history| history.iter().any(|defined| defined.definition.visibility.is_some()))
     }
 }
 
@@ -962,7 +902,7 @@ mod tests {
         let meta = meta.apply(define("a"))?;
         let refused = meta.apply(define("b")).unwrap_err();
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
-        assert_eq!(meta.tables(meta.head().basis).count(), 1);
+        assert_eq!(meta.definitions().tables(meta.head().basis).count(), 1);
         assert!(meta.apply(define("a")).is_ok(), "a further definition of a known table takes no table slot");
         Ok(())
     }
@@ -1015,9 +955,9 @@ mod tests {
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable::default() })?
             .advance(cut(2))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: BranchTable { dropped: true, ..BranchTable::default() } })?;
-        assert!(meta.definition(&table, cut(1).basis).is_some_and(|definition| !definition.dropped));
+        assert!(meta.definitions().definition(&table, cut(1).basis).is_some_and(|definition| !definition.dropped));
         assert!(meta.table(&table).is_none());
-        assert_eq!(meta.tables(cut(1).basis).count(), 1);
+        assert_eq!(meta.definitions().tables(cut(1).basis).count(), 1);
         assert!(meta.require_applied(cut(3).basis).is_err());
         Ok(())
     }
@@ -1041,11 +981,11 @@ mod tests {
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: old.clone() })?
             .advance(timed(2, 300))?
             .apply(FoldMetaEffect::Define { table: table.clone(), definition: altered.clone() })?;
-        assert_eq!(meta.definition_at(&table, Timestamp(99)), None);
-        assert_eq!(meta.definition_at(&table, Timestamp(100)), Some(&old));
-        assert_eq!(meta.definition_at(&table, Timestamp(299)), Some(&old));
-        assert_eq!(meta.definition_at(&table, Timestamp(300)), Some(&altered));
-        assert_eq!(meta.tables_at(Timestamp(200)).map(|(_, definition)| definition.schema.columns()).collect::<Vec<_>>(), [old.schema.columns()]);
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(99)), None);
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(100)), Some(&old));
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(299)), Some(&old));
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(300)), Some(&altered));
+        assert_eq!(meta.definitions().tables_at(Timestamp(200)).map(|(_, definition)| definition.schema.columns()).collect::<Vec<_>>(), [old.schema.columns()]);
         Ok(())
     }
 
@@ -1072,7 +1012,7 @@ mod tests {
             .advance(timed(3, 300))?;
         let refused = meta.apply(define(3)).unwrap_err();
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
-        assert_eq!(meta.definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(150)).map(|definition| definition.generation), Some(1));
         assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(2));
         Ok(())
     }
@@ -1095,7 +1035,7 @@ mod tests {
             meta = define_at(&meta, &table, position, generation(position), floor)?;
         }
         assert_eq!(meta.table(&table).map(|definition| definition.generation), Some(300));
-        assert_eq!(meta.definition_at(&table, Timestamp(2990)).map(|definition| definition.generation), Some(299));
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(2990)).map(|definition| definition.generation), Some(299));
         Ok(())
     }
 
@@ -1109,7 +1049,7 @@ mod tests {
         }
         let refused = define_at(&meta, &table, 257, generation(257), floor).unwrap_err();
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"));
-        assert_eq!(meta.definition_at(&table, floor).map(|definition| definition.generation), Some(1));
+        assert_eq!(meta.definitions().definition_at(&table, floor).map(|definition| definition.generation), Some(1));
         Ok(())
     }
 
@@ -1127,9 +1067,9 @@ mod tests {
         }
         // At 25 the second definition is in force: the first is superseded, the second is kept.
         let meta = define_at(&meta, &table, 4, indexed(4), Timestamp(25))?;
-        assert_eq!(meta.definition_at(&table, Timestamp(25)).and_then(|definition| definition.ttl_micros), Some(2));
-        assert_eq!(meta.definition_at(&table, Timestamp(40)).and_then(|definition| definition.ttl_micros), Some(4));
-        assert_eq!(meta.index_version(&table, &index, meta.head().basis), Some(timed(1, 10).basis),
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(25)).and_then(|definition| definition.ttl_micros), Some(2));
+        assert_eq!(meta.definitions().definition_at(&table, Timestamp(40)).and_then(|definition| definition.ttl_micros), Some(4));
+        assert_eq!(meta.definitions().index_version(&table, &index, meta.head().basis), Some(timed(1, 10).basis),
             "the index's version reaches back through the evicted definition");
         let mut bytes = Vec::new();
         ciborium::into_writer(&meta.definitions.tables[&table][0], &mut bytes).unwrap();

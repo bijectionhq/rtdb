@@ -342,7 +342,7 @@ impl MultiFollower {
 }
 
 fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
-    if meta.has_custody_groups() || meta.has_visibility_history() {
+    if meta.has_custody_groups() || meta.definitions().has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
     Ok(())
@@ -1061,7 +1061,7 @@ impl Workload for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                if head.meta.has_visibility_history() || cut.basis.database_id() != self.database_id {
+                if head.meta.definitions().has_visibility_history() || cut.basis.database_id() != self.database_id {
                     return Err(workload::denied());
                 }
                 let basis = match source.at {
@@ -1094,7 +1094,7 @@ impl Workload for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 let meta = &head.meta;
-                if meta.has_visibility_history() || cut.database_id() != self.database_id
+                if meta.definitions().has_visibility_history() || cut.database_id() != self.database_id
                     || meta.has_custody_groups() && (request.tables.is_empty()
                         || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
                 {

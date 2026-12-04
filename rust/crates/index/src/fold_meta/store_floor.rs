@@ -28,7 +28,7 @@ impl FoldMeta {
         if keep_from > since.position() {
             return Err(Anomaly::incorrect("rtdb.store/purge-floor-ahead", "A purge floor cannot exceed its basis"));
         }
-        if self.has_custody_groups() || self.has_visibility_history() {
+        if self.has_custody_groups() || self.definitions.has_visibility_history() {
             return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
         }
         self.check_retained_store_basis(since)

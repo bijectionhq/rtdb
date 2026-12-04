@@ -92,12 +92,12 @@ impl Read {
 
     /// The tables live at the cut, with their definitions then.
     pub fn definitions(&self) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
-        self.head.meta.tables(self.cut.basis)
+        self.head.meta.definitions().tables(self.cut.basis)
     }
 
     /// The definition of `table` at the cut, `None` where it was undefined or dropped then.
     pub fn definition(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.head.meta.definition(table, self.cut.basis).filter(|definition| !definition.dropped)
+        self.head.meta.definitions().definition(table, self.cut.basis).filter(|definition| !definition.dropped)
     }
 
     /// The missing-key law for a page of `table` whose key is lost: `Ok` where the erases and revocations this read
