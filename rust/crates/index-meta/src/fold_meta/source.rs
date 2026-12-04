@@ -1,9 +1,8 @@
-use rtdb_types::source::CredentialRef;
 //! An external source's binding and cursor, folded with the database (`dev/doc/multi-external-sources.md`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
+use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, source::CredentialRef};
 use serde::{Deserialize, Serialize};
 
 use super::{Cut, FoldMeta, Map};
