@@ -9,7 +9,8 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
 use rtdb_index_artefact::StagedDerived;
 
-use crate::{TrieCatalog, TrieObjects, catalog::{Decision, DerivedPublisher}};
+use crate::{TrieCatalog, TrieObjects};
+use rtdb_index_catalog::{Decision, DerivedPublisher};
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
 /// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition

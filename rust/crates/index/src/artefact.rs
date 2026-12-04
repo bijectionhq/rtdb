@@ -52,7 +52,7 @@ pub trait ArtefactBuilder: Send + Sync {
     /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
     /// tries through `publisher` as a derived publication planned against the catalog at `base`.
     async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _base: rtdb_types::kernel::Pos,
-        _publisher: &dyn crate::DerivedPublisher, _cancellation: &CancellationToken) -> Result<crate::catalog::Decision> {
+        _publisher: &dyn rtdb_index_catalog::DerivedPublisher, _cancellation: &CancellationToken) -> Result<rtdb_index_catalog::Decision> {
         Err(Anomaly::unsupported("rtdb.maintenance/derived-build", "This artefact kind builds no derived file over a published trie"))
     }
     /// Jobs for artefacts already recorded whose files need building again, taken ahead of the snapshot's ordinary jobs.
@@ -105,8 +105,8 @@ pub trait SearchAudit: Send + Sync {
 }
 
 /// Where the lane records the files it builds: every derived publication goes through the writer's catalog.
-pub trait ArtefactPublisher: crate::DerivedPublisher {}
-impl<T: crate::DerivedPublisher + ?Sized> ArtefactPublisher for T {}
+pub trait ArtefactPublisher: rtdb_index_catalog::DerivedPublisher {}
+impl<T: rtdb_index_catalog::DerivedPublisher + ?Sized> ArtefactPublisher for T {}
 
 /// Whether a definition wants an artefact on a trie: above level 0, other than a level-1 current trie below the file size target, which is rewritten within a block or two, and historical only for a historical definition.
 pub fn wants(definition: &ArtefactDefinition, trie: &TrieKey, size: i64, file_size_target: i64) -> bool {

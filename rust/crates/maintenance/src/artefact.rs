@@ -4,7 +4,8 @@ use std::sync::Arc;
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, TrieKey};
-use rtdb_index::{PartitionValue, catalog::Decision};
+use rtdb_index::PartitionValue;
+use rtdb_index_catalog::Decision;
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore};
@@ -31,7 +32,7 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_format::
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
 /// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
 async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store: &dyn ObjectStore,
-    snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index::DerivedPublisher, cancellation: &CancellationToken,
+    snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index_catalog::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog.at();

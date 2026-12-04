@@ -68,7 +68,7 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
         }
     }
     assert!(cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
-    assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_index::catalog::Decision::Applied)), "{applied:?}");
+    assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_index_catalog::Decision::Applied)), "{applied:?}");
     assert_eq!(tainted(&child).await, 0, "the child rewrote the inherited file as its own, without the row: {applied:?}");
 
     let outcomes = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap();
@@ -409,7 +409,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let replanned = artefact(cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap());
     assert_ne!(replanned.ledger, request.ledger, "the next plan records the newer entry");
     let rebuilt = crate::domain::DomainJobs(&cell.storage).build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
-    assert_eq!(child.flush_writer().accept_job(&replanned, JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(child.flush_writer().accept_job(&replanned, JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
 }
 
 #[tokio::test]
@@ -2056,7 +2056,7 @@ async fn build_history(cell: &Cell, writer: &mut MultiDatabase) {
     let request = history_request(cell, writer).await.expect("the file lacks its entity history");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the artefact");
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
     writer.forks().retained_root(None).await.unwrap();
 }
 
@@ -2755,7 +2755,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     let published = child.flush_writer().publish_derived(built, request.ledger.clone()).await;
     let rooted = child.forks().retained_root(None).await;
     cell.store.put(&entry, recorded).await.unwrap();
-    assert_eq!(published.unwrap(), rtdb_index::catalog::Decision::Applied);
+    assert_eq!(published.unwrap(), rtdb_index_catalog::Decision::Applied);
     rooted.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
@@ -2787,7 +2787,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
         .expect("the child's tries lack their entity history");
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
-    assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index_catalog::Decision::Applied));
     child.forks().retained_root(None).await.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1);

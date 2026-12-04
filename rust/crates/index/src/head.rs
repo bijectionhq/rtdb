@@ -512,7 +512,7 @@ mod tests {
 
     #[tokio::test]
     async fn ordered_catalog_apply_returns_the_replay_noop() {
-        use crate::catalog::Decision;
+        use rtdb_index_catalog::Decision;
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);

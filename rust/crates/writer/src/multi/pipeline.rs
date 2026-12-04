@@ -15,7 +15,8 @@ use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
-use rtdb_index::{catalog::{Decision as CatalogDecision, pressure::{Admission, UnpublishedBudget}}, head::HeadState, store::KeyRange};
+use rtdb_index::{catalog::pressure::{Admission, UnpublishedBudget}, head::HeadState, store::KeyRange};
+use rtdb_index_catalog::Decision as CatalogDecision;
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::CapRewrite;
@@ -447,7 +448,7 @@ pub struct PlannedPublisher<'a> {
 }
 
 #[async_trait::async_trait]
-impl rtdb_index::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_index_catalog::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }

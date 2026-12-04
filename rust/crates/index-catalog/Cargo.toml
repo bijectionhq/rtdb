@@ -12,6 +12,7 @@ rtdb-fold.workspace = true
 rtdb-format.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true
+async-trait.workspace = true
 
 [dev-dependencies]
 rtdb-index-mask.workspace = true

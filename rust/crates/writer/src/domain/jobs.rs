@@ -14,10 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;
 use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
-use rtdb_index::{
-    LiveIndex, PartitionValue, catalog::{BoundedCatalog, Decision, root_name},
-    head::HeadState,
-};
+use rtdb_index::{LiveIndex, PartitionValue, catalog::{BoundedCatalog, root_name}, head::HeadState};
+use rtdb_index_catalog::Decision;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction}};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, SnapshotSource, available_artefact_jobs, retired_artefacts};
 use rtdb_index_artefact::ArtefactSource;
@@ -49,7 +47,7 @@ impl SnapshotSource for AtRoot {
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
-impl rtdb_index::DerivedPublisher for Captured {
+impl rtdb_index_catalog::DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {

@@ -41,8 +41,10 @@ use rtdb_types::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use rtdb_index_catalog::Decision;
+
 use super::Revocation;
-use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFile, TableCat, TableRetirement};
+use super::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, TableCat, TableRetirement};
 use super::publish_step::{accepts_erase_position, covers_cut};
 use rtdb_index_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 

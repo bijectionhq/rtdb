@@ -5643,6 +5643,7 @@ dependencies = [
 name = "rtdb-index-catalog"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "imbl",
  "rtdb-fold",
  "rtdb-format",
@@ -6055,6 +6056,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-artefact",
+ "rtdb-index-catalog",
  "rtdb-index-io",
  "rtdb-java-date",
  "rtdb-observe",
