@@ -233,20 +233,20 @@ impl LiveTable {
     /// An erase hides only versions at or below its own system time, all of which the ledger erase hides already, so
     /// the replacement changes no read; it keeps the table's rows non-empty, so its flush still covers the cut.
     /// Each erase event this table holds, as its iid and its mark: its system time and event ordinal.
-    pub fn erases(&self) -> Result<Vec<(Iid, rtdb_index_mask::EraseMark)>> {
+    pub fn erases(&self) -> Result<Vec<(Iid, rtdb_fold::erase_mask::EraseMark)>> {
         let mut erases = Vec::new();
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let header = batch.header(row)?;
                 if header.op == EventOp::Erase {
-                    erases.push((header.iid, rtdb_index_mask::EraseMark { time: header.system_from, ordinal: header.ordinal() }));
+                    erases.push((header.iid, rtdb_fold::erase_mask::EraseMark { time: header.system_from, ordinal: header.ordinal() }));
                 }
             }
         }
         Ok(erases)
     }
 
-    pub fn masking_erased(&self, erased: &rtdb_index_mask::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn masking_erased(&self, erased: &rtdb_fold::erase_mask::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let mut events = Vec::new();
         let mut masked = false;
         for (_, batch) in self.relation.iter() {
@@ -907,7 +907,7 @@ impl FrozenLive {
     pub fn is_empty(&self) -> bool { self.tables.is_empty() }
 
     /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
-    pub fn masking_erased(&self, erased: &rtdb_index_mask::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn masking_erased(&self, erased: &rtdb_fold::erase_mask::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut tables = self.tables.clone();
         for (table, live) in &self.tables {
             let Some(iids) = erased.table(table) else { continue };
@@ -922,7 +922,7 @@ impl FrozenLive {
     /// ordered at or below it, as a lineage erase does. A writer with no erase ledger, the classic engine's, masks its
     /// flush with these alone.
     pub fn masking_own_erases(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut erased = rtdb_index_mask::LineageErasures::default();
+        let mut erased = rtdb_fold::erase_mask::LineageErasures::default();
         for (table, live) in &self.tables {
             for (iid, mark) in live.erases()? {
                 erased.erase_through(table, iid, mark);

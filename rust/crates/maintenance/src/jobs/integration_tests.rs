@@ -4,7 +4,7 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_index_catalog::TableCatalog;
-use rtdb_index_mask::{ErasedSource, NoErasures};
+use rtdb_fold::erase_mask::{ErasedSource, NoErasures};
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_storage::{ObjectStore};

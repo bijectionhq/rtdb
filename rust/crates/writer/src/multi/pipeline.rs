@@ -427,18 +427,18 @@ impl IngestPort for WritePipeline {
 /// against them: the writer refuses it once a ledger holds a newer entry.
 pub(crate) struct Derived {
     pub(crate) record: PublishRecord,
-    pub(crate) planned: rtdb_index_mask::LedgerMark,
+    pub(crate) planned: rtdb_fold::erase_mask::LedgerMark,
 }
 
 impl WritePipeline {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
-    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_index_mask::LedgerMark) -> Result<CatalogDecision> {
+    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold::erase_mask::LedgerMark) -> Result<CatalogDecision> {
         self.request(|reply| Command::PublishDerived(Box::new(Derived { record, planned }), reply)).await
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.
-    pub fn planned(&self, planned: rtdb_index_mask::LedgerMark) -> PlannedPublisher<'_> {
+    pub fn planned(&self, planned: rtdb_fold::erase_mask::LedgerMark) -> PlannedPublisher<'_> {
         PlannedPublisher { pipeline: self, planned }
     }
 }
@@ -447,7 +447,7 @@ impl WritePipeline {
 /// `planned` records them, so the writer refuses one an erase overtook while it was built.
 pub struct PlannedPublisher<'a> {
     pipeline: &'a WritePipeline,
-    planned: rtdb_index_mask::LedgerMark,
+    planned: rtdb_fold::erase_mask::LedgerMark,
 }
 
 #[async_trait::async_trait]
@@ -2427,7 +2427,7 @@ mod waiting_tests {
 
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
         let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
-        assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: rtdb_index_mask::LedgerMark::default() }), oneshot::channel().0).is_ok());
+        assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: rtdb_fold::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_ok());
     }
 
     #[test]
@@ -2490,7 +2490,7 @@ mod waiting_tests {
         for _ in 0..WAITING_CAPACITY {
             offer(&mut waiting, record(2, None), None);
         }
-        assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: rtdb_index_mask::LedgerMark::default() }), oneshot::channel().0).is_err());
+        assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: rtdb_fold::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_err());
     }
 }
 

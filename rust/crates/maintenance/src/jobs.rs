@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
-use rtdb_index_mask::{ErasedSource, LedgerMark};
+use rtdb_fold::erase_mask::{ErasedSource, LedgerMark};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;

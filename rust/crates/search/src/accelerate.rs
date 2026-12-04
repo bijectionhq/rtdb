@@ -312,7 +312,7 @@ struct Cutter<'a> {
     skipped: &'a [rtdb_types::object_keys::TrieKey],
     segments: Vec<&'a Arc<rtdb_index_live::LiveTable>>,
     /// The read's erases of the table: a document's versions they erase are no version of it.
-    erased: Option<&'a rtdb_index_mask::ErasedIids>,
+    erased: Option<&'a rtdb_fold::erase_mask::ErasedIids>,
     bounds: TemporalBounds,
     memory: &'a Arc<MemoryBudget>,
     cancellation: &'a CancellationToken,

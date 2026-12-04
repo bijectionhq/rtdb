@@ -137,7 +137,7 @@ pub struct TransactPipeline {
     staging_room: u64,
     /// The erases of the database's lineage chain, which every head a decision reads applies, so that a constraint
     /// or a predecessor never counts a version an erase hides.
-    erasures: Arc<rtdb_index_mask::LineageErasures>,
+    erasures: Arc<rtdb_fold::erase_mask::LineageErasures>,
 }
 
 impl TransactPipeline {
@@ -158,12 +158,12 @@ impl TransactPipeline {
             timed: BTreeMap::new(),
             max_in_flight: max_in_flight.max(1),
             staging_room: u64::MAX,
-            erasures: rtdb_index_mask::LineageErasures::none(),
+            erasures: rtdb_fold::erase_mask::LineageErasures::none(),
         })
     }
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
-    pub fn set_lineage_erasures(&mut self, erasures: Arc<rtdb_index_mask::LineageErasures>) {
+    pub fn set_lineage_erasures(&mut self, erasures: Arc<rtdb_fold::erase_mask::LineageErasures>) {
         self.erasures = erasures;
     }
 
@@ -952,8 +952,8 @@ mod reclaim_tests {
         assert!(matches!(pipeline.acknowledge(2).unwrap().as_slice(),
             [Receipt { outcome: Outcome::Refused { error }, .. }] if error.code == "rtdb/already-present"));
         let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
-        let mut erased = rtdb_index_mask::LineageErasures::default();
-        erased.add(&rtdb_index_mask::ErasedSubjects {
+        let mut erased = rtdb_fold::erase_mask::LineageErasures::default();
+        erased.add(&rtdb_fold::erase_mask::ErasedSubjects {
             t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeMap::from([(iid, u64::MAX)]))]),
         });
         pipeline.set_lineage_erasures(Arc::new(erased));

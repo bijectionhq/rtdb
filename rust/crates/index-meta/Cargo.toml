@@ -7,7 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-index-mask.workspace = true
 rtdb-fold.workspace = true
 rtdb-format.workspace = true
 rtdb-types.workspace = true

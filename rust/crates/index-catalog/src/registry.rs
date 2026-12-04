@@ -400,7 +400,7 @@ mod tests {
     use rtdb_types::{Iid, TableRef, Timestamp, kernel::Pos};
 
     use super::*;
-    use rtdb_index_mask::{LineageErasures, ErasedSubjects};
+    use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 

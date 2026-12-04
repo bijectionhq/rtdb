@@ -14,7 +14,7 @@ use rtdb_fold::search::ServingSearch;
 use rtdb_index_live::{FrozenLive, LiveIndex, StagedWrite};
 use rtdb_index_meta::FoldMeta;
 use rtdb_index_catalog::TableCatalog;
-use rtdb_index_mask::LineageErasures;
+use rtdb_fold::erase_mask::LineageErasures;
 
 mod read_selection;
 

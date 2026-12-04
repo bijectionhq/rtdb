@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt, sync::Arc};
 
-use rtdb_index_mask::{Erased, ErasedSource};
+use rtdb_fold::erase_mask::{Erased, ErasedSource};
 use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, kernel::Pos};
 
 /// An erase a successor applies (IDEAL §6.2): every version of its subjects ordered at or below its admission time

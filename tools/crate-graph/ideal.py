@@ -45,7 +45,6 @@ MAP = {
     'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
     'rtdb-index-footprint': ('fold', 2, 'erased version and page locators'),
     'rtdb-index-ledger': ('fold', 2, 'erase ledger storage adapter and masking marks'),
-    'rtdb-index-mask': ('fold', 2, 'lineage erase and revocation masks'),
     'rtdb-index-inventory': ('fold', 2, 'resident trie inventory and derived file membership'),
     'rtdb-index-pages': ('fold', 2, 'catalog images, paged table lives and admission'),
     'rtdb-index-catalog': ('fold', 2, 'table definitions, identities and statistics'),

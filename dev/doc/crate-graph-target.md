@@ -424,7 +424,7 @@ The paged catalog implements the sketch lookup declared by `rtdb-fold` and suppl
 `rtdb-index-ledger` implements the passive erase-ledger storage adapter and its masking mark leases.
 It supplies lineage masks through the fold's ledger read port.
 
-`rtdb-index-mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.
+`rtdb-fold::erase_mask` holds the passive erase and revocation masks, the per-table erase coordinates and the remasking port.
 The read fold applies those masks, while the erasure band writes and reads the ledgers that supply them.
 `rtdb-types::lineage` owns the passive ancestor coordinate and format decodes the custody group cell.
 

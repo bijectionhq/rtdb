@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-mask/src/lineage_erasures.rs"
+        "rust/crates/fold/src/erase_mask/lineage_erasures.rs"
       ],
       "require": {
         "an erase covers a version through its event coordinate": "pub\\s+fn\\s+covers\\(self,\\s*system_from:\\s*Timestamp,\\s*ordinal:\\s*u64\\)\\s*->\\s*bool\\s*\\{\\s*\\(system_from,\\s*ordinal\\)\\s*<=\\s*\\(self\\.time,\\s*self\\.ordinal\\)\\s*\\}",

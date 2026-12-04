@@ -14,7 +14,6 @@ rtdb-types.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
-rtdb-index-mask.workspace = true
 
 [lints]
 workspace = true

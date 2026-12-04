@@ -19,6 +19,7 @@ pub mod cursor;
 #[allow(unexpected_cfgs)]
 mod cursor_decision;
 pub mod digest;
+pub mod erase_mask;
 pub mod history;
 pub mod install;
 pub mod root_metadata;

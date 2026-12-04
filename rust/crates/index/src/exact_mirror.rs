@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use rtdb_index_mask::LedgerMark;
+use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_log::FreshProbe;
 use rtdb_storage::ObjectStore;
 use rtdb_types::{Result, rtdb_v1::Basis};

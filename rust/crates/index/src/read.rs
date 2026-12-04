@@ -27,7 +27,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::StagedWrite;
 use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
 use rtdb_index_catalog::TableCatalog;
-use rtdb_index_mask::{LineageErasures, MissingPage, RevokedVersion};
+use rtdb_fold::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
 #[derive(Clone, Copy)]
@@ -204,7 +204,7 @@ mod tests {
 
     use super::*;
     use rtdb_index_pages::PageCache;
-    use rtdb_index_mask::ErasedSubjects;
+    use rtdb_fold::erase_mask::ErasedSubjects;
 
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

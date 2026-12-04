@@ -24,14 +24,14 @@ struct VisibleState {
     /// The history floor the read law admitted this snapshot above: no cap may lower it below.
     read_floor: Timestamp,
     lineage_keys: LineageKeys,
-    erased: Arc<rtdb_index_mask::LineageErasures>,
+    erased: Arc<rtdb_fold::erase_mask::LineageErasures>,
     remask: Option<RemaskHandle>,
     memos: SnapshotMemos,
 }
 
-/// A [`rtdb_index_mask::Remask`], which a snapshot carries without printing.
+/// A [`rtdb_fold::erase_mask::Remask`], which a snapshot carries without printing.
 #[derive(Clone)]
-struct RemaskHandle(Arc<dyn rtdb_index_mask::Remask>);
+struct RemaskHandle(Arc<dyn rtdb_fold::erase_mask::Remask>);
 
 impl std::fmt::Debug for RemaskHandle {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -90,7 +90,7 @@ impl Snapshot {
         Self {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(),
-                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_index_mask::LineageErasures::none(), remask: None, memos: SnapshotMemos::default(),
+                basis, system_time_cap, read_floor: Timestamp::MIN, lineage_keys, erased: rtdb_fold::erase_mask::LineageErasures::none(), remask: None, memos: SnapshotMemos::default(),
             }),
             catalog_publication: None, holds: ReadHolds::default(),
         }
@@ -113,23 +113,23 @@ impl Snapshot {
 
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
-    pub fn lineage_erasures(&self) -> &Arc<rtdb_index_mask::LineageErasures> { &self.visible.erased }
+    pub fn lineage_erasures(&self) -> &Arc<rtdb_fold::erase_mask::LineageErasures> { &self.visible.erased }
 
     /// The same snapshot reading under `erased`.
-    pub fn with_lineage_erasures(mut self, erased: Arc<rtdb_index_mask::LineageErasures>) -> Self {
+    pub fn with_lineage_erasures(mut self, erased: Arc<rtdb_fold::erase_mask::LineageErasures>) -> Self {
         self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
         self
     }
 
     /// The same snapshot, whose reads ask `remask` once for what a missing key's explanation may have missed.
-    pub fn with_remask(mut self, remask: Arc<dyn rtdb_index_mask::Remask>) -> Self {
+    pub fn with_remask(mut self, remask: Arc<dyn rtdb_fold::erase_mask::Remask>) -> Self {
         self.visible = Arc::new(VisibleState { remask: Some(RemaskHandle(remask)), ..(*self.visible).clone() });
         self
     }
 
     /// This snapshot's lineage erasures re-read once past its ancestors' moved marks; `None` where none moved or no
     /// re-read applies.
-    pub async fn remasked(&self) -> rtdb_types::Result<Option<Arc<rtdb_index_mask::LineageErasures>>> {
+    pub async fn remasked(&self) -> rtdb_types::Result<Option<Arc<rtdb_fold::erase_mask::LineageErasures>>> {
         match &self.visible.remask {
             Some(RemaskHandle(remask)) => remask.remasked(&self.visible.erased).await,
             None => Ok(None),

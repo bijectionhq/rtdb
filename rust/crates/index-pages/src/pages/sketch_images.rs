@@ -268,7 +268,7 @@ impl BoundedCatalog {
 
     /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
     /// and those whose sketch page this replica cannot read, which it could not encode the next change of.
-    pub fn sketch_drops(&self, erased: &rtdb_index_mask::LineageErasures) -> Vec<rtdb_types::catalog::DroppedSketches> {
+    pub fn sketch_drops(&self, erased: &rtdb_fold::erase_mask::LineageErasures) -> Vec<rtdb_types::catalog::DroppedSketches> {
         let mut drops = self.schema.sketch_drops(|table| erased.inherited_t_e(table));
         for oid in self.sketches.unreadable() {
             if drops.iter().any(|drop| drop.oid == oid) { continue; }

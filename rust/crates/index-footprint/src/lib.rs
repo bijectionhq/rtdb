@@ -14,7 +14,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
 use rtdb_fold::sketch::SketchCatalog;
-use rtdb_index_mask::ErasedSubjects;
+use rtdb_fold::erase_mask::ErasedSubjects;
 
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -10,7 +10,7 @@ use rtdb_types::object_keys::published_object_key;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::BoundedCatalog;
 use rtdb_index_footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
-use rtdb_index_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
+use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::BufferPool;

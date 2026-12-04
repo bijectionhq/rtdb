@@ -23,7 +23,6 @@ rtdb-index-catalog.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-query-sort.workspace = true
 rtdb-query-set-keys.workspace = true
-rtdb-index-mask.workspace = true
 rtdb-query-accelerate.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-query-system.workspace = true

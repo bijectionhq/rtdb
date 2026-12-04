@@ -2511,7 +2511,7 @@ mod tests {
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = cut::exact(&head, &writer.storage, written).await.unwrap();
         cut::require_erasures_masked(&head, below, &reads).await.unwrap();
-        let unread = head.with_lineage_erasures(rtdb_index_mask::LineageErasures::none());
+        let unread = head.with_lineage_erasures(rtdb_fold::erase_mask::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread, below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
         cut::require_erasures_masked(&unread, unread.cut(), &reads).await.unwrap();
     }

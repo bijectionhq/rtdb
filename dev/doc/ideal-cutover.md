@@ -69,7 +69,7 @@ Part 4a2, unverified:
 
 Part 4a3, unverified:
 
-- `rtdb_index_mask::LineageErasures`, carried on every snapshot, maps each erased `(table, iid)` of a database's lineage chain to its latest `t_e`; the chain is the database, its ancestors and the lost database ids each succeeds, every ledger read whole.
+- `rtdb_fold::erase_mask::LineageErasures`, carried on every snapshot, maps each erased `(table, iid)` of a database's lineage chain to its latest `t_e`; the chain is the database, its ancestors and the lost database ids each succeeds, every ledger read whole.
 - `MultiDatabase` caches the chain's ledgers (`LedgerReads`) and re-reads them at a fresh read and at each flush cut; the scan, point reads, ranked search verification and a transaction's read set skip what they hide.
 - A flush cut masks what they hide as payload-free erases (`FrozenLive::masking_erased`).
 - A job request records its `LedgerMark`; compactions drop the chain's erases by system time (`CompactionJob::scoped_erases`), and `accept_job` and the dispatcher refuse a result the ledgers have overtaken.

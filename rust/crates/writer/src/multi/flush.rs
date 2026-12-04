@@ -59,7 +59,7 @@ pub(crate) struct FlushCut {
     policy: FlushPolicy,
     memory: Arc<MemoryBudget>,
     /// The oldest erase-ledger state under which versions still outside a published root were written.
-    pub(super) unrooted: Option<rtdb_index_mask::LedgerMark>,
+    pub(super) unrooted: Option<rtdb_fold::erase_mask::LedgerMark>,
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
     pub(super) upload_gate: Option<Arc<tokio::sync::Semaphore>>,
@@ -546,7 +546,7 @@ impl FlushWriter<'_> {
     /// is possible, since an ancestor's ledger is another database's: an entry that lands after this read is covered
     /// by this writer's next root, since an applied job's mark is kept unrooted, and each derived file it adds carries
     /// `planned`, by which that root's erase pass holds it whatever its file's content reads.
-    pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_index_mask::LedgerMark) -> Result<Decision> {
+    pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_fold::erase_mask::LedgerMark) -> Result<Decision> {
         let record = record.planned_under(&planned.0)?;
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;

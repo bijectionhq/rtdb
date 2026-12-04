@@ -5327,6 +5327,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-directory",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
@@ -5334,7 +5335,6 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-ledger",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
@@ -5519,6 +5519,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-array",
  "arrow-schema",
+ "async-trait",
  "bytes",
  "ciborium",
  "imbl",
@@ -5526,6 +5527,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]
@@ -5748,7 +5750,6 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-ledger",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
@@ -5790,7 +5791,6 @@ dependencies = [
  "imbl",
  "parking_lot",
  "rtdb-fold",
- "rtdb-index-mask",
  "rtdb-types",
  "serde",
 ]
@@ -5802,7 +5802,6 @@ dependencies = [
  "async-trait",
  "rtdb-fold",
  "rtdb-format",
- "rtdb-index-mask",
  "rtdb-types",
  "tokio",
 ]
@@ -5851,7 +5850,7 @@ dependencies = [
  "ciborium",
  "rtdb-columnar",
  "rtdb-directory",
- "rtdb-index-mask",
+ "rtdb-fold",
  "rtdb-index-meta",
  "rtdb-keys",
  "rtdb-storage",
@@ -5877,21 +5876,9 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
- "rtdb-index-mask",
  "rtdb-testkit",
  "rtdb-trie",
  "rtdb-types",
-]
-
-[[package]]
-name = "rtdb-index-mask"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rtdb-types",
- "serde",
- "sha2 0.10.9",
- "uuid",
 ]
 
 [[package]]
@@ -5905,7 +5892,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
- "rtdb-index-mask",
  "rtdb-testkit",
  "rtdb-types",
  "serde",
@@ -5927,7 +5913,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-keys",
  "rtdb-storage",
@@ -5973,11 +5958,11 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "parking_lot",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
  "rtdb-index-inventory",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-testkit",
  "rtdb-trace",
@@ -6158,6 +6143,7 @@ dependencies = [
  "parking_lot",
  "rtdb-cache",
  "rtdb-columnar",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-artefact",
@@ -6166,7 +6152,6 @@ dependencies = [
  "rtdb-index-io",
  "rtdb-index-ledger",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-keys",
@@ -6299,7 +6284,6 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
@@ -6543,7 +6527,6 @@ dependencies = [
  "rtdb-index-catalog",
  "rtdb-index-inventory",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
@@ -6881,7 +6864,6 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
@@ -7253,7 +7235,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-catalog",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",
@@ -7439,7 +7420,6 @@ dependencies = [
  "rtdb-index-io",
  "rtdb-index-ledger",
  "rtdb-index-live",
- "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
  "rtdb-index-reader",

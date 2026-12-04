@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_index::read::Read;
-use rtdb_index_mask::EraseMark;
+use rtdb_fold::erase_mask::EraseMark;
 use rtdb_temporal::basis::Basis;
 use rtdb_types::{
     Iid, Result, TableRef,

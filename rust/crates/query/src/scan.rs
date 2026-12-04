@@ -2238,7 +2238,7 @@ impl PartitionScan {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
                 let Some(temporal) = page.summary.temporal else { return Err(error) };
-                let missing = rtdb_index_mask::MissingPage {
+                let missing = rtdb_fold::erase_mask::MissingPage {
                     iids: page.summary.iid_range.unwrap_or((page.lower, page.upper)),
                     system_from: (temporal.min_system_from, temporal.max_system_from),
                     valid: (temporal.min_valid_from, temporal.max_valid_to),

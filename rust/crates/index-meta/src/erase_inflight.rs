@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
 use crate::LEGAL_ERASURE_BOUND;
-use rtdb_index_mask::LineageErasures;
+use rtdb_fold::erase_mask::LineageErasures;
 
 /// Retryable: a re-opened read holds every erase acknowledged so far.
 pub const ERASED_SINCE_BASIS: &str = "rtdb/erased-since-basis";
@@ -135,7 +135,7 @@ mod tests {
     use rtdb_types::{Iid, TableRef};
 
     use super::*;
-    use rtdb_index_mask::ErasedSubjects;
+    use rtdb_fold::erase_mask::ErasedSubjects;
 
     const HOUR: Duration = Duration::from_secs(60 * 60);
 

@@ -148,7 +148,7 @@ mod tests {
     use rtdb_index_live::TransactionBuffer;
     use rtdb_index_pages::{BoundedCatalog, PageCache};
     use rtdb_index_meta::{Cut, FoldMeta};
-    use rtdb_index_mask::{LineageErasures, ErasedSubjects};
+    use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_storage::ObjectStore;
     use rtdb_cache::cache::BufferPool;

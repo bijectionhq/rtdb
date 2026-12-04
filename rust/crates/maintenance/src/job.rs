@@ -9,7 +9,7 @@ use rtdb_types::kernel::{Edge, Name};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
-use rtdb_index_mask::{ErasedSource, NoErasures};
+use rtdb_fold::erase_mask::{ErasedSource, NoErasures};
 use crate::erase_mask::{EraseMask, ScopedErase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
