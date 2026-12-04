@@ -364,7 +364,7 @@ async fn replayed_unsigned_argument_payloads_bind_signed_and_keep_source_bytes()
 }
 
 #[tokio::test]
-async fn transaction_trace_contains_one_sql_span_per_operation_and_skipped_zero_count() {
+async fn transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_abort() {
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let mut context = context();
     let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 16, false, true).unwrap();
@@ -373,7 +373,8 @@ async fn transaction_trace_contains_one_sql_span_per_operation_and_skipped_zero_
     let arguments = SqlArguments::from_rows(vec![vec![Value::Bool(true)], vec![Value::Bool(true)]], &context.memory).unwrap();
     let request = request(vec![TxOp::Sql { sql: "ASSERT ?".into(), args: Some(arguments) }], &context);
     assert!(resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request).await.unwrap().result().committed());
-    resolver.resolve_skipped(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), None).await.unwrap();
+    resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), None,
+        Anomaly::fault("rtdb.test/source-abort", "Source record aborted"), false).await.unwrap();
     tracer.close();
     let mut spans = Vec::new(); while let Some(span) = receiver.next().await { spans.push(span); }
     assert_eq!(spans.len(), 3);
@@ -392,33 +393,35 @@ impl rtdb_observe::ExecutionObserver for Metrics {
 }
 
 #[tokio::test]
-async fn ingestion_metrics_count_aborts_but_exclude_skipped_transactions() {
+async fn ingestion_metrics_count_operation_aborts() {
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let metrics = Arc::new(Metrics::default()); let mut context = context(); context.execution_observer = Some(metrics.clone());
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
-    resolver.resolve_skipped(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), None).await.unwrap();
+    resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), None,
+        Anomaly::fault("rtdb.test/source-abort", "Source record aborted"), false).await.unwrap();
     resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(102), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
     assert_eq!(metrics.0.load(std::sync::atomic::Ordering::Relaxed), 2);
 }
 
 #[tokio::test]
-async fn skipped_transaction_stages_only_its_aborted_row_and_smooths_time() {
+async fn source_abort_stages_only_its_aborted_row_and_smooths_time() {
     let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 9, 0, i64::MAX)], &context)).await.unwrap();
-    let skipped = resolver.resolve_skipped(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(50), None).await.unwrap();
-    assert_eq!(skipped.result().error().unwrap().code, "xtdb/skipped-tx");
-    assert_eq!(skipped.result().tx_key().system_time, Timestamp(101));
-    assert_eq!(skipped.writes().tables().keys().collect::<Vec<_>>(), [&TableRef::new("xt", "txs")]);
+    let aborted = resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(50), None,
+        Anomaly::fault("rtdb.test/source-abort", "Source record aborted"), false).await.unwrap();
+    assert_eq!(aborted.result().error().unwrap().code, "rtdb.test/source-abort");
+    assert_eq!(aborted.result().tx_key().system_time, Timestamp(101));
+    assert_eq!(aborted.writes().tables().keys().collect::<Vec<_>>(), [&TableRef::new("xt", "txs")]);
     assert_eq!(resolver.source_position(), SourcePosition(1));
     assert_eq!(state.value().live().latest_completed_tx(), None);
     assert_eq!(resolver.take_head().unwrap().result().tx_key(), first.result().tx_key());
     state.apply(first.writes()).unwrap();
-    assert_eq!(resolver.take_head().unwrap().result().tx_key(), skipped.result().tx_key());
-    state.apply(skipped.writes()).unwrap();
-    assert_eq!(state.value().live().latest_completed_tx(), Some(skipped.result().tx_key()));
+    assert_eq!(resolver.take_head().unwrap().result().tx_key(), aborted.result().tx_key());
+    state.apply(aborted.writes()).unwrap();
+    assert_eq!(state.value().live().latest_completed_tx(), Some(aborted.result().tx_key()));
 }
 
 #[tokio::test]

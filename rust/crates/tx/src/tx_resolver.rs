@@ -130,12 +130,6 @@ impl TxResolver {
         Ok(resolving)
     }
 
-    /// Stages the skipped transaction outcome after its source payload has been persisted for inspection.
-    pub async fn resolve_skipped(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>) -> Result<Arc<ResolvedTx>> {
-        let reason = Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped");
-        self.resolve_source_abort(durable, at, position, log_time, attempt, reason, false).await
-    }
-
     pub async fn resolve_placed_fence(&mut self, durable: Read, at: Pos, attempt: PlacedAttempt, log_time: Timestamp) -> Result<Arc<ResolvedTx>> {
         let reason = Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
             "The receiver closed the original attempt before it could apply");
