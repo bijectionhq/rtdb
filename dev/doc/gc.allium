@@ -51,7 +51,7 @@ value StoredObject {
 }
 
 entity PublicationKeyring {
-    -- One publication's page keys, in the key home under its fork family's lineage key: a cut's files for one table, a root's pages, a job's outputs or an erasure notice with its pages.
+    -- One publication's page keys, in the key home under its fork family's lineage key: a cut's files for one table, a root's pages, a job's outputs or an erase ledger entry with its pages.
     -- Its writer creates it before the first object it covers is uploaded, and records the name of every object it covers in one update before the Publish or RootPublish that names them is appended.
     -- A retired keyring opens nothing, and a node stops opening its objects, from a cache or anywhere else, once its lease of the keyring ends.
     -- See: storage/src/sealing/keyrings.rs (UnitKeyrings, PublicationKeys)

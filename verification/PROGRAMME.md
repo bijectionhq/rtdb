@@ -528,14 +528,13 @@ The scan omits versions covered by an erasure at the admitted cut.
 The keyring opener reports `rtdb/unit-key-missing` when its keyring is absent and `rtdb/unit-unreadable` for a punctured page or retired keyring. [Keyring opener](../rust/crates/storage/src/sealing/keyrings.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
 The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
-G11.2 requires a newly admitted read with `cut < erase ≤ seen` to refuse when it touches the erased scope.
-The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erased-view control](rtdb/RTDB/Erase/Controls.lean)
+An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
+The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
 The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/db/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/db/src/domain/erasure.rs)
-DEC-E11 requires the inherited event bound to preserve the descendant's later writes to the same entity.
-The Multi rewrite uses the issuer's admission time, and Bijection's LH-12 also states that boundary for affected databases.
-The joint gate needs one scope ruling and a child-only write between its fork and the ancestor erasure to distinguish the two boundaries. [Scoped rewrite](../rust/crates/db/src/domain/erasure.rs) · [Bijection LH-12](https://github.com/bijectionhq/bijection/blob/34ea6847202/verification/kernel/DECISIONS.md) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
-The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
+An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
+The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/db/src/domain/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
+The composed path still needs coverage for that boundary, lateness judged by a keeper witness (ER-11) and preservation of unaffected answers after rewrite. [Erasure laws](kernel/6-erasure.md)
 
 Orphan and disposal sweeps walk current reachability and puncture an unreachable object before deleting it.
 The release case needs an interrupted pass after puncture and before deletion, a successful retry, and another object that keeps the same keyring live. [Puncture then delete](https://github.com/bijectionhq/rtdb/commit/34002a376e422ae20dd7f83770bf08c48278b157)
@@ -554,7 +553,7 @@ The agent dispatches the erase job through domain storage. [Due items](../rust/c
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.
 The ordered erasure model preserves a confirmed pending deadline when it applies a later record before the receipt.
-The forget-on-advance mutation exposes the lost deadline. [ER-18 control](https://github.com/bijectionhq/rtdb/commit/5e9acb429ac05592f9a30b5f21dceb9959de3926)
+The forget-on-advance mutation exposes the lost deadline. [Pending deadline control](https://github.com/bijectionhq/rtdb/commit/5e9acb429ac05592f9a30b5f21dceb9959de3926)
 At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
 The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)

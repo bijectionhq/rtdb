@@ -3,6 +3,11 @@
 > **Historical names.** This document predates the EG-W3 cutover.
 > `format/src/certified_checkpoint.rs`, `replay_order::admits_checkpoint` and `collect_recovery_file` no longer exist: the block catalog and its checkpoints went in d90bf7cfbc and 8075cc1083, and storage collection is now reachability through `DomainStorage::collect`.
 > Passages that name them describe the design as it was planned, not current code; the Verus area `certified_checkpoint` survives over `replication/src/catalog_cut.rs`.
+>
+> **Erasure.** `6-erasure.md` now describes the erasure that ships: segment keys, lineage keys, publication keyrings, erase ledgers with masking marks, and the erase job's successors, punctures and audit, with lateness judged by a keeper witness.
+> Its laws ER-1 to ER-16 (§6) replace the arm, withhold, rotation and clip design, whose laws were also numbered ER-1 to ER-22 with ER-L1 to ER-L5.
+> Sections A.1, A.2, B.6 and C.3 cite the current laws.
+> Elsewhere (section 0's resolutions, D, E, G and H), an ER number, an `OD-ER*` decision, an implementation stage E-S0 to E-S13, or `withheld`, `arm`, `δ` and `clip_plan` name the retired design; `6-erasure.md` §8 lists what retired with it.
 
 2026-12-02, **revision 2**. This file merges the guarantee list and the six converged boundary designs into one design. Where they disagree, it decides, and section 0 records each decision. Revision 2 answers the three critiques in `drafts/critique-{soundness,minimality,executability}.md` (cited **CS**, **CM**, **CE**). Section H lists every finding and what was done. Rows X25–X44 in section 0, owner decisions U15–U23 in section F, workstream W0 and sections G.0, G.2b, G.2c are new in this revision. Where a revision-1 text was wrong, it was corrected in place, and H names the place.
 
@@ -103,17 +108,17 @@ These are CG §1, unchanged, with B5 and LK-T refinements marked.
 | A-node | Compute nodes crash-stop, and restart with durable state only | all safety |
 | A-log | The substrate log meets its contract. Multi: LK G1–G8 within LK's fault model. Default: Kafka with `acks=all`, `min.insync.replicas ≥ 2`, unclean election off, infinite retention, and rack-diverse ISR or a `flush.messages`/`flush.ms` bound, **refused at open if absent** (LF OD-LF-3, RK OD-RK9, X38). **Revision 2:** Kafka acks do not imply fsync, so a correlated power loss of the whole ISR is outside `F(default)`; G9 then detects by the X38 rule, not always | G1, G3, G8, G9 |
 | A-obj | The object store is linearizable per key, with conditional writes (CAS) for the ledger | G6, G8, RK RL-13 |
-| A-keys | A destroyed key generation is unrecoverable, and a live one is readable | G12, LF L11 |
-| A-crypto | Digests are collision-resistant (LF `DigestInjective`, ER-22, G18) | L6, L8, G18 |
+| A-keys | A deleted key (`K_S`, a lineage key) or a punctured keyring leaf is unrecoverable, and a live one is readable | G12, LF L11 |
+| A-crypto | Digests are collision-resistant (LF `DigestInjective`, ER-9 `leaf_digest_of_ciphertext`, G18) | L6, L8, G18 |
 | A-auth | Principals are authenticated, and capabilities are unforgeable | G10, G19 |
 | A-det | `Resolve`, `Apply`, `Ref` and `Codec` are deterministic | G2, G4, G8 |
-| A-rate(ρ) | **(B5, LK-T OD-T6)** Each local monotonic clock drifts at most `ρ` from real-time rate | the serving lease (X8), B5 P1, ER-8, `arm` timeliness (X28), LK-T K1/K2 |
-| A-clock(ε) | Clocks are within `ε` of true time | G1.4 accuracy, ER-8 (the `w`, `δ`, `now` compared in `withheld`), ER-20 (deadline reporting) |
+| A-rate(ρ) | **(B5, LK-T OD-T6)** Each local monotonic clock drifts at most `ρ` from real-time rate | the serving lease (X8), B5 P1, the `L_KEY` leases of ER-4, ER-8 and ER-14, LK-T K1/K2 |
+| A-clock(ε) | Clocks are within `ε` of true time | G1.4 accuracy; erasure uses none, since ER-11 judges lateness by a keeper witness |
 | A-sync(Δ, ρ) | Eventually, messages arrive within `Δ` | G7, G14, G17 liveness |
 
 **Clock confinement (revised, X40, X42).**
 - **Proof rule (U2 amends CG l.67):** beyond-model or deadline safety clauses (G11.2's deadline clause, G16.5) may use A-rate and A-clock; no in-model safety law may.
-- The clause-level theorems that use a clock are B5 P1, ER-8 and the `δ` half of ER-6/ER-7. P1 and ER-8 share one lemma, `stale_service_bounded` (X8).
+- The clause-level theorems that use a clock are B5 P1 and the `L_KEY` bounds of ER-4, ER-8 and ER-14, all on a monotonic boot-time clock (A-rate); ER-11 judges an erase's deadline by a keeper witness, never by a node's clock.
 - The syntactic fence (C.2) names the clock types (`Micros`, `Instant`, `Rate`, `RealTime`) and the four modules that may mention them (`Serve/Lease`, `Erase/Timed`, `Writer/Policy`, `Liveness/**`). History time `Time` is a recorded value, not a clock type.
 
 ### A.2 The guarantees and their owning layer
@@ -127,19 +132,19 @@ These are CG §1, unchanged, with B5 and LK-T refinements marked.
 | **G3** Acknowledged means durable | An ack implies `H[p]` in every later history within `F(mode)`. Async receipts are not acks. **G3.5 (default mode, U16): a source-acknowledged submission is resolved exactly once, in source order, and its await coordinate maps to the replica position that resolved it** | Engine over the log port | `fold::ack::may_acknowledge`, `fold::intake`, `tenure::session` | LF L17, L18; B5 S2, S3, PO1; `intake_monotone`, `source_resolved_at_most_once`, `resume_exact` (X25) |
 | **G4** Reference answers in every representation | An answer at `(d, c)` is `Ref(q, π_L(Fold(H[..c])), ctx)` for every node, tier, codec, accelerator, cache and mode, **or a typed refusal (`erased-under-view`, `basis-retired{cause}`), never another answer (X44)** | Engine | `temporal` (ceiling fold), `maintenance::compact` (`merge_step`), `index::catalog::publish`, `trie::metadata::summarize`, `query::scan` | B3 TR1–TR18, TF1–TF7; B4 CL-1–CL-17, CL-19, CL-20 |
 | **G5** Read bases | One cut per read; causal tokens; fresh reads **in both modes, through `head_lin` (X31)**; logical exact tokens; caps filter within the cut; `historyFloor` monotone. **Every reply carries `(d, c, t_c)` (OD-T10).** **G5.8 change feed (U18, X29): `changes(d, after, through)` returns exactly `seg(H_d, after, through]` in whole batches, projected per G4/G11/G19.4, or refuses `cursor-expired` below `max(trimFloor, historyFloor)`** | Engine | `temporal::basis`, `fold::{readiness, changes}`, `tenure::FencedLog::head_lin` | B3 TB1–TB7, TD1–TD4, TR13, TR17; `fresh_read_covers` (S11 generalized); LOG5, LOG5-K; LF L16; `changes_exact`, `changes_erasure_basis` |
-| **G6** Nothing needed is deleted | Physical: nothing reachable from a live root is destroyed. Logical: history leaves only by ERASE or a recorded `historyFloor`. A trim never passes the last covering announce | Engine | `rtdb-reclaim` (`reach`, `grant`, `settle`, `trim_bound`) | RK RL-1–RL-14, RL-17; LF L19 (derived, X4); B4 CL-18; ER-9 |
+| **G6** Nothing needed is deleted | Physical: nothing reachable from a live root is destroyed. Logical: history leaves only by ERASE or a recorded `historyFloor`. A trim never passes the last covering announce | Engine | `rtdb-reclaim` (`reach`, `grant`, `settle`, `trim_bound`) | RK RL-1–RL-14, RL-17; LF L19 (derived, X4); B4 CL-18; ER-6, ER-9 |
 | **G7** Eventual reclamation | Unreachable names are deleted within `R` once their last root ends. **Compaction progress clause (OD-CK8)** | Engine | collector shell over `rtdb-reclaim` | RK RL-16 (enabledness/variant); B4 CL-21; TLC on `RTDB.tla` |
 | **G8** Exact recovery, honest readiness | Restart reaches `Fold(H[..h])` with `h ≥` every ack, from any retained base and codec. **G8.5 backups (OD-LF-9), with the erasure exception (U8 × U10)** | Engine | `rtdb-fold` (`admit`, `install`, `bases`, `rank`, `readiness`) | LF L7–L16, L20; B4 CL-19 |
 | **G9** Declared loss | Beyond `F(mode)`: writes stop, a successor incarnation starts at verified `s`, the declaration is client-visible, and tokens above `s` refuse. **Detection (X38): a loss is detected whenever a surviving cursor, `Announce` or client token lies above the surviving head; a token with `c > head` after catch-up is `rtdb/journal-regressed`** | Engine (fail-closed, `VerifiedCut`); Multi (successor identity) | `fold::install` (`ofSurvivor`, `ofArchive`), `tenure::activation` | LF L9–L11, L20; B5 A3–A5 |
-| **G10** Keyed retry has one effect | Scoped key, body digest, window `W` in history time; expired keys refused; **erased receipts keep `(key, principal, position, outcome)` (OD-ER11); a retry against a redacted receipt gets `rtdb/retry-unverifiable{p}`, never success (X39)** | Engine | `tx` receipts (Fold state) | `RTDB.Core.Resolve` receipt laws; ER-17 restated; `retry_unverifiable_definite` |
-| **G11** Logical erasure | Fresh views and fresh change pages: as if never. **Views admitted before `e`: answers until `δ_e`; afterwards they refuse iff the read touches the scope; a new admission with `c < e ≤ seen` refuses iff it touches (U6); after `δ_e` a server that has not applied `e`, or holds `x` pending-inherited, refuses touching reads (X27)** | Engine | `temporal` (`answer`, `Erased`), `reclaim::erase::withheld` (in `Erase.Timed`) | B3 TR9, TR10, TD1–TD5; ER-5–ER-7, ER-13 |
-| **G12** Physical erasure and disposal | **By `δ + P` (OD-ER19)**, nothing in the inventory yields erased material; the inventory includes in-domain backups, the source log and every process-local cache (X35); **independent exports are outside it, like plaintext already returned to a client (U8)**. Key destruction over a complete ledger-derived inventory. Erasure receipts in `H`; **disposal: a plan receipt in `H` before the terminal record, completion from `KeyService` (X33, U21)**. Default mode only with sealed frames (OD-15, OD-ER10) | Engine (key *supply* is the platform's) | `reclaim::erase` (`arm`, `plan_rotation`, `admit_publish`, `clip_plan`, `dispose_plan`, `receipt`), `crypt` envelope, `KeyService` port | ER-1–ER-4, ER-9–ER-11, ER-15, ER-16, ER-18–ER-22, ER-L1–L5 |
-| **G13** Definite outcomes; fail closed | One of success, a definite refusal, or `unknown`; typed errors; no early ack; **never a positive outcome for a request with no effect (X39)** | Engine | every kernel's `Refusal` enum; `tenure::session::after_unavailable` | B5 S7, S8; LF L5, L10; B3 TF7; RK RL-12; ER-12 |
+| **G10** Keyed retry has one effect | Scoped key, body digest, window `W` in history time; expired keys refused; **erased receipts keep `(key, principal, position, outcome)` (OD-ER11); a retry against a redacted receipt gets `rtdb/retry-unverifiable{p}`, never success (X39)** | Engine | `tx` receipts (Fold state) | `RTDB.Core.Resolve` receipt laws; `retry_unverifiable_definite` |
+| **G11** Logical erasure | An acknowledged erase hides its entities at every cut of the issuer, older cuts included, before any rewrite; descendants mask it within `L_KEY`; between commit and ledger entry a read that could see the rows refuses `rtdb/erasure-pending` (`6-erasure.md` §2) | Engine | `index/src/read.rs` (`LineageErasures`), `db/src/domain/erase_ledger.rs` (masking marks), `node/src/serving/cut.rs` (`require_erasures_masked`) | B3 TR9, TR10, TD1–TD5; ER-2–ER-5, ER-13–ER-15 |
+| **G12** Physical erasure and disposal | By `erase_by`, judged by a keeper witness, every copy of an erased entity is unreadable: its pages are punctured behind their successors, log copies die with `K_S`, and copies elsewhere stop opening once the keyring lease ends; **independent exports are outside it, like plaintext already returned to a client (U8)**. The receipt is `Erasure::Armed { unreadable_by }`; disposal deletes the lineage key with the family's last member (`6-erasure.md` §1, §4) | Engine (key *supply* is the platform's) | `db/src/domain/erasure.rs` (the erase job), `storage/src/sealing/keyrings.rs`, `keyhome` | ER-1, ER-6–ER-12, ER-16 |
+| **G13** Definite outcomes; fail closed | One of success, a definite refusal, or `unknown`; typed errors; no early ack; **never a positive outcome for a request with no effect (X39)** | Engine | every kernel's `Refusal` enum; `tenure::session::after_unavailable` | B5 S7, S8; LF L5, L10; B3 TF7; RK RL-12; ER-3, ER-5, ER-11 |
 | **G14** Progress | Reads, commits and lookups complete; followers keep serving. **G14.2 by mode (X31): Multi, a lost writer is replaced within `q_W` plus seal plus catch-up (OD-WF-1, needs U3(a)); default mode, eventually under A-sync (L6), with the bound measured in qualification** | Engine (requests); Multi (takeover) | `tenure::policy::plan` | B5 L1–L6; LF L11; TLC |
-| **G15** Multi noninterference | `d` is invariant under all of `d'`'s activity, **except inherited erasure records when `d` is a sharing-fork member of a key domain of `d'` (X37)** | Multi | per-database ledger, stream, key domain | `RTDB.Multi.Noninterference` (`noninterference_mod_forks`, using ER-13c `erase_frame`) |
+| **G15** Multi noninterference | `d` is invariant under all of `d'`'s activity, **except an erase by an ancestor of `d`, which `d` reads from the ancestor's ledger in place (`6-erasure.md` §2)** | Multi | per-database ledger, stream, key domain | `RTDB.Multi.Noninterference` (`noninterference_mod_forks`); ER-12 scopes an erase to its issuer and descendants |
 | **G16** One incarnation per name; exact lineage | Conditional control append; superseded incarnations silent; successor and fork start exact; lineage before serving. **G16.1–G16.2 hold in both modes: the default-mode control stream is the primary's `H` with `Op.Attach`/`Op.Detach` (X32, U17).** **G16.5: after a declared-loss successor is published, no predecessor ack or by-name read admission (OD-WF-2)** | Multi (default-mode instance: engine) | `tenure::activation` (`change_step`, `may_publish`), `tenure::lease` | B5 A1–A5, P1–P3 |
 | **G17** Location transparency | G1–G14 across every placement change; safety only from the journal fence plus G8 | Multi | `tenure` | B5 S0, S9, S10; LK-T C1–C3 |
-| **G18** Third-party verifiable history | Bytes at position, prefix consistency, lineage; **"which transaction it encodes" holds while the body is retained and its key lives (OD-ER15)** | Multi over LK G10/G11 | `journal-logkeeper` adapter, lineage | LK G10 (imported); ER-22 |
+| **G18** Third-party verifiable history | Bytes at position, prefix consistency, lineage; **"which transaction it encodes" holds while the body is retained and its key lives (OD-ER15)** | Multi over LK G10/G11 | `journal-logkeeper` adapter, lineage | LK G10 (imported); ER-9 |
 | **G19** Tenant isolation | Capability-scoped; routing never crosses tenants; noninterference of rows, scores and errors (OD-22). **Revision 2: sharing forks stay within one tenant, and an ERASE capability covers every member of the fork domain (U8, X37). G19.4: noninterference per label scope, for rows, scores, errors and change pages (U19, X30)** | Hosted (G19.4: engine) | admission check and `π_L` in the engine | `RTDB.Multi.Noninterference` (rows/scores/errors instance) |
 | **G20** Budgets, fair share, idle cost | Typed budget refusals; **idle cost is zero periodic writes (B5 D5, RK "renews nothing", X8 lazy lease)** | Hosted | engine budget hooks | B5 D5 |
 | **G21** Funded call at most once | Bijection preserves the recorded funded verdict and applies the funded effect at most once | **Bijection** (OD-11, J27) | — | [`Scope.g21`](https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L70) |
@@ -279,13 +284,13 @@ Epoch      := ℕ ; TenureKind := Writer | Custody                        -- B5,
 
 **Policy instances** (RL-7): `historyFloor`, session `Range lo`, epoch marks and generation marks. Each is safe because it over-approximates `reach`.
 
-### B.6 Erasure (`rtdb-reclaim::erase`, `rust/crates/reclaim/src/erase.rs`; ER §2)
+### B.6 Erasure (`db/src/domain/erasure.rs`, `db/src/domain/erase_ledger.rs`, `storage/src/sealing/keyrings.rs`; ER §1–§4)
 
-**State extension:** `armed : Pos → {x, δ, from_gen, to_gen, rotation?, receipt?}`, `current` (generation), `inherited` (for forks), and per-`(incarnation, generation)` keys with manifest key tables (OD-ER1).
+**Keys** (ER §1): a segment key `K_S` per log segment, a lineage key per fork family, a publication keyring per publication whose leaves derive page and chunk keys, and custody group keys; `L_KEY` (30 s, boot-time clock) bounds every cached key.
 
-**Primitives** (ER §2.2): `tainted`, `arm` (with `δ = w + D`, the timeliness check and monotone re-arm of X28, and `D > Λ/(1−ρ) + 2ε` checked), `plan_rotation`, `admit_publish`, `record_rotation`, `clip_plan` (at `r_x`, re-targeting `Fork` roots), `withheld` (timed wrapper in `Erase.Timed`), `inherited_for` (pull from ancestors, X37), `admit_append` (by the child's own writer), `fork_domain` (port query, X37), `arm_disposal`, `dispose_plan` (plan receipt before the terminal record, X33), `receipt`, `verify_receipt` and `status`. ER's `fresh_enough` is **replaced by `tenure::lease::valid`** (X8).
+**Read law** (ER §2): a read masks the erases of its lineage chain through one `LineageErasures`; a missing key reads as absent only where the masks explain it; `rtdb/erasure-pending` covers the interval between an erase's commit and its ledger entry.
 
-**Port.** `KeyService`, six methods (ER §2.2). Destruction takes a `Condemned<Key>` that only a reclamation grant can construct (OD-ER8).
+**Erase job** (ER §4): arming records `Erasure::Armed { unreadable_by }` and the ledger entry; the job writes each touched page's successor under a patch, punctures the old leaf in the same keyring swap, audits the subtree without trusting summaries, and judges each landing by a fresh keeper witness, raising an incident past `erase_by`.
 
 ### B.7 Fencing and tenure (`rtdb-tenure`, `rust/crates/tenure`; B5 §2)
 
@@ -546,30 +551,23 @@ Each line is one Lean theorem, given as name and statement. "⇐" names what it 
 - RL-16 enabledness and variant.
 - RL-17 Multi refinement.
 
-**`RTDB.Erase` (W7; ER §3).**
-- ER-1 sealing and inventory.
-- ER-2 `key_never_recreated`.
-- ER-3 `material_implies_tainted`.
-- ER-4 `publish_clean_after_arm`.
-- ER-5 successor exactness.
-- ER-6: before the deadline.
-- **ER-7: after the deadline, restated under U6 and X27.** After `δ`, a read refuses iff it touches and (`c < e ≤ seen`, or `applied < e`, or `x` is pending-inherited); otherwise it answers `Ref`.
-- ER-8 `no_late_disclosure`, an instance of `stale_service_bounded`, with hypothesis (v) `D > Λ/(1−ρ) + 2ε` and the new (vi) `arm_timely` (X28).
-- ER-9 `destroy_keeps_recovery`.
-- ER-10 physical completeness.
-- ER-11 `clip_unreaches_tainted_keys`.
-- ER-12 single-origin classification.
-- ER-13 noninterference.
-- ER-14 forks, **restated for pull (X37):** `inherit_by_pull` (the child's ledger is written only by the child's tenure) and `pending_inherited_withheld`.
-- ER-15 disposal, **restated (X33):** `disposal_plan_before_terminal`, and completion from `KeyService` status.
-- ER-16 receipt soundness (the receipt is an `Op.Receipt`; `receipt(H[..z], terminal)` is derived).
-- ER-17 receipt redaction, **restated (X39):** `retry_unverifiable_definite`.
-- ER-18 `armed_persists`.
-- ER-19 `no_root_exempt`.
-- ER-20 **`deadline_monotone_timely`** (X28; replaces `deadline_fixed_once`): `δ` only increases, only under the timeliness rule, never from client input.
-- ER-21 clock confinement (CI).
-- ER-22 history proofs survive.
-- ER-L1 to ER-L5 (enabledness and variant; fairness in TLC).
+**`RTDB.Erase` (ER §6).** The laws are `6-erasure.md`'s, with their evidence there; only these have an abstract model.
+- ER-1 sealing: every durable object of a domain is a sealed unit or of a family that carries none.
+- ER-2 logical erasure at acknowledgement: `RTDB/Erase/Meta.lean` `visible_without_erased_prefix`, `meta_noninterference`.
+- ER-3 pending refuses, never answers.
+- ER-4 descendants within `L_KEY`.
+- ER-5 a missing key needs an explanation.
+- ER-6 puncture only within scope.
+- ER-7 no successor without its patch, no puncture without its successor.
+- ER-8 every copy dies with its leaf: `RTDB/Erase/Physical.lean` `erasure_complete_unrecoverable`.
+- ER-9 log copies die with `K_S`: `Physical.lean` `leaf_digest_of_ciphertext`.
+- ER-10 completion needs the audit.
+- ER-11 deadline by witness, incidents by name.
+- ER-12 scope and boundary.
+- ER-13 compaction never resurrects.
+- ER-14 caches answer only below the last masking record.
+- ER-15 revocation.
+- ER-16 a deleted lineage key never returns: `RTDB/Erase/Keys.lean` `key_never_recreated`, `destroyed_mirrors_reject_delayed_creation`.
 
 **`RTDB.Writer`, `RTDB.Multi`, `RTDB.Serve`, `RTDB.Liveness` (W6; B5 §3).**
 - Tenure fold:
@@ -1146,7 +1144,7 @@ Each boundary step, its workstream, and its rewrite. "→ Wk at Wj's request" me
 | B3 `3-temporal.md` §6 | S0 → W9; S1 → W1 (lakefile, toolchain **4.35.0**, root) and W4 (modules); S2 → W4; S3 → W4, with the `run.py` temporal block → a W0 case file (`run.py` is not edited); S4 → W4; S5 → W4 (no `run.py --only`); S6, S7 → W4 (S7 in `scan/basis.rs`); S8 → W4; S9 → W1 (tool at `verification/rtdb/link/`, not `verification/link/`) and W4 (entries); S10–S12 → W4; S13 → **W8**; S14 → W4 and **W8** (lane hunks); S15 → W4, with heap-key hunks → W5 and `index/src/branches/**` → W9 at W4's request; S16 → W4; S17 → W4 and **W8** (fork origin selection); S18 → W4 (ports), W9 and W8 (deletions) |
 | B4 `4-compaction.md` §6 | S0 → dropped (`run_area.py`, W0); S1–S4 → W5; S5 → W5 (after B3 S15); S6 → W5 (the new `Publication` message is a registration line in W2's proto; deleting `TriesAdded`/`FlushBlock` → W2 at W5's request; after U22); S7 → W5; S8 → W5 (in `driver/catalog_apply.rs`); S9 → **W8**; S10 → W5 (after RK S3); S11 → W5; S12 → W5, with the clamp test → W4 at W5's request; S13–S17 → W5 (S15 after RK S7); S18 → W5 (fragment) and W9 (docs) |
 | B5 `5-fencing.md` §6 | WF0 → W9 (MW, TOUR) and **W8** (`allium/{log-processor-lifecycle,rtdb-multi}.allium`); WF1, WF2 → W6; WF3 → W6 (no member line); **WF4, WF5 → W2** (calling W6's API); WF6 → W6; WF7 → Logkeeper repository under U3(a) (LK owner); WF8 → **W8** (forward deletion, U23); WF9–WF12 → **W8** (WF12's `directory` doc → W9); WF13, WF14 → W6; WF15 → W9 and **W8** (`verification/multi`) |
-| ER `6-erasure.md` §6 | E-S0 → W7 (under `verification/rtdb/RTDB/Erase`; the B3 theorem → W4 at W7's request); E-S1 → W7 (after RK S2; no `erase_projection.py`); E-S2, E-S3 → W7; E-S4 → W7 (`maintenance/src/key_tables.rs`), with `summarize` → W5 (X10), `format/src/{lib,metadata,catalog}.rs` and `replication/src/blocks.rs` → W2 at W7's request; E-S5 → W7 (`tx/src/transact/erase_apply.rs`), with the retry outcome → W4 (X39) and `replication/src/serving*` → W2; E-S6 → **W2** (calling W7's `crypt` API); E-S7 → W7 (`eraser.rs`, `driver/erasure.rs`), with `classic_retirement.rs` → W3; E-S8 → W7 (`scan/erase_gate.rs`, delete `delivery.rs`), W3 (`io_region`, `cache`) and **W8** (`node`, X35); E-S9, E-S10, E-S11 → **W8** (rewritten by X37 and X33); E-S12 → W7 (`crypt`), **W8** (`node`, `server/src/multi`), W9 (`directory`, `receiver_clock`), W3 (`s3` Object Lock); E-S13 → W7 (fragment) and W9 (docs) |
+| ER, the retired design's stages | E-S0 → W7 (under `verification/rtdb/RTDB/Erase`; the B3 theorem → W4 at W7's request); E-S1 → W7 (after RK S2; no `erase_projection.py`); E-S2, E-S3 → W7; E-S4 → W7 (`maintenance/src/key_tables.rs`), with `summarize` → W5 (X10), `format/src/{lib,metadata,catalog}.rs` and `replication/src/blocks.rs` → W2 at W7's request; E-S5 → W7 (`tx/src/transact/erase_apply.rs`), with the retry outcome → W4 (X39) and `replication/src/serving*` → W2; E-S6 → **W2** (calling W7's `crypt` API); E-S7 → W7 (`eraser.rs`, `driver/erasure.rs`), with `classic_retirement.rs` → W3; E-S8 → W7 (`scan/erase_gate.rs`, delete `delivery.rs`), W3 (`io_region`, `cache`) and **W8** (`node`, X35); E-S9, E-S10, E-S11 → **W8** (rewritten by X37 and X33); E-S12 → W7 (`crypt`), **W8** (`node`, `server/src/multi`), W9 (`directory`, `receiver_clock`), W3 (`s3` Object Lock); E-S13 → W7 (fragment) and W9 (docs) |
 
 ### G.2c Carves and default owners
 

@@ -2368,7 +2368,7 @@ contract TableEntries {
 
     @invariant OidNeverReused
         -- The registry's high-water mark only rises and is recorded in the schema page, so no oid is given to a second table.
-        -- A table redeclared after its drop takes a fresh oid, so what named the dropped table by its oid, a custody address or an erasure notice, names no table.
+        -- A table redeclared after its drop takes a fresh oid, so what named the dropped table by its oid, such as a custody address, names no table.
         -- A restore keeps the registry, so a table registered after the restore's cap keeps its oid reserved.
 
     @invariant DefinitionOrdinalFromOidAllocator
@@ -3358,7 +3358,7 @@ rule WriterFlushCut {
     -- A cap rewrite is a publication that replaces one capped file under a new trie key.
     -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unpublished budget with the rows written since.
     -- A writer that stops between `FlushCut` and its RootPublish leaves the cut pending in the log; its successor uploads the frozen rows not yet published and publishes it.
-    -- Every publication is sealed under a keyring of its own in its database's fork family's lineage: a cut's L0 files for each table, a root's pages, a job's outputs and an erasure notice with its pages.
+    -- Every publication is sealed under a keyring of its own in its database's fork family's lineage: a cut's L0 files for each table, a root's pages, a job's outputs and an erase ledger entry with its pages.
     -- Each unit's header names its lineage, its keyring and its object ordinal in that keyring, and the unit opens only under the name it was written at.
     -- Before it appends the Publish or RootPublish that names a publication's objects, its writer records their names in the publication's keyring; a keyring that fails to record them fails the publication, and nothing is appended.
     -- An RootPublish names no keys: a reader finds each unit's keyring from the unit's header.
