@@ -2,9 +2,9 @@ use std::{collections::BTreeMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_storage::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
+use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_types::Result;
-use crate::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
+use crate::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
 
 /// Upstream's `RemoteBufferPool` counters and the bytes the disk cache fetched without keeping, in the order `traffic_totals` lists them.
 const TRAFFIC: [&str; 4] = ["disk-cache-misses", "buffer-pool.network.read", "buffer-pool.network.write", "disk-cache-unkept-bytes"];
@@ -17,20 +17,18 @@ fn memory_totals(cache: &CacheBudget) -> [u64; 2] { [cache.misses(), cache.recor
 struct DiskCacheMetrics { cache: Weak<DiskCache>, memory: Arc<MemoryBudget>, traffic: Mutex<[ObservedCounter; 4]>, _reservation: Arc<MemoryReservation> }
 /// Upstream's `memory-cache-misses` and `record-batch-requests`, counted across every pool sharing the node's cache budget.
 struct MemoryCacheMetrics { cache: Weak<CacheBudget>, memory: Arc<MemoryBudget>, counters: Mutex<[ObservedCounter; 2]>, _reservation: Arc<MemoryReservation> }
-impl Registry {
-    /// The registration observes the cache without extending its lifetime.
-    /// Retain the returned guard for as long as the cache's gauges should be published.
-    pub fn register_disk_cache(&self, cache: Arc<DiskCache>) -> Result<MetricRegistration> {
-        let reservation = self.memory.reserve(512)?;
-        let now = wall_time_millis();
-        self.register_provider(Arc::new(DiskCacheMetrics { cache: Arc::downgrade(&cache), memory: Arc::clone(&self.memory), traffic: Mutex::new([ObservedCounter::new(now); 4]), _reservation: reservation }))
-    }
-    /// Publishes `memory-cache-misses` and `record-batch-requests` for the pools drawing on `cache`, without extending its lifetime.
-    pub fn register_memory_cache(&self, cache: &Arc<CacheBudget>) -> Result<MetricRegistration> {
-        let reservation = self.memory.reserve(512)?;
-        let now = wall_time_millis();
-        self.register_provider(Arc::new(MemoryCacheMetrics { cache: Arc::downgrade(cache), memory: Arc::clone(&self.memory), counters: Mutex::new([ObservedCounter::new(now); 2]), _reservation: reservation }))
-    }
+/// The registration observes the cache without extending its lifetime.
+/// Retain the returned guard for as long as the cache's gauges should be published.
+pub fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<MetricRegistration> {
+    let reservation = registry.memory().reserve(512)?;
+    let now = wall_time_millis();
+    registry.register_provider(Arc::new(DiskCacheMetrics { cache: Arc::downgrade(&cache), memory: Arc::clone(registry.memory()), traffic: Mutex::new([ObservedCounter::new(now); 4]), _reservation: reservation }))
+}
+/// Publishes `memory-cache-misses` and `record-batch-requests` for the pools drawing on `cache`, without extending its lifetime.
+pub fn register_memory_cache(registry: &Registry, cache: &Arc<CacheBudget>) -> Result<MetricRegistration> {
+    let reservation = registry.memory().reserve(512)?;
+    let now = wall_time_millis();
+    registry.register_provider(Arc::new(MemoryCacheMetrics { cache: Arc::downgrade(cache), memory: Arc::clone(registry.memory()), counters: Mutex::new([ObservedCounter::new(now); 2]), _reservation: reservation }))
 }
 impl DiskCacheMetrics {
     fn rows(&self, step: bool) -> Result<CatalogRows<CatalogMetric>> {
@@ -104,7 +102,7 @@ mod tests {
         let registry = Registry::new("node", Arc::clone(&memory)).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let cache = DiskCache::open(directory.path(), 128, memory).unwrap();
-        let registration = registry.register_disk_cache(Arc::clone(&cache)).unwrap();
+        let registration = register_disk_cache(&registry, Arc::clone(&cache)).unwrap();
         let snapshot = registry.metrics().unwrap();
         drop(cache);
         assert!(!registry.metrics().unwrap().rows().iter().any(|row| row.name().starts_with("disk-cache.")));
@@ -118,11 +116,11 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let registry = Registry::new("node", Arc::clone(&memory)).unwrap();
         let budget = CacheBudget::new(1 << 20);
-        let registration = registry.register_memory_cache(&budget).unwrap();
-        let store = Arc::new(rtdb_storage::MemoryStore::default());
-        let key = rtdb_storage::ObjectKey::new("object").unwrap();
-        rtdb_storage::ObjectStore::put(store.as_ref(), &key, bytes::Bytes::from_static(b"bytes")).await.unwrap();
-        let pool = rtdb_storage::cache::BufferPool::with_budget(store, Arc::clone(&budget));
+        let registration = register_memory_cache(&registry, &budget).unwrap();
+        let store = Arc::new(crate::MemoryStore::default());
+        let key = crate::ObjectKey::new("object").unwrap();
+        crate::ObjectStore::put(store.as_ref(), &key, bytes::Bytes::from_static(b"bytes")).await.unwrap();
+        let pool = crate::cache::BufferPool::with_budget(store, Arc::clone(&budget));
         drop(pool.get(&key).await.unwrap());
         drop(pool.get(&key).await.unwrap());
         let counter = |rows: &CatalogRows<CatalogMetric>, expected: &str| rows.rows().iter().find_map(|row| match row { CatalogMetric::Counter { name, count, .. } if name == expected => Some(*count), _ => None });

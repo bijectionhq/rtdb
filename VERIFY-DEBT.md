@@ -68,6 +68,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(db): a database's custody is one value beside its writer` (w2-db): not built; run `cargo check --locked -p rtdb-db --tests`, then `cargo test --locked -p rtdb-db custody` and `cargo test --locked -p rtdb-db revocation`.
 - - refactor(pg-source,metrics) the Postgres source meters live in rtdb-pg-source: cargo check --locked -p rtdb-metrics -p rtdb-pg-source --tests; cargo check --locked -p rtdb-server --features pg-source --tests; cargo test --locked -p rtdb-pg-source registry_metrics
 - - refactor(maintenance,metrics) the collector meters are a provider rtdb-maintenance owns: cargo check --locked -p rtdb-metrics -p rtdb-maintenance -p rtdb-server --tests; cargo test --locked -p rtdb-maintenance collection_metrics; cargo test --locked -p rtdb-metrics the_collector_timers
+- - refactor(storage,metrics) the cache meters live in rtdb-storage: cargo check --locked -p rtdb-metrics -p rtdb-storage -p rtdb-server --tests; cargo test --locked -p rtdb-storage cache_metrics
 
 ## Regressions
 

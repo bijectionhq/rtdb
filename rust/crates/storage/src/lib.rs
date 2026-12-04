@@ -2,6 +2,7 @@ pub mod allocation;
 pub mod cow_pages;
 pub mod cache;
 pub mod disk_cache;
+pub mod cache_metrics;
 pub mod error;
 mod io_lane;
 pub mod io_region;

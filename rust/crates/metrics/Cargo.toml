@@ -13,7 +13,6 @@ default = []
 rtdb-observe.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true
-rtdb-storage.workspace = true
 keyhome.workspace = true
 tokio.workspace = true
 bytes.workspace = true

@@ -1,5 +1,4 @@
 pub mod histogram;
-mod disk;
 mod trace;
 pub mod step;
 mod processor;

@@ -66,7 +66,7 @@ pub fn open_backend_resources_with_keys(
             None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
         };
         let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory))?;
-        registrations.push(metrics.register_disk_cache(Arc::clone(&cache))?);
+        registrations.push(rtdb_storage::cache_metrics::register_disk_cache(&metrics, Arc::clone(&cache))?);
         resources = resources.with_disk_cache(cache);
     }
     #[cfg(feature = "kafka")]
