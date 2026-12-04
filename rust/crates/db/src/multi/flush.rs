@@ -684,6 +684,26 @@ impl FlushWriter<'_> {
 }
 
 impl FlushRead<'_> {
+    /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
+    /// current in its lineage still reaches.
+    pub(super) async fn collect(&self) -> Result<()> {
+        self.database.options.domain_storage.collect(self.database.options.database).await
+    }
+
+    pub(super) async fn collect_or_warn(&self) {
+        if let Err(error) = self.collect().await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code, "Could not collect the database");
+        }
+    }
+
+    /// The newest masking position the log holds, which bounds the last masking position at or below any root.
+    pub(super) async fn last_masking(&self) -> Result<Lsn> {
+        match self.database.db_log.fresh_head().await.and_then(rtdb_log::db_log::FreshHead::committed).map_err(rtdb_log::db_log::db_log_error)? {
+            rtdb_log::db_log::FreshHead::Held { last_masking, .. } => Ok(last_masking),
+            rtdb_log::db_log::FreshHead::Fenced | rtdb_log::db_log::FreshHead::Uncommitted => Err(super::no_writer()),
+        }
+    }
+
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
         let writer_epoch = self.database.seat_state.epoch?;
