@@ -32,7 +32,9 @@ The keeper can return a seal originally signed during append, so its signed comm
 Logkeeper confirms the batch was committed when serving retained seals, and RTDB archives committed evidence before releasing a segment.
 
 A per-database refusal leaves that database's cursor where it was.
-Retry it on the next sweep with the same cursor.
+If the cursor's segment was dropped and its backlog is unavailable, the change carries a definite `CutRetired`.
+Rebuild that database from its current head and resume from there.
+Retry a temporary refusal on the next sweep with the same cursor.
 If the server cannot establish a consecutive signed history, it refuses the database and preserves the cursor.
 This can happen after a lifecycle operation that replaces history or publishes a root without a corresponding signed batch.
 Bindings that have left the watched pool disappear from its listing.

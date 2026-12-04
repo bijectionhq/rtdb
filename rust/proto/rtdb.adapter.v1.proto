@@ -748,6 +748,8 @@ message PoolWatchRequest {
 message PoolWatchCursor {
   bytes database_id = 1;
   // The last seal processed for this database, copied from a watch reply.
+  // If the segment was dropped and the backlog is unavailable, the database's change is a definite CutRetired.
+  // Rebuild from the current head of that database.
   SealEvidence last = 2;
 }
 

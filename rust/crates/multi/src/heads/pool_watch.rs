@@ -178,7 +178,8 @@ impl PoolWatch {
         {
             return Err(incomplete());
         }
-        let cursor = last.map(|last| cursor(log, last)).transpose()?;
+        let resume = last.map(|last| cursor(log, last)).transpose()?;
+        let cursor = resume.as_ref().map(|(_, seal)| *seal);
         let after = match cursor {
             Some(cursor) => cursor.seal.last,
             None => {
@@ -203,7 +204,7 @@ impl PoolWatch {
         let Some(mut segment) = head.segment() else {
             return match after.cmp(&recorded) {
                 std::cmp::Ordering::Equal => Ok(Vec::new()),
-                std::cmp::Ordering::Less => Err(incomplete()),
+                std::cmp::Ordering::Less => self.archive_after_reclaim(log, resume.as_ref(), after, recorded).await,
                 std::cmp::Ordering::Greater => Err(regressed(log, recorded)),
             };
         };
@@ -221,7 +222,7 @@ impl PoolWatch {
                 }
                 Ok(_) | Err(Refusal::NotFound | Refusal::Punctured) => {
                     return self
-                        .archive_after_reclaim(log, cursor, after, recorded)
+                        .archive_after_reclaim(log, resume.as_ref(), after, recorded)
                         .await;
                 }
                 Err(error) => return Err(refusal(&log_error(error))),
@@ -235,13 +236,13 @@ impl PoolWatch {
             Ok(seals) => seals,
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
                 return self
-                    .archive_after_reclaim(log, cursor, after, recorded)
+                    .archive_after_reclaim(log, resume.as_ref(), after, recorded)
                     .await;
             }
             Err(error) => return Err(refusal(&log_error(error))),
         };
         if seals.is_empty() && after < recorded {
-            return Err(incomplete());
+            return self.archive_after_reclaim(log, resume.as_ref(), after, recorded).await;
         }
         let mut prior = cursor;
         let mut through = after;
@@ -262,16 +263,30 @@ impl PoolWatch {
     async fn archive_after_reclaim(
         &self,
         log: &DatabaseLog,
-        cursor: Option<VerifiedSeal>,
+        cursor: Option<&(SegmentRef, VerifiedSeal)>,
         after: Lsn,
         recorded: Lsn,
     ) -> Reply<Vec<proto::SealEvidence>> {
-        let archived = self.archived(log, cursor, after, recorded).await?;
-        if archived.is_empty() {
-            Err(incomplete())
-        } else {
-            Ok(archived)
+        let archived = self.archived(log, cursor.map(|(_, seal)| *seal), after, recorded).await?;
+        if !archived.is_empty() {
+            return Ok(archived);
         }
+        if let Some((segment, _)) = cursor {
+            match log.reads.seal_holding(segment, after).await {
+                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
+                    return Err(Reason::CutRetired(proto::refusal::CutRetired {
+                        cut: Some(proto::Cut {
+                            database_id: Bytes::copy_from_slice(log.database().as_bytes()),
+                            position: after.0,
+                            time_micros: None,
+                        }),
+                    }));
+                }
+                Err(error) => return Err(refusal(&log_error(error))),
+                Ok(_) => {}
+            }
+        }
+        Err(incomplete())
     }
 
     async fn archived(
@@ -316,7 +331,7 @@ impl PoolWatch {
     }
 }
 
-fn cursor(log: &DatabaseLog, last: &proto::SealEvidence) -> Reply<VerifiedSeal> {
+fn cursor(log: &DatabaseLog, last: &proto::SealEvidence) -> Reply<(SegmentRef, VerifiedSeal)> {
     let invalid = || {
         Reason::Unsupported(proto::refusal::Unsupported {
             feature: "invalid pool watch cursor".into(),
@@ -328,7 +343,8 @@ fn cursor(log: &DatabaseLog, last: &proto::SealEvidence) -> Reply<VerifiedSeal> 
             seal.last > seal.previous_last && genesis.well_formed() && genesis.db == log.db
         })
         .ok_or_else(invalid)?;
-    verify(&genesis, &seal).map_err(|_| invalid())
+    let verified = verify(&genesis, &seal).map_err(|_| invalid())?;
+    Ok((SegmentRef::new(genesis), verified))
 }
 
 fn linked(

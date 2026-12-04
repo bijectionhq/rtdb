@@ -1140,7 +1140,8 @@ rule DisposeNativeApplication {
 -- A pool watch lists bound names in the serving pool, admits each name for read, and reads their heads in a batch.
 -- Each database's watch cursor is the writer's last processed batch seal, qualified by its segment.
 -- The watch reports consecutive committed batches above each cursor from retained segments or the archive of covered segments.
--- A parked database answers from its head and archive, so a poll performs no keeper call for it and leaves its head unchanged.
+-- A parked database serves available batches from its head and archive and leaves its head unchanged.
+-- When the backlog is absent and the cursor's segment has been dropped, the watch reports a definite CutRetired for that database and the caller rebuilds from its current head.
 -- An empty successor segment contributes no batch, and a discontinuity refuses that database without advancing its cursor.
 -- See: multi/src/heads/pool_watch.rs and dev/doc/adapter-pool-watch.md.
 

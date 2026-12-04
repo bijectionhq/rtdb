@@ -358,6 +358,54 @@ async fn pool_watch_resumes_after_segment_reclamation_park_and_wake() {
 }
 
 #[tokio::test]
+async fn pool_watch_reports_a_retired_cursor_as_a_definite_database_change() {
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 1).await;
+    let other = fixture.create("invoices", 2).await;
+    let principal = reader(&["orders", "invoices"]).await;
+    let orders = address(db);
+    let cold = fixture.log.head(&orders).await.unwrap().unwrap();
+    let (_, writer) = fixture.log.seal(&orders, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    let segment = writer.segment().clone();
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
+    let cursor = watched(fixture.watch(&principal, vec![]).await, db).pop().unwrap().1;
+    let last = writer.append(Lsn(2), vec![Record::plain(Bytes::from_static(b"two"))]).await.unwrap();
+    let hot = fixture.log.head(&orders).await.unwrap().unwrap();
+    let root = Bytes::from_static(b"root@2");
+    let parked = fixture.log.seal(&orders, hot.version, Next::Park {
+        root: root.clone(), through: Lsn(2), chain: last.chain, last_masking: Lsn(0),
+    }).await.unwrap().into_head();
+    let checkpoint = parked.value.checkpoint().unwrap();
+    fixture.roots.0.lock().unwrap().push(FetchedRoot {
+        bytes: root, db: orders.clone(), through: Lsn(2), chain: last.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+    });
+    fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
+
+    let other_address = address(other);
+    let other_head = fixture.log.head(&other_address).await.unwrap().unwrap();
+    let (_, other_writer) = fixture.log.seal(&other_address, other_head.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    other_writer.unwrap().append(Lsn(1), vec![Record::plain(Bytes::from_static(b"invoice"))]).await.unwrap();
+
+    let page = fixture.watch(&principal, vec![cursor.clone()]).await;
+    assert_eq!(page.changes.len(), 2);
+    assert_eq!(page.changes[0].database_id.as_ref(), other.0.as_bytes());
+    assert!(matches!(&page.changes[0].outcome, Some(proto::pool_watch_change::Outcome::Changed(_))));
+    assert_eq!(page.changes[1], proto::PoolWatchChange {
+        database_id: cursor.database_id.clone(),
+        name: "orders".into(),
+        outcome: Some(proto::pool_watch_change::Outcome::Refusal(proto::Refusal {
+            reason: Some(Reason::CutRetired(proto::refusal::CutRetired {
+                cut: Some(proto::Cut { database_id: cursor.database_id, position: 1, time_micros: None }),
+            })),
+            recorded_cut: None,
+        })),
+    });
+    assert_eq!(fixture.log.head(&orders).await.unwrap().unwrap(), parked);
+}
+
+#[tokio::test]
 async fn serving_scope_reads_only_the_head_register_of_the_authorized_database() {
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
