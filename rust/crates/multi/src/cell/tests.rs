@@ -1002,6 +1002,69 @@ async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
     assert!(markers(&registers, &p, db, DueKind::Dispose).await.is_empty());
 }
 
+/// A pin expiry judged on a fresh keeper witness (IDEAL §0): re-armed at the gap until its `lo` passes the expiry, then
+/// one collection pass, on a `Cold` or a `Hot` head, never waking or writing.
+#[tokio::test]
+async fn a_pin_expiry_collects_by_witnessed_time_without_waking_or_writing() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let runner = runner_of(&registers, &storage, &p, &x, "x");
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
+    let parked = head(&x.log, db).await;
+    assert!(matches!(parked.head, Head::Cold { basis: RootBasis::Checkpoint(_), .. }), "parked on its checkpoint");
+    let expires: Millis = 1_000_000;
+    let expiry = DueMarker::of_db(p.clone(), expires, DueKind::PinExpiry, db);
+    registers.arm(&expiry, "x").await.expect("arm");
+
+    // The keepers' clocks stand 100 ms short of the expiry, whatever this node's clock says.
+    shared.set_time((expires - 100) * 1_000);
+    runner.fire(&expiry, expires + 60_000).await.expect("a pin not yet expired by witnessed time");
+    assert!(storage.collected.lock().is_empty(), "nothing is collected before the witness passes the expiry");
+    let later = markers(&registers, &p, db, DueKind::PinExpiry).await;
+    assert_eq!(later.len(), 1, "re-armed once");
+    assert_eq!(later[0].at, expires + 60_000 + 101, "at the witness's gap to the expiry");
+
+    // One keeper's clock lags: the witness's `lo` is its, still short of the expiry, though the others are past it.
+    shared.set_time((expires + 1) * 1_000);
+    shared.skew(rtdb_logkeeper::log::KeeperId(1), -2_000);
+    runner.fire(&later[0], later[0].at).await.expect("a lagging keeper holds the pin");
+    assert!(storage.collected.lock().is_empty(), "judged on the witness's lo, not its hi");
+    let again = markers(&registers, &p, db, DueKind::PinExpiry).await;
+    assert_eq!(again.len(), 1, "re-armed again");
+    assert_eq!(registers.marker_name(&again[0]).await.expect("name").as_deref(), Some("expires:1000000"), "the expiry rides along");
+
+    shared.skew(rtdb_logkeeper::log::KeeperId(1), 0);
+    runner.fire(&again[0], again[0].at).await.expect("pin expiry");
+    assert_eq!(*storage.collected.lock(), vec![db], "one collection pass, which may take the pinned root");
+    assert_eq!(head(&x.log, db).await, parked, "nothing woke it or wrote to its head");
+    assert!(x.lifecycle.writing().is_empty(), "no writer opened");
+    assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty(), "the marker settled and nothing re-armed it");
+
+    // A `Hot` head is judged the same way: one collection pass, and its writer and head are left alone.
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let awake = head(&x.log, db).await;
+    let hot = DueMarker::of_db(p.clone(), expires, DueKind::PinExpiry, db);
+    registers.arm(&hot, "x").await.expect("arm");
+    runner.fire(&hot, expires).await.expect("pin expiry on a Hot head");
+    assert_eq!(*storage.collected.lock(), vec![db, db]);
+    assert_eq!(head(&x.log, db).await, awake, "nothing sealed");
+    assert!(markers(&registers, &p, db, DueKind::PinExpiry).await.is_empty());
+
+    // A witness the keepers cannot give leaves the marker for the next pass.
+    let failing = Arc::new(rtdb_logkeeper::log::memory::FaultLog::new(Arc::new(shared.as_writer(key(1)))));
+    failing.inject(rtdb_logkeeper::log::memory::LogCall::Witness, LogError::Unavailable);
+    let blind = Runner { log: failing as Arc<dyn Log>, ..runner_of(&registers, &storage, &p, &x, "x") };
+    registers.arm(&hot, "x").await.expect("arm");
+    assert!(blind.fire(&hot, expires).await.is_err(), "no witness, no judgement");
+    assert_eq!(markers(&registers, &p, db, DueKind::PinExpiry).await.len(), 1, "the marker stays");
+    assert_eq!(storage.collected.lock().len(), 2, "nothing more collected");
+}
+
 /// A dropped database storage already tombstoned: a sweep reading its `End` arms nothing.
 #[tokio::test]
 async fn a_sweep_beside_a_disposed_drop_arms_nothing() {

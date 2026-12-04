@@ -36,6 +36,18 @@ use super::seam::{Fut, Owed};
 use super::db_id;
 use rtdb_directory::now_ms;
 
+/// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
+/// due at the witness's gap, not at the expiry.
+const PIN_EXPIRES: &str = "expires:";
+
+/// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
+fn fresh_nonce() -> [u8; 32] {
+    let mut nonce = [0u8; 32];
+    nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+    nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());
+    nonce
+}
+
 /// Creates one marker per owed `(kind, at)` of `db` in `pool`, each create-only. Returns once every marker is
 /// durable; a failure leaves the ones before it, and the caller does not proceed to its decision or acknowledgement.
 pub async fn arm_owed(registers: &Registers, pool: &Pool, db: Db, owed: &[Owed], armed_by: &str) -> Result<()> {
@@ -329,17 +341,38 @@ impl Runner {
         self.registers.clear(marker).await
     }
 
-    /// A pin expiry of `db`: a collection pass for a parked head, whose collector judges the pin against keeper time;
-    /// an ended head's disposal timer owns what is left, and a `Hot` head's writer drops the pin itself.
-    async fn fire_pin_expiry(&self, _marker: &DueMarker, db: Db, _now: Millis) -> Result<()> {
+    /// A pin expiry of `db`, judged on keeper-witnessed time alone (IDEAL §0): one write-free witness of the cell's
+    /// keepers under a fresh random nonce, checked by `Witnessed::check`. Once its `lo` is past the pin's expiry, one
+    /// collection pass for the family, whose collector treats the expired pin as absent; before that, the marker is
+    /// re-armed one gap later, the expiry carried in its name. It never wakes the database and never writes, so it
+    /// serves a `Hot` head as well as a `Cold` one, with no segment needed. An ended head's disposal timer owns what is
+    /// left. A witness that does not check fails the fire, and the marker stays for the next pass.
+    async fn fire_pin_expiry(&self, marker: &DueMarker, db: Db, now: Millis) -> Result<()> {
         match self.head(db).await? {
-            head @ Some(Head::End { .. }) => self.backstop_disposal(db, head.as_ref()).await,
-            // TODO(lk04-s0): judge the expiry on `LogApi::witness` (Logkeeper 06678a90) and re-arm until its `lo` passes
-            // it. Storage's collection judges each pin against the folded witness and its own, so a pass now retires
-            // late, never early.
-            Some(Head::Cold { .. }) => self.requests.collect(db).await,
-            _ => Ok(()),
+            head @ Some(Head::End { .. }) => return self.backstop_disposal(db, head.as_ref()).await,
+            Some(Head::Hot { .. } | Head::Cold { .. }) => {}
+            None => return Ok(()),
         }
+        let expires = match self.registers.marker_name(marker).await? {
+            Some(name) => name.strip_prefix(PIN_EXPIRES).and_then(|at| at.parse().ok()).unwrap_or(marker.at),
+            None => marker.at,
+        };
+        let nonce = fresh_nonce();
+        let witnessed = self.log.witness(nonce).await.map_err(log_error)?;
+        let cell = self.log.db_ref(db_id(db)).cell;
+        let time = witnessed.check(&cell, &nonce, self.log.verifier()).map_err(|error| {
+            rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                format!("The keepers' time witness for {db}'s pin expiry does not check ({error}); the next pass asks again"))
+        })?;
+        let expires_us = expires.saturating_mul(1_000);
+        if time.lo > expires_us {
+            return self.requests.collect(db).await;
+        }
+        // Not yet: due again once the keepers' slowest clock could have closed the gap, a millisecond past it. The next
+        // fire judges on a fresh witness all the same, so this only paces it.
+        let gap = expires_us.saturating_sub(time.lo).max(0).saturating_add(999) / 1_000 + 1;
+        let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(gap), DueKind::PinExpiry, db);
+        self.registers.arm_named(&later, self.me.node.as_str(), Some(&format!("{PIN_EXPIRES}{expires}"))).await
     }
 
     /// The disposal backstop: a checked drop `End` (no successor, no loss) of a database storage has not tombstoned gets
