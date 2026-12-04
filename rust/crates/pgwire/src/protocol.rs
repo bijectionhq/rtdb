@@ -322,6 +322,7 @@ impl ProtocolSession {
     }
 
     async fn dispatch<W: AsyncWrite + Unpin>(&mut self, frame: Frame, writer: &mut Writer<W>) -> Result<()> {
+        self.session.reopen_settled().await;
         if self.replay_permit.is_some() && frame.tag != b'Q' {
             return Err(protocol("A gateway replay permit must be followed by a simple query"));
         }

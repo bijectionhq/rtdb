@@ -29,3 +29,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Pin expiry and condemned-past-deadline are judged by the keeper witness (`witnessed_lower`, collection.rs:446 and :928), and reachability judges every other deletion.
   Not yet tested: a skewed node clock cannot delete early; the final pass may add an e2e case beside `a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_reads` (d521f1580b).
 - `refactor(db,multi): a lineage position is a cut or a cap, never a basis` (phase3): checked only; run `cargo test --locked -p rtdb-db fork` and `cargo test --locked -p rtdb-multi cell::tests` for the renamed tests.
+- `fix(node,multi): a session reads on across a roll on its node`: the e2e scenarios ×5, judged on `no longer holds` and `rtdb/request-cancelled`; the fresh-snapshot-basis retry and the idle-roll key assertion never ran, and the across-roll and park/wake scenarios ran only before the rebase.

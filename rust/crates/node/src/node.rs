@@ -386,10 +386,13 @@ impl Node {
         }
         if cancellation.is_cancelled() { return Err(cancelled()); }
         self.ensure_open()?;
-        let local = self.catalog.database(database).ok();
+        let mut local = self.catalog.database(database).ok();
         // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
         if matches!(self.factory.options.membership, Membership::Placed) && local.is_none() {
-            return Err(lost_placement(database));
+            if self.catalog.reopen_settled(database, tokio::time::Instant::now() + REOPEN_WAIT).await {
+                local = self.catalog.database(database).ok();
+            }
+            if local.is_none() { return Err(lost_placement(database)); }
         }
         identity.authorize_database(database, access)?;
         Ok(local)
@@ -400,7 +403,7 @@ impl Node {
         self.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
         let local = self.catalog.database(&database)?;
-        let placement = self.catalog.is_placed().then(|| Arc::downgrade(&local));
+        let placement = self.catalog.is_placed().then(|| SessionPlacement::new(&local));
         let memory = Arc::clone(self.memory());
         let service = Arc::new(NativeSessionService { node: self.clone(), identity, database: database.clone(), placement, memory });
         let state = Session::new(service.clone(), database, &self.factory.options.default_timezone, &self.run.token)?;
@@ -1163,7 +1166,8 @@ impl Node {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
         let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
-        let serving = crate::database::PlacedServingAttachment { driver, placement, budget };
+        let token = self.catalog.placement_for(&name);
+        let serving = crate::database::PlacedServingAttachment { driver, placement, token, budget };
         self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving), Some(permit.0))
             .await?.ok_or_else(closed)
     }
@@ -1272,6 +1276,21 @@ impl Node {
         }
         self.factory.resources.erase_managed_database(name).await
     }
+    /// Starts a reopen of the placed database `name`: until the guard drops, the attachment that replaces its current one
+    /// continues the current one's placement, and a command that finds no attachment, or whose attachment the reopen
+    /// is tearing down, waits up to [`REOPEN_WAIT`] for the replacement rather than being told the node no longer
+    /// holds the database.
+    pub fn reopen(&self, name: &str) -> Reopen {
+        let reopening = self.catalog.begin_reopen(name).then(|| name.to_owned());
+        Reopen { catalog: Arc::clone(&self.catalog), name: reopening }
+    }
+
+    /// Waits up to [`REOPEN_WAIT`] for a reopen of `name` ([`Node::reopen`]) to attach the replacement: a connection
+    /// that arrives while the reopen has no attachment at the name opens on the replacement.
+    pub async fn reopen_settled(&self, name: &str) {
+        self.catalog.reopen_settled(name, tokio::time::Instant::now() + REOPEN_WAIT).await;
+    }
+
     /// Stops running a database this node holds under a placed catalog: its driver is cancelled and its resources drained.
     /// Returns once the detach has begun; the name stays occupied until the drain completes.
     pub async fn detach_local(&self, name: String) -> Result<()> {
@@ -3699,6 +3718,12 @@ pub struct NativeSession {
 impl NativeSession {
     pub fn is_interactive_write(&self) -> bool { self.state.is_interactive_write() }
 
+    /// Waits up to [`REOPEN_WAIT`] for a reopen of the session's database ([`Node::reopen`]) to attach the replacement, so
+    /// that a command arriving while the reopen has no attachment runs on the replacement.
+    pub async fn reopen_settled(&self) {
+        self.service.node.reopen_settled(self.state.database()).await;
+    }
+
     pub(crate) async fn interactive_query_context(
         &self, database: &str, timezone: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<Option<Arc<QueryContext>>> {
@@ -4247,7 +4272,7 @@ impl NativeSession {
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Forbidden, "rtdb.owned/no-owner", "Owned relations require an authenticated principal"))?;
         let charge = self.service.memory.reserve(database.capacity().checked_add(owner.capacity()).and_then(|bytes| bytes.checked_add(2048))
             .ok_or_else(|| Anomaly::incorrect("rtdb.owned/read-size", "Retained read allocation overflow").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?)?;
-        let attached = node.attached_database(&database, self.service.placement.as_ref())?;
+        let attached = node.attached_database(&database, self.service.placement().as_ref())?;
         let attached_scope = match &attached.await_authority {
             AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
             _ => None,
@@ -4352,7 +4377,7 @@ impl NativeSession {
         let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None,
             has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: self.state.session_timezone().to_owned() };
         let context = node.query_context_in_placement(self.state.database(), &basis, self.service.identity.as_ref(),
-            self.service.placement.as_ref(), CatalogReadCut::Current, self.state.cancellation()).await?;
+            self.service.placement().as_ref(), CatalogReadCut::Current, self.state.cancellation()).await?;
         ordered_commit_observation(context, key).await
     }
 
@@ -4442,8 +4467,32 @@ pub(crate) struct NativeSessionService {
     pub(crate) node: Node,
     pub(crate) identity: Arc<dyn SessionIdentity>,
     pub(crate) database: String,
-    placement: Option<Weak<Database>>,
+    placement: Option<SessionPlacement>,
     memory: Arc<MemoryBudget>,
+}
+
+/// The attachment a session on a placed node was opened on, and the placement it continues.
+struct SessionPlacement {
+    attachment: parking_lot::Mutex<Weak<Database>>,
+    token: Option<Arc<crate::PlacementToken>>,
+}
+
+impl SessionPlacement {
+    fn new(attachment: &Arc<Database>) -> Self {
+        Self { attachment: parking_lot::Mutex::new(Arc::downgrade(attachment)), token: attachment.placement_token().cloned() }
+    }
+
+    /// The attachment the session reads: `current`, the one now attached at its name, once a reopen replaced the
+    /// session's in the same placement. Any other is a move, a park or a drop, which the session's commands refuse.
+    fn attachment(&self, current: Option<Arc<Database>>) -> Weak<Database> {
+        let mut attachment = self.attachment.lock();
+        if let (Some(current), Some(token)) = (current, &self.token)
+            && current.placement_token().is_some_and(|continued| Arc::ptr_eq(continued, token))
+        {
+            *attachment = Arc::downgrade(&current);
+        }
+        attachment.clone()
+    }
 }
 
 async fn ordered_commit_observation(
@@ -4474,12 +4523,17 @@ async fn ordered_commit_observation(
 }
 
 impl NativeSessionService {
+    fn placement(&self) -> Option<Weak<Database>> {
+        let placement = self.placement.as_ref()?;
+        Some(placement.attachment(self.node.catalog.database(&self.database).ok()))
+    }
+
     fn database(&self) -> Result<Arc<Database>> {
-        self.node.attached_database(&self.database, self.placement.as_ref())
+        self.node.attached_database(&self.database, self.placement().as_ref())
     }
 
     fn interactive_database(&self, name: &str) -> Result<Arc<Database>> {
-        let database = self.node.attached_database(name, self.placement.as_ref())?;
+        let database = self.node.attached_database(name, self.placement().as_ref())?;
         if self.node.catalog.is_placed() || self.node.factory.resources.log_native_sql()
             || !database.logs.uses_volatile_intake()
             || !database.prepares_local_interactive
@@ -4496,7 +4550,7 @@ impl NativeSessionService {
         self.node.ensure_indexing()?;
         let work = async {
             match token {
-                PlacedToken::Pending { attempt, submitted_at } => self.node.redeem_placed_attempt(db, attempt, submitted_at, self.identity.as_ref(), self.placement.as_ref(), cancellation).await.map(Some),
+                PlacedToken::Pending { attempt, submitted_at } => self.node.redeem_placed_attempt(db, attempt, submitted_at, self.identity.as_ref(), self.placement().as_ref(), cancellation).await.map(Some),
                 PlacedToken::Applied { attempt, through } => {
                     let codec = db.await_authority.codec().ok_or_else(invalid_token)?;
                     let within_history = attempt.scope().writer_epoch() <= codec.scope().writer_epoch()
@@ -4538,11 +4592,41 @@ impl NativeSessionService {
     async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis, cut: CatalogReadCut<'_>,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
+        self.while_placed(database, || self.query_context_on_attachment(database, basis, cut, cancellation)).await
+    }
+
+    /// A read refused as no longer held while the node still holds the session's placement is read again, within
+    /// [`REOPEN_WAIT`]: a reopen replacing the attachment ([`Node::reopen`]), or a writer recovering or about to roll,
+    /// which answers `NoWriter` until it does, leaves the database here.
+    async fn while_placed<T, F: Future<Output = Result<T>>>(&self, database: &str, mut read: impl FnMut() -> F) -> Result<T> {
+        let deadline = tokio::time::Instant::now() + REOPEN_WAIT;
+        loop {
+            match read().await {
+                Err(error) if error.code == NOT_HELD && self.still_placed(database, deadline).await => {}
+                read => return read,
+            }
+        }
+    }
+
+    /// Whether `database` is still held here in the session's placement, before `deadline`: once a reopen settles, or,
+    /// after a pause, while its attachment continues that placement.
+    async fn still_placed(&self, database: &str, deadline: tokio::time::Instant) -> bool {
+        if self.node.catalog.reopen_settled(database, deadline).await { return true; }
+        let Some(token) = self.placement.as_ref().and_then(|placement| placement.token.as_ref()) else { return false };
+        let placed = self.node.catalog.database(database).is_ok_and(|current| {
+            current.placement_token().is_some_and(|continued| Arc::ptr_eq(continued, token))
+        });
+        placed && tokio::time::timeout_at(deadline, tokio::time::sleep(REOPEN_PAUSE)).await.is_ok()
+    }
+
+    async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis, cut: CatalogReadCut<'_>,
+        cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
         let admission = Arc::new(crate::sql_snapshots::SqlSnapshotAdmission {
             node: self.node.clone(), identity: Arc::clone(&self.identity),
         });
         let context = self.node.query_context_in_placement(
-            database, basis, self.identity.as_ref(), self.placement.as_ref(), cut, cancellation,
+            database, basis, self.identity.as_ref(), self.placement().as_ref(), cut, cancellation,
         ).await?;
         #[cfg(feature = "multi")]
         {
@@ -4584,16 +4668,16 @@ impl NativeSessionService {
         } else {
             context
         };
-        let context = crate::sql_snapshots::with_issuer(context, self.user(), self.placement.clone());
+        let context = crate::sql_snapshots::with_issuer(context, self.user(), self.placement());
         Ok(context.with_snapshot_admission(admission))
     }
 
     pub(crate) async fn await_durable_source(&self, database: &str, hosted: bool, cancellation: &CancellationToken) -> Result<Option<HostedSourceReceipt>> {
-        self.node.await_durable_source(database, self.identity.as_ref(), hosted, self.placement.as_ref(), cancellation).await
+        self.node.await_durable_source(database, self.identity.as_ref(), hosted, self.placement().as_ref(), cancellation).await
     }
 
     pub(crate) async fn confirm_hosted_source_owner(&self, database: &str, cancellation: &CancellationToken) -> Result<String> {
-        self.node.confirm_hosted_source_owner(database, self.identity.as_ref(), self.placement.as_ref(), cancellation).await
+        self.node.confirm_hosted_source_owner(database, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
 
     pub(crate) fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {
@@ -4605,58 +4689,8 @@ impl NativeSessionService {
             Ok(catalog.open_databases())
         }
     }
-}
 
-#[cfg(feature = "multi")]
-async fn open_log_sql(
-    attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<crate::LogQueryCapture> {
-    let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a log attachment"))?;
-    let read = driver.query_head(at, now, cancellation).await.map_err(|error| {
-        if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
-            lost_placement(attachment.name())
-        } else {
-            error
-        }
-    })?;
-    Ok(crate::LogQueryCapture { attachment: Arc::downgrade(attachment), read })
-}
-
-#[async_trait]
-impl SessionService for NativeSessionService {
-    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
-    fn user(&self) -> Option<&str> { self.identity.user() }
-    fn check_open(&self) -> Result<()> {
-        self.node.ensure_open()?;
-        if self.placement.is_some() { self.database()?; }
-        Ok(())
-    }
-    async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
-    fn now(&self) -> Timestamp { self.node.now() }
-    fn query_instant(&self) -> rtdb_types::Instant { self.node.query_instant() }
-    fn snapshot_basis(&self) -> Result<TimeBasis> {
-        if !self.node.catalog.is_placed() { return self.node.snapshot_basis(); }
-        self.node.ensure_open()?;
-        let database = self.database()?;
-        let time = database.partition.value().live().latest_completed_tx().map(|key| key.system_time.into());
-        Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![time])]) })
-    }
-    async fn fresh_query_instant(&self) -> Result<rtdb_types::Instant> {
-        match &self.node.factory.decision_clock {
-            Some(_) => {
-                let receiver: rtdb_types::Instant = self.node.receiver_time().await?.into();
-                // The receiver clock is sampled, so it can trail the system time already given to a transaction this database applied.
-                let applied = if self.node.catalog.is_placed() {
-                    self.database()?.partition.value().live().latest_completed_tx().map(|key| rtdb_types::Instant::from(key.system_time))
-                } else { None };
-                Ok(applied.map_or(receiver, |applied| receiver.max(applied)))
-            }
-            None => Ok(self.node.query_instant()),
-        }
-    }
-
-    async fn fresh_snapshot_basis(&self, _default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis_once(&self, _default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
         if !self.node.catalog.is_placed() { return Ok((self.snapshot_basis()?, None)); }
@@ -4682,6 +4716,67 @@ impl SessionService for NativeSessionService {
             attachment: Arc::downgrade(&database), snapshot: Arc::new(snapshot),
         }))))
     }
+}
+
+#[cfg(feature = "multi")]
+async fn open_log_sql(
+    attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
+) -> Result<crate::LogQueryCapture> {
+    let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a log attachment"))?;
+    let read = driver.query_head(at, now, cancellation).await.map_err(|error| {
+        if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
+            lost_placement(attachment.name())
+        } else {
+            error
+        }
+    })?;
+    Ok(crate::LogQueryCapture { attachment: Arc::downgrade(attachment), read })
+}
+
+#[async_trait]
+impl SessionService for NativeSessionService {
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
+    fn user(&self) -> Option<&str> { self.identity.user() }
+    fn check_open(&self) -> Result<()> {
+        self.node.ensure_open()?;
+        let Some(placement) = &self.placement else { return Ok(()) };
+        // A reopen of the session's own placement leaves it open: its reads wait for the replacement.
+        match self.database() {
+            Err(_) if placement.token.as_ref().is_some_and(|token| self.node.catalog.reopens(&self.database, token)) => Ok(()),
+            attached => attached.map(drop),
+        }
+    }
+    async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
+    fn now(&self) -> Timestamp { self.node.now() }
+    fn query_instant(&self) -> rtdb_types::Instant { self.node.query_instant() }
+    fn snapshot_basis(&self) -> Result<TimeBasis> {
+        if !self.node.catalog.is_placed() { return self.node.snapshot_basis(); }
+        self.node.ensure_open()?;
+        let database = self.database()?;
+        let time = database.partition.value().live().latest_completed_tx().map(|key| key.system_time.into());
+        Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![time])]) })
+    }
+    async fn fresh_query_instant(&self) -> Result<rtdb_types::Instant> {
+        match &self.node.factory.decision_clock {
+            Some(_) => {
+                let receiver: rtdb_types::Instant = self.node.receiver_time().await?.into();
+                // The receiver clock is sampled, so it can trail the system time already given to a transaction this database applied.
+                let applied = if self.node.catalog.is_placed() {
+                    self.database()?.partition.value().live().latest_completed_tx().map(|key| rtdb_types::Instant::from(key.system_time))
+                } else { None };
+                Ok(applied.map_or(receiver, |applied| receiver.max(applied)))
+            }
+            None => Ok(self.node.query_instant()),
+        }
+    }
+
+    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+        -> Result<(TimeBasis, Option<crate::QueryCapture>)>
+    {
+        self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
+    }
+
     async fn await_basis(&self, basis: Option<TxBasis>, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
         if !self.node.catalog.is_placed() { return self.node.await_basis(basis, timeout, cancellation).await; }
         let Some(basis) = basis else { return Ok(()); };
@@ -4705,7 +4800,7 @@ impl SessionService for NativeSessionService {
     async fn check_submission_basis(&self, database: &str, token: Option<&str>, cancellation: &CancellationToken) -> Result<()> {
         if !self.node.catalog.is_placed() { return Ok(()); }
         let Some(token) = token else { return Ok(()); };
-        let db = self.node.attached_database(database, self.placement.as_ref())?;
+        let db = self.node.attached_database(database, self.placement().as_ref())?;
         if matches!(db.await_authority, AwaitAuthority::SourcePosition) { return Ok(()); }
         db.require_writable()?;
         let authority = db.await_authority.codec().ok_or_else(invalid_token)?;
@@ -4713,7 +4808,7 @@ impl SessionService for NativeSessionService {
         if let PlacedToken::Pending { attempt, submitted_at } = token
             && attempt.scope() == authority.scope()
         {
-            self.node.check_placed_receipt_window(database, submitted_at, self.identity.as_ref(), self.placement.as_ref(), cancellation).await?;
+            self.node.check_placed_receipt_window(database, submitted_at, self.identity.as_ref(), self.placement().as_ref(), cancellation).await?;
             // A later submission in this intake can only resolve after earlier attempts in the same epoch.
             return Ok(());
         }
@@ -4766,20 +4861,20 @@ impl SessionService for NativeSessionService {
     }
 
     async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, permit, CommitMode::Sync, self.identity.as_ref(), self.placement.as_ref(), cancellation).await
+        self.node.submit(database, operations, options, permit, CommitMode::Sync, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        self.node.submit(database, operations, options, None, CommitMode::Async, self.identity.as_ref(), self.placement.as_ref(), cancellation).await
+        self.node.submit(database, operations, options, None, CommitMode::Async, self.identity.as_ref(), self.placement().as_ref(), cancellation).await
     }
-    async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult> { self.node.await_transaction_result(database, tx_id, None, self.identity.as_ref(), self.placement.as_ref(), cancellation).await }
+    async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult> { self.node.await_transaction_result(database, tx_id, None, self.identity.as_ref(), self.placement().as_ref(), cancellation).await }
     async fn await_submission(&self, database: &str, submitted: &SubmittedTx, cancellation: &CancellationToken) -> Result<(TransactionResult, Option<String>)> {
         let Some(receipt) = &submitted.placed_receipt else {
             let result = self.node.await_source_submission(
-                database, SourcePosition(submitted.tx_id.0), self.identity.as_ref(), self.placement.as_ref(), cancellation,
+                database, SourcePosition(submitted.tx_id.0), self.identity.as_ref(), self.placement().as_ref(), cancellation,
             ).await?;
             return Ok((result, None));
         };
-        let db = self.node.attached_database(database, self.placement.as_ref())?;
+        let db = self.node.attached_database(database, self.placement().as_ref())?;
         let authority = db.await_authority.codec().ok_or_else(invalid_token)?;
         let token = PlacedToken::open(receipt, authority, self.identity.user())?;
         self.confirm_placed_token(&db, token, Duration::from_secs(60), cancellation).await?
@@ -4884,6 +4979,24 @@ fn historical_guard_sample(error: &Anomaly) -> Option<Timestamp> {
 
 fn is_historical_guard_abort(error: &Anomaly) -> bool {
     error.is(AnomalyKind::OptimisticConflict) && historical_guard_sample(error).is_some()
+}
+
+/// How long a command waits for a reopen of its database ([`Node::reopen`]) to attach the replacement.
+pub const REOPEN_WAIT: Duration = Duration::from_secs(10);
+
+/// How long a read refused while its placement is still held here pauses before it is read again.
+const REOPEN_PAUSE: Duration = Duration::from_millis(20);
+
+/// A reopen of a placed database ([`Node::reopen`]), ended when dropped.
+pub struct Reopen {
+    catalog: Arc<DatabaseCatalog>,
+    name: Option<String>,
+}
+
+impl Drop for Reopen {
+    fn drop(&mut self) {
+        if let Some(name) = &self.name { self.catalog.end_reopen(name); }
+    }
 }
 
 /// The code a placed node refuses a command with when it no longer holds the command's database.

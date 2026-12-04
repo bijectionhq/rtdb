@@ -412,7 +412,9 @@ impl Agent {
     /// Self-seals `db` if its writer must (`CellLifecycle::reseal`), logging a failure: the writer tick's and an
     /// append error's check.
     pub(crate) async fn reseal(&self, db: Db) {
-        match self.cell.reseal(db).await {
+        // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
+        let name = catalog_name(LineageDbId(db.0));
+        match self.cell.reseal_reopening(db, || self.node.reopen(&name)).await {
             Ok(true) => tracing::info!(%db, "The writer resealed onto fresh members"),
             Ok(false) => {}
             Err(error) => tracing::warn!(%db, code = %error.code, "A self-seal failed; the next request or the awake timer seals onward"),

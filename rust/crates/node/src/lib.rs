@@ -28,7 +28,7 @@ pub use session::*;
 pub use resources::*;
 mod placed_receipts;
 pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec};
-pub use catalog::{DatabaseCatalog, Membership};
+pub use catalog::{DatabaseCatalog, Membership, PlacementToken};
 pub use config::*;
 pub use database::{ApplicationPlacement, CompactionRelay, Database};
 pub mod serving;
@@ -50,7 +50,7 @@ pub use node::{AppliedOwnedPoint, AppliedReadConfirmation, AppliedReadFloor};
 pub use node::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
 pub use node::{SearchFileFormat, default_artefact_kinds};
 #[cfg(feature = "multi")]
-pub use node::PlacedOpenPermit;
+pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
 #[cfg(feature = "search")]
 pub use rtdb_search::{
     HeldTextCorpus, TextShadows, OwnedSearchBatch, OwnedSearchPage, owned_ranked as rank_owned_cut,

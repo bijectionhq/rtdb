@@ -845,8 +845,63 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert!(cell.segment_keys().unwrap().contains(&s3), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
-    // The roll reopened the database on a fresh writer, which a client reconnects to.
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment"), (3, "third segment")]));
+    node.kill().await;
+}
+
+// Reads across a roll.
+// Setup: one cell, one node, D_SEG 2s.
+// Actions and assertions:
+// 1. Create D, write (1,"kept"), open a session on D.
+// 2. Read D every 20ms, on that session and on a session opened for each read, until the writer has rolled S1 and
+//    another second has passed: every read answers (1,"kept").
+// Must NOT happen: a read or a connection told the node no longer holds D while a roll on the same node reopens it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_reads_on_across_a_roll_on_its_node() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "kept")]).await.unwrap();
+    let (Head::Hot { segment: s1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    let session = node.session(db).await.unwrap();
+    let kept = docs(&[(1, "kept")]);
+    let mut rolled_at = None;
+    for _ in 0..500 {
+        assert_eq!(session.docs(None).await.unwrap(), kept, "the session opened before the roll");
+        assert_eq!(node.session(db).await.unwrap().docs(None).await.unwrap(), kept, "a session opened for this read");
+        if rolled_at.is_none() && matches!(node.head_version(db).await.unwrap().0, Head::Hot { segment, .. } if segment != s1) {
+            rolled_at = Some(std::time::Instant::now());
+        }
+        if rolled_at.is_some_and(|at| at.elapsed() >= Duration::from_secs(1)) {
+            node.kill().await;
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the writer did not roll off {s1:?} within the reads");
+}
+
+// A park ends the session's placement.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D, write (1,"before"), open a session on D: it reads (1,"before").
+// 2. Park D, then write (2,"after"), which wakes it on the same node.
+// 3. The session's next read is refused: the node no longer holds the placement it was opened on. A session opened
+//    now reads both rows.
+// Must NOT happen: a session carried across a park and a wake as though the database never left the node.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_park_and_a_wake_on_the_same_node_end_a_sessions_placement() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "before")]).await.unwrap();
+    let session = node.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    node.checkpoint(db).await.unwrap();
+    node.put(db, &[(2, "after")]).await.unwrap();
+    let refused = session.docs(None).await.expect_err("the wake is a new placement");
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("no longer holds")), "{refused:?}");
+    assert_eq!(written(&node, db).await, docs(&[(1, "before"), (2, "after")]));
     node.kill().await;
 }
 
@@ -870,54 +925,22 @@ async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
     // Only the roll's own writes: none once the head names S2.
     let s2 = rolled_past(&node, db, s1).await;
     assert!(retired(&cell, s1).await, "the roll's flush covers and drops S1, with no write after it");
-    assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 keeps its K_S");
+    assert!(serving_keeps_its_key(&cell, &node, db, s2).await, "S2, or the segment a later roll put in its place, keeps its K_S");
     assert_eq!(node.read_segment(&SegmentRef::new(g1), Lsn(1)).await, Err(LogError::Punctured), "the erased row's log copy is unreadable");
     assert_eq!(written(&node, db).await, BTreeMap::new(), "the erased row reads absent, from the root");
     node.kill().await;
 }
 
-/// How many system-time versions of row `id` a fresh session on `node` reads, reconnecting as [`written`] does.
+/// How many system-time versions of row `id` a fresh session on `node` reads.
 async fn versions(node: &Node, db: Db, id: i64) -> usize {
-    for _ in 0..100 {
-        let read = match node.session(db).await {
-            Ok(session) => session.versions(id).await,
-            Err(error) => Err(error),
-        };
-        match read {
-            Ok(versions) => return versions,
-            Err(error) if moved_off(&error) => tokio::time::sleep(Duration::from_millis(100)).await,
-            Err(error) => panic!("{error:?}"),
-        }
-    }
-    panic!("no session on {db} read row {id}'s versions within 10s");
+    node.session(db).await.unwrap().versions(id).await.unwrap()
 }
 
-/// Whether a session's refusal is a roll moving the database off this node's writer, or a connect while the roll
-/// reopens it, which a client reconnects past.
-fn moved_off(error: &rtdb_types::Anomaly) -> bool {
-    error.code == "rtdb.e2e/not-accepted" || error.code == rtdb_e2e::PGWIRE_CONNECT
-        || error.message.as_deref().is_some_and(|message| message.contains("no longer holds the database"))
-}
-
-/// `docs` as a fresh session on `node` reads it, without row 100, which [`rolled_past`] keeps rewriting. A session the
-/// next roll moves off this node's writer mid-read is refused as no longer held, and a client reconnects: so does
-/// this, within 10s.
+/// `docs` as a fresh session on `node` reads it, without row 100, which [`rolled_past`] keeps rewriting.
 async fn written(node: &Node, db: Db) -> BTreeMap<i64, String> {
-    for _ in 0..100 {
-        let read = match node.session(db).await {
-            Ok(session) => session.docs(None).await,
-            Err(error) => Err(error),
-        };
-        match read {
-            Ok(mut read) => {
-                read.remove(&100);
-                return read;
-            }
-            Err(error) if moved_off(&error) => tokio::time::sleep(Duration::from_millis(100)).await,
-            Err(error) => panic!("{error:?}"),
-        }
-    }
-    panic!("no session on {db} read docs within 10s");
+    let mut read = node.session(db).await.unwrap().docs(None).await.unwrap();
+    read.remove(&100);
+    read
 }
 
 /// Waits for `db`'s writer to roll off `from`, rewriting row 100 meanwhile (a rewrite the roll interrupts is let go), and returns the segment it rolled to.
@@ -1043,6 +1066,17 @@ async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
 }
 
 /// Whether `segment`'s K_S is deleted within 10s.
+/// Whether the segment the head names keeps its K_S, starting from `segment`: a D_SEG roll under load may have moved
+/// the head past it since, and then retired its key with it.
+async fn serving_keeps_its_key(cell: &Cell, node: &Node, db: Db, mut segment: rtdb_logkeeper::log::SegmentId) -> bool {
+    loop {
+        if matches!(cell.segment_key(POOL, segment).await.unwrap(), SegmentKey::Present(_)) { return true; }
+        let (Head::Hot { segment: serving, .. }, _) = node.head_version(db).await.unwrap() else { return false };
+        if serving == segment { return false; }
+        segment = serving;
+    }
+}
+
 async fn retired(cell: &Cell, segment: rtdb_logkeeper::log::SegmentId) -> bool {
     for _ in 0..100 {
         if cell.segment_key(POOL, segment).await.unwrap() == SegmentKey::Retired { return true; }

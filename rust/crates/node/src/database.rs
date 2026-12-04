@@ -34,6 +34,7 @@ pub struct ApplicationPlacement {
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<dyn crate::serving::ServingDriver>,
     pub placement: ApplicationPlacement,
+    pub token: Arc<crate::PlacementToken>,
     pub budget: Option<(Arc<MemoryBudget>, Arc<rtdb_query::QueryCpu>)>,
 }
 
@@ -59,6 +60,8 @@ pub struct Database {
     serving: Option<Arc<dyn crate::serving::ServingDriver>>,
     pub(crate) log_native_sql: bool,
     application_placement: Option<ApplicationPlacement>,
+    /// The placement this attachment continues, on a node whose databases are placed.
+    placement_token: Option<Arc<crate::PlacementToken>>,
     pub(crate) native_serving_authority: Option<crate::serving::NativeServingAuthority>,
     pub(crate) default_native_handle: Option<rtdb_replication::NativeServingHandle>,
     pub(crate) custody_provider: crate::serving::custody_release::CustodyProviderSlot,
@@ -77,6 +80,7 @@ pub struct Database {
 
 impl Database {
     pub fn application_placement(&self) -> Option<ApplicationPlacement> { self.application_placement }
+    pub(crate) fn placement_token(&self) -> Option<&Arc<crate::PlacementToken>> { self.placement_token.as_ref() }
     pub fn serving_driver(&self) -> Option<&dyn crate::serving::ServingDriver> { self.serving.as_deref() }
 
     pub(crate) fn original_custody_carrier_log<'a>(
@@ -554,6 +558,7 @@ impl DatabaseFactory {
                 resources.storage_version, resources.storage_epoch, Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory))?
                 .with_placed_transfer(opened_logs.placed_transfer)?;
             let application_placement = placed_serving.as_ref().map(|attachment| attachment.placement);
+            let placement_token = placed_serving.as_ref().map(|attachment| Arc::clone(&attachment.token));
             let log_native_sql = application_placement.is_some() || self.resources.log_native_sql();
             let mut serving = match placed_serving {
                 Some(attachment) => Some(attachment.driver),
@@ -714,7 +719,7 @@ impl DatabaseFactory {
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
             let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, quarantine, partition, storage: files.unwrap_or(storage), resolve,
-                installed_log: resources.installed_log, logs, replication, prepares_local_interactive, serving, log_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
+                installed_log: resources.installed_log, logs, replication, prepares_local_interactive, serving, log_native_sql, application_placement, placement_token, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
                 transaction_admission: RwLock::default(), submitted_bytes: AtomicU64::new(0),

@@ -412,6 +412,15 @@ impl CellLifecycle {
         self.reseal_locked(db).await
     }
 
+    /// [`Self::reseal`], calling `reopening` under the turn once it will reseal a writer it keeps here, and holding what
+    /// that returns until the reseal ends: the agent's reopen of the database's serving attachment.
+    pub async fn reseal_reopening<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let _reopen = self.writer(db).is_some_and(|writer| writer.needs_reseal() && !writer.withdrawn()).then(reopening);
+        self.reseal_locked(db).await
+    }
+
     async fn reseal_locked(&self, db: Db) -> Result<bool> {
         let Some(writer) = self.writer(db) else { return Ok(false) };
         if !writer.needs_reseal() { return Ok(false); }

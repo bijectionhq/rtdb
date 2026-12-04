@@ -43,16 +43,29 @@ impl DatabaseSet {
     }
 }
 
+/// One continuous placement of a database on this node, from the attach that opened it to the detach that ended it.
+/// A reopen ([`crate::Node::reopen`]) carries it over to the attachment that replaces the detached one, so a session
+/// pinned to it reads on; a move, a park or a drop ends it. Compared by identity.
+#[derive(Debug, Default)]
+pub struct PlacementToken(());
+
 pub struct DatabaseCatalog {
     value: RwLock<Arc<DatabaseSet>>,
     membership: Membership,
     /// Woken whenever a detaching entry leaves the set.
     detached: Notify,
+    /// The names a reopen is replacing the attachment of, with the placement the replacement continues.
+    reopening: parking_lot::Mutex<BTreeMap<String, Arc<PlacementToken>>>,
+    /// Woken whenever a reopen ends.
+    reopened: Notify,
 }
 
 impl DatabaseCatalog {
     pub(crate) fn new(membership: Membership) -> Arc<Self> {
-        Arc::new(Self { value: RwLock::new(Arc::new(DatabaseSet::default())), membership, detached: Notify::new() })
+        Arc::new(Self {
+            value: RwLock::new(Arc::new(DatabaseSet::default())), membership, detached: Notify::new(),
+            reopening: parking_lot::Mutex::default(), reopened: Notify::new(),
+        })
     }
     pub fn database_names(&self) -> BTreeSet<String> { self.open_databases().into_keys().collect() }
     /// Whether this node's databases are tenants placed by an outside authority, each visible only to its own sessions.
@@ -104,6 +117,37 @@ impl DatabaseCatalog {
             notified.as_mut().enable();
             if !self.is_draining(name) { return; }
             notified.await;
+        }
+    }
+    /// Starts a reopen of `name`: the attachment that replaces its current one continues the current one's placement.
+    /// Answers whether one began: `name` is attached here, under a placement.
+    pub(crate) fn begin_reopen(&self, name: &str) -> bool {
+        let Some(token) = self.database(name).ok().and_then(|database| database.placement_token().cloned()) else { return false };
+        self.reopening.lock().insert(name.to_owned(), token);
+        true
+    }
+    pub(crate) fn end_reopen(&self, name: &str) {
+        self.reopening.lock().remove(name);
+        self.reopened.notify_waiters();
+    }
+    /// The placement an attachment of `name` opened now continues: the reopened one's, or a new placement.
+    pub(crate) fn placement_for(&self, name: &str) -> Arc<PlacementToken> {
+        self.reopening.lock().get(name).cloned().unwrap_or_default()
+    }
+    /// Whether a reopen of `name` is under way that continues `token`'s placement.
+    pub(crate) fn reopens(&self, name: &str, token: &Arc<PlacementToken>) -> bool {
+        self.reopening.lock().get(name).is_some_and(|reopening| Arc::ptr_eq(reopening, token))
+    }
+    /// Waits, until `deadline`, for a reopen of `name` to end. Answers whether one was under way and ended in time.
+    pub(crate) async fn reopen_settled(&self, name: &str, deadline: tokio::time::Instant) -> bool {
+        let mut waited = false;
+        loop {
+            let notified = self.reopened.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if !self.reopening.lock().contains_key(name) { return waited; }
+            waited = true;
+            if tokio::time::timeout_at(deadline, notified).await.is_err() { return false; }
         }
     }
     pub(crate) fn check_local_attach(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> {
