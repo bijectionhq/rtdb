@@ -303,8 +303,8 @@ async fn fork_parked(cell: &Cell, handle: &MemoryLogHandle, parent: Uuid, child:
 }
 
 /// The parent checkpoint and cap a fork child's head names, from its `RootBasis::Fork`.
-fn fork_basis(head: &Head) -> (Checkpoint, Lsn) {
-    let Head::Cold { basis: RootBasis::Fork { parent, cap }, .. } = head else { panic!("a fork child's head is on a Fork basis") };
+fn fork_parent(head: &Head) -> (Checkpoint, Lsn) {
+    let Head::Cold { basis: RootBasis::Fork { parent, cap }, .. } = head else { panic!("a fork child's head is on a `RootBasis::Fork`") };
     ((**parent).clone(), *cap)
 }
 
@@ -350,7 +350,7 @@ async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_nami
 }
 
 #[tokio::test]
-async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_basis_naming_the_parents_root_and_reads_the_parent() {
+async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_parents_root_and_reads_the_parent() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -366,7 +366,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_basis_naming_the_paren
     assert_eq!(forked.birth_window().unwrap(), Some(crate::DEFAULT_HISTORY_WINDOW));
 
     let parked_cold = ColdImage::of_cold_head(&sealed.head).unwrap();
-    let (parent, cap) = fork_basis(&born.head);
+    let (parent, cap) = fork_parent(&born.head);
     assert_eq!(parent.db, parent_ref(DATABASE));
     assert_eq!((parent.root, parent.through, parent.chain), (root_digest(&parked_cold.root), parked.root.through, parked.chain),
         "the basis names the checkpoint of the parent's parked root");
@@ -401,10 +401,10 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
     let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
         .fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
-    let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a Fork basis") };
+    let RootBasis::Fork { parent, cap } = basis.clone() else { panic!("a fork is born on a `RootBasis::Fork`") };
     let other = RootBasis::Fork { parent: Box::new(Checkpoint { root: [9; 32], ..*parent }), cap };
     assert_eq!(adopt_child(&handle, DbId(CHILD), forked.root.clone(), other).await.unwrap_err(), rtdb_logkeeper::log::LogError::RootUnavailable,
-        "the log fetches the parent root a fork basis names from the store, and no root object has a forged digest");
+        "the log fetches the parent root a `RootBasis::Fork` names from the store, and no root object has a forged digest");
     assert_eq!(handle.head(DbId(CHILD)).await.unwrap_err(), rtdb_logkeeper::log::LogError::NotFound, "nothing was adopted");
     adopt_child(&handle, DbId(CHILD), forked.root.clone(), basis).await.expect("the basis naming the parent's root is adopted");
 }
@@ -440,7 +440,7 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         let child = Uuid::from_u128(0x1000 + u128::from(depth));
         let (forked, born) = fork_parked(&cell, &handle, parent, child).await;
         assert_eq!(forked.depth().unwrap(), depth);
-        assert_eq!(fork_basis(&born.head).0.db, parent_ref(parent), "each child's basis names its own parent");
+        assert_eq!(fork_parent(&born.head).0.db, parent_ref(parent), "each child's basis names its own parent");
         let mut woken = wake_db(&cell, &handle, child).await;
         assert_eq!(depth_of(&woken), depth, "the fold opened from the ForkRoot carries its depth");
         let parked = woken.park_cold().await.unwrap();
@@ -541,7 +541,7 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     let successor = Uuid::from_u128(0x3001);
     let (cold, basis) = cell.storage.reader_database(DATABASE).await.unwrap().fork_lost(&durable, successor).await.unwrap();
     let born = adopt_child(&handle, DbId(successor), cold.root.clone(), basis).await.unwrap();
-    let (parent, _) = fork_basis(&born.head);
+    let (parent, _) = fork_parent(&born.head);
     assert_eq!(parent, *durable, "the successor's basis names the lost database's newest checkpoint");
     assert_eq!(born.head.recorded(), newest.through, "the successor continues the lost history from that root");
     let woken = wake_db(&cell, &handle, successor).await;
@@ -1200,7 +1200,7 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
 }
 
 #[tokio::test]
-async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_basis_and_is_born_of_the_loss() {
+async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_and_is_born_of_the_loss() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -1210,15 +1210,15 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_basis_and_is
     let cold = forked.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let child = adopt_child(&handle, DbId(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
-    let Head::Cold { basis: child_basis, .. } = child.head.clone() else { panic!("a fork child is born parked") };
+    let Head::Cold { basis: child_root_basis, .. } = child.head.clone() else { panic!("a fork child is born parked") };
 
     let (point, _) = crate::durable_point(cell.store.as_ref(), CHILD).await.unwrap().expect("a birth root was written");
     let rtdb_logkeeper::log::DurablePoint::Fork { parent, cap } = point else { panic!("an unflushed fork child's point is its birth") };
-    assert_eq!(RootBasis::Fork { parent, cap }, child_basis);
+    assert_eq!(RootBasis::Fork { parent, cap }, child_root_basis);
 
     let successor = Uuid::from_u128(0x3002);
     let (cold, basis) = crate::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor).await.unwrap();
-    assert_eq!(basis, child_basis, "the successor adopts the lost child's own fork basis");
+    assert_eq!(basis, child_root_basis, "the successor adopts the lost child's own `RootBasis::Fork`");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
     assert_eq!((fork.parent, fork.cut), (DATABASE, crate::ForkCut::DeclaredLoss { lost: CHILD }),
         "it reads the fork parent's root, and serves once the lost child's End names it");
@@ -1239,7 +1239,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let cold = forked.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
     let born = adopt_child(&handle, DbId(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
-    let (parent, _) = fork_basis(&born.head);
+    let (parent, _) = fork_parent(&born.head);
     let won = handle.seal(DbId(CHILD), born.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
     let segment = won.head.segment().expect("the wake installs a Hot head");
     cell.store.delete(&crate::multi::roots::root_key(DATABASE, parent.through).unwrap()).await.unwrap();
@@ -1416,7 +1416,7 @@ async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_d
     assert_eq!(basis.parent.through, Lsn(tip), "the child inherits the root the seal checkpoints");
     let forked = basis.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
     crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
-    adopt_child(&handle, DbId(CHILD), forked.root.clone(), basis.basis()).await.expect("the fork basis verifies");
+    adopt_child(&handle, DbId(CHILD), forked.root.clone(), basis.basis()).await.expect("the fork's root basis verifies");
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 2, "the child reads the parent as of the cut");
 }

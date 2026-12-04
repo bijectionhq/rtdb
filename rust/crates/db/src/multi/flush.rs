@@ -261,7 +261,7 @@ impl MultiDatabase {
         Ok(())
     }
 
-    /// One whole flush cut, its upload included, as the direct API, a park, a fork basis and a rotation run it.
+    /// One whole flush cut, its upload included, as the direct API, a park, a fork cut and a rotation run it.
     pub(super) async fn flush_as(&mut self, writer_epoch: WriterEpoch, trigger: Trigger) -> Result<Option<Lsn>> {
         Box::pin(async move {
             let Some(upload) = self.begin_cut(writer_epoch, trigger).await? else { return Ok(None) };

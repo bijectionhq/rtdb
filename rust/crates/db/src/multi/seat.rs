@@ -258,7 +258,7 @@ impl MultiDatabase {
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
     /// - a fork child's `RootBasis::Fork` caps the parent checkpoint at its own `through`, and the parent root object
-    ///   that checkpoint names holds the publication the child's `ForkRoot` inherits ([`FORK_BASIS`]); the object, read
+    ///   that checkpoint names holds the publication the child's `ForkRoot` inherits ([`FORK_ROOT_BASIS`]); the object, read
     ///   from the store, is remembered for Logkeeper's `RootFetch`, and an open whose read of it fails is refused;
     /// - a cold re-root's `prev` names a root object of this database ([`REROOT_ROOT`]), which an open must read, and its
     ///   newest leaf is the `Restored` record the new root's fold carries ([`REROOT_LEAVES`]). Logkeeper checks only
@@ -268,18 +268,18 @@ impl MultiDatabase {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
                 if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
-                    return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
+                    return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 let image = super::roots::object_at(self.store.as_ref(), fork.parent, parent.through).await?;
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {
-                    return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
+                    return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
                 self.options.domain_storage.parent_roots().remember_object(parent.db.clone(), &image);
                 Ok(())
             }
-            (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_BASIS, "A fork child's head is not on a Fork basis")),
+            (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
             (ColdRoot::Root(_), RootBasis::Reroot { prev, leaves }) => {
                 let previous = super::roots::object_at(self.store.as_ref(), self.options.database, prev.through).await?;
                 if !prev.names(&previous.root) {
@@ -319,7 +319,7 @@ impl MultiDatabase {
 pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
-pub const FORK_BASIS: &str = "rtdb/fork-basis";
+pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
 
 /// The code of a cold re-root whose basis names a root other than the root object it replaced.
 pub const REROOT_ROOT: &str = "rtdb/reroot-root";
@@ -368,7 +368,7 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
             "A park names a log chain digest other than the one its fence recovered"),
         LogError::InvalidFence | LogError::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
             "A fence certificate or root basis does not admit the recorded end and chain"),
-        LogError::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The fork basis does not match the parent root"),
+        LogError::ForkParent => Anomaly::fault(FENCE_CERTIFICATE, "The child's `RootBasis::Fork` does not match the parent root"),
         LogError::RootUnavailable => Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable",
             "The fork's parent root could not be read"),
         LogError::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",

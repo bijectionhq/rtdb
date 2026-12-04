@@ -336,7 +336,7 @@ A standalone broker uses the same durable membership ledger as the networked rou
 The local volume lock fences a rejected stage until Directory can order disposal.
 The broker binds the inherited checkpoint and original resolved suffix to the member before Directory publication.
 It promotes the member after publication and removes a rejected reservation after disposal.
-The broker records the stable origins and paired coordinates of inherited events with the fork basis.
+The broker records the stable origins and paired coordinates of inherited events with the fork cut.
 Every enrolled installed root signs its local erase selectors after the broker closes admission and its admitted submissions apply.
 The broker selects the complete set of signed cuts for one operation and projects the union of inherited event origins into each root through the authenticated fork maps.
 Each root verifies its local selectors at the exact head it rewrites, then applies both the local and projected erases.

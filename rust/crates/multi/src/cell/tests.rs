@@ -1378,7 +1378,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
     let Head::Cold { basis: RootBasis::Fork { parent, cap }, through, .. } = head(&o.log, successor).await.head else {
-        panic!("D′ is adopted on a Fork basis")
+        panic!("D′ is adopted on a `RootBasis::Fork`")
     };
     let Predecessor::Checkpoint(continued) = &genesis.predecessor else { panic!("D was woken from its parked checkpoint") };
     assert_eq!(*parent, durable, "D′ forks from D's newest checkpoint");
@@ -1441,7 +1441,7 @@ async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
 /// `Lost{durable: Fork}`; the successor adopts that same basis, the fork edge to it is in the parent's lineage manifest,
 /// and it joins the parent's family; the name binds it.
 #[tokio::test]
-async fn a_never_flushed_fork_childs_loss_adopts_its_fork_basis_with_the_parents_edge() {
+async fn a_never_flushed_fork_childs_loss_adopts_its_fork_root_basis_with_the_parents_edge() {
     let (registers, storage, o, parent, child, born, successor) = lost_fork_child().await;
     let p = pool("p");
     let ended = head(&o.log, child).await.head;
@@ -1450,7 +1450,7 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_basis_with_the_parents
     assert_eq!(RootBasis::Fork { parent: from.clone(), cap: *cap }, born, "the durable point is the child's birth basis");
     assert_eq!(*named, db_id(successor));
     let Head::Cold { basis, .. } = head(&o.log, successor).await.head else { panic!("the successor is born parked") };
-    assert_eq!(basis, born, "the successor adopts the lost child's fork basis");
+    assert_eq!(basis, born, "the successor adopts the lost child's `RootBasis::Fork`");
     assert_eq!(registers.name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
         "the fork edge to the successor is in the parent's lineage manifest");
@@ -1619,7 +1619,7 @@ async fn an_awake_parent_forks_without_parking_and_its_child_names_the_checkpoin
     assert_eq!(head(&x.log, parent).await, awake, "the parent kept its segment: nothing parked it");
     assert_eq!(x.lifecycle.writing(), vec![parent]);
     let born = head(&x.log, child).await;
-    let Head::Cold { basis: RootBasis::Fork { parent: named, cap }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
+    let Head::Cold { basis: RootBasis::Fork { parent: named, cap }, through: cut, .. } = &born.head else { panic!("on a `RootBasis::Fork`") };
     assert_eq!(named.db.db.0, parent.0.as_u128());
     let CheckpointEvidence::Committed { genesis: flushed, .. } = &named.evidence else { panic!("a flush's checkpoint") };
     assert_eq!(flushed.id(), genesis.id(), "cut by the parent's own writer on the segment it keeps writing");

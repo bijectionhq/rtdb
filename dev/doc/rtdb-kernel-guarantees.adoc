@@ -264,7 +264,7 @@ It also checks the writer's certificate cell and pool against the segment before
 The pinned version 13 verifier checks the segment writer's seal, the committed position, the sealed record and a chain rooted in a strongly consistent head observation.
 It checks the ciphertext and masking bit as stored by the keepers and refuses proof positions below the caller's supplied floor. link:https://github.com/bijectionhq/logkeeper/blob/06678a901957e2f762e3f56547fe21ac05350863/history/src/proof.rs[Inclusion format and verifier]
 Format 50 stores the checked checkpoint in the published root object.
-A fork basis names the inherited root's checkpoint, and its cap is that checkpoint's covered position.
+A fork's `RootBasis::Fork` names the inherited root's checkpoint, and its cap is that checkpoint's covered position.
 The child's fold and log use those same positions, and the fork chain starts at the cap.
 A root without an eligible checkpoint refuses fork admission. link:https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c[Format 50 root and fork cutover]
 At the updated keeper pin, both locked adapter configurations pass 17 tests each.

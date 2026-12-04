@@ -113,10 +113,10 @@ contract DomainCollection {
         -- A parent registers each root its fold pins for a fork child with its other roots, so a pin needs no object of its own.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 
-    @invariant ForkBasisInTheGenesis
-        -- A fork child's log genesis commits to its basis, the parent's root and position, and a log whose genesis names a basis is a fork child.
-        -- The child's first writer appends `Forked` with that basis when the log is empty, and opens from the parent root until its own first publish.
-        -- Fork adoption and the first wake match the immutable parent root to the root named by the fork basis.
+    @invariant ForkCutInTheGenesis
+        -- A fork child's log genesis commits to its cut, the parent's root and position, and a log whose genesis names a cut is a fork child.
+        -- The child's first writer appends `Forked` with that cut when the log is empty, and opens from the parent root until its own first publish.
+        -- Fork adoption and the first wake match the immutable parent root to the root named by the child's `RootBasis::Fork`.
         -- A node that cannot retrieve that root refuses the transition.
 
     @invariant ForkAnywhereInTheWindow
@@ -233,8 +233,8 @@ contract DomainCollection {
         -- The parent's registry records each pinned root with the child it serves, written by the same registration that follows the `Fork`, so the registry names a pin before the parent publishes again.
         -- Disposing a parent deregisters its registered roots but keeps each pin whose child is neither disposed nor registered, and collection deregisters a kept pin once its child is either.
 
-    @invariant ForkBasisPinIsTheChildsReference
-        -- A fork-basis pin is the child's own reference to the files it reads, held in the parent's fold and registry on the child's behalf, so in substance it is the child's data.
+    @invariant ForkEdgeIsTheChildsReference
+        -- A fork edge is the child's own reference to the files it reads, held in the parent's fold and registry on the child's behalf, so in substance it is the child's data.
         -- It holds neither the parent's history floor nor its compaction horizon, which a history pin holds (PinsHoldTheirTime).
         -- It lasts as long as the child needs it: until the child's own registered root takes over the reference, or the child is disposed (ForkPinsReleased).
         -- Erasure reaches what it keeps: the parent's erases by descent (EraseCoversTheIssuerAndItsDescendants), whose job reads the root a child born on its parent's root still reads, and the child's own erases through the same job, a pinned root counting as the child's, not as a reader outside its family.
@@ -1150,7 +1150,7 @@ rule PoolMoveStaysInsideOneDomain {
 deferred LongTermSnapshotsAreParkedForks
   -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.
   -- No history pin or paid hold outlives the maximum window.
-  -- A parked fork's billed bytes include the inherited files its basis pin holds (ForkBasisPinIsTheChildsReference).
+  -- A parked fork's billed bytes include the inherited files its fork edge keeps (ForkEdgeIsTheChildsReference).
   -- Nothing counts any database's bytes for billing today, so neither a parked fork's own files nor the inherited files its pin holds are counted to it.
 
 deferred SharedKeyringSuccessors

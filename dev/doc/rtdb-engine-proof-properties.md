@@ -224,7 +224,7 @@ Sources include the [node membership specification](../../allium/database-lifecy
 - **CELL09 · Cold activation.** Parking and demand-driven reactivation preserve durable state, and activation responses obey the documented readiness, pressure, and retry outcomes.
 - **CELL10 · Cross-cell cutover.** A move publishes the destination route only when its required state is ready and preserves source custody until authorized cleanup.
 - **CELL11 · Move retries.** Restarting a move resumes the recorded operation without switching installation identity, double-publishing a destination, or disposing of a current database.
-- **CELL12 · Fork isolation.** A fork exposes the allowed parent history at its fork basis, and subsequent writes to parent and child are independently resolved.
+- **CELL12 · Fork isolation.** A fork exposes the allowed parent history at its fork cut, and subsequent writes to parent and child are independently resolved.
 - **CELL13 · Lineage reachability.** Objects retained through shared lineage remain available to entitled readers across a concurrent fork, transfer, or deletion under the stated assumptions.
 - **CELL14 · Directory format equivalence.** Supported directory record formats preserve placement identity, membership, epoch, and lookup results during mixed-version reads and controlled upgrade.
 - **CELL15 · Static stability.** Under the documented durable-dependency and capacity assumptions, existing writers retain their allowed read and commit behavior during a directory outage, and directory-dependent changes wait.

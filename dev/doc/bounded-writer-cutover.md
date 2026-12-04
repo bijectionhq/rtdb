@@ -344,7 +344,7 @@ It reads the folded head and its batch times, with no flush and no hold.
 It refuses `rtdb/basis-retired` below `from`.
 The control plane writes the point into the child's genesis and then pins it with `fork(child, at)`.
 
-The genesis `ForkBasis` gains `cap: Option<i64>`, in microseconds, which is `Timestamp`'s encoding; `None` is an uncapped fork at the root.
+The genesis `ForkOrigin` gains `cap: Option<i64>`, in microseconds, which is `Timestamp`'s encoding; `None` is an uncapped fork at the root.
 `Forked { parent, at, root, cap }` repeats it, on wire `Fork.cap` (optional int64, tag 4).
 A fork child's first writer records the birth root's cap in `Forked` (`open_writer`).
 
@@ -406,7 +406,7 @@ It is the default erase issued by the lineage root, whose descendants are the wh
 
 No history pin outlives `W_max`, the 35-day maximum history window; the fold refuses a longer one with `rtdb/pin-out-of-window`.
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
-A fork-basis pin is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/db/src/replay.rs:201`, reads history pins alone).
+A fork edge is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/db/src/replay.rs:201`, reads history pins alone).
 In substance it is the child's data.
 It lasts as long as the child needs it, until the child's own registered root takes over the reference or the child is disposed.
 Erasure reaches it: the parent's erases by descent, the child's own by the child's condemnation of the inherited files its rewrite supersedes.
@@ -545,8 +545,8 @@ The grace still applies on top, and so does its window between the last catch-up
 ### 11.6 Edges hold their roots (SPEC r4 Q13)
 
 A fork edge records the parent's newest root by name when it opens, and collection walks it while the edge is open, so a pending edge needs no argument about the registry.
-The 15-minute basis hold is gone: a parked parent appends nothing, its edge keeps the root it names, and `close_fork_edge` releases any hold an earlier fork of an awake parent appended as it closes the edge.
-The lifecycle's `BASIS_HOLD` bound on the intent's timer went with it.
+The 15-minute hold on a fork's cut is gone: a parked parent appends nothing, its edge keeps the root it names, and `close_fork_edge` releases any hold an earlier fork of an awake parent appended as it closes the edge.
+The lifecycle's bound on the intent's timer went with it.
 An edge whose bind or abort could not reach the parent's writer stays open, with its hold, until a later close.
 
 ### 11.7 Upload tags, and no deletion grace (SPEC r4 §6.3, Q12)

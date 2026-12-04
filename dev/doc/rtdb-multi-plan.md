@@ -1242,7 +1242,7 @@ Deletion must be provable and forks must be cheap (spec rules `Fork`, `ForkAcros
 
 1. Per-deployment data keys from KMS with the deployment as encryption context; per-object data keys wrapped by the owner's key; log payloads encrypted.
 2. `Lineage` records with a version bumped by every fork and deletion.
-3. Fork: a new record in the lineage with a fork checkpoint referencing the parent's objects plus one pack of the parent's tail to the fork basis; inherited reads capped at the fork basis; cross-organisation forks copied and re-encrypted.
+3. Fork: a new record in the lineage with a fork checkpoint referencing the parent's objects plus one pack of the parent's tail to the fork cut; inherited reads capped at the fork cut; cross-organisation forks copied and re-encrypted.
    Fork reads retry their local copy if the reaper transfers an inherited object between the first local read and the read from its original owner.
    A reference-manifest read repeats the listing if a concurrent revision replaced the listed manifest.
    The destination owns its key, lineage, checkpoint objects and replica tail.

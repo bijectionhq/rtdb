@@ -318,7 +318,7 @@ The masking bit is part of the observed append input.
 Read pages continue to carry pairs of virtual position and returned bytes.
 A view from `beebf19a` includes `last_masking`, the observed watermark bounded by `head`.
 The exporter at `e685143a` adds `cap` to the fork object as a nullable signed integer in microseconds.
-It carries the cap in the log’s authenticated fork basis for RTDB snapshot visibility.
+It carries the cap in the log’s authenticated fork cut for RTDB snapshot visibility.
 
 ### Scoped RTDB claim and release
 

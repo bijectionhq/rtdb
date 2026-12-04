@@ -85,7 +85,7 @@
 -- The recovery scan selects publications and format floor records from the admitted writer sequence.
 -- A reopened replica publishes an installed prefix once ordered read-back covers the selected root's publication.
 -- Recovery from an untrimmed log requires a supported format floor before its first applied record that changes database state or source progress.
--- A log that reached no root and has no fork basis is of format 1 when a write precedes its first format floor, and is refused `rtdb.fold/format-below-floor` at open.
+-- A log that reached no root and has no fork cut is of format 1 when a write precedes its first format floor, and is refused `rtdb.fold/format-below-floor` at open.
 -- Replica read-back requires a supported format floor before applying state changes and source progress received after open.
 -- Opening a publication with an unsupported catalog image codec returns a typed refusal before opening its pages.
 -- The installed catalog's canonical top page matches the published root, and the certified cut precedes the publication's replica position.
@@ -3317,7 +3317,7 @@ value RootPublish {
     -- A fork child starts with neither kind of hold.
     -- A held basis was readable when its hold was taken, so its system time is at or above that recorded floor.
     -- The horizon never falls: the floor only rises, a new hold records a floor no lower than the current one, and a released or expired hold only raises the minimum.
-    -- Fork-basis holds are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.
+    -- Fork edges are not counted: a child reads the files its pinned or registered root names, which collection keeps, and a parent's compaction writes new files.
     -- The writer plans each compaction job under its current horizon, the job's `Publish` records it, and the writer and replay refuse a `Publish` whose horizon is above their own.
     -- A new data root's `through` is its pending cut's tip, the position before its `FlushCut`, a catalog-only root's the position of the record before its RootPublish, and a re-publication keeps the original's; replay refuses any other, and any root that covers a live row.
     -- A re-publication names the newest root's `through` and digest together, and its `t_through` too; an equal image published at a later `through` is a new root.

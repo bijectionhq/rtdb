@@ -189,7 +189,7 @@ Multi checkpoint export records a named hold in the database's own history until
 The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
 While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/index/src/fold_meta/pins.rs) · [Serving path](../rust/crates/node/src/multi_serving.rs)
 The 35-day bound applies to history pins.
-A fork-basis pin retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
+A fork edge retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
 The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
 Opening the manifest checks the source, live pin and current file identities, and reports `rtdb/export-superseded` for a file replaced since export.
 The production read path still needs to join those checks to the current scoped erase decision and the lease through provider drainage. [Export manifest and opening](../rust/crates/db/src/multi/backup.rs)
@@ -593,7 +593,7 @@ The Flight Read route serves attached byte-table ranges from one admitted cut an
 When requested, it sends the digest of the stored frame at the selected position, or a genesis anchor at zero.
 The backend refuses a requested frame below the journal floor.
 It sends row origins in Arrow order and includes the ancestor's database ID for a retained ancestor write stamp. [Read evidence and origins](https://github.com/bijectionhq/rtdb/commit/4592ba014764fac4e1c1bab8c35f7047b8f05f9d)
-The Format 50 rollout began at Logkeeper `06678a90` and uses the inherited root's checked checkpoint and its covered position for the fork basis.
+The Format 50 rollout began at Logkeeper `06678a90` and uses the inherited root's checked checkpoint and its covered position for the fork cut.
 The child's log and fold use the same positions.
 The earlier split-root position mapping remains in the historical result. [Format 50 source](https://github.com/bijectionhq/rtdb/commit/1bcb7de265a391b495d544d8f687b50c491df64c) · [Earlier position mapping](https://github.com/bijectionhq/rtdb/commit/829cb8554fa2b34bb50359bff05c6c18284a20f9)
 The parent-root fetch helper remembers a verified root by database and digest when it is available during fork creation or child open.

@@ -77,6 +77,11 @@ check tenure '[A-Za-z0-9_]*tenure[A-Za-z0-9_]*' '' -i
 # The writer lease is gone: a writer holds its seat by its own seal of the head, and loses it to a fence.
 check 'writer lease' 'writer[ _-]leases?|lease[ _-]ticks?' '' -i
 check shred '[A-Za-z0-9_]*shred[A-Za-z0-9_]*' '' -i
+# A lineage position is a cut or a cap, never a basis (IDEAL §0.2); `RootBasis` and the read and transaction basis stay.
+# `ForkBasis` -> `ForkOrigin`, `FORK_BASIS` -> `FORK_ROOT_BASIS` (its code `rtdb/fork-basis` is persisted and stays), a fork-basis
+# pin -> a fork edge, `ForkBasisInTheGenesis` -> `ForkCutInTheGenesis`; the basis hold is gone.
+check 'fork basis' '[A-Za-z0-9_]*fork[_ -]?basis[A-Za-z0-9_]*' '' -i
+check 'basis hold' 'basis[_ -]hold' '' -i
 check stamp 'StampSource|ChallengeStamps|StampedInterval|StampDecisionClock|KeeperStamps|NoStamps|FixedStamps|VirtualStamps|with_stamps|STAMP_DRIFT_MICROS' ''
 
 # `drift_micros` is an ordering hint for the Store ordering clock: visibility, expiry, deletion and admission take
