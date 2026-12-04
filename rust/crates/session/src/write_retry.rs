@@ -17,7 +17,7 @@ pub trait Writer: Send + Sync {
     async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
     async fn transact_at_epoch(
-        &self, _: Transact, _: u64, _: rtdb_types::Timestamp, _: &CancellationToken,
+        &self, _: OrderedTransaction, _: u64, _: rtdb_types::Timestamp, _: &CancellationToken,
     ) -> Result<OrderedReceipt> {
         Err(Anomaly::unsupported("rtdb/serving-grant-writer", "The writer cannot order a scoped submit"))
     }
