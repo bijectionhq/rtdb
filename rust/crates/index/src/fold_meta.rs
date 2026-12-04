@@ -480,6 +480,7 @@ impl NamedMeta {
 /// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer epoch,
 /// scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
     head: Cut,
     /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
@@ -571,6 +572,77 @@ pub struct FoldMeta {
     /// The read masks [`crate::read::read`] built over this version, which no clone inherits.
     #[serde(skip)]
     pub(crate) read_masks: crate::read::MaskMemo,
+}
+
+/// FoldMeta as it is encoded in a root, field for field, so that its CBOR bytes do not depend on how FoldMeta groups
+/// its state.
+#[derive(Serialize, Deserialize)]
+struct FoldMetaWire {
+    head: Cut,
+    lineage: LineageId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edge: Option<ForkEdge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    store_history_floor: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_store_reading: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    store_writer_fences: Map<u64, StoreWriterState>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latest_custody_revocation: Option<Basis>,
+    #[serde(default, skip_serializing_if = "imbl::OrdSet::is_empty")]
+    used_custody_placements: imbl::OrdSet<CustodyPlacementId>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    store_holds: Map<[u8; 16], StoreHeld>,
+    #[serde(default, skip_serializing_if = "is_first_format")]
+    format_floor: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    history_window_micros: u64,
+    #[serde(default, skip_serializing_if = "is_first_depth")]
+    fork_depth: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    succeeds_loss: Option<[u8; 16]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ancestors: Vec<Ancestor>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    fork_pins: Map<[u8; 16], PinnedRoot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fork_caps: Vec<ForkCap>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    restores: Vec<Restore>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evicted_restore: Option<RestoreMark>,
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    erase_by: Map<u64, Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    erasures_closed_through: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    witnessed_lo: Option<Timestamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<SourceBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_cursor: Option<SourceCursor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_replay_below: Option<SourceCursor>,
+    changed_catalog: Option<Basis>,
+}
+
+impl From<FoldMeta> for FoldMetaWire {
+    fn from(meta: FoldMeta) -> Self {
+        let FoldMeta { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, .. } = meta;
+        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog }
+    }
+}
+
+impl From<FoldMetaWire> for FoldMeta {
+    fn from(wire: FoldMetaWire) -> Self {
+        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog } = wire;
+        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, definitions: Default::default(), attached: Default::default(), pins: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
+    }
 }
 
 impl FoldMeta {
@@ -1166,6 +1238,17 @@ mod tests {
         assert_eq!(meta.custody_group_at(late, Timestamp(200)), None);
         assert!(meta.has_custody_groups_at_time(Timestamp(200)));
         assert!(!meta.has_custody_groups_at_time(Timestamp(99)));
+        Ok(())
+    }
+
+    #[test]
+    fn the_root_encoding_keeps_the_field_order() -> Result<()> {
+        let meta = FoldMeta::new([1; 16]).advance(timed(1, 100))?.apply(FoldMetaEffect::CreateCustodyGroup { group: [1; 16] })?;
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&meta, &mut bytes).unwrap();
+        let ciborium::Value::Map(entries) = ciborium::from_reader::<ciborium::Value, _>(bytes.as_slice()).unwrap() else { panic!("FoldMeta encodes as a map") };
+        let keys: Vec<_> = entries.iter().map(|(key, _)| key.as_text().unwrap().to_owned()).collect();
+        assert_eq!(keys, ["head", "lineage", "custody", "changed_catalog"]);
         Ok(())
     }
 
