@@ -54,6 +54,15 @@ impl FoldMeta {
         }
     }
 
+    /// The latest position at or below `position` at which this database's history may have recorded an erase: past
+    /// [`OPEN_ERASURES`], or below the newest closed erase, the fold no longer tells, and answers `position` itself.
+    pub fn latest_erase_through(&self, position: u64) -> Option<u64> {
+        if self.erase_by.len() >= OPEN_ERASURES || self.erasures_closed_through.is_some_and(|closed| closed > position) {
+            return Some(position);
+        }
+        self.erase_by.range(..=position).next_back().map(|(at, _)| *at).max(self.erasures_closed_through)
+    }
+
     /// The earliest legal deadline of the open erases before `position`, which caps the deadline of the rotation cut
     /// there.
     pub fn earliest_erase_by(&self, position: u64) -> Option<Timestamp> {
@@ -86,5 +95,16 @@ mod tests {
         let second = erase(&first, 9, 100 + bound + 1);
         assert_eq!(second.erase_by(5), EraseBy::Passed);
         assert_eq!(second.erase_by(9), EraseBy::Due(Timestamp(100 + 2 * bound + 1)));
+    }
+
+    #[test]
+    fn the_latest_erase_through_a_position_is_unknown_below_a_closed_erase() {
+        let bound = i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+        let first = erase(&FoldMeta::new(INC), 5, 100);
+        assert_eq!(first.latest_erase_through(4), None);
+        assert_eq!(first.latest_erase_through(7), Some(5));
+        let second = erase(&first, 9, 100 + bound + 1);
+        assert_eq!(second.latest_erase_through(8), Some(5), "a closed erase is still the latest below the next");
+        assert_eq!(second.latest_erase_through(4), Some(4));
     }
 }

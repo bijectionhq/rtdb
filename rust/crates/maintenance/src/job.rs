@@ -86,8 +86,8 @@ pub struct CompactionJob {
     pub(crate) part: Vec<u8>,
     pub(crate) output: TrieKey,
     pub(crate) recency_mode: RecencyMode,
-    /// The custody groups an ancestor created that the database has revoked, whose versions the merge writes as
-    /// deletes, so that its own files stop holding what the ancestor still may.
+    /// The custody groups the database has revoked, whose versions the merge writes as deletes, so that its files stop
+    /// holding their clear columns, and an ancestor's sealed cells.
     pub(crate) revoked_custody: BTreeSet<[u8; 16]>,
     /// For a job that consumes a file admitted before the table's latest erase: the erases its merge applies to such
     /// files, which its publication witnesses.
@@ -203,8 +203,8 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     let base = catalog.at();
     let horizon = horizon.filter(|_| catalog.image_complete(base));
     let meta = catalog.fold_meta()?;
-    let revoked: BTreeSet<[u8; 16]> = meta.as_ref().map(|meta| meta.revoked_inherited_custody().collect()).unwrap_or_default();
-    let revocations: BTreeSet<Pos> = meta.as_ref().map(|meta| meta.inherited_revocations().map(|(_, at)| at).collect()).unwrap_or_default();
+    let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Pos>) =
+        meta.as_ref().map(|meta| meta.revoked_custody_positions().unzip()).unwrap_or_default();
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
     for table in catalog.tables() {

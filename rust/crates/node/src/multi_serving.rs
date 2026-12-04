@@ -2378,6 +2378,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_read_below_a_revocation_its_files_are_not_yet_rewritten_for_is_served_with_the_row_absent() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        let group = [5; 16];
+        writer.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        writer.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+        let mut protected = note(2, 1, "revoked");
+        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+        rows[0].custody_group = Some(group);
+        rows[0].protected_columns = vec!["secret".into()];
+        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
+        let written = writer.transact(protected, &cancellation).await.unwrap().basis;
+        writer.database().lock().await.retained_root(None).await.unwrap();
+        let mut database = writer.database().lock().await;
+        let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
+        database.transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        drop(database);
+        assert!(notes_tainted(&writer).await, "the revocation tainted the flushed file holding the row");
+
+        let view = writer.query(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(titles(view, &cell).await, Vec::<Value>::new());
+    }
+
+    #[tokio::test]
     async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_after_the_fork() {
         let (cell, clock, parent) = clocked_writer().await;
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));

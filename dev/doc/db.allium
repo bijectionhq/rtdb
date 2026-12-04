@@ -334,6 +334,8 @@
 -- Each version a revoked custody group placed reads as absent at every cut, whether or not its envelope is ever opened.
 -- A revocation names those versions by the system time and valid time they were written with, so a later version of the same entity written outside the group stays visible.
 -- So does every protected version whose group cell names a revoked group, which no placement records: scans, point reads, change feeds and adapter reads drop it, clear columns included.
+-- A revocation taints every table's files admitted before it, and their rewrite writes each version of a revoked group as a delete, so its clear columns leave the files as an erased row's do.
+-- A revocation records no ledger entry, so a read below it waits only on the erases before it.
 -- The writer's resolver reads the same masked view, so a revoked version is absent for constraints too.
 -- Custody release and key reclamation enumerate a revoked group's placements from the custody registry in the fold metadata, never from row data.
 -- A page whose key is punctured or destroyed reads as absent only where the read's erases and revocations mask every version its unsealed summary admits.

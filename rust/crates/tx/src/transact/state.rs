@@ -433,14 +433,13 @@ impl TransactState {
 }
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
-/// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group an ancestor
-/// created that it revokes, every table, since the fold does not track which tables hold a group's protected rows
-/// and the ancestor's key stays. `after` is the fold metadata the record leaves.
+/// merge (DEC-E8), with the notice its erase owes: every table it erases rows of and, for a custody group it revokes,
+/// every table, since the fold does not track which tables hold a group's protected rows, whose clear columns the
+/// revocation does not destroy. `after` is the fold metadata the record leaves.
 fn taints(
     before: &HeadState, after: &FoldMeta, effects: &[Effect], position: u64,
 ) -> Result<(Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, Option<OwedNotice>)> {
     let at = rtdb_types::kernel::Pos(position);
-    let own = before.meta.head().basis.database_id();
     let erased = effects.iter().filter_map(|effect| match effect {
         Effect::Erase { table, id } => Some((table.clone(), before.snapshot.iids(table).of(id))),
         Effect::EraseIid { table, iid } => Some((table.clone(), *iid)),
@@ -448,9 +447,7 @@ fn taints(
     }).collect();
     let (mut taints, owed) = Taint::erased(at, after.head().system_time, erased);
     for effect in effects {
-        if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect
-            && before.meta.custody_origin(*group).is_some_and(|origin| origin != own)
-        {
+        if let Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group }) = effect {
             taints.extend(Taint::revoked(after, *group, at, before.catalog.tables().cloned())?);
         }
     }

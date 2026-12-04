@@ -250,11 +250,10 @@ impl FoldMeta {
         self.custody.iter().filter(move |(_, group)| group.revoked.is_some() && group.origin != own).map(|(id, _)| *id)
     }
 
-    /// Each custody group an ancestor created that this database id's history revoked, with the revocation's position.
-    pub fn inherited_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_types::kernel::Pos)> + '_ {
-        let own = self.head.basis.database_id();
-        self.custody.iter().filter(move |(_, group)| group.origin != own)
-            .filter_map(|(id, group)| Some((*id, rtdb_types::kernel::Pos(group.revoked?.position()))))
+    /// Each revoked custody group, whoever created it, with the revocation's position: the groups whose protected
+    /// versions every read hides and every rewrite drops.
+    pub fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_types::kernel::Pos)> + '_ {
+        self.custody.iter().filter_map(|(id, group)| Some((*id, rtdb_types::kernel::Pos(group.revoked?.position()))))
     }
 
     pub fn custody_revocation(&self, group: CustodyGroupId) -> Option<Basis> {

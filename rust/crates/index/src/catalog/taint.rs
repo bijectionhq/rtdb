@@ -1,5 +1,5 @@
 //! The only ways to step a table's `last_erase`, which taints the files admitted before it for the erasure rewrite.
-//! An erase's taints come with the erase ledger entry they owe; an inherited custody revocation's need none, because its rewrite
+//! An erase's taints come with the erase ledger entry they owe; a custody revocation's need none, because its rewrite
 //! masks no subject, and are built only where the fold records that revocation.
 
 use std::collections::BTreeSet;
@@ -46,13 +46,14 @@ impl Taint {
         (taints, Some(OwedNotice { at, t_e, erased }))
     }
 
-    /// The taints of `tables` at `at`, where `meta` records `group`, an ancestor's custody group, revoked; none where it
-    /// records an earlier revocation, which tainted them then.
+    /// The taints of `tables` at `at`, where `meta` records `group` revoked; none where it records an earlier revocation,
+    /// which tainted them then. The fold does not track which files hold a group's protected versions, whose clear
+    /// columns stay readable in them, so the rewrite takes every file admitted before the revocation.
     pub fn revoked(meta: &FoldMeta, group: CustodyGroupId, at: Pos, tables: impl IntoIterator<Item = TableRef>) -> Result<Vec<CatalogEvent>> {
-        match meta.inherited_revocations().find(|(revoked, _)| *revoked == group) {
+        match meta.revoked_custody_positions().find(|(revoked, _)| *revoked == group) {
             Some((_, revoked)) if revoked == at => Ok(tables.into_iter().map(|table| CatalogEvent::Erase(Taint { table, at })).collect()),
             Some((_, revoked)) if revoked < at => Ok(Vec::new()),
-            _ => Err(Anomaly::fault("rtdb.index/revocation-taint", "The fold records no revocation of an ancestor's custody group here")),
+            _ => Err(Anomaly::fault("rtdb.index/revocation-taint", "The fold records no revocation of the custody group here")),
         }
     }
 }
@@ -72,7 +73,7 @@ mod tests {
     }
 
     #[test]
-    fn a_revocation_taints_only_where_the_fold_records_an_ancestors_group_revoked() {
+    fn a_revocation_taints_only_where_the_fold_records_the_group_revoked() {
         let meta = FoldMeta::new([1; 16]);
         assert!(Taint::revoked(&meta, [5; 16], Pos(3), [TableRef::new("public", "docs")]).is_err());
     }

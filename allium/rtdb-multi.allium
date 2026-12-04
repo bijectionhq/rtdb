@@ -250,7 +250,8 @@ contract DomainCollection {
         -- Until the tombstone is written the fold already refuses the group's rows, so a failed destruction delays nothing a reader sees.
         -- Once a group's key is a tombstone no fork can open the group's values, nor create the group again.
         -- A fork child reads inherited groups under that key and keys the groups it creates itself, under the same lineage with itself as origin.
-        -- A fork child's revocation of an inherited group refuses the group's rows in the child at once and taints the child's files, whose rewrite writes the group's versions as deletes; the ancestor's key and rows are untouched.
+        -- A revocation refuses the group's rows at once and taints the database's files, whose rewrite writes the group's versions as deletes, so no clear column of them stays in its files.
+        -- A fork child's revocation of an inherited group does the same in the child; the ancestor's key and rows are untouched.
         -- A fork child holds the custody releases live at its fork as drained, since the ancestor delivers them.
         -- There are no key generations: units are sealed under publication keyrings, log records under per-segment keys the log client holds, and custody values under custody group keys, and none of them is rotated or condemned by a grant.
         -- So a custody read proof, scoped or not, and the response admission it backs, name no key generation: they are bound by their contributors' custody groups and occurrences and by their read cut, and a proof joins another only on the same projected cut.

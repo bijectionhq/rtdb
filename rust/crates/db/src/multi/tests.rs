@@ -2955,6 +2955,53 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
 }
 
 #[tokio::test]
+async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rewritten() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+    const CLEAR: &str = "x-revoked-clear-3e8a51c7";
+    let group = [5; 16];
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    writer.transact(&request(1, Op::CreateCustodyGroup { group })).await.unwrap();
+    let mut protected = put(2, 1, CLEAR);
+    let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    writer.transact(&protected).await.unwrap();
+    writer.transact(&put(3, 2, "kept")).await.unwrap();
+    writer.flush().await.unwrap().expect("live rows are due");
+    let units = cell.units();
+    let holds_clear = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        let units = Arc::clone(&units);
+        async move {
+            let mut held = false;
+            for file in catalog_files(&catalog).await {
+                let bytes = units.get(&file).await.unwrap();
+                held |= bytes.windows(CLEAR.len()).any(|window| window == CLEAR.as_bytes());
+            }
+            held
+        }
+    };
+    assert!(holds_clear(&writer).await, "the flushed file holds the row's clear column");
+
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+    writer.transact(&request(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for request in cell.storage.compaction_requests(DATABASE, writer.job_root().unwrap()).await.unwrap() {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            writer.accept_job(&request, JobReply::Built(built)).await.unwrap();
+        }
+    }
+    assert!(!holds_clear(&writer).await, "the erasure rewrite wrote the group's version as a delete");
+    assert_eq!(visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
 async fn a_put_if_absent_writes_over_a_revoked_groups_plain_put() {
     let group = [5; 16];
     let cell = Cell::new();
