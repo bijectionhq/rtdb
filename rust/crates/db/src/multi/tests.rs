@@ -1968,10 +1968,11 @@ async fn roots_with_equal_images_at_different_positions_both_replay() {
     let mut roots = Vec::new();
     for id in [7u8, 8] {
         writer.hold_log([id; 16], Lsn(1), None).await.unwrap();
+        writer.unhold_log([id; 16]).await.unwrap();
         writer.publish_root(tenure, super::flush::RootCut::Head).await.unwrap();
         roots.push(writer.state().root_publishes.clone().unwrap().1.root_publish);
     }
-    assert_eq!(roots[0].root, roots[1].root, "a hold leaves the image unchanged");
+    assert_eq!(roots[0].root, roots[1].root, "a released hold leaves the image unchanged");
     assert!(roots[0].through < roots[1].through);
 
     follower.refresh().await.unwrap();
