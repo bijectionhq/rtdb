@@ -555,6 +555,51 @@ message CreateRequest {
   bytes retry_key = 2;
   // The history window fixed at birth. Absent selects the default window.
   optional uint64 window_micros = 3;
+  // The external source the database ingests from birth, read from
+  // upstream's start. Absent creates a database with no source.
+  //
+  // Defined ahead of service: until RTDB serves it, a create that names a
+  // source is refused Unsupported{create.source} and creates nothing.
+  SourceSpec source = 4;
+}
+
+// An external source a database ingests through its own writer. A source
+// runs only on the database that declared it: a fork carries the binding but
+// never runs it.
+message SourceSpec {
+  // The source configuration's type, as the node's source kinds register it:
+  // xtdb.postgres.proto.PostgresSourceConfig or
+  // xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig.
+  string kind = 1;
+  // The source's connection settings, encoded as kind's message. They hold no
+  // secret.
+  bytes settings = 2;
+  // The name of the source's credential, wrapped in the key home under the
+  // database's lineage.
+  string credential = 3;
+}
+
+// Where a source resumes reading: the next upstream position it has not
+// ingested.
+message SourceCursor {
+  // A Postgres snapshot's batch, under the snapshot exported at lsn.
+  message PgSnapshot {
+    uint64 lsn = 1;
+    uint64 batch_seq = 2;
+  }
+  // The Postgres change stream, from lsn.
+  message PgStream {
+    uint64 lsn = 1;
+  }
+  // A Kafka topic's next offset, by partition.
+  message Partitions {
+    map<int32, int64> next = 1;
+  }
+  oneof position {
+    PgSnapshot pg_snapshot = 1;
+    PgStream pg_stream = 2;
+    Partitions partitions = 3;
+  }
 }
 
 message Created {
@@ -702,6 +747,59 @@ message TerminalSealed {
 message SealTerminalReply {
   oneof outcome {
     TerminalSealed sealed = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.bind_source. Binds the database's external source,
+// replacing the one it runs, and its writer starts ingesting it. A batch read
+// under the replaced binding is refused, and an erase recorded while either
+// ran keeps its rows erased when they are read again. Idempotent under its
+// retry key.
+//
+// Defined ahead of service: until RTDB serves this command, the exchange
+// fails with RPC status UNIMPLEMENTED and changes nothing.
+message BindSourceRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+  SourceSpec source = 3;
+  // Where the binding starts reading, as a restore that rewound the source
+  // requires. Absent reads from upstream's start, a snapshot first.
+  SourceCursor cursor = 4;
+}
+
+message SourceBound {
+  bytes database_id = 1;
+  // The position of the record that bound the source.
+  uint64 bound_at = 2;
+}
+
+message BindSourceReply {
+  oneof outcome {
+    SourceBound bound = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.unbind_source. Stops the database's external source. The
+// rows it ingested stay; a later binding starts afresh. Releasing the
+// upstream slot or consumer is the operator's. Idempotent under its retry
+// key.
+//
+// Defined ahead of service: until RTDB serves this command, the exchange
+// fails with RPC status UNIMPLEMENTED and changes nothing.
+message UnbindSourceRequest {
+  bytes database_id = 1;
+  bytes retry_key = 2;
+}
+
+message SourceUnbound {
+  bytes database_id = 1;
+}
+
+message UnbindSourceReply {
+  oneof outcome {
+    SourceUnbound unbound = 1;
     Refusal refusal = 2;
   }
 }

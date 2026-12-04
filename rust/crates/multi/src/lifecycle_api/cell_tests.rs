@@ -102,7 +102,7 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
 fn retry_key(n: u8) -> Bytes { Bytes::from(vec![n; 16]) }
 
 fn create(name: &str, key: u8) -> proto::CreateRequest {
-    proto::CreateRequest { name: name.into(), retry_key: retry_key(key), window_micros: None }
+    proto::CreateRequest { name: name.into(), retry_key: retry_key(key), window_micros: None, source: None }
 }
 
 fn db_of(wire: &[u8]) -> Db { Db(uuid::Uuid::from_slice(wire).expect("16 bytes")) }
@@ -160,6 +160,16 @@ async fn a_retried_key_answers_the_same_outcome_and_makes_nothing_more() {
     // Another principal's equal key is its own record: a second create of the name, refused as taken.
     assert_eq!(api.bind("bob").create(create("orders", 1)).await, Err(Reason::NameTaken(NameTaken { name: "orders".into() })));
     assert_eq!(api.bind("alice").create(create("orders", 1)).await, Ok(first), "bob's refusal did not touch alice's record");
+}
+
+#[tokio::test]
+async fn a_create_that_names_a_source_is_refused_and_creates_nothing() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let mut request = create("orders", 1);
+    request.source = Some(proto::SourceSpec { kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Bytes::new(), credential: "pg".into() });
+    assert_eq!(api.bind("alice").create(request).await, Err(Reason::Unsupported(rtdb_adapter::proto::refusal::Unsupported { feature: "create.source".into() })));
+    api.bind("alice").create(create("orders", 2)).await.expect("the name is still free");
 }
 
 #[tokio::test]

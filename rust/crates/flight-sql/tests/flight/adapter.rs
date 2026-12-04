@@ -408,7 +408,7 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
     let request = client.request(stream::iter(adapter_request(
         "rtdb.adapter.v1.create",
-        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), window_micros: None }],
+        [proto::CreateRequest { name: "ledger".into(), retry_key: vec![7; 16].into(), window_micros: None, source: None }],
     )));
     let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
     let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };

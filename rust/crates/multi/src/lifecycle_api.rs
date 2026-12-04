@@ -465,6 +465,9 @@ impl LifecycleApi {
     }
 
     async fn create(&self, caller: &Caller, request: &proto::CreateRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+        if request.source.is_some() {
+            return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.source".into() })));
+        }
         let Some(pool) = caller.create_pool(&self.options) else {
             return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
         };
@@ -963,7 +966,7 @@ mod tests {
     #[test]
     fn a_request_digest_ignores_the_retry_key_and_sees_every_field() {
         let request = |key: u8, name: &str| Request::Create(proto::CreateRequest {
-            name: name.into(), retry_key: Bytes::from(vec![key; 16]), window_micros: None,
+            name: name.into(), retry_key: Bytes::from(vec![key; 16]), window_micros: None, source: None,
         });
         assert_eq!(request(1, "a").digest(), request(2, "a").digest());
         assert_ne!(request(1, "a").digest(), request(1, "b").digest());

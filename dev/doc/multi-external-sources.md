@@ -53,6 +53,8 @@ The PostgreSQL and Kafka Connect factories do not dereference it yet: they take 
 
 The binding is declared through the lifecycle API at create, as the create request's optional `SourceSpec`.
 Rebind, rebind at an explicit cursor, and unbind are lifecycle API commands too, never client SQL; the owning writer turns each into its own `BindSource` or `UnbindSource`.
+`rtdb.adapter.v1.proto` defines `SourceSpec`, `bind_source` and `unbind_source` ahead of service: until the control plane routes them to the writer, a create naming a source is refused `Unsupported{create.source}`, and the two commands fail `UNIMPLEMENTED`.
+The writer half is built: `MultiServing::bind_source` and `unbind_source`.
 A `BindSource` on a database that already runs a source replaces the binding.
 `UnbindSource` stops the source; a later binding starts afresh.
 Either way the cursor the replaced binding reached joins `source_replay_below`.

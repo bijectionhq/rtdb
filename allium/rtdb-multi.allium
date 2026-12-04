@@ -1268,6 +1268,20 @@ rule RebindReplacesTheRunningSource {
         RefuseBatchesOfTheReplacedBinding(database)
 }
 
+rule SourceIsDeclaredThroughTheLifecycleApi {
+    -- A source is declared by the lifecycle API alone: a create's optional `SourceSpec`, `bind_source` with or without an explicit cursor, and `unbind_source`.
+    -- A `SourceSpec` names the source's kind, its connection settings with no secret in them, and a reference to its credential in the key home; the binding the writer folds is that spec, owned by the database that declared it.
+    -- The owning writer checks the settings against its kind, reads the kind's high-water mark for a binding from upstream's start, and appends its own BindSource or UnbindSource under the request's retry key, so a retried request answers from its receipt.
+    -- Until the commands are served, a create naming a source is refused `Unsupported{create.source}` and creates nothing, and `bind_source` and `unbind_source` fail UNIMPLEMENTED.
+    -- See: proto/rtdb.adapter.v1.proto (SourceSpec, BindSourceRequest, UnbindSourceRequest), multi/src/lifecycle_api.rs (create), node/src/multi_serving.rs (bind_source, unbind_source)
+    when: SourceDeclared(database, spec)
+
+    requires: DeclaredThroughLifecycleApi(spec)
+
+    ensures:
+        OwningWriterAppendsItsOwnSourceCommand(database, spec)
+}
+
 rule PoolMoveStaysInsideOneDomain {
     -- A pool is bound to one storage domain by the first of its nodes to start, in a create-only `domain/<pool>/domain` register, and a node serving another domain exits rather than join it.
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.
@@ -1288,6 +1302,10 @@ rule PoolMoveStaysInsideOneDomain {
 
 -- Decided by the owner on 2026-12-03; IDEAL draft 4 runs PageKeysFromGgmSeed, then SharedKeyringSuccessors, then ErasureVerification, then FamilyWideErase, which is now served (EraseCoversTheIssuerAndItsDescendants).
 -- Design: Logkeeper endgame-ideal/IDEAL.md, draft 4, §6.
+
+deferred SourceLifecycleCommandsAreServed
+  -- The control plane routes a create's `SourceSpec`, `bind_source` and `unbind_source` to the database's writer, waking it, as it routes a history-window change.
+  -- A source factory dereferences the binding's credential from the key home; until then it takes the credentials of the node's configured remote that the settings name.
 
 deferred LongTermSnapshotsAreParkedForks
   -- A snapshot kept past the 35-day maximum window is a parked fork: an ordinary database, billed for the bytes it keeps, reached by erasure as a descendant, and never holding its parent's floor.
