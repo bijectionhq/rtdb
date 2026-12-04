@@ -136,8 +136,8 @@ pub struct NodeRef { pub node: String, pub addr: Option<String> }
 /// What an activation here answered (SPEC §4.3): a takeover's and a handoff seal's answer too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
-    /// This node writes the database at head version `epoch`.
-    Accept { epoch: u64 },
+    /// This node writes the database at the scope's head version.
+    Accept { scope: crate::wire::ServingScope },
     /// Try `to`, or, without one, the next candidate.
     Redirect { to: Option<NodeRef> },
     /// Refused before any effect: try the next candidate.

@@ -390,13 +390,21 @@ impl AdapterLifecycleRoute for RecordedLifecycle {
     }
 }
 
+fn created_scope() -> proto::ServingScope {
+    proto::ServingScope { database_id: TENANT.to_wire(), writer_epoch: 1, pool: "p".into(), cell: "c".into() }
+}
+
+fn admin_scope() -> admin::ServingScope {
+    admin::ServingScope { database_id: TENANT.to_wire().to_vec(), writer_epoch: 1, pool: "p".into(), cell: "c".into() }
+}
+
 const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
 
 #[async_trait::async_trait]
 impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
     async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_types::Result<admin::Deployment> {
         self.deployments.lock().unwrap().push(format!("create {}", request.deployment));
-        Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default() })
+        Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default(), scope: Some(admin_scope()) })
     }
 
     async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> rtdb_types::Result<admin::ErasureProof> {
@@ -428,7 +436,7 @@ async fn an_administrators_create_and_delete_reach_the_control_plane_through_the
     let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
     let reply = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap();
     let deployment = admin::Deployment::decode(reply[0].body.clone()).unwrap();
-    assert_eq!(deployment, admin::Deployment { deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec() });
+    assert_eq!(deployment, admin::Deployment { deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec(), scope: Some(admin_scope()) });
 
     let zero = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(vec![0; 16]) };
     assert_eq!(client.action("rtdb.admin.v1.CreateDeployment", zero.encode_to_vec().into()).await.unwrap_err().code(), Code::InvalidArgument);
@@ -457,7 +465,7 @@ async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
 impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
         self.creates.lock().unwrap().push((self.principal.clone(), request.name));
-        Ok(proto::Created { database_id: TENANT.to_wire() })
+        Ok(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()) })
     }
     async fn drop_database(&self, _: proto::DropRequest) -> Outcome<proto::Dropped> { unreachable!() }
     async fn fork(&self, _: proto::ForkRequest) -> Outcome<proto::Forked> { unreachable!() }
@@ -494,7 +502,7 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     let response: Vec<_> = client.client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
     let [_, reply] = response.as_slice() else { panic!("expected the schema and one Create reply") };
     let outcome = proto::CreateReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap();
-    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire() }));
+    assert_eq!(outcome, proto::create_reply::Outcome::Created(proto::Created { database_id: TENANT.to_wire(), scope: Some(created_scope()) }));
     assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
     running.stop().await;
 }

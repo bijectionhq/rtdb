@@ -662,11 +662,21 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
 
 pub(super) fn forked(forked: &proto::Forked, parent: &[u8], at: u64) -> Result<(), Status> {
     database_id(&forked.database_id, "adapter fork named an invalid child")?;
+    serving_scope_reply(forked.scope.as_ref(), &forked.database_id)?;
     outcome_cut(forked.at.as_ref(), parent)?;
     if forked.database_id.as_ref() == parent || forked.at.as_ref().is_none_or(|cut| cut.position != at) {
         return Err(Status::internal("adapter fork did not fork at the requested cut"));
     }
     custody_seal(forked.sealed.as_ref(), at)
+}
+
+pub(super) fn serving_scope_request(request: &proto::ServingScopeRequest) -> Result<(), Status> {
+    database(&request.database_id)
+}
+
+pub(super) fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, database: &[u8]) -> Result<&'a proto::ServingScope, Status> {
+    scope.filter(|scope| scope.database_id.as_ref() == database && !scope.pool.is_empty() && !scope.cell.is_empty())
+        .ok_or_else(|| Status::internal("adapter reply omitted the database's serving scope"))
 }
 
 pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
@@ -869,6 +879,7 @@ mod seal_terminal_tests {
             database_id: vec![3; 16].into(),
             at: Some(proto::Cut { database_id: parent.clone(), position, time_micros: None }),
             sealed: Some(sealed),
+            scope: Some(proto::ServingScope { database_id: vec![3; 16].into(), writer_epoch: 1, pool: "p".into(), cell: "c".into() }),
         };
         assert!(forked(&reply(3, exact.clone()), &parent, 3).is_ok());
         assert!(forked(&reply(3, other_batch), &parent, 3).is_err(), "the seal is of the batch holding the fork's cut");
@@ -908,7 +919,7 @@ mod suspension_tests {
     const DATABASE: [u8; 16] = [1; 16];
 
     fn scope(writer_epoch: u64) -> proto::ServingScope {
-        proto::ServingScope { database_id: DATABASE.to_vec().into(), writer_epoch }
+        proto::ServingScope { database_id: DATABASE.to_vec().into(), writer_epoch, ..Default::default() }
     }
 
     fn cut(position: u64) -> proto::Cut {
@@ -976,7 +987,7 @@ mod suspension_tests {
         assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
         assert!(suspend(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());
         assert!(suspend(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 4].into() }).is_err());
-        assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ServingScope { database_id: vec![1; 3].into(), writer_epoch: 4 }) }).is_err());
+        assert!(read_suspension(&proto::ReadSuspensionRequest { scope: Some(proto::ServingScope { database_id: vec![1; 3].into(), writer_epoch: 4, ..Default::default() }) }).is_err());
         assert!(resume(&proto::ResumeRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
     }
 }

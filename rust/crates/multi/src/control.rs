@@ -139,7 +139,7 @@ impl ControlPlane {
                 }
                 let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
-                    self.name_born(&pool, &Reply::Created { name: keep.clone(), db: kept }).await;
+                    self.record_birth(&pool, kept, keep).await;
                 }
                 match acted.outcome.outcome()? {
                     Outcome::Done => Ok(Reply::Restored { name, kept: acted.kept }),
@@ -161,9 +161,9 @@ impl ControlPlane {
                 let pool = self.edge.route(&name).await?;
                 let claim = lifecycle_api::LossClaim { keepers, terminated, statement, confirmed };
                 match lifecycle_api::declare_loss(self.registers(), &self.control.cell, self, &pool, &name, &claim).await? {
-                    Outcome::Created { db } => Ok(Reply::Created { name, db }),
-                    Outcome::Gone => Ok(Reply::Gone),
-                    other => Err(unexpected(&other)),
+                    (Outcome::Created { db }, Some(scope)) => Ok(Reply::Created { name, db, scope }),
+                    (Outcome::Gone, _) => Ok(Reply::Gone),
+                    (other, _) => Err(unexpected(&other)),
                 }
             }
             Request::Route { name, pool } => {
@@ -231,7 +231,7 @@ impl ControlPlane {
 
     fn created(&self, name: &str, acted: Acted) -> Result<Reply> {
         match acted.outcome.outcome()? {
-            Outcome::Created { db } => Ok(Reply::Created { name: name.to_owned(), db }),
+            Outcome::Created { db } => Ok(Reply::Created { name: name.to_owned(), db, scope: acted.require_scope(db)?.clone() }),
             Outcome::Gone => Ok(Reply::Gone),
             other => Err(unexpected(&other)),
         }
@@ -240,9 +240,13 @@ impl ControlPlane {
     /// Records the name a database an admin request made was born under (`named/`), so the adapter's lifecycle API
     /// resolves its id. A hint: a failure is logged, and the request still answers what it did.
     async fn name_born(&self, pool: &Pool, reply: &Reply) {
-        if let Reply::Created { name, db } = reply
-            && let Err(error) = lifecycle_api::name_database(self.registers(), &self.control.cell, pool, *db, name).await
-        {
+        if let Reply::Created { name, db, .. } = reply {
+            self.record_birth(pool, *db, name).await;
+        }
+    }
+
+    async fn record_birth(&self, pool: &Pool, db: Db, name: &str) {
+        if let Err(error) = lifecycle_api::name_database(self.registers(), &self.control.cell, pool, db, name).await {
             tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "named/ does not record the new database");
         }
     }

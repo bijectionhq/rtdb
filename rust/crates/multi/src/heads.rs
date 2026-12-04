@@ -65,7 +65,7 @@ impl NodeHeads {
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>) -> Vec<proto::HeadEvidence> {
         let resolved: Vec<_> = stream::iter(queries.iter().cloned())
             .map(|query| async move {
-                match self.resolve(principal, &query).await {
+                match self.resolve(principal, &query.database_id).await {
                     Ok(resolved) => resolved,
                     Err(error) => Err(refusal(&error)),
                 }
@@ -115,9 +115,9 @@ impl NodeHeads {
             .await
     }
 
-    /// `query`'s database and its pool, once its name binds it there and `principal` may read it; else the refusal.
-    async fn resolve(&self, principal: &Principal, query: &proto::HeadQuery) -> Result<std::result::Result<(Db, Pool), Reason>> {
-        let db = Db(uuid::Uuid::from_slice(&query.database_id)
+    /// The database and its pool, once its name binds it there and `principal` may read it.
+    async fn resolve(&self, principal: &Principal, database_id: &[u8]) -> Result<std::result::Result<(Db, Pool), Reason>> {
+        let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
         let Some(named) = self.registers.named_records().named(&self.cell, db).await? else {
             return Ok(Err(gone(GoneCause::Unspecified)));
@@ -236,6 +236,23 @@ struct BoundHeads {
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries).await)
+    }
+
+    async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
+        let (db, pool) = self.heads.resolve(&self.principal, &database_id).await.map_err(|error| refusal(&error))??;
+        let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(db.0);
+        let head = match log.head().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Err(gone(GoneCause::Unspecified)),
+            Err(error) => return Err(refusal(&log_error(error))),
+        };
+        if matches!(head.value, Head::End { .. }) { return Err(gone(GoneCause::Unspecified)); }
+        Ok(proto::ServingScope {
+            database_id,
+            writer_epoch: head.version.0,
+            pool: pool.to_string(),
+            cell: self.heads.cell.to_string(),
+        })
     }
 }
 

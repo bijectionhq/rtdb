@@ -99,7 +99,7 @@ use rtdb_cell::decide::{CLAIMED_ID_TAKEN, LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcom
 use rtdb_cell::lifecycle::{Planned, millis};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::wire::{Act, Acted, LossStep, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
+use rtdb_cell::wire::{Act, Acted, LossStep, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
@@ -424,7 +424,10 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
     let reason = |refusal: proto::Refusal| Err(refusal.reason.unwrap_or_else(unavailable));
     Some(match verb {
         Verb::Create | Verb::CreateDeployment => match proto::CreateReply::decode(bytes).ok()?.outcome? {
-            proto::create_reply::Outcome::Created(created) => Ok(Done::Created(created)),
+            proto::create_reply::Outcome::Created(created) => {
+                require_wire_scope(created.scope.as_ref(), &created.database_id)?;
+                Ok(Done::Created(created))
+            }
             proto::create_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::Drop | Verb::DeleteDeployment => match proto::DropReply::decode(bytes).ok()?.outcome? {
@@ -432,7 +435,10 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             proto::drop_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::Fork => match proto::ForkReply::decode(bytes).ok()?.outcome? {
-            proto::fork_reply::Outcome::Forked(forked) => Ok(Done::Forked(forked)),
+            proto::fork_reply::Outcome::Forked(forked) => {
+                require_wire_scope(forked.scope.as_ref(), &forked.database_id)?;
+                Ok(Done::Forked(forked))
+            }
             proto::fork_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::Restore => match proto::RestoreReply::decode(bytes).ok()?.outcome? {
@@ -726,7 +732,9 @@ impl LifecycleApi {
             Ok(Some(created)) => {
                 // Only now that the name binds it; a crash before this is repaired by the retry's re-drive.
                 name_database(self.registers(), self.cell(), &pool, created, &request.name).await?;
-                Ok(Done::Created(proto::Created { database_id: wire(created) }))
+                Ok(Done::Created(proto::Created {
+                    database_id: wire(created), scope: Some(scope_proto(acted.require_scope(created)?)),
+                }))
             }
             Ok(None) => Err(unavailable()),
             Err(reason) => Err(reason),
@@ -801,6 +809,7 @@ impl LifecycleApi {
                     database_id: wire(child),
                     at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: acted.cut_time_micros }),
                     sealed: custody_seal(acted.sealed.as_deref())?,
+                    scope: Some(scope_proto(acted.require_scope(child)?)),
                 }))
             }
             Ok(None) => Err(unavailable()),
@@ -1214,7 +1223,13 @@ fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) 
     if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
         return Err(Anomaly::fault("rtdb.multi/database-id", "The control process created another database than the id asked"));
     }
-    Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: created.database_id.to_vec() })
+    let scope = created.scope.ok_or_else(|| Anomaly::fault("rtdb.multi/create-scope", "The created deployment has no serving scope"))?;
+    Ok(admin::Deployment {
+        deployment: request.deployment, basis: None, database_id: created.database_id.to_vec(),
+        scope: Some(admin::ServingScope {
+            database_id: scope.database_id.to_vec(), writer_epoch: scope.writer_epoch, pool: scope.pool, cell: scope.cell,
+        }),
+    })
 }
 
 /// The `ErasureProof` a delete answers: the recorded `Dropped`, encoded, and its deadline.
@@ -1334,37 +1349,40 @@ pub struct LossClaim {
 /// A crash anywhere leaves a record a reader answers correctly ([`gone_for`]), and the declaration retried completes
 /// it: a `Pending` loss is prepared and sealed again with the same `D′`, which both steps repeat, and a name already on
 /// `D′` finds `D` through `D′`'s record. A loss the seal refuses (`NOT_LOST`, or a `D′` ended first) is forgotten.
-pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str, claim: &LossClaim) -> Result<Outcome> {
+pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str, claim: &LossClaim) -> Result<(Outcome, Option<ServingScope>)> {
     let act = |successor: Db, step: LossStep| Act::DeclareLost {
         name: name.to_owned(), keepers: claim.keepers.clone(), terminated: claim.terminated.clone(),
         statement: claim.statement.clone(), confirmed: claim.confirmed, successor, step,
     };
     let Some(db) = registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
-        return acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?.outcome.outcome();
+        let acted = acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?;
+        return Ok((acted.outcome.outcome()?, acted.scope));
     };
     if let Some(lost) = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.succeeds)
         && registers.named_records().named(cell, lost).await?.and_then(|observed| observed.value.loss)
             .is_some_and(|loss| loss.successor == db && loss.stage == LossStage::Pending)
     {
+        let acted = acts.act(pool, Some(db), &Act::ReadServingScope { name: name.to_owned(), db }).await?;
+        let scope = acted.require_scope(db)?.clone();
         decide_loss(registers, cell, lost, name).await?;
-        return Ok(Outcome::Created { db });
+        return Ok((Outcome::Created { db }, Some(scope)));
     }
     let pending = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
     let successor = pending.map_or_else(|| Db(uuid::Uuid::new_v4()), |loss| loss.successor);
     let prepared = acts.act(pool, Some(db), &act(successor, LossStep::Prepare)).await?;
     match prepared.outcome.outcome()? {
         Outcome::Created { db: made } if made == successor => {}
-        other => return Ok(other),
+        other => return Ok((other, None)),
     }
     let surviving = prepared.surviving
         .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-prefix", "A prepared loss answered no surviving prefix"))?;
     let loss = LossRecord { successor, surviving, stage: LossStage::Pending };
     update_named(registers, cell, db, name, |record| record.loss = Some(loss)).await?;
     update_named(registers, cell, successor, name, |record| record.succeeds = Some(db)).await?;
-    match acts.act(pool, Some(db), &act(successor, LossStep::Seal)).await {
+    let scope = match acts.act(pool, Some(db), &act(successor, LossStep::Seal)).await {
         Ok(acted) => match acted.outcome.outcome()? {
-            Outcome::Created { db: sealed } if sealed == successor => {}
-            other => return Ok(other),
+            Outcome::Created { db: sealed } if sealed == successor => acted.require_scope(successor)?.clone(),
+            other => return Ok((other, None)),
         },
         // The node ended `D′` and armed its disposal; nothing names it once its record goes.
         Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
@@ -1373,9 +1391,9 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
             return Err(error);
         }
         Err(error) => return Err(error),
-    }
+    };
     decide_loss(registers, cell, db, name).await?;
-    Ok(Outcome::Created { db: successor })
+    Ok((Outcome::Created { db: successor }, Some(scope)))
 }
 
 /// Step 4 of [`declare_loss`]: `lost`'s kept fork decision moves to the successor, then the loss is `Decided`.
@@ -1512,6 +1530,17 @@ fn admin_key(kind: &[u8], from: &[u8]) -> Bytes {
 
 fn wire(db: Db) -> Bytes { Bytes::copy_from_slice(db.0.as_bytes()) }
 
+fn require_wire_scope(scope: Option<&proto::ServingScope>, database: &[u8]) -> Option<()> {
+    scope.filter(|scope| scope.database_id.as_ref() == database && !scope.pool.is_empty() && !scope.cell.is_empty()).map(|_| ())
+}
+
+fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
+    proto::ServingScope {
+        database_id: wire(scope.database_id), writer_epoch: scope.writer_epoch,
+        pool: scope.pool.to_string(), cell: scope.cell.to_string(),
+    }
+}
+
 /// A `SourceSpec` as the writer folds it: the kind, its settings, and its credential's key-home name, never a secret.
 fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
     if spec.kind.is_empty() {
@@ -1577,7 +1606,7 @@ fn suspension_receipt(suspension: &Suspension) -> Result<proto::SuspensionReceip
         (_, None) => None,
     };
     Ok(proto::SuspensionReceipt {
-        scope: Some(proto::ServingScope { database_id: wire(suspension.scope.db), writer_epoch: suspension.scope.writer_epoch }),
+        scope: Some(proto::ServingScope { database_id: wire(suspension.scope.db), writer_epoch: suspension.scope.writer_epoch, ..Default::default() }),
         retry_key: Bytes::copy_from_slice(&suspension.retry_key),
         fence_cut: Some(suspended_cut(suspension.scope.db, &suspension.fence)),
         cut_evidence: anchor.map(|anchor| proto::ReadCutEvidence { anchor: Some(anchor), sealed: sealed.clone() }),
@@ -1589,7 +1618,7 @@ fn resumption_receipt(resume: &Resume, successor_epoch: u64) -> Result<proto::Re
     let db = resume.suspension.scope.db;
     Ok(proto::ResumptionReceipt {
         suspension: Some(suspension_receipt(&resume.suspension)?),
-        successor: Some(proto::ServingScope { database_id: wire(db), writer_epoch: successor_epoch }),
+        successor: Some(proto::ServingScope { database_id: wire(db), writer_epoch: successor_epoch, ..Default::default() }),
         retry_key: Bytes::copy_from_slice(&resume.retry_key),
         resumed_cut: Some(suspended_cut(db, &resume.resumed)),
         sealed: custody_seal(resume.sealed.as_deref())?,
@@ -1599,7 +1628,7 @@ fn resumption_receipt(resume: &Resume, successor_epoch: u64) -> Result<proto::Re
 fn suspension_refusal(refusal: &SuspensionRefusal) -> Reason {
     match refusal {
         SuspensionRefusal::Suspended { scope, fence } => Reason::Suspended(proto::refusal::Suspended {
-            scope: Some(proto::ServingScope { database_id: wire(scope.db), writer_epoch: scope.writer_epoch }),
+            scope: Some(proto::ServingScope { database_id: wire(scope.db), writer_epoch: scope.writer_epoch, ..Default::default() }),
             fence_cut: fence.map(|fence| suspended_cut(scope.db, &fence)),
         }),
         SuspensionRefusal::Fenced { epoch } => Reason::Fenced(proto::refusal::Fenced { epoch: *epoch }),
@@ -1621,8 +1650,20 @@ mod tests {
     use rtdb_store::directory::registers::named::SurvivingCut;
 
     #[test]
+    fn a_create_or_fork_retry_receipt_without_a_serving_scope_is_refused() {
+        let database_id = Bytes::from_static(&[1; 16]);
+        let created = Ok(Done::Created(proto::Created { database_id: database_id.clone(), scope: None }));
+        let forked = Ok(Done::Forked(proto::Forked { database_id, ..Default::default() }));
+        assert!(decode_reply(Verb::Create, &encode_reply(Verb::Create, &created)).is_none());
+        assert!(decode_reply(Verb::Fork, &encode_reply(Verb::Fork, &forked)).is_none());
+    }
+
+    #[test]
     fn replies_round_trip_through_their_encoding() {
-        let created: Reply<Done> = Ok(Done::Created(proto::Created { database_id: Bytes::from_static(&[1; 16]) }));
+        let created: Reply<Done> = Ok(Done::Created(proto::Created {
+            database_id: Bytes::from_static(&[1; 16]),
+            scope: Some(proto::ServingScope { database_id: Bytes::from_static(&[1; 16]), writer_epoch: 1, pool: "p".into(), cell: "c".into() }),
+        }));
         assert_eq!(decode_reply(Verb::Create, &encode_reply(Verb::Create, &created)), Some(created));
         let refused: Reply<Done> = Err(Reason::KeyConflict(Empty {}));
         assert_eq!(decode_reply(Verb::Drop, &encode_reply(Verb::Drop, &refused)), Some(refused));

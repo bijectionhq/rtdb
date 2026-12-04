@@ -2,13 +2,13 @@ use rtdb_types::{Anomaly, Result};
 
 /// The writer format this build writes, and the highest one it reads.
 /// Every change to an on-disk encoding raises it; `dev/doc/bounded-writer-cutover.md` §11.4 registers what each brought.
-pub const FORMAT_VERSION: u32 = 100;
+pub const FORMAT_VERSION: u32 = 101;
 
 /// The lowest format this build reads: with no backward compatibility, the one it writes.
 const MIN_READ_FORMAT_VERSION: u32 = FORMAT_VERSION;
 
 /// The format of every log written before format floors existed, which a log without a floor is read at.
-const FIRST_FORMAT_VERSION: u32 = 100;
+const FIRST_FORMAT_VERSION: u32 = 101;
 
 pub const FORMAT_UNSUPPORTED: &str = "rtdb.fold/format-unsupported";
 
@@ -62,6 +62,11 @@ mod tests {
     #[test]
     fn a_format_99_store_with_unversioned_disposal_tombstones_is_refused() {
         assert_eq!(require_format(99).unwrap_err().code, FORMAT_BELOW_FLOOR);
+    }
+
+    #[test]
+    fn format_100_predates_serving_scope_in_lifecycle_receipts() {
+        assert_eq!(require_format(100).unwrap_err().code, FORMAT_BELOW_FLOOR);
     }
 
     #[test]

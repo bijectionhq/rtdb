@@ -319,6 +319,23 @@ impl Native {
         rtdb_columnar::read_value(&field, rows.column(0).as_ref(), 0).unwrap()
     }
 }
+
+#[test]
+fn native_attach_returns_the_scope_of_the_open_database() {
+    let native = Native::open();
+    let mut scope = 0;
+    let mut error = 0;
+    ok(unsafe { rtdb_v1_database_serving_scope(native.database, &mut scope, &mut error) }, error);
+    let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
+    ok(unsafe { rtdb_v1_bytes(scope, &mut view, &mut error) }, error);
+    let scope_json: serde_json::Value = serde_json::from_slice(unsafe { std::slice::from_raw_parts(view.data, view.length) }).unwrap();
+    let id = scope_json["database_id"].as_str().unwrap().replace('-', "");
+    assert_eq!(native.catalog(), id);
+    assert_eq!(scope_json["writer_epoch"].as_u64(), Some(2));
+    assert!(scope_json["pool"].as_str().is_some_and(|pool| !pool.is_empty()));
+    assert!(scope_json["cell"].as_str().is_some_and(|cell| !cell.is_empty()));
+    ok(unsafe { rtdb_v1_release(scope, &mut error) }, error);
+}
 impl Drop for Native {
     fn drop(&mut self) {
         for handle in self.retained.drain(..).rev() { let _ = handles::release(handle); }

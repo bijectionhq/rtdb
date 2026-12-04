@@ -872,7 +872,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
-        if verb == Some(Verb::Heads) {
+        if matches!(verb, Some(Verb::Heads | Verb::ServingScope)) {
             return self.adapter_heads_exchange(call, first, requests).await;
         }
         let route = match verb {

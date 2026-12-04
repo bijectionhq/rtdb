@@ -98,7 +98,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None, suspension: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None, sealed: None, suspension: None, scope: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -128,6 +128,12 @@ fn create(name: &str, key: u8) -> proto::CreateRequest {
     proto::CreateRequest { name: name.into(), retry_key: retry_key(key), window_micros: None, source: None }
 }
 
+fn assert_scope(scope: &Option<proto::ServingScope>, db: Db, writer_epoch: u64) {
+    assert_eq!(scope.as_ref(), Some(&proto::ServingScope {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch, pool: "p".into(), cell: "c".into(),
+    }));
+}
+
 fn db_of(wire: &[u8]) -> Db { Db(uuid::Uuid::from_slice(wire).expect("16 bytes")) }
 
 #[tokio::test]
@@ -141,6 +147,7 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     let scope = Some(proto::ServingScope {
         database_id: created.database_id,
         writer_epoch: local.node.lifecycle.version(db).unwrap().0,
+        ..Default::default()
     });
     let suspend = proto::SuspendRequest { scope: scope.clone(), retry_key: retry_key(2) };
     let receipt = backend.suspend(suspend.clone()).await.unwrap();
@@ -165,6 +172,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
 
     let created = backend.create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
+    assert_scope(&created.scope, orders, head(&local.node.log, orders).await.version.0);
     // Parked on a root of its own: a database forks once it has one.
     parked_checkpoint(&local.node, orders).await;
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
@@ -175,6 +183,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
         database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "orders-copy".into(), at: 5, ..Default::default()
     }).await.expect("fork");
     let child = db_of(&forked.database_id);
+    assert_scope(&forked.scope, child, head(&local.node.log, child).await.version.0);
     assert_eq!(forked.at, Some(proto::Cut { database_id: created.database_id.clone(), position: 5, time_micros: cut_time_at(5) }));
     assert_eq!(registers.names().name(&pool("p"), "orders-copy").await.unwrap().unwrap().value.serving(), Some(child));
 
@@ -756,7 +765,8 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
 
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
-    assert_eq!(retried, rtdb_cell::decide::Outcome::Created { db: pending.successor }, "the same successor, not another");
+    assert_eq!(retried.0, rtdb_cell::decide::Outcome::Created { db: pending.successor }, "the same successor, not another");
+    assert_scope(&retried.1.as_ref().map(super::scope_proto), pending.successor, head(&local.node.log, pending.successor).await.version.0);
     let decided = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
     assert_eq!(decided, LossRecord { stage: LossStage::Decided, ..pending });
     assert_eq!(registers.named_records().named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
@@ -776,7 +786,7 @@ async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor
 
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
-    assert_eq!(retried, rtdb_cell::decide::Outcome::Created { db: pending.successor });
+    assert_eq!(retried.0, rtdb_cell::decide::Outcome::Created { db: pending.successor });
     assert_eq!(*storage.successors.lock(), vec![pending.successor], "one D′, prepared once");
     assert_eq!(registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss,
         Some(LossRecord { stage: LossStage::Decided, ..pending }), "the same birth cut");
@@ -913,7 +923,7 @@ impl Acts for TerminalScripted {
         self.acts.lock().unwrap().push(act.clone());
         let acted = Acted {
             outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
-            bound_at: None, terminal: self.answer, sealed: None, suspension: None,
+            bound_at: None, terminal: self.answer, sealed: None, suspension: None, scope: None,
         };
         Box::pin(async move { Ok(acted) })
     }
@@ -1013,7 +1023,10 @@ async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_reques
     let (api, _) = local(&registers);
     let db = db_of(&LEDGER);
     let created = api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await;
-    assert_eq!(created, Ok(Done::Created(proto::Created { database_id: Bytes::copy_from_slice(&LEDGER) })));
+    assert_eq!(created, Ok(Done::Created(proto::Created {
+        database_id: Bytes::copy_from_slice(&LEDGER),
+        scope: Some(proto::ServingScope { database_id: Bytes::copy_from_slice(&LEDGER), writer_epoch: 1, pool: "p".into(), cell: "c".into() }),
+    })));
     assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db));
     assert_eq!(registers.named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");
 

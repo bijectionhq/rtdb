@@ -7,9 +7,9 @@
 
 use std::time::Duration;
 
-use rtdb_store::directory::registers::suspension::{Resume, ServingScope, Suspension};
+use rtdb_store::directory::registers::suspension::{Resume, ServingScope as SuspensionScope, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
-use rtdb_store::directory::{Db, Pool};
+use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, Result};
@@ -39,6 +39,7 @@ pub enum Act {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         claimed: bool,
     },
+    ReadServingScope { name: String, db: Db },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
     DropQuarantined { name: String, db: Db },
@@ -128,7 +129,7 @@ pub enum SuspensionAnswer {
 #[serde(tag = "refusal", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SuspensionRefusal {
     /// Another suspension stands, or is being decided while `fence` is absent.
-    Suspended { scope: ServingScope, fence: Option<TerminalCut> },
+    Suspended { scope: SuspensionScope, fence: Option<TerminalCut> },
     /// The scope's epoch is not the database's writer epoch, nor one it ran under before it parked; `epoch` is the
     /// writer epoch this node holds, when it holds one.
     Fenced { epoch: Option<u64> },
@@ -172,7 +173,7 @@ impl Act {
     /// The name the act is about: the edge ranks the pool's nodes for its database.
     pub fn name(&self) -> &str {
         match self {
-            Self::Create { name, .. } | Self::Drop { name } | Self::DropQuarantined { name, .. }
+            Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropQuarantined { name, .. }
             | Self::AcceptQuarantine { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
@@ -194,11 +195,21 @@ pub enum Answered {
     Gone,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServingScope {
+    pub database_id: Db,
+    pub writer_epoch: u64,
+    pub pool: Pool,
+    pub cell: Cell,
+}
+
 /// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;
 /// for `RestorePoints`, the points; for a restore, its marker.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Acted {
     pub outcome: Answered,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ServingScope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -225,6 +236,13 @@ pub struct Acted {
     /// For a suspend or a resume that reached its register, the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suspension: Option<SuspensionAnswer>,
+}
+
+impl Acted {
+    pub fn require_scope(&self, db: Db) -> Result<&ServingScope> {
+        self.scope.as_ref().filter(|scope| scope.database_id == db)
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/serving-scope", format!("The lifecycle reply has no serving scope for {db}")))
+    }
 }
 
 impl From<Outcome> for Answered {
@@ -277,9 +295,9 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
     let plain = |outcome: Outcome| Acted {
         outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None,
-        terminal: None, sealed: None, suspension: None,
+        terminal: None, sealed: None, suspension: None, scope: None,
     };
-    Ok(match act {
+    let mut acted = match act {
         Act::Create { name, window_secs, db, source, claimed } => {
             let planned = match (db, claimed) {
                 (Some(db), true) => Some(Planned::Claimed(db)),
@@ -289,6 +307,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             };
             plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), planned, source).await?)
         }
+        Act::ReadServingScope { db, .. } => Acted { scope: Some(lifecycle.serving_scope(db).await?), ..plain(Outcome::Done) },
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
         Act::DropQuarantined { name, db } => plain(lifecycle.drop_quarantined(&name, db).await?),
         Act::AcceptQuarantine { name, db, seal } => plain(lifecycle.accept_quarantine(&name, db, &seal).await?),
@@ -348,7 +367,11 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             let (outcome, suspension) = lifecycle.resume(&name, writer_epoch, retry_key).await?;
             Acted { suspension, ..plain(outcome) }
         }
-    })
+    };
+    if let Answered::Created { db } = acted.outcome {
+        acted.scope = Some(lifecycle.serving_scope(db).await?);
+    }
+    Ok(acted)
 }
 
 #[cfg(test)]
@@ -409,7 +432,7 @@ mod tests {
         ] {
             let acted = Acted { terminal: Some(answer), sealed: Some(vec![4; 8]), ..Acted {
                 outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
-                bound_at: None, terminal: None, sealed: None, suspension: None,
+                bound_at: None, terminal: None, sealed: None, suspension: None, scope: None,
             } };
             assert_eq!(serde_json::from_str::<Acted>(&serde_json::to_string(&acted).unwrap()).unwrap(), acted);
         }

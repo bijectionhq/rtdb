@@ -119,7 +119,7 @@
         "rust/crates/adapter-server/src/adapter.rs"
       ],
       "require": {
-        "Heads goes directly to its evidence route": "if\\s+verb\\s*==\\s*Some\\(Verb::Heads\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
+        "Heads goes directly to its evidence route": "if\\s+matches!\\(verb,\\s*Some\\(Verb::Heads\\s*\\|\\s*Verb::ServingScope\\)\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
         "reads check the writer scope before delivery": "admitted\\.bound_scope\\(\\)\\.await\\?;\\s+let\\s+read\\s+=\\s+route\\.read\\(admitted,\\s+request\\)\\.await\\?;",
         "changes check the writer scope before polling": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.changes\\(\\&self\\.call,\\s+request,\\s+wait\\)\\.await",
         "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase\\(\\&self\\.call,\\s+request\\)\\.await"

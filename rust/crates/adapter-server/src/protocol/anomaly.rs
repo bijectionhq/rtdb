@@ -92,7 +92,7 @@ fn suspended(error: &Anomaly) -> Option<Reason> {
         position,
         time_micros: error.context.get("fence-time").and_then(|time| time.as_i64()),
     });
-    Some(Reason::Suspended(Suspended { scope: Some(ServingScope { database_id, writer_epoch }), fence_cut }))
+    Some(Reason::Suspended(Suspended { scope: Some(ServingScope { database_id, writer_epoch, ..Default::default() }), fence_cut }))
 }
 
 #[cfg(test)]
@@ -135,7 +135,7 @@ mod tests {
         let database = [7; 16];
         let decided = Anomaly::suspended(database, 9, Some((40, Some(4_000))));
         assert_eq!(anomaly_refusal(&decided), Some(Reason::Suspended(Suspended {
-            scope: Some(ServingScope { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }),
+            scope: Some(ServingScope { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9, ..Default::default() }),
             fence_cut: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 40, time_micros: Some(4_000) }),
         })));
         let deciding = Anomaly::suspended(database, 9, None);

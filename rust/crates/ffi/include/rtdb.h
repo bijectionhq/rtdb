@@ -67,6 +67,8 @@ uint32_t rtdb_v1_abi_version(void);
 int32_t rtdb_v1_database_attach(const uint8_t *arguments, size_t arguments_length, const uint8_t *name, size_t name_length,
                                 size_t memory_bytes, const uint8_t *properties, size_t properties_length,
                                 RtdbHandle *out, RtdbHandle *error);
+/* Returns the scope confirmed at attach as a UTF-8 JSON byte value: database_id, writer_epoch, pool and cell. */
+int32_t rtdb_v1_database_serving_scope(RtdbHandle database, RtdbHandle *out, RtdbHandle *error);
 /* Listener ports are -1 when absent. Host calls write UTF-8 without a terminator.
  * A wildcard address is reported as localhost; absent listeners write length 0.
  */

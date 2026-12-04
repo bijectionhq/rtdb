@@ -33,6 +33,13 @@ message Deployment {
   rtdb.v1.Basis basis = 2;
   // The attached database id confirmed by Create.
   bytes database_id = 3;
+  ServingScope scope = 4;
+}
+message ServingScope {
+  bytes database_id = 1;
+  uint64 writer_epoch = 2;
+  string pool = 3;
+  string cell = 4;
 }
 message DeleteDeploymentRequest { string deployment = 1; }
 message ErasureProof {

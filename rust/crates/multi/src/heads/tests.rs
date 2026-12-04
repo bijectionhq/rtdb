@@ -166,6 +166,29 @@ fn query(db: Db, since_last: Option<u64>) -> proto::HeadQuery {
 }
 
 #[tokio::test]
+async fn serving_scope_reads_only_the_head_register_of_the_authorized_database() {
+    let fixture = Fixture::new();
+    let db = fixture.create("parked", 1).await;
+    let id = query(db, None).database_id;
+    let before = fixture.log.head(&address(db)).await.unwrap().unwrap();
+    fixture.take();
+
+    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let denied = route.bind(reader(&["other"]).await).serving_scope(id.clone()).await;
+    assert_eq!(denied, Err(Reason::Unauthorized(Empty {})));
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
+
+    let scope = route.bind(reader(&["parked"]).await).serving_scope(id.clone()).await.unwrap();
+    assert_eq!(scope, proto::ServingScope {
+        database_id: id, writer_epoch: before.version.0, pool: "pool".into(), cell: "cell".into(),
+    });
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+    let after = fixture.log.head(&address(db)).await.unwrap().unwrap();
+    assert_eq!(after.version, before.version);
+    assert!(matches!(after.value, Head::Cold { .. }));
+}
+
+#[tokio::test]
 async fn a_heads_read_of_parked_databases_wakes_none() {
     let fixture = Fixture::new();
     let mut queries = Vec::new();

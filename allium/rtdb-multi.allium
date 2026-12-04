@@ -1479,7 +1479,10 @@ rule CollectDropDeadline {
 
 rule NoCommitAfterASuspensionReceipt {
     -- A suspension is hard: from its receipt until the resume that clears it, nothing commits to the database under any writer epoch on any node, but an erase under the erase authority.
-    -- A serving scope is one database under one writer epoch, the head version the writer's `Hot` seal installed, which only grows.
+    -- A serving scope identifies a database, its writer epoch, its pool and its cell.
+    -- The adapter authorizes the scope lookup as a database read and takes the epoch from the directory head version, including while parked.
+    -- The lookup leaves the head unchanged and asks no keeper.
+    -- Create, fork, declared loss and wake return the scope of the resulting database, and a native attachment returns the scope it opened.
     -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head as the fence cut, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.

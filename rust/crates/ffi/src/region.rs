@@ -47,6 +47,11 @@ impl EmbeddedRegion {
         Ok(Arc::new(Self { server, name, catalog, runtime, node: Mutex::new(Some(node)), admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) }, _reservation: reservation }))
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.server.node().memory() }
+    pub fn serving_scope_json(&self) -> Result<Vec<u8>> {
+        let node = self.node.lock();
+        let scope = node.as_ref().ok_or_else(super::closed)?.serving_scope();
+        serde_json::to_vec(scope).map_err(|error| Anomaly::fault("rtdb.ffi/serving-scope", error.to_string()))
+    }
     /// The catalog name a session opens `name` under: only the attached database is served.
     pub fn catalog(&self, name: &str) -> Result<&str> {
         if name == self.name { Ok(&self.catalog) }

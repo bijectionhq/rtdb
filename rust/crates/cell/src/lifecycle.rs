@@ -176,6 +176,27 @@ impl CellLifecycle {
         }
     }
 
+    pub fn scope_at(&self, db: Db, writer_epoch: u64) -> crate::wire::ServingScope {
+        crate::wire::ServingScope {
+            database_id: db,
+            writer_epoch,
+            pool: self.options.pool.clone(),
+            cell: self.options.cell.clone(),
+        }
+    }
+
+    pub async fn serving_scope(&self, db: Db) -> Result<crate::wire::ServingScope> {
+        let head = self.db_log(db).head().await.map_err(log_error)?;
+        if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }
+        Ok(self.scope_at(db, head.version.0))
+    }
+
+    pub async fn writing_scope(&self, db: Db) -> Result<Option<crate::wire::ServingScope>> {
+        let head = self.db_log(db).head().await.map_err(log_error)?;
+        Ok(matches!(decide::place(&head, self.options.me), decide::Place::Here)
+            .then(|| self.scope_at(db, head.version.0)))
+    }
+
     /// Seals `db`'s head from `expected` to `next`. A seal Logkeeper could not settle (`WriteError::Unknown`) is never
     /// answered as a refusal (API-v1 §5.3): the head is read again, and a head still at `expected` is sealed again (the
     /// CAS admits one winner), an ending the head records is the seal landed, and any other move answers `HeadMoved`

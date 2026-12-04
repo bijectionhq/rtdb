@@ -1902,6 +1902,26 @@ impl HeadsBackend for ParkedHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
         Ok(queries.iter().map(|query| parked(query.database_id[0])).collect())
     }
+
+    async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> {
+        Ok(proto::ServingScope { database_id, writer_epoch: 1, pool: "p".into(), cell: "c".into() })
+    }
+}
+
+#[tokio::test]
+async fn a_serving_scope_exchange_names_its_own_database() {
+    let database_id = head_query(3).database_id;
+    let mut output = heads_exchange(
+        ParkedHeads,
+        schema("rtdb.adapter.v1.serving_scope"),
+        stream::iter([frame(proto::ServingScopeRequest { database_id: database_id.clone() }, Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ServingScopeReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::serving_scope_reply::Outcome::Scope(proto::ServingScope {
+        database_id, writer_epoch: 1, pool: "p".into(), cell: "c".into(),
+    })));
+    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]

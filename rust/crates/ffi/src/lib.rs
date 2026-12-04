@@ -64,6 +64,21 @@ pub unsafe extern "C" fn rtdb_v1_database_attach(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn rtdb_v1_database_serving_scope(database: u64, out: *mut u64, error: *mut u64) -> i32 {
+    unsafe { call(error, || {
+        let out = output(out)?;
+        *out = 0;
+        let database = handles::database(database)?;
+        let _admitted = database.0.enter()?;
+        let memory = database.0.memory();
+        let bytes = database.0.serving_scope_json()?;
+        let value = rtdb_tx::RetainedBytes::new(bytes, memory)?;
+        *out = handles::insert(Handle::Bytes(Arc::new(handles::NativeBytes { value, memory: Arc::clone(memory) })))?;
+        Ok(())
+    }) }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtdb_v1_retain(handle: u64, out: *mut u64, error: *mut u64) -> i32 {
     unsafe { call(error, || { let out = output(out)?; *out = 0; *out = if handle == 1 { 1 } else { handles::insert(handles::get(handle)?)? }; Ok(()) }) }
 }

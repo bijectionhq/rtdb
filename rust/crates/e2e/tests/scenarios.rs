@@ -151,6 +151,10 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     assert!(matches!(head(&first, db).await, Head::Cold { .. }), "the park sealed a Cold head");
     assert!(first.agent().held().is_empty(), "the parking node no longer writes it");
 
+    let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
+    assert_eq!(scope.database_id, db);
+    assert_eq!(scope.writer_epoch, second.head_version(db).await.unwrap().1.0);
+    assert_eq!((scope.pool.as_str(), scope.cell.as_str()), (POOL, support::CELL));
     let session = second.session(db).await.unwrap();
     assert!(matches!(head(&second, db).await, Head::Hot { .. }));
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "parked")]));
@@ -802,7 +806,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 
     let started = std::time::Instant::now();
     let mut phases = Vec::new();
-    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { epoch: 3 }), "the successor seals at v=3");
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { scope } if scope.database_id == db && scope.writer_epoch == 3), "the successor seals at v=3");
     phases.push(("handoff", started.elapsed()));
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.fenced)).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");

@@ -396,7 +396,7 @@ impl Agent {
     }
 
     /// Serves `db_id` here if this node writes it, wakes it if it is parked, fails it over if its writer is silent, and
-    /// otherwise redirects to its writer. `Accept{epoch}` carries the head version this node's CAS installed.
+    /// otherwise redirects to its writer. `Accept` carries the serving scope this node installed.
     pub async fn wake_verdict(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_with(db_id, false).await }
 
     /// A planned move's second half: the old writer stopped and fenced its segment and asks this node to seal the head
@@ -444,13 +444,15 @@ impl Agent {
     /// while the database's lock is busy, so this is a hint; the writer tick's drop stays the backstop. `None` when
     /// this node does not hold `db_id`.
     async fn held_verdict(&self, db_id: LineageDbId) -> Option<Result<Verdict>> {
-        let (epoch, serving) = {
+        let serving = {
             let mut holdings = self.holdings.lock();
             let tenancy = holdings.get_mut(&db_id)?;
             tenancy.last_used = self.clock.runtime_now().into();
-            (tenancy.version, Arc::clone(&tenancy.serving))
+            Arc::clone(&tenancy.serving)
         };
-        if !handed_off(&serving) { return Some(Ok(Verdict::Accept { epoch })); }
+        if !handed_off(&serving) {
+            return Some(self.writing_verdict(Db(db_id.0)).await);
+        }
         Some(match handed_off_writer(&self.log, Db(db_id.0), self.writer_key).await {
             Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.node_of(writer).await }),
             Ok(None) => Err(not_held()),
@@ -461,10 +463,7 @@ impl Agent {
     /// The verdict a wake, takeover or handoff seal of `db` answers.
     async fn verdict(&self, db: Db, outcome: Result<Outcome>) -> Result<Verdict> {
         match outcome {
-            Ok(Outcome::Writing { .. }) => match self.cell.version(db) {
-                Some(version) => Ok(Verdict::Accept { epoch: version.0 }),
-                None => Ok(Verdict::Redirect { to: None }),
-            },
+            Ok(Outcome::Writing { .. }) => self.writing_verdict(db).await,
             Ok(Outcome::Redirect { writer }) => Ok(Verdict::Redirect { to: self.node_of(writer).await }),
             Ok(Outcome::Elsewhere { pool }) => Ok(Verdict::Gone { rescope: Some(pool.to_string()) }),
             Ok(Outcome::Gone) => Ok(Verdict::Gone { rescope: None }),
@@ -472,6 +471,13 @@ impl Agent {
             Err(error) if error.code == FORMAT_UNSUPPORTED => Ok(Verdict::Redirect { to: None }),
             Err(error) => Err(error),
         }
+    }
+
+    async fn writing_verdict(&self, db: Db) -> Result<Verdict> {
+        Ok(match self.cell.writing_scope(db).await? {
+            Some(scope) => Verdict::Accept { scope },
+            None => Verdict::Redirect { to: None },
+        })
     }
 
     /// Whether `db`'s head names a writer that no unexpired member of the pool advertises: a failover candidate. The

@@ -74,7 +74,7 @@ pub enum Request {
 pub enum Reply {
     Done,
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
-    Created { name: String, db: Db },
+    Created { name: String, db: Db, scope: crate::wire::ServingScope },
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
     Restored {
         name: String,

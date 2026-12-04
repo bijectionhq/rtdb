@@ -868,6 +868,7 @@ message SourceCursor {
 
 message Created {
   bytes database_id = 1;
+  ServingScope scope = 2;
 }
 
 message CreateReply {
@@ -941,6 +942,7 @@ message Forked {
   // after the drop, and a custody consumer must refuse to anchor on a reply
   // without a seal.
   SealEvidence sealed = 3;
+  ServingScope scope = 4;
 }
 
 message ForkReply {
@@ -1097,11 +1099,27 @@ message UnbindSourceReply {
   }
 }
 
-// One database served under one writer epoch: the epoch a submit's writer
-// binding and a handoff carry, which only grows.
+// The placement of one database at a directory head version.
+// The writer epoch increases whenever the head is replaced.
 message ServingScope {
   bytes database_id = 1;
   uint64 writer_epoch = 2;
+  string pool = 3;
+  string cell = 4;
+}
+
+// rtdb.adapter.v1.serving_scope is a unary exchange with no rows.
+// It requires read access to the named database and returns the scope from its directory head register.
+// It works on a parked database without waking it and never reads the log history.
+message ServingScopeRequest {
+  bytes database_id = 1;
+}
+
+message ServingScopeReply {
+  oneof outcome {
+    ServingScope scope = 1;
+    Refusal refusal = 2;
+  }
 }
 
 // rtdb.adapter.v1.suspend. Parks the database and records, before it

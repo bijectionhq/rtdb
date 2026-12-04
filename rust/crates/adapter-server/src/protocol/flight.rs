@@ -48,6 +48,7 @@ pub enum Verb {
     Handoff,
     Erase,
     Heads,
+    ServingScope,
     Create,
     Drop,
     Fork,
@@ -84,6 +85,7 @@ impl Verb {
             b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
+            b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
@@ -303,11 +305,13 @@ pub trait HeadsBackend: Send + Sync + 'static {
     /// One evidence per query, in query order. A database the principal may not read is refused `Unauthorized` in its
     /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
+    async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
 }
 
 #[async_trait::async_trait]
 impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
+    async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
 }
 
 /// Kernel execution on one authenticated database route.
@@ -448,11 +452,15 @@ pub fn heads_exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    if Verb::from_frame(&first)? != Verb::Heads {
-        return Err(Status::unimplemented("expected adapter Heads command"));
+    let verb = Verb::from_frame(&first)?;
+    if !matches!(verb, Verb::Heads | Verb::ServingScope) {
+        return Err(Status::unimplemented("expected adapter heads or serving_scope command"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
-        heads(&backend, frame, &options).await
+        match verb {
+            Verb::ServingScope => serving_scope(&backend, frame, &options).await,
+            _ => heads(&backend, frame, &options).await,
+        }
     }))
 }
 
@@ -477,7 +485,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads => Err(Status::unimplemented(
+        Verb::Heads | Verb::ServingScope => Err(Status::unimplemented(
             "adapter heads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -704,7 +712,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads => unreachable!("heads are served by heads_exchange"),
+        Verb::Heads | Verb::ServingScope => unreachable!("directory reads are served by heads_exchange"),
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
         | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
@@ -901,6 +909,24 @@ async fn heads(
     )
 }
 
+async fn serving_scope(
+    backend: &impl HeadsBackend,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::serving_scope_reply::Outcome;
+    let request: proto::ServingScopeRequest = decode_control(frame)?;
+    validate::serving_scope_request(&request)?;
+    let outcome = match backend.serving_scope(request.database_id.clone()).await {
+        Ok(scope) => {
+            validate::serving_scope_reply(Some(&scope), &request.database_id)?;
+            Outcome::Scope(scope)
+        }
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::ServingScopeReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
 async fn lifecycle(
     backend: &impl LifecycleBackend,
     verb: Verb,
@@ -915,6 +941,7 @@ async fn lifecycle(
             let outcome = match backend.create(request).await {
                 Ok(created) => {
                     validate::database_id(&created.database_id, "adapter create")?;
+                    validate::serving_scope_reply(created.scope.as_ref(), &created.database_id)?;
                     Outcome::Created(created)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),

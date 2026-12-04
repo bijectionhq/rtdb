@@ -8,6 +8,7 @@
 //! attachment; the host opens it again.
 
 use rtdb_cell::peer::{Verdict, catalog_name};
+use rtdb_cell::wire::ServingScope;
 use rtdb_types::lineage::LineageDbId;
 use rtdb_store::directory::{Pool, Registers};
 use rtdb_store::directory::registers::name::NameRecord;
@@ -36,6 +37,7 @@ struct Attached {
     name: String,
     /// The name the node's catalog attaches it under (`catalog_name`).
     catalog: String,
+    scope: ServingScope,
     _in_use: InUse,
 }
 
@@ -61,6 +63,8 @@ impl EmbeddedNode {
     /// The name sessions open the database under on this node.
     pub fn catalog(&self) -> &str { &self.attached.catalog }
 
+    pub fn serving_scope(&self) -> &ServingScope { &self.attached.scope }
+
     /// Releases the database, then drains the node: it hands the database to a successor, or parks it.
     pub async fn shutdown(self) -> Result<()> {
         let Self { node, attached } = self;
@@ -75,12 +79,12 @@ async fn attach(node: &StartedNode, name: &str) -> Result<Attached> {
         Some(db_id) => db_id,
         None => create(node, name).await?,
     };
-    match agent.wake_verdict(db_id).await? {
-        Verdict::Accept { .. } => {}
+    let scope = match agent.wake_verdict(db_id).await? {
+        Verdict::Accept { scope } => scope,
         verdict => return Err(not_served(name, &format!("{verdict:?}"))),
-    }
+    };
     let (in_use, _) = agent.use_holding(db_id).ok_or_else(|| not_served(name, "it moved during activation"))?;
-    Ok(Attached { name: name.to_owned(), catalog: catalog_name(db_id), _in_use: in_use })
+    Ok(Attached { name: name.to_owned(), catalog: catalog_name(db_id), scope, _in_use: in_use })
 }
 
 /// The database `name` binds in `pool`.
