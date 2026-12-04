@@ -2330,7 +2330,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "inherited")).await.unwrap();
     parent.flush().await.unwrap().expect("live rows are due");
-    let inherited = current_files(&parent).await;
+    let inherited = table_files(&parent.state().transactions.head().catalog, &table()).await;
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
@@ -2410,10 +2410,17 @@ async fn catalog_files(catalog: &rtdb_index::catalog::BoundedCatalog) -> Vec<rtd
     let mut files = Vec::new();
     let tables: Vec<_> = catalog.tables().cloned().collect();
     for table in tables {
-        for descriptor in catalog.tries(&table).await.unwrap().descriptors() {
-            for name in descriptor.object_names() {
-                files.push(rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap());
-            }
+        files.extend(table_files(catalog, &table).await);
+    }
+    files
+}
+
+/// The files `catalog` names for `table`.
+async fn table_files(catalog: &rtdb_index::catalog::BoundedCatalog, table: &TableRef) -> Vec<rtdb_store::ObjectKey> {
+    let mut files = Vec::new();
+    for descriptor in catalog.tries(table).await.unwrap().descriptors() {
+        for name in descriptor.object_names() {
+            files.push(rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap());
         }
     }
     files
