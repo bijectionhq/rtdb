@@ -68,7 +68,7 @@ pub async fn adopt_child(log: &dyn Log, child: DbId, root: Bytes, basis: RootBas
 /// Closes the edge from `parent` to `child` once the child's own pin or its abort has settled the fork, from `parent`'s
 /// lineage manifest alone: no writer of `parent` takes part, and a parked parent stays parked. The edge is the only thing
 /// that held the roots it names, so a collection of `parent` follows; one that fails is retried by the next.
-pub async fn close_fork_edge(storage: &crate::DomainStorage, parent: Uuid, child: &str) -> Result<()> {
+pub async fn close_fork_edge(storage: &crate::DomainStorage, parent: Uuid, child: Uuid) -> Result<()> {
     crate::domain::close_edge(storage.buffers().object_store().as_ref(), parent, child).await?;
     if let Err(error) = storage.collect_db(parent).await {
         tracing::warn!(database = %parent, code = %error.code, "Could not collect after a fork edge closed");
@@ -245,7 +245,7 @@ impl MultiDatabase {
     /// The child's basis names the checkpoint the chosen root's object carries ([`ForkBasis`]).
     /// Refuses as [`MultiDatabase::cold_fork_point`] does, and [`FORK_UNCHECKPOINTED`] when the chosen root's object is
     /// a cold re-root's, which no checkpoint names.
-    pub async fn fork_root(&mut self, child: &str, from: ForkFrom) -> Result<ForkBasis> {
+    pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkBasis> {
         Box::pin(async move {
             self.refresh().await?;
             self.authority()?;
@@ -289,7 +289,7 @@ impl MultiDatabase {
     /// Its creator writes the result as the child's root object with [`super::roots::put_birth_root`] before
     /// [`adopt_child`] creates the child's head.
     /// `window` is the child's from its first cut, refused as [`ForkBasis::cold`] refuses it before the edge opens.
-    pub async fn fork_cold(&mut self, child: &str, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
+    pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
         let window = super::roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
         Ok((basis.cold(window)?, basis.basis()))
@@ -308,10 +308,10 @@ impl MultiDatabase {
                 return Err(Anomaly::fault("rtdb/root-mismatch", "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let point = self.fork_over(root, &child.to_string(), ForkFrom::Head).await?;
+            let point = self.fork_over(root, child, ForkFrom::Head).await?;
             let basis = ForkBasis { point, parent: durable.clone() };
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss, point.window)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.options.database }, point.window)?;
             super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
             Ok((cold, basis.basis()))
         }).await
@@ -323,7 +323,7 @@ impl MultiDatabase {
     /// Refuses `rtdb/fork-unrooted` for a database with no root of its own, [`FORK_UNCHECKPOINTED`] when that root is a
     /// cold re-root's, `rtdb/history-window` for a cut below its [`MultiDatabase::restorable_range`], and
     /// `rtdb/fork-depth` when the child would be deeper than eight forks.
-    pub async fn cold_fork_point(&mut self, child: &str, from: ForkFrom) -> Result<ForkBasis> {
+    pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkBasis> {
         Box::pin(async move {
             let image = super::roots::newest_object(self.store.as_ref(), self.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
@@ -334,7 +334,7 @@ impl MultiDatabase {
     }
 
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
-    async fn fork_over(&mut self, root: RootRef, child: &str, from: ForkFrom) -> Result<ForkPoint> {
+    async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
         let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
             .ok_or_else(rtdb_index::fold_meta::fork_too_deep)?;
         let point = (root.root_publish.through.0, root.root_publish.root);

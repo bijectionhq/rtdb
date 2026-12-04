@@ -59,8 +59,10 @@ pub struct RootRef {
 pub enum ForkCut {
     Head,
     AsOf(Timestamp),
-    /// A loss successor: it stays parked until its parent's checked `End` names it as a lost successor.
-    DeclaredLoss,
+    /// A loss successor of `lost`: it stays parked until `lost`'s checked `End` names it as its lost successor.
+    /// `lost` is the parent when the successor forks the lost database's checkpoint, and the lost fork child when it
+    /// inherits that child's fork root.
+    DeclaredLoss { lost: Uuid },
 }
 
 /// A fork child's root: `parent`'s publication at `at` with top-page digest `root`, which the child inherits, read as of
@@ -83,7 +85,7 @@ impl ForkRoot {
     pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {
             ForkCut::AsOf(cap) => Some(cap),
-            ForkCut::Head | ForkCut::DeclaredLoss => None,
+            ForkCut::Head | ForkCut::DeclaredLoss { .. } => None,
         }
     }
 }
@@ -91,8 +93,9 @@ impl ForkRoot {
 /// What a `Cold` head's root bytes decode to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ColdRoot {
-    /// A database created empty, keeping superseded versions for `window` from its first cut.
-    Empty { window: Duration },
+    /// A database created empty, keeping superseded versions for `window` from its first cut; with `lost`, the
+    /// successor of that never-flushed database's declared loss, parked until `lost`'s checked `End` names it.
+    Empty { window: Duration, lost: Option<Uuid> },
     Root(RootRef),
     Fork(ForkRoot),
 }
@@ -167,7 +170,7 @@ impl ColdImage {
     /// cut. Refuses `rtdb.multi/history-window` for a zero window or one past [`MAX_HISTORY_WINDOW`] before anything
     /// is written.
     pub fn empty(window: Duration) -> Result<Self> {
-        Self::of(&ColdRoot::Empty { window: birth_window(window)? }, RootBasis::Empty)
+        Self::of(&ColdRoot::Empty { window: birth_window(window)?, lost: None }, RootBasis::Empty)
     }
 
     /// `root` on `basis`: a database's own root is exact at its `through`, a birth root where its basis says.
@@ -267,10 +270,20 @@ impl ColdRoot {
         }
     }
 
+    /// The database whose declared loss this root's database succeeds: it serves only once that database's checked
+    /// `End` names it as its lost successor.
+    pub fn lost(&self) -> Option<Uuid> {
+        match self {
+            Self::Empty { lost, .. } => *lost,
+            Self::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, .. }) => Some(*lost),
+            Self::Fork(_) | Self::Root(_) => None,
+        }
+    }
+
     /// The window a database born on this root keeps from its first cut.
     pub fn birth_window(&self) -> Option<Duration> {
         match self {
-            Self::Empty { window } => Some(*window),
+            Self::Empty { window, .. } => Some(*window),
             Self::Fork(fork) => Some(fork.window),
             Self::Root(_) => None,
         }
@@ -280,9 +293,12 @@ impl ColdRoot {
         let mut bytes = BytesMut::new();
         bytes.put_u8(FORMAT);
         match self {
-            Self::Empty { window } => {
+            Self::Empty { window, lost } => {
                 bytes.put_u8(EMPTY);
                 bytes.put_u64(window_micros(*window)?);
+                if let Some(lost) = lost {
+                    bytes.put_slice(lost.as_bytes());
+                }
             }
             Self::Root(root) => {
                 bytes.put_u8(ROOT);
@@ -301,7 +317,10 @@ impl ColdRoot {
                         bytes.put_u8(1);
                         bytes.put_i64(cap.0);
                     }
-                    ForkCut::DeclaredLoss => bytes.put_u8(2),
+                    ForkCut::DeclaredLoss { lost } => {
+                        bytes.put_u8(2);
+                        bytes.put_slice(lost.as_bytes());
+                    }
                 }
             }
         }
@@ -313,7 +332,11 @@ impl ColdRoot {
         require_format(&mut bytes)?;
         let tag = take_u8(&mut bytes)?;
         match tag {
-            EMPTY if bytes.remaining() == 8 => Ok(Self::Empty { window: decoded_window(bytes.get_u64())? }),
+            EMPTY if bytes.remaining() == 8 || bytes.remaining() == 8 + 16 => {
+                let window = decoded_window(bytes.get_u64())?;
+                let lost = (bytes.remaining() == 16).then(|| take_uuid(&mut bytes));
+                Ok(Self::Empty { window, lost })
+            }
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             FORK => {
                 if bytes.remaining() < 16 + 8 + 32 + 4 + 8 + 1 {
@@ -329,7 +352,7 @@ impl ColdRoot {
                 let cut = match (take_u8(&mut bytes)?, bytes.remaining()) {
                     (0, 0) => ForkCut::Head,
                     (1, 8) => ForkCut::AsOf(Timestamp(bytes.get_i64())),
-                    (2, 0) => ForkCut::DeclaredLoss,
+                    (2, 16) => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes) },
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
                 Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window }))
@@ -337,6 +360,12 @@ impl ColdRoot {
             _ => Err(malformed("unknown root kind")),
         }
     }
+}
+
+fn take_uuid(bytes: &mut &[u8]) -> Uuid {
+    let mut id = [0; 16];
+    bytes.copy_to_slice(&mut id);
+    Uuid::from_bytes(id)
 }
 
 impl RootRef {
@@ -441,12 +470,10 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
         return Err(Anomaly::incorrect("rtdb/birth-root", "Only a birth root, a fork child's or an empty database's, is written before its head"));
     };
     crate::domain::record_birth(store, child, &root).await?;
-    if let ColdRoot::Fork(fork) = &root {
-        let birth = match fork.cut {
-            ForkCut::DeclaredLoss => crate::domain::Birth::DeclaredLoss,
-            ForkCut::Head | ForkCut::AsOf(_) => crate::domain::Birth::Fork,
-        };
-        crate::domain::record_child(store, fork.parent, child, birth).await?;
+    match (root.lost(), &root) {
+        (Some(lost), _) => crate::domain::record_child(store, lost, child, crate::domain::Birth::DeclaredLoss).await?,
+        (None, ColdRoot::Fork(fork)) => crate::domain::record_child(store, fork.parent, child, crate::domain::Birth::Fork).await?,
+        (None, _) => {}
     }
     store.put(&root_key(child, Lsn(0))?, cold.object().encode()?).await?;
     Ok(())
@@ -475,27 +502,22 @@ pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(
 
 /// Writes the root a declared-loss successor of `lost`, which no checkpoint covers, is born on, before the cell adopts
 /// or creates its head, and returns it with the basis that head takes: `lost`'s own birth basis.
-/// A fork child's successor inherits `lost`'s fork root, cut `DeclaredLoss`, on the same `Fork { parent, cap }`, with
-/// the fork edge in that parent's manifest; one created empty is created empty again.
+/// A fork child's successor inherits `lost`'s fork root, cut `DeclaredLoss` naming `lost`, on the same
+/// `Fork { parent, cap }`, with the fork edge in that parent's manifest; one created empty is created empty again,
+/// naming `lost` too.
 /// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, successor: Uuid) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
-        (ColdRoot::Empty { window }, RootBasis::Empty) => {
-            crate::domain::write_birth(store, successor, lost).await?;
-            ColdImage::of(&ColdRoot::Empty { window }, RootBasis::Empty)?
-        }
+        (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
-            crate::domain::write_birth(store, successor, fork.parent).await?;
-            let child = successor.to_string();
-            crate::domain::open_edge(store, fork.parent, &child, 0, Some((fork.at, fork.root))).await?;
-            crate::domain::root_edge(store, fork.parent, &child, fork.at, fork.root).await?;
-            ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork }), birth.basis.clone())?
+            crate::domain::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
+            crate::domain::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
+            ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
-    crate::domain::record_child(store, lost, successor, crate::domain::Birth::DeclaredLoss).await?;
-    store.put(&root_key(successor, Lsn(0))?, cold.object().encode()?).await?;
+    put_birth_root(store, successor, &cold).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))
 }
@@ -695,8 +717,9 @@ mod tests {
             depth: 4, window: DAY,
         };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
-        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
-        for cold in [ColdRoot::Empty { window: DAY }, root, ColdRoot::Fork(fork), as_of, loss] {
+        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork });
+        let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)) };
+        for cold in [ColdRoot::Empty { window: DAY, lost: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
     }
@@ -801,7 +824,7 @@ mod tests {
     fn a_loss_successors_birth_root_retires_like_any_birth_root() {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
-            parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss,
+            parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(1) },
             depth: 1, window: DAY,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];

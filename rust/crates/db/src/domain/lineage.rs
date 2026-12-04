@@ -96,24 +96,30 @@ fn encode(lineage: &Lineage) -> Result<bytes::Bytes> {
     Ok(framed(FORMAT, &serde_json::to_vec(lineage).map_err(|_| malformed())?))
 }
 
+/// The key `parent`'s manifest names its fork edge to `child` by, the one form every edge is opened, rooted and closed
+/// under.
+pub(crate) fn edge_key(child: Uuid) -> String { child.simple().to_string() }
+
 /// Opens the edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the first
 /// opening and its roots.
 pub(crate) async fn open_edge(
-    store: &dyn ObjectStore, parent: Uuid, child: &str, now: i64, newest: Option<(u64, [u8; 32])>,
+    store: &dyn ObjectStore, parent: Uuid, child: Uuid, now: i64, newest: Option<(u64, [u8; 32])>,
 ) -> Result<()> {
+    let child = edge_key(child);
     edit(store, parent, |lineage| {
-        if lineage.edges.contains_key(child) { return false; }
-        lineage.edges.insert(child.to_owned(), ForkEdge { opened: now, newest, roots: Vec::new() });
+        if lineage.edges.contains_key(&child) { return false; }
+        lineage.edges.insert(child.clone(), ForkEdge { opened: now, newest, roots: Vec::new() });
         true
     }).await
 }
 
 /// Records on the open edge to `child` the root its fork read. A retry that reads a newer root adds it, since an intent
 /// may already name the earlier one.
-pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: &str, at: u64, root: [u8; 32]) -> Result<()> {
+pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32]) -> Result<()> {
+    let child = edge_key(child);
     let mut missing = false;
     edit(store, parent, |lineage| {
-        let Some(edge) = lineage.edges.get_mut(child) else { missing = true; return false };
+        let Some(edge) = lineage.edges.get_mut(&child) else { missing = true; return false };
         if edge.roots.contains(&(at, root)) { return false; }
         edge.roots.push((at, root));
         true
@@ -126,8 +132,9 @@ pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: &str
 
 /// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork. A child that
 /// was born stays one of `parent`'s children.
-pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: &str) -> Result<()> {
-    edit(store, parent, |lineage| lineage.edges.remove(child).is_some()).await
+pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+    let child = edge_key(child);
+    edit(store, parent, |lineage| lineage.edges.remove(&child).is_some()).await
 }
 
 /// Records `child` as `parent`'s fork child born as `birth`, the child's side first, before the child's birth root is

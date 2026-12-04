@@ -293,8 +293,12 @@ impl Committed {
     pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, cold: &crate::multi::roots::ColdRoot) -> Result<Self> {
         use crate::multi::roots::ColdRoot;
         match cold {
-            ColdRoot::Empty { window } => {
-                let mut state = Self::empty_for(database, catalogs, Lsn(1));
+            ColdRoot::Empty { window, lost } => {
+                let mut head = crate::head::empty(database, catalogs);
+                if let Some(lost) = lost {
+                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
+                }
+                let mut state = Self::over(head, catalogs, Lsn(1), None);
                 state.born_with_window(*window)?;
                 Ok(state)
             }
@@ -314,8 +318,8 @@ impl Committed {
             ColdRoot::Fork(fork) => {
                 let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
                 let mut head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
-                if fork.cut == crate::ForkCut::DeclaredLoss {
-                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss());
+                if let crate::ForkCut::DeclaredLoss { lost } = fork.cut {
+                    head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let mut state = Self::over(head, catalogs, next(Lsn(fork.at))?, None);
                 // The child's window is the one its fork root names, not the parent's its fold copied.

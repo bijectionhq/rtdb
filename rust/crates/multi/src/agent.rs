@@ -708,9 +708,9 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let root = root?;
             let agent = self.agent()?;
-            let lost_end = match &root {
-                ColdRoot::Fork(fork) if fork.cut == rtdb_db::ForkCut::DeclaredLoss => agent.lost_to(fork.parent).await?,
-                _ => None,
+            let lost_end = match root.lost() {
+                Some(lost) => agent.lost_to(lost).await?,
+                None => None,
             };
             Ok(agent.residences.storage().admits_cold_root(db.0, &root, lost_end))
         })
@@ -730,7 +730,7 @@ impl Storage for NodeStorage {
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(LineageDbId(parent.0)).await?;
-            let basis = database.cold_fork_point(&child.to_string(), fork_from(at)).await?;
+            let basis = database.cold_fork_point(child.0, fork_from(at)).await?;
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();
@@ -768,7 +768,7 @@ impl Storage for NodeStorage {
     /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            rtdb_db::close_fork_edge(self.agent()?.residences.storage(), parent.0, &child.to_string()).await
+            rtdb_db::close_fork_edge(self.agent()?.residences.storage(), parent.0, child.0).await
         })
     }
 
@@ -862,7 +862,7 @@ impl Writer for NodeWriter {
     fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
-            let basis = database.fork_root(&child.to_string(), fork_from(at)).await?;
+            let basis = database.fork_root(child.0, fork_from(at)).await?;
             drop(database);
             let cold = basis.cold(window.of(basis.point.window))?;
             // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes

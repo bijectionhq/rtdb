@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
-use rtdb_logkeeper::log::{Checkpoint, DurablePoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
+use rtdb_logkeeper::log::{DurablePoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// A boxed future of a port's answer.
@@ -203,11 +203,13 @@ pub trait Storage: Send + Sync {
     /// `None` before `db`'s birth root is written.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;
     /// A declared-loss successor's root, written as its root object and recorded in the lost database's manifest as
-    /// born of its declared loss (`ForkRoot{cut: DeclaredLoss}` for a fork root), on the basis its head takes:
+    /// born of its declared loss, on the basis its head takes:
     /// - over a checkpoint, a fork of the root object it names, on `Fork { durable, cap: durable.through }`;
     /// - over a fork child's birth, that birth's `Fork { parent, cap }`, with the edge in `parent`'s manifest;
     /// - over an empty birth, an empty root on `Empty`, which the lifecycle creates rather than adopts.
-    /// Marked as a loss successor so [`Storage::may_serve`] holds a fork root until the parent's lost `End` names it.
+    ///
+    /// Every case names `lost` in its root (`ColdRoot::lost`), so [`Storage::may_serve`] holds it until `lost`'s `End`
+    /// names it.
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;

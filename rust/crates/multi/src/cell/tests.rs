@@ -303,7 +303,7 @@ impl Storage for FakeStorage {
     /// serves once that parent's checked lost `End` names it.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
         let parent = match rtdb_db::ColdRoot::decode(root) {
-            Ok(rtdb_db::ColdRoot::Fork(fork)) if fork.cut == rtdb_db::ForkCut::DeclaredLoss => Some(Db(fork.parent)),
+            Ok(root) if root.lost().is_some() => root.lost().map(Db),
             _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
                 .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
         };
@@ -1295,17 +1295,13 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_basis_with_the_parents
     let Head::Cold { basis, .. } = head(&o.log, successor).await.head else { panic!("the successor is born parked") };
     assert_eq!(basis, born, "the successor adopts the lost child's fork basis");
     assert_eq!(registers.name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
-    // Storage names this edge by the successor's hyphenated id; see the ignored test below for the name it must take.
-    assert!(manifest(&storage.objects, parent).await["edges"].get(successor.0.to_string()).is_some(),
+    assert!(manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
         "the fork edge to the successor is in the parent's manifest");
     assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
 }
 
 /// The successor of a never-flushed fork child serves once the child's lost `End` names it.
 #[tokio::test]
-#[ignore = "waits on db: the successor's root is the lost child's fork root recut `DeclaredLoss`, whose `parent` is the fork \
-            parent, so `may_serve` (and the fold's `lost_parent`) checks the fork parent's head, never the lost child's, and \
-            refuses rtdb.multi/loss-undeclared for good"]
 async fn a_never_flushed_fork_childs_loss_successor_serves() {
     let (_, _, o, _, _, _, successor) = lost_fork_child().await;
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
@@ -1314,9 +1310,6 @@ async fn a_never_flushed_fork_childs_loss_successor_serves() {
 /// The fork edge to a never-flushed fork child's successor is named as every other fork edge is, by the child's
 /// `Db` name, so `Storage::close_fork_edge(parent, successor)` (its `fork_edge` timer) closes it.
 #[tokio::test]
-#[ignore = "waits on db: put_unflushed_loss_successor (and fork_lost) name the edge by the hyphenated Uuid, while fork_root, \
-            cold_fork_point and close_fork_edge name it by `Db`'s simple form, so the successor's edge is never closed and \
-            pins the parent's roots"]
 async fn a_never_flushed_fork_childs_loss_successor_edge_is_named_as_close_fork_edge_closes_it() {
     let (_, storage, _, parent, _, _, successor) = lost_fork_child().await;
     assert!(manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some());

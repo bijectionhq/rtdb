@@ -34,7 +34,7 @@ pub use lineage::ForkEdges;
 pub use lineage::ForkEdge;
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub(crate) use lineage_secrets::{record_birth, write_birth};
-pub(crate) use lineage::{Birth, close_edge, edges as fork_edges, open_edge, record_child, root_edge};
+pub(crate) use lineage::{Birth, close_edge, edge_key, edges as fork_edges, open_edge, record_child, root_edge};
 pub(crate) use unrooted::{record as record_unrooted, settle as settle_unrooted};
 pub(crate) use collection::{RegisteredPin, RegisteredRoot, has_registered_root, named_roots, registered_tenure, record_retirement, register_roots, registered_root, Retirement, unregister_roots};
 #[cfg(test)]
@@ -260,13 +260,11 @@ impl DomainStorage {
         loss_links(self.store.as_ref(), seeds).await
     }
 
-    /// A declared-loss successor can wake only once `lost_end`, its parent's `End` as the caller read and checked it
-    /// (`checked_head`), names `database` as the successor it was lost to.
+    /// A declared-loss successor can wake only once `lost_end`, the `End` of the database it succeeds
+    /// ([`crate::ColdRoot::lost`]) as the caller read and checked it (`checked_head`), names `database` as the successor
+    /// it was lost to.
     pub fn admits_cold_root(&self, database: Uuid, root: &crate::ColdRoot, lost_end: Option<Uuid>) -> bool {
-        match root {
-            crate::ColdRoot::Fork(fork) if fork.cut == crate::ForkCut::DeclaredLoss => lost_end == Some(database),
-            _ => true,
-        }
+        root.lost().is_none() || lost_end == Some(database)
     }
 
     /// Serves the domain's workers' side of the job protocol (`rtdb_maintenance::jobs`) on `listener` until `cancel`.

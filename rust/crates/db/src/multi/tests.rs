@@ -119,7 +119,7 @@ impl Cell {
 
     /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
     async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
     }
 
     async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
@@ -153,6 +153,8 @@ impl Cell {
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
+const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
+const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
 
 /// Collects each database the tests name, one at a time, as the events a deployment wires do.
 async fn collect_all(cell: &Cell) -> crate::Collected {
@@ -2878,7 +2880,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
         window: crate::DEFAULT_HISTORY_WINDOW,
     };
     let ordinary = ColdRoot::Fork(fork);
-    let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
+    let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: fork.parent }, ..fork });
     assert!(cell.storage.admits_cold_root(CHILD, &ordinary, None));
     assert!(!cell.storage.admits_cold_root(CHILD, &loss, None), "an aborted declaration leaves no lost End");
     assert!(cell.storage.admits_cold_root(CHILD, &loss, Some(CHILD)));
@@ -2934,7 +2936,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     parent.transact(&put(1, 1, "under the newest root")).await.unwrap();
     parent.flush().await.unwrap();
     let (at, root) = parent.newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, Some((at, root))).await.unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
@@ -3105,10 +3107,10 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     let before = root_objects(&cell, DATABASE).await;
     assert!(before.len() >= 5, "one root object per flush");
     let (_, at, root) = before[0].clone();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, Some((at, root))).await.unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     let (_, at, root) = before[1].clone();
     // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, &CHILD.to_string(), 0, None).await.unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     cell.storage.collect_db(DATABASE).await.unwrap();
@@ -3144,7 +3146,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     parent.transact(&put(1, 1, "under the old root")).await.unwrap();
     parent.flush().await.unwrap();
     let (old, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, &CHILD.to_string(), 0, None).await.unwrap();
+    crate::domain::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     for key in 2..=6 {
         publish_root(&mut parent, key).await;
