@@ -7,7 +7,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, estimate_read_cell_bytes, r
 use rtdb_index::{IndexBatch, Snapshot};
 use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Scan, TemporalFilter};
 use rtdb_temporal::ResolvedRow;
-use rtdb_types::{Iid, LogicalType, Result, TableRef, TimeUnit, Value};
+use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
 use crate::columnar::{Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
 use super::{PartitionScan, ScanCursor, invalid};
@@ -41,10 +41,17 @@ impl PartitionScan {
         };
         let Some(time) = time else { return Ok(None); };
 
-        let iids = rows.iter().map(|row| batches[row.source.0 as usize].header(row.source.1 as usize).map(|header| header.iid))
-            .collect::<Result<Vec<_>>>()?;
+        let ids = rows.iter().map(|row| {
+            match read_event_cell(event_cell(&batches[row.source.0 as usize], row.source.1 as usize, "_id")?)? {
+                Value::I64(id) => Ok(id),
+                _ => Err(invalid("transaction-metadata", "The transaction history has no transaction id")),
+            }
+        }).collect::<Result<Vec<_>>>()?;
+        // Iids are keyed per table: a transaction row's own iid never names its receipt.
+        let receipt_iids = snapshot.iids(&sidecar());
+        let iids = ids.iter().map(|id| receipt_iids.of(&EntityId::Integer(*id))).collect();
         let Some(mut retained) = self.retention_scan(
-            &snapshot, sidecar(), Some(iids.iter().copied().collect()), &["_id", "user_metadata"],
+            &snapshot, sidecar(), Some(iids), &["_id", "user_metadata"],
             TemporalFilter::At(Expr::Literal(time)),
         ).await? else { return Ok(None); };
 
@@ -72,13 +79,10 @@ impl PartitionScan {
         drop(retained);
 
         let mut cells = Vec::with_capacity(rows.len());
-        for row in rows {
+        for (row, id) in rows.iter().zip(&ids) {
             let batch = &batches[row.source.0 as usize];
             let offset = row.source.1 as usize;
-            let Value::I64(id) = read_event_cell(event_cell(batch, offset, "_id")?)? else {
-                return Err(invalid("transaction-metadata", "The transaction history has no transaction id"));
-            };
-            if let Some(&(source, row)) = payloads.get(&id) {
+            if let Some(&(source, row)) = payloads.get(id) {
                 let (column, owner) = &receipts[source];
                 cells.push(MetadataCell::Receipt { column, owner, row });
             } else {
