@@ -83,7 +83,7 @@
         "rust/crates/multi/src/agent/watch.rs"
       ],
       "require": {
-        "the writer tick requests reseal when the seat needs it": "if\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.needs_reseal\\(\\)\\)\\s+\\{\\s+self\\.reseal\\(db\\)\\.await;\\s+\\}"
+        "the writer tick requests reseal when the seat needs it": "if\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.needs_reseal\\(\\)\\)\\s+\\{\\s+self\\.reseal\\(db\\)\\.await;\\s+again\\s+\\|=\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.needs_reseal\\(\\)\\);\\s+\\}"
       }
     },
     {

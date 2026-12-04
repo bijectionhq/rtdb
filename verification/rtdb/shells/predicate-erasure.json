@@ -32,7 +32,7 @@
         "rust/crates/db/src/domain/collector.rs"
       ],
       "require": {
-        "disposal resolves predicates before the tombstone": "if\\s+!super::disposed\\(store,\\s+db_id\\)\\.await\\?\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s+\\}\\s+super::tombstone\\(db_id\\)\\?\\.write\\(store,\\s+bytes::Bytes::new\\(\\)\\)\\.await\\?;"
+        "disposal resolves predicates before the tombstone": "super::collection::Disposal::Undisposed\\s+=>\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s+reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s+super::tombstone\\(db_id\\)\\?\\.write\\(store,\\s+bytes::Bytes::new\\(\\)\\)\\.await\\?;"
       }
     },
     {
@@ -40,9 +40,9 @@
         "rust/crates/db/src/domain/erase_ledger.rs"
       ],
       "require": {
-        "the entry subjects include the union of recorded resolutions": "if\\s+entry\\.predicate\\.is_some\\(\\)\\s+\\{\\s+let\\s+table\\s+=\\s+predicate_table\\(\\&entry\\)\\?;\\s+tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.extend\\(resolutions\\(store,\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?\\.all\\(\\)\\);\\s+\\}\\s+let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables\\s+\\};",
+        "the entry subjects include the union of recorded resolutions": "if\\s+entry\\.predicate\\.is_some\\(\\)\\s+\\{\\s+let\\s+table\\s+=\\s+predicate_table\\(\\&entry\\)\\?;\\s+let\\s+subjects\\s+=\\s+tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\);\\s+for\\s+iid\\s+in\\s+resolutions\\(store,\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?\\.all\\(\\)\\s+\\{\\s+subjects\\.insert\\(iid,\\s+RESOLVED_ORDINAL\\);\\s+\\}\\s+\\}\\s+let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables\\s+\\};",
         "missing predicate key reports an incident and faults before masking": "let\\s+Some\\(predicate\\)\\s+=\\s+resolver\\.open\\(issuer,\\s+request,\\s+\\&sealed\\)\\.await\\?\\s+else\\s+\\{\\s+rtdb_maintenance::gc::erasure_incidents::record_predicate_spent\\(\\);\\s+tracing::error!\\(metric\\s+=\\s+rtdb_maintenance::gc::erasure_incidents::PREDICATE_SPENT_TOTAL,\\s+reader\\s+=\\s+%own,\\s+%issuer,\\s+position,\\s+\"A\\s+read\\s+had\\s+to\\s+resolve\\s+a\\s+predicate\\s+whose\\s+key\\s+was\\s+destroyed\\s+before\\s+its\\s+chain\\s+resolved\\s+it,\\s+and\\s+was\\s+refused\"\\);\\s+return\\s+Err\\(Anomaly::fault\\(PREDICATE_SPENT,",
-        "scope-only tables enter the same ledger as subject pages": "let\\s+mut\\s+by_table:\\s+BTreeMap<TableRef,\\s+Vec<Iid>>\\s+=\\s+scoped\\.iter\\(\\)\\.map\\(\\|table\\|\\s+\\(table\\.clone\\(\\),\\s+Vec::new\\(\\)\\)\\)\\.collect\\(\\);",
+        "scope-only tables enter the same ledger as subject pages": "let\\s+mut\\s+by_table:\\s+BTreeMap<TableRef,\\s+BTreeMap<Iid,\\s+u64>>\\s+=\\s+scoped\\.iter\\(\\)\\.map\\(\\|table\\|\\s+\\(table\\.clone\\(\\),\\s+BTreeMap::new\\(\\)\\)\\)\\.collect\\(\\);",
         "the entry stores its recorded bound and restores that same duration": "EraseInflight::recorded\\(Duration::from_micros\\(self\\.inflight_micros\\)\\)",
         "every ledger admission records its own deadline at the retained time": "erased\\.add\\(\\&subjects\\);\\s+erased\\.record_inflight_until\\(entry\\.t_e,\\s+entry\\.inflight\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\);",
         "the persisted resolution holds only IIDs and the optional resolver cut": "struct\\s+Resolution\\s+\\{\\s+iids:\\s+Vec<\\[u8;\\s+16\\]>,\\s+cut:\\s+Option<Timestamp>,\\s+\\}",

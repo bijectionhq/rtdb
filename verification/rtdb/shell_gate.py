@@ -104,6 +104,20 @@ class ShellTests(unittest.TestCase):
             mark, ("EraseMark::through(erase.time)",),
         )
 
+    def test_a_ledger_erase_cannot_be_compared_by_time_only(self):
+        for law, original, replacements in (
+            ("a ledger erase masks each subject through its recorded ordinal",
+             "EraseMark { time: subjects.t_e, ordinal: *ordinal }", ("EraseMark { time: subjects.t_e, ordinal: u64::MAX }",)),
+            ("a ledger page records each subject's erase ordinal", "subjects: Vec<([u8; 16], u64)>,", ("iids: Vec<[u8; 16]>,",)),
+            ("a subject erased twice in one transaction keeps its later ordinal",
+             "*latest = (*latest).max(*ordinal);", ("*latest = (*latest).min(*ordinal);",)),
+            ("the owed entry names the staged erase events with their ordinals",
+             "let erased = write.erases()?;", ("let erased = Vec::new();",)),
+            ("the erase pass slots a version only through its subject's erase ordinal",
+             "(system_from, ordinal) <= (t_e, *erased)", ("system_from <= t_e",)),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, replacements)
+
     def test_reopened_reads_cannot_drop_the_admitted_mask(self):
         apply = "database.snapshot.mask(&database.admission.admitted_erasures());"
         self.check_rejected_replacements(
