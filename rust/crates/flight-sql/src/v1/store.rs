@@ -26,7 +26,7 @@ use rtdb_index::store::{
     KeyRange, MAX_PAGE_ENTRIES, Projection, StoreBound, StorePage, StoreRead, StoreWrite, ValueFilter, check_bounds,
     check_derives, check_placeholders, closure_fence::needs_closure_check,
 };
-use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{ServingDriver, StoreChanges, StoreWatch}};
+use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{StoreChanges, StoreSurface, StoreWatch}};
 use rtdb_tx::transact::{
     ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE,
     ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
@@ -130,7 +130,7 @@ fn include_delivery(
 
 struct StoreRanges<'a> {
     service: &'a Service,
-    driver: &'a dyn rtdb_node::serving::ServingDriver,
+    surface: &'a dyn StoreSurface,
     scope: Option<&'a StoreScope>,
     database_id: [u8; 16],
     now: rtdb_types::Timestamp,
@@ -167,7 +167,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                 let after = read.after.clone().filter(|after| range.contains(after));
                 StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: read.reverse }
             });
-            let batch = self.service.read_store_batch(self.driver, &mut reads, at, self.database_id, self.now, self.cancellation,
+            let batch = self.service.read_store_batch(self.surface, &mut reads, at, self.database_id, self.now, self.cancellation,
                 #[cfg(feature = "multi")]
                 None,
             ).await?;
@@ -331,7 +331,7 @@ impl Service {
     }
 
     async fn read_store_batch(
-        &self, driver: &dyn rtdb_node::serving::ServingDriver,
+        &self, surface: &dyn StoreSurface,
         reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send), at: At, database_id: [u8; 16], now: Timestamp,
         cancellation: &tokio_util::sync::CancellationToken,
         #[cfg(feature = "multi")] retained: Option<rtdb_node::serving::StoreReadTurn>,
@@ -352,14 +352,14 @@ impl Service {
         } else {
             let hold = match retained {
                 Some(turn) => Some(turn),
-                None => driver.enter_local_store_read(at, cancellation).await.map_err(error::anomaly)?,
+                None => surface.enter_local_store_read(at, cancellation).await.map_err(error::anomaly)?,
             };
             let at = hold.as_ref().map_or(at, |hold| At::Exactly(hold.basis()));
-            let pages = driver.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
+            let pages = surface.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
             (pages, None, hold)
         };
         #[cfg(not(feature = "multi"))]
-        let pages = driver.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
+        let pages = surface.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
         let basis = read_batch_basis(at, database_id, expected_pages, &pages)?;
         Ok(StoreBatch {
             basis, clock: now, pages,
@@ -384,9 +384,9 @@ impl Service {
 
     #[cfg(feature = "multi")]
     pub(crate) async fn check_store_reply_guard(&self, call: &Call, guard: &StoreReplyGuard) -> Result<(), Status> {
-        let driver = guard.database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let surface = store_surface(&guard.database)?;
         self.check_follower_store_reply(guard.delivery.as_ref(), &guard.ranges, &call.cancellation).await?;
-        self.check_local_store_reply(driver, guard.basis, &guard.ranges, &call.cancellation, guard.hold.as_ref()).await?;
+        self.check_local_store_reply(surface, guard.basis, &guard.ranges, &call.cancellation, guard.hold.as_ref()).await?;
         self.check_attachment(call, &guard.database)
     }
 
@@ -420,7 +420,7 @@ impl Service {
     }
 
     async fn check_local_store_reply(
-        &self, driver: &dyn rtdb_node::serving::ServingDriver, basis: Basis, ranges: &[KeyRange],
+        &self, surface: &dyn StoreSurface, basis: Basis, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
         #[cfg(feature = "multi")] turn: Option<&rtdb_node::serving::StoreReadTurn>,
     ) -> Result<(), Status> {
@@ -428,7 +428,7 @@ impl Service {
         if self.follower().is_some() {
             return Ok(());
         }
-        driver.check_local_store_basis(
+        surface.check_local_store_basis(
             basis, ranges, cancellation,
             #[cfg(feature = "multi")]
             turn,
@@ -445,7 +445,7 @@ impl Service {
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let read_ranges = ranges(request.ranges)?;
         reads_within(scope, &read_ranges)?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let surface = store_surface(&database)?;
         let at = request.at.map_or(At::Latest, |at| At::Exactly(Basis::new(database_id, at)));
         #[cfg(feature = "multi")]
         let (at, retained, retention) = match request.retention {
@@ -453,7 +453,7 @@ impl Service {
                 if !request.retention_window && !matches!(at, At::Exactly(_)) {
                     return Err(error::incorrect("A retained Store read states its exact Version"));
                 }
-                let (turn, key) = self.enter_retained_snapshot(call, driver, database_id, at, request.retention_window, key).await?;
+                let (turn, key) = self.enter_retained_snapshot(call, surface, database_id, at, request.retention_window, key).await?;
                 (At::Exactly(turn.basis()), Some(turn), Some(key))
             },
             None if request.retention_window => return Err(error::incorrect("A Store read window needs its retention receipt")),
@@ -482,7 +482,7 @@ impl Service {
             StoreRead { range, after, limit, projection, filter: filter.clone(), reverse: request.reverse }
         });
         let sample = self.0.node.now();
-        let batch = self.read_store_batch(driver, &mut reads, at, database_id, sample, &call.cancellation,
+        let batch = self.read_store_batch(surface, &mut reads, at, database_id, sample, &call.cancellation,
             #[cfg(feature = "multi")]
             retained,
         ).await?;
@@ -509,7 +509,7 @@ impl Service {
         }
         #[cfg(not(feature = "multi"))]
         self.check_local_store_reply(
-            driver, batch.basis, &read_ranges, &call.cancellation,
+            surface, batch.basis, &read_ranges, &call.cancellation,
         ).await?;
         #[cfg(not(feature = "multi"))]
         self.check_attachment(call, &database)?;
@@ -518,7 +518,7 @@ impl Service {
 
     #[cfg(feature = "multi")]
     async fn enter_retained_snapshot(
-        &self, call: &Call, driver: &dyn rtdb_node::serving::ServingDriver,
+        &self, call: &Call, surface: &dyn StoreSurface,
         database_id: [u8; 16], at: At, retention_window: bool, key: proto::HeldVersionKey,
     ) -> Result<(rtdb_node::serving::StoreReadTurn, proto::HeldVersionKey), Status> {
         if self.follower_only() || self.follower().is_some() || call.session.fresh_replica {
@@ -526,7 +526,7 @@ impl Service {
         }
         let (reader, receiver) = hold_version::retained_receiver(call, database_id)?;
         let key = hold_version::hold_key(database_id, key)?;
-        let turn = driver.enter_held_store_read(at, retention_window, reader, key, receiver, &call.cancellation)
+        let turn = surface.enter_held_store_read(at, retention_window, reader, key, receiver, &call.cancellation)
             .await.map_err(error::anomaly)?;
         Ok((turn, hold_version::encode_key(key)))
     }
@@ -946,7 +946,7 @@ fn append_reply(
 impl Service {
     #[cfg(feature = "multi")]
     async fn store_change_turn(
-        &self, call: &Call, driver: &dyn ServingDriver, basis: Basis, retention: Option<proto::HeldVersionKey>,
+        &self, call: &Call, surface: &dyn StoreSurface, basis: Basis, retention: Option<proto::HeldVersionKey>,
     ) -> Result<(Option<rtdb_node::serving::StoreReadTurn>, Option<proto::HeldVersionKey>), Status> {
         if let Some(retention) = retention {
             if self.follower_only() || call.session.fresh_replica {
@@ -954,11 +954,11 @@ impl Service {
             }
             let (reader, receiver) = hold_version::retained_receiver(call, basis.database_id())?;
             let key = hold_version::hold_key(basis.database_id(), retention)?;
-            let turn = driver.enter_held_store_watch(basis, reader, key, receiver, &call.cancellation)
+            let turn = surface.enter_held_store_watch(basis, reader, key, receiver, &call.cancellation)
                 .await.map_err(error::anomaly)?;
             Ok((Some(turn), Some(hold_version::encode_key(key))))
         } else if self.follower().is_none() {
-            let hold = driver.enter_local_store_watch(basis, &call.cancellation).await.map_err(error::anomaly)?;
+            let hold = surface.enter_local_store_watch(basis, &call.cancellation).await.map_err(error::anomaly)?;
             Ok((hold, None))
         } else {
             Ok((None, None))
@@ -975,12 +975,12 @@ impl Service {
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let watched = ranges(request.ranges)?;
         reads_within(scope, &watched)?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let surface = store_surface(&database)?;
         let wait = Duration::from_millis(request.wait_millis).min(MAX_WAIT);
         let deadline = tokio::time::Instant::now() + wait;
         let original = Basis::new(database_id, request.after);
         #[cfg(feature = "multi")]
-        let (hold, retention) = self.store_change_turn(call, driver, original, request.retention).await?;
+        let (hold, retention) = self.store_change_turn(call, surface, original, request.retention).await?;
         #[cfg(not(feature = "multi"))]
         if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.Watch with exact retention"));
@@ -989,7 +989,7 @@ impl Service {
         let cutoff = hold.as_ref().and_then(|turn| turn.delivery_deadline());
         #[cfg(feature = "multi")]
         let deadline = if let Some(cutoff) = cutoff {
-            self.check_local_store_reply(driver, original, &watched, &call.cancellation, hold.as_ref()).await?;
+            self.check_local_store_reply(surface, original, &watched, &call.cancellation, hold.as_ref()).await?;
             if !cutoff.is_live() {
                 return Err(error::not_found("rtdb/cursor-expired", "The exact Store watch has no current retention receipt"));
             }
@@ -1003,10 +1003,10 @@ impl Service {
             let (result, delivery) = follower.reader.watch_store(&watch, &call.cancellation).await.map_err(error::follower)?;
             (result, Some(delivery))
         } else {
-            (driver.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?, None)
+            (surface.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?, None)
         };
         #[cfg(not(feature = "multi"))]
-        let result = driver.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?;
+        let result = surface.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?;
         let reply = proto::WatchReply {
             database_id: database_id.to_vec(),
             touched: result.touched.map(|basis| basis.position()),
@@ -1027,7 +1027,7 @@ impl Service {
         }
         #[cfg(not(feature = "multi"))]
         self.check_local_store_reply(
-            driver, original, &watch.ranges, &call.cancellation,
+            surface, original, &watch.ranges, &call.cancellation,
         ).await?;
         #[cfg(not(feature = "multi"))]
         self.check_attachment(call, &database)?;
@@ -1041,12 +1041,12 @@ impl Service {
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
         let ranges = ranges(request.ranges)?;
         reads_within(scope, &ranges)?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let surface = store_surface(&database)?;
         let after = Basis::new(database_id, request.after);
         let through = Basis::new(database_id, request.through);
         let changes = StoreChanges::new(ranges, after, through, request.after_key, request.limit as usize).map_err(error::anomaly)?;
         #[cfg(feature = "multi")]
-        let (hold, retention) = self.store_change_turn(call, driver, after, request.retention).await?;
+        let (hold, retention) = self.store_change_turn(call, surface, after, request.retention).await?;
         #[cfg(not(feature = "multi"))]
         if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.ChangedKeys with exact retention"));
@@ -1056,10 +1056,10 @@ impl Service {
             let (page, delivery) = follower.reader.changed_store_keys(&changes, &call.cancellation).await.map_err(error::follower)?;
             (page, Some(delivery))
         } else {
-            (driver.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?, None)
+            (surface.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?, None)
         };
         #[cfg(not(feature = "multi"))]
-        let page = driver.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?;
+        let page = surface.changed_store_keys(&changes, &call.cancellation).await.map_err(error::anomaly)?;
         let reply = proto::ChangedKeysReply {
             database_id: database_id.to_vec(),
             keys: page.keys,
@@ -1080,7 +1080,7 @@ impl Service {
         }
         #[cfg(not(feature = "multi"))]
         {
-            self.check_local_store_reply(driver, after, changes.ranges(), &call.cancellation).await?;
+            self.check_local_store_reply(surface, after, changes.ranges(), &call.cancellation).await?;
             self.check_attachment(call, &database)?;
         }
         Ok(reply)
@@ -1092,7 +1092,7 @@ impl Service {
         }
         let program = ::store::rank::RankRequest::decode(&request.program).map_err(|refused| error::incorrect(&refused.to_string()))?;
         let (database, database_id, scope) = self.store_database(call, DatabaseAccess::Read, Some(&request.database_id)).await?;
-        let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let surface = store_surface(&database)?;
         #[cfg(feature = "multi")]
         let (held, retention, retained_basis) = match request.retention {
             Some(key) => {
@@ -1101,7 +1101,7 @@ impl Service {
                 if program.frames.iter().any(|frame| frame.version != first.version) {
                     return Err(error::incorrect("A retained rank requires one exact Version"));
                 }
-                let (turn, key) = self.enter_retained_snapshot(call, driver, basis.database_id(), At::Exactly(basis), false, key).await?;
+                let (turn, key) = self.enter_retained_snapshot(call, surface, basis.database_id(), At::Exactly(basis), false, key).await?;
                 (Some(turn), Some(key), Some(basis))
             },
             None => (None, None, None),
@@ -1113,7 +1113,7 @@ impl Service {
             (None, None)
         };
         let source = StoreRanges {
-            service: self, driver, scope, database_id, now: self.0.node.now(), cancellation: &call.cancellation,
+            service: self, surface, scope, database_id, now: self.0.node.now(), cancellation: &call.cancellation,
             observation: std::sync::Mutex::new(RankObservation { oldest: retained_basis, ranges: Vec::new() }),
             retained_basis,
             #[cfg(feature = "multi")]
@@ -1144,7 +1144,7 @@ impl Service {
             }
             #[cfg(not(feature = "multi"))]
             self.check_local_store_reply(
-                driver, oldest, &observation.ranges, &call.cancellation,
+                surface, oldest, &observation.ranges, &call.cancellation,
             ).await?;
         }
         self.check_attachment(call, &database)?;
@@ -1287,4 +1287,8 @@ mod read_batch_tests {
 
 fn store_restored(mark: rtdb_index::fold_meta::RestoreMark) -> proto::StoreRestored {
     proto::StoreRestored { cap: mark.position, at: mark.at, cap_micros: mark.cap.0 }
+}
+
+fn store_surface(database: &rtdb_node::Database) -> Result<&dyn StoreSurface, Status> {
+    database.serving_driver().and_then(|driver| driver.store()).ok_or_else(|| error::unsupported("rtdb.store.v1"))
 }

@@ -467,6 +467,66 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// The ordered-bytes store: reads, watches, changed keys and sizes, and the turns that fence a reply.
+#[async_trait]
+pub trait StoreSurface: Send + Sync {
+    /// One page of the ordered-bytes store at `at` (`rtdb.store.v1.Read`).
+    async fn read_store(
+        &self, read: StoreRead, at: At, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<StorePage>;
+
+    async fn read_store_batch(
+        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
+        mut at: At, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<Vec<StorePage>> {
+        let mut pages = Vec::with_capacity(reads.len());
+        for read in reads {
+            let page = self.read_store(read, at, now, cancellation).await?;
+            at = At::Exactly(page.cut.basis);
+            pages.push(page);
+        }
+        Ok(pages)
+    }
+
+    /// Revalidate a materialized Store reply before release.
+    async fn check_local_store_basis(
+        &self, _basis: Basis, _ranges: &[KeyRange], _cancellation: &CancellationToken,
+        #[cfg(feature = "multi")] _turn: Option<&StoreReadTurn>,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    #[cfg(feature = "multi")]
+    async fn enter_local_store_read(&self, _at: At, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
+        Ok(None)
+    }
+
+    #[cfg(feature = "multi")]
+    async fn enter_local_store_watch(&self, _after: Basis, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
+        Ok(None)
+    }
+
+    #[cfg(feature = "multi")]
+    async fn enter_held_store_read(
+        &self, _at: At, _retention_window: bool, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
+    ) -> Result<StoreReadTurn> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store read"))
+    }
+
+    #[cfg(feature = "multi")]
+    async fn enter_held_store_watch(
+        &self, _after: Basis, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
+    ) -> Result<StoreReadTurn> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store watch"))
+    }
+
+    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes>;
+
+    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult>;
+
+    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys>;
+}
+
 /// The ordered custody catalog: its current head, original receipts, and trusted releases.
 #[async_trait]
 pub trait Custody: Send + Sync {
@@ -626,6 +686,8 @@ pub trait ServingDriver: Send + Sync {
 
     fn custody(&self) -> Option<&dyn Custody> { None }
 
+    fn store(&self) -> Option<&dyn StoreSurface> { None }
+
     /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
     #[cfg(feature = "multi")]
     async fn reclaim_keys(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
@@ -687,70 +749,6 @@ pub trait ServingDriver: Send + Sync {
     ) -> Result<Receipt>;
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
-
-    /// One page of the ordered-bytes store at `at` (`rtdb.store.v1.Read`).
-    async fn read_store(
-        &self, _read: StoreRead, _at: At, _now: Timestamp, _cancellation: &CancellationToken,
-    ) -> Result<StorePage> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
-    }
-
-    async fn read_store_batch(
-        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
-        mut at: At, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<Vec<StorePage>> {
-        let mut pages = Vec::with_capacity(reads.len());
-        for read in reads {
-            let page = self.read_store(read, at, now, cancellation).await?;
-            at = At::Exactly(page.cut.basis);
-            pages.push(page);
-        }
-        Ok(pages)
-    }
-
-    /// Revalidate a materialized Store reply before release.
-    async fn check_local_store_basis(
-        &self, _basis: Basis, _ranges: &[KeyRange], _cancellation: &CancellationToken,
-        #[cfg(feature = "multi")] _turn: Option<&StoreReadTurn>,
-    ) -> Result<()> {
-        Ok(())
-    }
-
-    #[cfg(feature = "multi")]
-    async fn enter_local_store_read(&self, _at: At, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
-        Ok(None)
-    }
-
-    #[cfg(feature = "multi")]
-    async fn enter_local_store_watch(&self, _after: Basis, _cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
-        Ok(None)
-    }
-
-    #[cfg(feature = "multi")]
-    async fn enter_held_store_read(
-        &self, _at: At, _retention_window: bool, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
-    ) -> Result<StoreReadTurn> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store read"))
-    }
-
-    #[cfg(feature = "multi")]
-    async fn enter_held_store_watch(
-        &self, _after: Basis, _reader: [u8; 32], _hold: StoreVersionHoldKey, _receiver: rtdb_format::db_log::StoreWatchReceiver, _cancellation: &CancellationToken,
-    ) -> Result<StoreReadTurn> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot admit an exact retained Store watch"))
-    }
-
-    async fn store_sizes(&self, _epoch: Option<u64>, _now: Timestamp, _cancellation: &CancellationToken) -> Result<StorageSizes> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
-    }
-
-    async fn watch_store(&self, _watch: &StoreWatch, _cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        Err(Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
-    }
-
-    async fn changed_store_keys(&self, _changes: &StoreChanges, _cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
-        Err(Anomaly::unsupported("rtdb.store/unsupported", "This route does not serve the ordered-bytes store"))
-    }
 
     async fn supports_store_purge_floor(&self) -> bool { false }
 

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Custody, RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Custody, RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -830,6 +830,8 @@ impl ServingDriver for MultiServing {
 
     fn custody(&self) -> Option<&dyn Custody> { Some(self) }
 
+    fn store(&self) -> Option<&dyn StoreSurface> { Some(self) }
+
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.serve(async {
@@ -867,67 +869,6 @@ impl ServingDriver for MultiServing {
 
     async fn query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.open_query_head(at, now, cancellation).await
-    }
-
-    async fn read_store(
-        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<StorePage> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.head_for(at).await?;
-                require_unlabelled_store(&head.meta)?;
-                let selected = cut::resolve(&head, &self.storage, at).await?;
-                self.database.lock().await.require_store_basis_retained(selected.basis)?;
-                crate::serving::store_page(&head, &self.storage, selected, &read).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.writes.check_local_store_basis(basis, ranges, turn).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.enter_local_store_read(at).await.map(Some)
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.enter_local_store_watch(after).await.map(Some)
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn enter_held_store_read(
-        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
-    ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?
-    }
-
-    async fn enter_held_store_watch(
-        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
-    ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?
-    }
-
-    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                crate::serving::store_size_snapshot(&head, &self.storage).await
-            }).await.ok_or_else(interrupted)?
-        }).await
     }
 
     async fn supports_store_purge_floor(&self) -> bool {
@@ -1081,14 +1022,6 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        self.store_watch(watch, cancellation).await
-    }
-
-    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
-        self.store_changed_keys(changes, cancellation).await
-    }
-
     async fn changes(
         &self,
         request: Changes,
@@ -1124,6 +1057,78 @@ impl ServingDriver for MultiServing {
                 .await
                 .ok_or_else(interrupted)?
         }).await
+    }
+}
+
+#[async_trait]
+impl StoreSurface for MultiServing {
+    async fn read_store(
+        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<StorePage> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let head = self.head_for(at).await?;
+                require_unlabelled_store(&head.meta)?;
+                let selected = cut::resolve(&head, &self.storage, at).await?;
+                self.database.lock().await.require_store_basis_retained(selected.basis)?;
+                crate::serving::store_page(&head, &self.storage, selected, &read).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.writes.check_local_store_basis(basis, ranges, turn).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.enter_local_store_read(at).await.map(Some)
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.enter_local_store_watch(after).await.map(Some)
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn enter_held_store_read(
+        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
+    ) -> Result<StoreReadTurn> {
+        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
+            .await.ok_or_else(interrupted)?
+    }
+
+    async fn enter_held_store_watch(
+        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
+    ) -> Result<StoreReadTurn> {
+        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
+            .await.ok_or_else(interrupted)?
+    }
+
+    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let head = self.current_head().await?;
+                crate::serving::store_size_snapshot(&head, &self.storage).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
+        self.store_watch(watch, cancellation).await
+    }
+
+    async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
+        self.store_changed_keys(changes, cancellation).await
     }
 }
 

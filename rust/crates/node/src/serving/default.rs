@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt
 use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, Custody, RankedIvf, RowVisibility, ServingDriver, ServingScope, StoreChangedKeys,
+use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, Custody, RankedIvf, RowVisibility, ServingDriver, StoreSurface, ServingScope, StoreChangedKeys,
     StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, CustodyScan, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
@@ -76,6 +76,7 @@ impl ServingDriver for DefaultServing {
     fn database_id(&self) -> [u8; 16] { self.handle.authority().database_id }
     fn uses_database_tokens(&self) -> bool { true }
     fn custody(&self) -> Option<&dyn Custody> { Some(self) }
+    fn store(&self) -> Option<&dyn StoreSurface> { Some(self) }
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { self.tokens.supported().then_some(self as &dyn RowVisibility) }
 
     fn features(&self) -> &[&str] {
@@ -95,44 +96,6 @@ impl ServingDriver for DefaultServing {
         Ok(QueryHead {
             head: selected.head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: selected.key_generation,
         })
-    }
-
-    async fn read_store(
-        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<StorePage> {
-        let view = self.store_snapshot(at, cancellation).await?;
-        let selected = cut::resolve(&view.head, &self.storage, at).await?;
-        super::store_page(&view.head, &self.storage, selected, &read).await
-    }
-
-    async fn read_store_batch(
-        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
-        at: At, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<Vec<StorePage>> {
-        if reads.len() == 0 { return Ok(Vec::new()); }
-        let view = self.store_snapshot(at, cancellation).await?;
-        let selected = cut::resolve(&view.head, &self.storage, at).await?;
-        let mut pages = Vec::with_capacity(reads.len());
-        for read in reads {
-            pages.push(super::store_page(&view.head, &self.storage, selected, &read).await?);
-        }
-        Ok(pages)
-    }
-
-    async fn check_local_store_basis(
-        &self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken,
-        #[cfg(feature = "multi")] _turn: Option<&super::StoreReadTurn>,
-    ) -> Result<()> {
-        if ranges.iter().any(needs_closure_check) {
-            let view = self.store_snapshot(At::Latest, cancellation).await?;
-            super::require_store_closure_ready(&view.head, &self.storage, ranges, basis).await?;
-        }
-        Ok(())
-    }
-
-    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
-        let snapshot = self.handle.view(At::Latest, cancellation).await?;
-        super::store_size_snapshot(&snapshot.head, &self.storage).await
     }
 
     fn ranked_ivf(&self) -> Option<&dyn RankedIvf> {
@@ -171,6 +134,67 @@ impl ServingDriver for DefaultServing {
         self.handle.tx_status(key.to_vec(), None, cancellation).await
     }
 
+    async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {
+        let deadline = tokio::time::Instant::now() + request.wait;
+        loop {
+            let view = self.handle.view(At::Latest, cancellation).await?;
+            let head = view.head.cut().basis;
+            let page = change_page(self.change_source(&view), &request).await?;
+            if !page.groups.is_empty()
+                || page.restored.is_some()
+                || request.until.is_some_and(|until| until <= head)
+                || tokio::time::Instant::now() >= deadline
+            {
+                return self.open_change_page(&view, page).await;
+            }
+            match tokio::time::timeout_at(deadline, self.handle.after(head, cancellation)).await {
+                Ok(result) => result?,
+                Err(_) => return self.open_change_page(&view, page).await,
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl StoreSurface for DefaultServing {
+    async fn read_store(
+        &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<StorePage> {
+        let view = self.store_snapshot(at, cancellation).await?;
+        let selected = cut::resolve(&view.head, &self.storage, at).await?;
+        super::store_page(&view.head, &self.storage, selected, &read).await
+    }
+
+    async fn read_store_batch(
+        &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
+        at: At, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<Vec<StorePage>> {
+        if reads.len() == 0 { return Ok(Vec::new()); }
+        let view = self.store_snapshot(at, cancellation).await?;
+        let selected = cut::resolve(&view.head, &self.storage, at).await?;
+        let mut pages = Vec::with_capacity(reads.len());
+        for read in reads {
+            pages.push(super::store_page(&view.head, &self.storage, selected, &read).await?);
+        }
+        Ok(pages)
+    }
+
+    async fn check_local_store_basis(
+        &self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken,
+        #[cfg(feature = "multi")] _turn: Option<&super::StoreReadTurn>,
+    ) -> Result<()> {
+        if ranges.iter().any(needs_closure_check) {
+            let view = self.store_snapshot(At::Latest, cancellation).await?;
+            super::require_store_closure_ready(&view.head, &self.storage, ranges, basis).await?;
+        }
+        Ok(())
+    }
+
+    async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
+        let snapshot = self.handle.view(At::Latest, cancellation).await?;
+        super::store_size_snapshot(&snapshot.head, &self.storage).await
+    }
+
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
         loop {
             let view = self.store_snapshot(At::Latest, cancellation).await?;
@@ -197,26 +221,6 @@ impl ServingDriver for DefaultServing {
         let head = view.head.cut().basis;
         let floor = view.floor.max(Basis::new(head.database_id(), view.head.meta.store_history_floor()));
         super::changed_store_keys(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), changes, floor).await
-    }
-
-    async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {
-        let deadline = tokio::time::Instant::now() + request.wait;
-        loop {
-            let view = self.handle.view(At::Latest, cancellation).await?;
-            let head = view.head.cut().basis;
-            let page = change_page(self.change_source(&view), &request).await?;
-            if !page.groups.is_empty()
-                || page.restored.is_some()
-                || request.until.is_some_and(|until| until <= head)
-                || tokio::time::Instant::now() >= deadline
-            {
-                return self.open_change_page(&view, page).await;
-            }
-            match tokio::time::timeout_at(deadline, self.handle.after(head, cancellation)).await {
-                Ok(result) => result?,
-                Err(_) => return self.open_change_page(&view, page).await,
-            }
-        }
     }
 }
 
