@@ -12,6 +12,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Bijection-side changes since 6fd9daa92fb (CC-RV-37, CC-RV-40) were reviewed from source only.
 - (f) in-writer roll: when (f) lands after API-v1, the `drop_writer` + `wake_locked` in `CellLifecycle::fork_as` (dfeed9e3b8) is replaced by the in-writer roll, so a fork no longer disrupts the parent's in-flight appends; `an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost` must stay green across that change.
 
+- TERM-v1 serving (after Logkeeper API-v1): the `terminal/<cell>/<original>` register is a CAS register whose only terminal state is `Sealed`. `Deciding` is written before the fence; a refusal moves `Deciding → Refused` (kept as an audit trail), and an ordered retry may CAS `Refused → Deciding`; `Sealed` is immutable. REPLAY_ONLY answers NoDecision unless the state is `Sealed` (proto comment, 862ecab9dd and its follow-up). Tests to write with the service: refuse → retry → seal → replay answers the seal; a refused key replays NoDecision.
+
 ## Per commit
 
 - `66a664fca3` seal_terminal proto: no serving side yet; TERM-v1 adds the service and its tests.
