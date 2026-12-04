@@ -929,7 +929,7 @@ pub async fn current_images(
     for (_, history) in reads.range(table, &[], &[])? {
         let Some(current) = history.iter().find(|event| event.valid_time.contains(cut.system_time)) else { continue };
         let StoredOperation::Put(cells) = &current.operation else { continue };
-        let written = Basis::new(cut.basis.database_id(), reads::batch_at(head, storage, current.system_from).await?);
+        let written = Basis::new(cut.basis.database_id(), reads::batch_written_at(head, storage, current.system_from).await?);
         images.push((written, Arc::new(cells.clone())));
     }
     Ok(images)

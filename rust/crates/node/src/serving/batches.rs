@@ -167,7 +167,7 @@ pub(crate) async fn read(
             None => {
                 let position = match recent.at(event.system_from) {
                     Some(position) => position,
-                    None => reads::batch_at(head, storage, event.system_from).await?,
+                    None => reads::batch_written_at(head, storage, event.system_from).await?,
                 };
                 placements.insert(event.system_from, position);
                 position
@@ -427,6 +427,15 @@ mod tests {
         let batches = read(&head, &storage, &MemoryBudget::new(1 << 20), Recent::none(), &BTreeSet::from([docs()]), 0, 2).await.unwrap();
         assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(batches.iter().map(|batch| batch.writes[0].id.clone()).collect::<Vec<_>>(), vec![EntityId::Integer(1), EntityId::Integer(2)]);
+    }
+
+    #[tokio::test]
+    async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
+        let (head, storage) = head_without_the_later_docs_file().await;
+        assert_eq!(reads::batch_at(&head, &storage, Timestamp(20)).await.unwrap(), 4,
+            "the catalog's publish records at 3 and 4 carry batch 2's time");
+        assert_eq!(reads::batch_written_at(&head, &storage, Timestamp(20)).await.unwrap(), 2);
+        assert_eq!(reads::batch_written_at(&head, &storage, Timestamp(10)).await.unwrap(), 1);
     }
 
     #[test]

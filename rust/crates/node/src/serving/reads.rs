@@ -66,12 +66,17 @@ async fn with_batches(head: &HeadState) -> Result<HeadState> {
 /// [`batch_time`] over a head [`with_batches`] has made resident. The lookup decodes one `rtdb$batches` data page, so
 /// it may take what one scan through `storage` may.
 async fn resident_batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
+    resident_batch_time_or_none(head, storage, position).await?.ok_or_else(|| Anomaly::new(
+        AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
+    ))
+}
+
+/// [`resident_batch_time`], or `None` where no retained batch lies at or below `position`.
+async fn resident_batch_time_or_none(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
     let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::fault("rtdb/scan-limit", "The scan byte limit exceeds u64"))?;
     let key = ReadKey::BatchTime { pos: position };
     let reads = read(head, storage, &BTreeSet::from([key]), head.cut(), bytes).await?;
-    reads.batch_time(position)?.ok_or_else(|| Anomaly::new(
-        AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
-    ))
+    reads.batch_time(position)
 }
 
 /// The last batch at or before `time`. Batch times rise with position, so this bisects `[1, head]`.
@@ -83,6 +88,19 @@ pub(crate) async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: 
     while low < high {
         let middle = low + (high - low).div_ceil(2);
         if resident_batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
+    }
+    Ok(low)
+}
+
+/// The position of the batch that wrote a version at system time `time`: the first position whose batch time reaches
+/// it. [`batch_at`] answers the last position at `time`, which may be a record after the batch that wrote nothing.
+pub(crate) async fn batch_written_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+    let current = head.cut();
+    let head = &with_batches(head).await?;
+    let (mut low, mut high) = (0, current.basis.position());
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if resident_batch_time_or_none(head, storage, middle).await?.is_some_and(|at| at >= time) { high = middle } else { low = middle + 1 }
     }
     Ok(low)
 }

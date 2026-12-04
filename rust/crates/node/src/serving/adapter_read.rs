@@ -77,7 +77,7 @@ pub(crate) async fn read(
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                None => AdapterOrigin { database: None, position: super::reads::batch_at(head, storage, version.system_from).await? },
+                None => AdapterOrigin { database: None, position: super::reads::batch_written_at(head, storage, version.system_from).await? },
             };
             rows.push((key.clone(), value(&range.table, cells)?, origin));
         }

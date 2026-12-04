@@ -202,7 +202,7 @@ async fn position_at(
     head: &HeadState, storage: &Arc<BufferPool>, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
 ) -> Result<u64> {
     if let Some(position) = positions.get(&time) { return Ok(*position); }
-    let position = super::reads::batch_at(head, storage, time).await?;
+    let position = super::reads::batch_written_at(head, storage, time).await?;
     positions.insert(time, position);
     Ok(position)
 }
