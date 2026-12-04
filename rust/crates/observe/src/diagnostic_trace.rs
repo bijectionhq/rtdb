@@ -5,6 +5,12 @@ use serde_json::Value;
 pub trait DiagnosticTrace: Send + Sync {
     fn enabled(&self) -> bool;
     fn record(&self, event: &'static str, fields: Value);
+    fn store_gate(&self, _stage: &str) -> Option<&'static dyn StoreGate> { None }
+}
+
+#[async_trait::async_trait]
+pub trait StoreGate: Send + Sync {
+    async fn await_release(&self);
 }
 
 static TRACE: OnceLock<&'static dyn DiagnosticTrace> = OnceLock::new();

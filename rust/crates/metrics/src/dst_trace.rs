@@ -4,14 +4,13 @@ use std::{
     sync::{OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}},
 };
 
-use rtdb_observe::diagnostic_trace::{self, DiagnosticTrace};
+use rtdb_observe::diagnostic_trace::{self, DiagnosticTrace, StoreGate};
 use serde::Serialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
-static DEV_STORE_GATE: OnceLock<PathBuf> = OnceLock::new();
+static DEV_STORE_GATE: OnceLock<FileGate> = OnceLock::new();
 
 #[derive(Serialize)]
 struct Observation {
@@ -30,6 +29,23 @@ impl DiagnosticTrace for Recorder {
     fn record(&self, event: &'static str, fields: Value) {
         record(event, || fields);
     }
+
+    fn store_gate(&self, stage: &str) -> Option<&'static dyn StoreGate> {
+        let gate = DEV_STORE_GATE.get()?;
+        selected_gate(&gate.0, stage)?;
+        Some(gate)
+    }
+}
+
+struct FileGate(PathBuf);
+
+#[async_trait::async_trait]
+impl StoreGate for FileGate {
+    async fn await_release(&self) {
+        while self.0.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    }
 }
 
 pub(crate) fn install() {
@@ -43,14 +59,6 @@ pub fn enable() {
 
 pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
-}
-
-pub fn digest(value: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(value))
-}
-
-pub fn dev_store_gate(stage: &str) -> Option<&'static Path> {
-    selected_gate(DEV_STORE_GATE.get()?, stage)
 }
 
 fn selected_gate<'a>(path: &'a Path, stage: &str) -> Option<&'a Path> {
@@ -79,6 +87,7 @@ fn write_observation(mut output: impl Write, observation: &Observation) -> io::R
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn store_gate_holds_only_the_selected_stage_and_can_be_released() {
@@ -98,7 +107,7 @@ mod tests {
     fn observation_is_a_single_prefixed_json_line() {
         let observation = Observation {
             schema_version: 1, seq: 2, event: "store_request",
-            fields: serde_json::json!({"key_sha256": digest(b"key")}),
+            fields: serde_json::json!({"key_sha256": format!("{:x}", Sha256::digest(b"key"))}),
         };
         let mut bytes = Vec::new();
         write_observation(&mut bytes, &observation).unwrap();

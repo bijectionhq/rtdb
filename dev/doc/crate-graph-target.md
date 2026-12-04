@@ -258,4 +258,3 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts storage and custody access behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-writer` | `cut-wiring` | The Control plane database-handle rule puts writer capabilities behind the cell-issued handle. |
-| normal | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |

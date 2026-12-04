@@ -1498,3 +1498,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): project native transaction receipts for the wire` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib native_receipt_keeps_an_armed_erase_deadline`, `cargo test --locked -p rtdb-native-api --lib a_late_durability_refusal_keeps_its_code`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
 
 - `refactor(reclaim): report diagnostics through the observation port` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-observe --lib diagnostic_fields_are_only_built_for_the_enabled_recorder`, `cargo test --locked -p rtdb-reclaim --lib ledger_trace` and `cargo test --locked -p rtdb-metrics --lib observation_is_a_single_prefixed_json_line`.
+
+- `refactor(writer): publish append diagnostics through observation ports` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-writer --lib the_store_gate_waits_only_at_the_selected_append_stage`, `cargo test --locked -p rtdb-metrics --lib store_gate_holds_only_the_selected_stage_and_can_be_released` and `cargo check --locked -p rtdb-writer --tests`.

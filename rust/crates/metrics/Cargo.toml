@@ -20,7 +20,6 @@ bytes.workspace = true
 futures.workspace = true
 prost.workspace = true
 serde.workspace = true
-sha2.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 parking_lot.workspace = true
@@ -30,6 +29,7 @@ libc = "0.2"
 tracing.workspace = true
 
 [dev-dependencies]
+sha2.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
 

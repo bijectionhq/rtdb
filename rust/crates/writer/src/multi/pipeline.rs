@@ -28,7 +28,7 @@ use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
-use rtdb_metrics::dst_trace;
+use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, TableRef, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
@@ -575,24 +575,26 @@ impl Authority {
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
         self.budget.admit(bytes, append).map_err(AttemptError::Local)?;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1.bytes).into();
-        let trace = dst_trace::enabled().then(|| {
+        let trace = diagnostic_trace::enabled().then(|| {
             writes.iter().zip(&records).filter_map(|(write, (at, record))| {
                 let fields = match &write.entry.record {
                     Record::Tx { payload, .. } => {
                         let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
-                        ("log_chosen", serde_json::json!({"key_sha256": dst_trace::digest(tx.admission().0)}))
+                        ("log_chosen", serde_json::json!({"key_sha256": trace_digest(tx.admission().0)}))
                     }
                     record => {
                         let (original_position, outcome) = terminal_outcome(record)?;
                         ("log_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
                     }
                 };
-                Some((*at, dst_trace::digest(&record.bytes), fields))
+                Some((*at, trace_digest(&record.bytes), fields))
             }).collect::<Vec<_>>()
         });
-        let file_gate = ["before_choice", "after_choice"].into_iter()
-            .find_map(|stage| dst_trace::dev_store_gate(stage).map(|path| (stage, path)));
-        let stage = file_gate.map(|(stage, _)| stage);
+        let gate = diagnostic_trace::trace().and_then(|trace| {
+            ["before_choice", "after_choice"].into_iter()
+                .find_map(|stage| trace.store_gate(stage).map(|gate| (stage, gate)))
+        });
+        let stage = gate.map(|(stage, _)| stage);
         let store_fields = stage.and_then(|stage| {
             writes.iter().zip(&records).find_map(|(write, (position, record))| {
                 let Record::Tx { payload, .. } = &write.entry.record else { return None };
@@ -600,14 +602,14 @@ impl Authority {
                 let request = tx.canonical_request()?.decode().ok()?;
                 let before = request.store_append()?.window.before?;
                 Some(serde_json::json!({
-                    "stage": stage, "key_sha256": dst_trace::digest(&request.key),
+                    "stage": stage, "key_sha256": trace_digest(&request.key),
                     "stream_id": format!("{:032x}", self.db_log.number()), "epoch": self.writer_epoch.epoch.0,
-                    "position": position.0, "payload_sha256": dst_trace::digest(&record.bytes),
+                    "position": position.0, "payload_sha256": trace_digest(&record.bytes),
                     "before_micros": before.0,
                 }))
             })
         });
-        hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
+        hold_store_gate(gate, store_fields.as_ref(), "before_choice").await;
         if let (Some(registers), Some(seat)) = (&self.quarantine_registers, self.db_log.seat()) {
             registers.quarantines().require_clear(&Cell::new(seat.log.db.cell.as_str()), Db(self.db_log.database))
                 .await.map_err(AttemptError::BeforeAppend)?;
@@ -619,7 +621,7 @@ impl Authority {
             .ok_or_else(|| AttemptError::Local(order_error("The log acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
-                dst_trace::record(event, || {
+                diagnostic_trace::record(event, || {
                     fields["stream_id"] = serde_json::json!(format!("{:032x}", self.db_log.number()));
                     fields["epoch"] = serde_json::json!(self.writer_epoch.epoch.0);
                     fields["position"] = serde_json::json!(at.0);
@@ -628,21 +630,23 @@ impl Authority {
                 });
             }
         }
-        hold_store_gate(file_gate, store_fields.as_ref(), "after_choice").await;
+        hold_store_gate(gate, store_fields.as_ref(), "after_choice").await;
         Ok(Appended { upper, accepted })
     }
 }
 
 // Ordinary Store requests carry their window inside Op::Store. Their single
 // log acknowledgement decides the write and its original Store receipt.
-async fn hold_store_gate(gate: Option<(&str, &std::path::Path)>, fields: Option<&serde_json::Value>, stage: &str) {
-    if let (Some((selected, path)), Some(fields)) = (gate, fields) && selected == stage {
-        dst_trace::record("store_gate_held", || fields.clone());
-        while path.exists() {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        dst_trace::record("store_gate_released", || fields.clone());
+async fn hold_store_gate(gate: Option<(&str, &dyn StoreGate)>, fields: Option<&serde_json::Value>, stage: &str) {
+    if let (Some((selected, gate)), Some(fields)) = (gate, fields) && selected == stage {
+        diagnostic_trace::record("store_gate_held", || fields.clone());
+        gate.await_release().await;
+        diagnostic_trace::record("store_gate_released", || fields.clone());
     }
+}
+
+fn trace_digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(super) enum AttemptError {
@@ -1241,13 +1245,13 @@ async fn stage(
 }
 
 fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Result<Receipt>) {
-    if !dst_trace::enabled() || request.store_append().is_none() {
+    if !diagnostic_trace::enabled() || request.store_append().is_none() {
         return;
     }
     let (Role::Writer(epoch), Ok(receipt)) = (database.role(), result) else { return };
     let position = receipt.basis.position();
-    dst_trace::record("store_receipt", || serde_json::json!({
-        "key_sha256": dst_trace::digest(&receipt.key),
+    diagnostic_trace::record("store_receipt", || serde_json::json!({
+        "key_sha256": trace_digest(&receipt.key),
         "stream_id": format!("{:032x}", database.log_number()),
         "epoch": epoch.0,
         "position": position,
@@ -2238,10 +2242,10 @@ impl Writes<'_> {
             Err(error @ DbLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::DbLog(error)).await),
             Err(error) => return Err(self.mutation_failed(error)),
         };
-        if rtdb_metrics::dst_trace::enabled()
+        if diagnostic_trace::enabled()
             && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
         {
-            rtdb_metrics::dst_trace::record("log_terminal", || serde_json::json!({
+            diagnostic_trace::record("log_terminal", || serde_json::json!({
                 "stream_id": format!("{:032x}", self.database.log_number()), "epoch": writer_epoch.epoch.0,
                 "position": at.0, "payload_sha256": rtdb_types::hex_bytes(&tail),
                 "original_position": original_position, "outcome": outcome,
@@ -2474,6 +2478,30 @@ mod waiting_tests {
     use rtdb_types::kernel::{DatabaseId, ObjectName, Pos, Publication};
 
     use super::*;
+
+    #[tokio::test]
+    async fn the_store_gate_waits_only_at_the_selected_append_stage() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        #[derive(Default)]
+        struct Gate(AtomicUsize);
+
+        #[async_trait::async_trait]
+        impl StoreGate for Gate {
+            async fn await_release(&self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        let gate = Gate::default();
+        let armed = Some(("after_choice", &gate as &dyn StoreGate));
+        let fields = serde_json::json!({"position": 3});
+        hold_store_gate(armed, Some(&fields), "before_choice").await;
+        hold_store_gate(armed, None, "after_choice").await;
+        assert_eq!(gate.0.load(Ordering::Relaxed), 0);
+        hold_store_gate(armed, Some(&fields), "after_choice").await;
+        assert_eq!(gate.0.load(Ordering::Relaxed), 1);
+    }
 
     fn record(inputs: u64, absorbs_erase: Option<Pos>) -> Box<PublishRecord> {
         let publication = Publication {
