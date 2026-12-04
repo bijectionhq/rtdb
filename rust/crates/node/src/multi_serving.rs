@@ -142,10 +142,6 @@ impl MultiFollower {
         std::ptr::addr_eq(Arc::as_ptr(&self.serving) as *const dyn ServingDriver, driver)
     }
 
-    pub fn supports_ranked_ivf(&self) -> bool {
-        self.serving.supports_ranked_ivf()
-    }
-
     pub async fn read_store(
         &self, read: StoreRead, at: At, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(StorePage, FollowerStoreDelivery)> {
@@ -200,12 +196,6 @@ impl MultiFollower {
         let delivery = FollowerStoreDelivery { basis: changes.after, owner: Arc::downgrade(&self.owner) };
         self.check_store_delivery(&delivery, changes.ranges(), cancellation).await?;
         Ok((page, delivery))
-    }
-
-    pub async fn query_ranked_ivf(&self, _source: QuerySource, _target: &crate::serving::ranked_ivf::Target,
-        _now: Timestamp, _observe_progress: bool, _cancellation: &CancellationToken,
-    ) -> Result<(QueryView, crate::serving::ranked_ivf::Catalog, Option<MultiFollowerProgress>)> {
-        Err(crate::serving::ranked_ivf::unsupported())
     }
 
     pub async fn query_ranked_artefacts(&self, _database: &str, source: QuerySource, now: Timestamp,

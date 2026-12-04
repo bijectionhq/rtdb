@@ -209,17 +209,14 @@ impl Service {
     }
 
     async fn ranked_view(&self, call: &Call, driver: &dyn ServingDriver, source: QuerySource,
-        target: &ranked_ivf::Target, now: Timestamp, observe: bool,
-    ) -> Result<(QueryView, ranked_ivf::Catalog, Option<(u64, proto::FollowerProgress)>), Status> {
+        target: &ranked_ivf::Target, now: Timestamp,
+    ) -> Result<(QueryView, ranked_ivf::Catalog), Status> {
         #[cfg(feature = "multi")]
-        if let Some(route) = self.follower() {
-            let (view, catalog, progress) = route.reader.query_ranked_ivf(source, target, now, observe, &call.cancellation)
-                .await.map_err(error::follower)?;
-            return Ok((view, catalog, follower_progress(route, progress)));
+        if self.follower().is_some() {
+            return Err(error::follower(ranked_ivf::unsupported()));
         }
-        let _ = observe;
-        let (view, catalog) = driver.query_ranked_ivf(source, target, now, &call.cancellation).await.map_err(error::anomaly)?;
-        Ok((view, catalog, None))
+        let ranked = driver.ranked_ivf().ok_or_else(|| error::anomaly(ranked_ivf::unsupported()))?;
+        ranked.query_ranked_ivf(source, target, now, &call.cancellation).await.map_err(error::anomaly)
     }
 
     pub(super) async fn v1_query(
@@ -613,7 +610,7 @@ impl Service {
         }
         if request.ranked_ivf.is_some() {
             if !request.require_clear_rank_input
-                || driver.is_none_or(|driver| !driver.supports_ranked_ivf())
+                || driver.is_none_or(|driver| driver.ranked_ivf().is_none())
             {
                 return Err(error::unsupported(super::RANKED_IVF));
             }
@@ -718,9 +715,9 @@ impl Service {
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
             let SelectedQuery { view, storage, follower } = if let Some(ranked) = &ranked_ivf {
-                let (view, catalog, progress) = self.ranked_view(call, driver, query_source, &ranked.target, now, request.observe_applied_position).await?;
+                let (view, catalog) = self.ranked_view(call, driver, query_source, &ranked.target, now).await?;
                 ranked_catalog = Some(catalog);
-                SelectedQuery { view, storage: None, follower: progress }
+                SelectedQuery { view, storage: None, follower: None }
             } else {
                 self.query_view(call, driver, query_source, visibility.as_ref(), &request, now).await?
             };

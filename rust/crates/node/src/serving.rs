@@ -467,6 +467,14 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// Ranked IVF reads, served by an attachment whose catalog publishes ranked index files.
+#[async_trait]
+pub trait RankedIvf: Send + Sync {
+    async fn query_ranked_ivf(
+        &self, source: QuerySource, target: &ranked_ivf::Target, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<(QueryView, ranked_ivf::Catalog)>;
+}
+
 /// An admitted database attachment. Each mode establishes its own barriers and publishes only applied state.
 #[async_trait]
 pub trait ServingDriver: Send + Sync {
@@ -671,13 +679,7 @@ pub trait ServingDriver: Send + Sync {
         self.query(source, false, now, cancellation).await
     }
 
-    fn supports_ranked_ivf(&self) -> bool { false }
-
-    async fn query_ranked_ivf(
-        &self, _source: QuerySource, _target: &ranked_ivf::Target, _now: Timestamp, _cancellation: &CancellationToken,
-    ) -> Result<(QueryView, ranked_ivf::Catalog)> {
-        Err(ranked_ivf::unsupported())
-    }
+    fn ranked_ivf(&self) -> Option<&dyn RankedIvf> { None }
 
     async fn transact(
         &self,

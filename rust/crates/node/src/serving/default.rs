@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt
 use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, ServingDriver, ServingScope, StoreChangedKeys,
+use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, RankedIvf, ServingDriver, ServingScope, StoreChangedKeys,
     StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, CustodyScan, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
@@ -134,34 +134,8 @@ impl ServingDriver for DefaultServing {
         super::store_size_snapshot(&snapshot.head, &self.storage).await
     }
 
-    fn supports_ranked_ivf(&self) -> bool {
-        cfg!(feature = "search") && self.handle.supports_ranked_catalog()
-    }
-
-    async fn query_ranked_ivf(
-        &self, source: QuerySource, target: &ranked_ivf::Target, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<(QueryView, ranked_ivf::Catalog)> {
-        if !self.supports_ranked_ivf() || !matches!(source.at, At::Exactly(_)) {
-            return Err(ranked_ivf::unsupported());
-        }
-        let selected = self.handle.view(source.at, cancellation).await?;
-        let meta = &selected.head.meta;
-        if meta.has_custody_groups() || meta.has_visibility_history() {
-            return Err(ranked_ivf::unsupported());
-        }
-        let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
-        if cut != selected.head.cut() { return Err(ranked_ivf::uncovered()); }
-        let physical = cut::read(&selected.head, cut, &Reads::Tables(vec![target.table.clone()])).await?;
-        let declaration = physical.definition(&target.table).and_then(|table| table.ranked_indexes.get(&target.index))
-            .filter(|index| index.position == target.generation && matches!(index.definition.kind, RankedIndexKind::Ivf { .. }))
-            .ok_or_else(ranked_ivf::uncovered)?.clone();
-        let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
-        let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
-            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan: None,
-            key_generation: selected.key_generation };
-        let catalog = ranked_ivf::Catalog { target: target.clone(), declaration,
-            physical: catalog_cut, storage: Arc::clone(&self.storage), mounted: false };
-        Ok((view, catalog))
+    fn ranked_ivf(&self) -> Option<&dyn RankedIvf> {
+        (cfg!(feature = "search") && self.handle.supports_ranked_catalog()).then_some(self as &dyn RankedIvf)
     }
 
     async fn transact(&self, mut request: Transact, cancellation: &CancellationToken) -> Result<Receipt> {
@@ -341,5 +315,34 @@ impl ServingDriver for DefaultServing {
                 Err(_) => return self.open_change_page(&view, page).await,
             }
         }
+    }
+}
+
+#[async_trait]
+impl RankedIvf for DefaultServing {
+    async fn query_ranked_ivf(
+        &self, source: QuerySource, target: &ranked_ivf::Target, _now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<(QueryView, ranked_ivf::Catalog)> {
+        if !matches!(source.at, At::Exactly(_)) {
+            return Err(ranked_ivf::unsupported());
+        }
+        let selected = self.handle.view(source.at, cancellation).await?;
+        let meta = &selected.head.meta;
+        if meta.has_custody_groups() || meta.has_visibility_history() {
+            return Err(ranked_ivf::unsupported());
+        }
+        let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
+        if cut != selected.head.cut() { return Err(ranked_ivf::uncovered()); }
+        let physical = cut::read(&selected.head, cut, &Reads::Tables(vec![target.table.clone()])).await?;
+        let declaration = physical.definition(&target.table).and_then(|table| table.ranked_indexes.get(&target.index))
+            .filter(|index| index.position == target.generation && matches!(index.definition.kind, RankedIndexKind::Ivf { .. }))
+            .ok_or_else(ranked_ivf::uncovered)?.clone();
+        let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
+        let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
+            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan: None,
+            key_generation: selected.key_generation };
+        let catalog = ranked_ivf::Catalog { target: target.clone(), declaration,
+            physical: catalog_cut, storage: Arc::clone(&self.storage), mounted: false };
+        Ok((view, catalog))
     }
 }

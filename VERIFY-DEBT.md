@@ -29,6 +29,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(node): drop the funded serving verbs no attachment serves` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`; nothing was compiled.
 - `tidy(node,flight-sql): query tokens are not a serving capability` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-flight-sql --test flight v1_contract`; nothing was compiled.
 - `fix(node,multi): a placement is bound to the head CAS that installed its writer`: run `cargo test --locked -p rtdb-node --features multi --lib a_placement_is_continued_only_at_its_own_head_or_by_a_same_writer_roll`, `cargo test --locked -p rtdb-node --features multi --lib sql_delivery_continues`, and `cargo test -p rtdb-e2e --test scenarios a_statement_prepared_before_a_handoff_away_and_back_is_not_delivered`; check flight-sql's `dst.rs` and adapter tests for the new `ApplicationPlacement::segment`; nothing was compiled.
+- `refactor(node): ranked IVF is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests` (with and without `--features multi,search`) and `cargo test --locked -p rtdb-flight-sql ranked_ivf`; nothing was compiled.
 
 ## Regressions
 

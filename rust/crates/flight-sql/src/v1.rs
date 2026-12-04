@@ -189,10 +189,6 @@ impl Service {
                     features.extend(["query", "query.track", "query.page", APPLIED_POSITION, FOLLOWER_PROGRESS].map(str::to_owned));
                     features.push(exact_read::FEATURE.into());
                     features.extend([CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS].map(str::to_owned));
-                    #[cfg(feature = "multi")]
-                    if self.follower().is_some_and(|route| route.reader.supports_ranked_ivf()) {
-                        features.push(RANKED_IVF.into());
-                    }
                 } else if call.session.exact_read_only() {
                     features.push("query".into());
                     let supports_page = if call.session.exact_replica().is_some() {
@@ -248,7 +244,7 @@ impl Service {
                                 }
                             }
                             if database.serving_driver().is_some() {
-                                if database.serving_driver().is_some_and(|driver| driver.supports_ranked_ivf()) {
+                                if database.serving_driver().is_some_and(|driver| driver.ranked_ivf().is_some()) {
                                     features.push(RANKED_IVF.into());
                                 }
                                 if call.session.caller.verified_credential {
