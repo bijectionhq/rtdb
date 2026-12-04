@@ -1,3 +1,4 @@
+use rtdb_index::root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots};
 use rtdb_crypt::{lineage, lineage_secrets};
 use std::collections::BTreeSet;
 
@@ -11,7 +12,6 @@ use rtdb_storage::retirements::{self, Retirement};
 use crate::{
     domain::{
         DisposalTombstone, disposed, forget_left_child,
-        root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots},
     },
     erasure_test::collection::{Collected, Family, Reclamation},
     test_support::{Cell, CHILD, DATABASE},

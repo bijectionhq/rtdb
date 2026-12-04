@@ -185,7 +185,7 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
         let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
-        for root in domain::named_roots(self.storage.store().as_ref(), member.database).await? {
+        for root in rtdb_index::root_registry::named_roots(self.storage.store().as_ref(), member.database).await? {
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, self.storage.store(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));

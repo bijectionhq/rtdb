@@ -928,7 +928,7 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let mut writer = wake(&cell, &handle, sealed).await;
     writer.writes().transact(&put(2, 2, "after the fork")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    rtdb_index::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     for db in [DATABASE, CHILD] {
         Reclamation::over(&cell.storage).collect_db(&handle.sibling(db)).await.unwrap();
     }

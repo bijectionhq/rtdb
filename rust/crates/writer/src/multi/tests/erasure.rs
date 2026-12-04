@@ -2595,7 +2595,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     cell.at(2_000);
     parent.writes().transact(&erase(20, 1)).await.unwrap();
     parent.forks().retained_root(None).await.unwrap();
-    crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
+    rtdb_index::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let opens = opening_pages(&cell, &pinned).await;

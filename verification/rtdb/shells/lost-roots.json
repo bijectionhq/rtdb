@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/domain/root_registry.rs"
+        "rust/crates/index/src/root_registry.rs"
       ],
       "require": {
         "the successor witness uses a live registration in its own registry": "pub\\s+async\\s+fn\\s+has_registered_root\\(store:\\s+\\&dyn\\s+ObjectStore,\\s+db_id:\\s+Uuid\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+let\\s+Some\\(bytes\\)\\s+=\\s+registry\\(db_id\\)\\.read\\(store\\)\\.await\\?\\.bytes\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+Ok\\(!decode_registry\\(\\&bytes\\)\\?\\.live\\.is_empty\\(\\)\\)",

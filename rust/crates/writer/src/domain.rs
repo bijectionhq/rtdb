@@ -28,16 +28,11 @@ mod dispatch;
 pub mod erase_ledger;
 pub mod erase_predicate;
 mod jobs;
-pub mod root_registry;
 pub mod receipt_seals;
 pub mod tags;
 pub(crate) use tags::WriterUploadTag;
 use rtdb_storage::versioned;
 
-pub(crate) use root_registry::{RegisteredPin, has_registered_root, register_roots, registered_root};
-pub use root_registry::{named_roots, registered_epoch};
-#[cfg(test)]
-pub(crate) use root_registry::{RegisteredRoot, forget_roots};
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, JobPacing, WorkerDirectory};
 
@@ -544,7 +539,7 @@ pub async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uui
 }
 
 async fn child_is_pinned(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<bool> {
-    Ok(root_registry::read_registry(store, parent).await?
+    Ok(rtdb_index::root_registry::read_registry(store, parent).await?
         .is_some_and(|registry| registry.pins.iter().any(|pin| pin.child == child)))
 }
 

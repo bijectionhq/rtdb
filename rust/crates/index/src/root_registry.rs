@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_index::catalog::root_name;
+use crate::catalog::root_name;
 use rtdb_log::db_log::Epoch;
 use rtdb_storage::sealing::Register;
 use rtdb_storage::ObjectStore;
@@ -45,7 +45,7 @@ pub fn registry(db_id: Uuid) -> Versioned {
 
 /// Replaces `db_id`'s registered roots, unless a writer under a later writer epoch registered first: `roots` are published, and
 /// `pending` is about to be.
-pub(crate) async fn register_roots(
+pub async fn register_roots(
     store: &dyn ObjectStore, db_id: Uuid, epoch: Epoch, roots: impl IntoIterator<Item = RegisteredRoot>,
     pending: Option<RegisteredRoot>, pins: Vec<RegisteredPin>,
 ) -> Result<()> {
@@ -137,7 +137,7 @@ pub async fn has_registered_root(store: &dyn ObjectStore, db_id: Uuid) -> Result
 
 /// Removes `db_id`'s registry outright, as though it had never registered a root.
 #[cfg(test)]
-pub(crate) async fn forget_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
+pub async fn forget_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
     registry(db_id).remove(store).await
 }
 
@@ -210,7 +210,7 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
 }
 
 pub fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(rtdb_index::catalog::roots::database_id(db_id), Pos(through)), digest }
+    ObjectRef { name: root_name(crate::catalog::roots::database_id(db_id), Pos(through)), digest }
 }
 
 #[cfg(test)]

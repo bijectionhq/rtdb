@@ -5632,6 +5632,7 @@ dependencies = [
  "prost",
  "rtdb-base",
  "rtdb-columnar",
+ "rtdb-crypt",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-artefact",

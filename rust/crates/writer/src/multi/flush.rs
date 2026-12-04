@@ -26,7 +26,7 @@ use rtdb_types::{
 };
 
 use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase};
-use crate::domain::RegisteredPin;
+use rtdb_index::root_registry::RegisteredPin;
 use rtdb_storage::retirements::{self, Retirement};
 use rtdb_index::placed_roots::RootRef;
 use rtdb_log::db_log::next;
@@ -847,7 +847,7 @@ impl FlushRead<'_> {
         let pins = state.transactions.head().meta.retention().fork_pins()
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
-        crate::domain::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch, roots, pending, pins).await
+        rtdb_index::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch, roots, pending, pins).await
     }
 }
 

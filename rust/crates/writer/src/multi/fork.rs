@@ -188,7 +188,7 @@ impl Forks<'_> {
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
-            if crate::domain::disposed(store, child).await? || crate::domain::has_registered_root(store, child).await? {
+            if crate::domain::disposed(store, child).await? || rtdb_index::root_registry::has_registered_root(store, child).await? {
                 self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released.push(child);
             }

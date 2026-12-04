@@ -28,7 +28,8 @@ use rtdb_types::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DomainStorage, disposed, registered_root};
+use rtdb_index::root_registry::registered_root;
+use super::{DomainStorage, disposed};
 
 /// One job output's publication: its keyring, and the store that seals the output under it, tagged with the writer epoch the
 /// job was planned under.

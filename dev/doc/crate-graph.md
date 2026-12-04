@@ -538,7 +538,8 @@ Today's crate graph, rebuilt from references, has no cycle.
   Its `Catalogs` reads successors through `FollowedSuccessors`, which the erasure band implements.
   The erase ledger is the writer's too: its writer writes each entry and its revocation, predicate, resolution and puncture records, and every read applies them, so `domain::erase_ledger` is in the writer band and the erasure band reads it from below.
   What the erase job and an adapter erase record of their own progress (coverage, audits, unjudged landings, and a request's selector, selection, attempt and frame) is `domain::erase_progress`, in the erasure band; the writer reads none of it.
-  The root registry (`domain::root_registry`) and the retirement records (`domain::retirements`) are the writer's for the same reason: each writer registers its roots and records what each retires, and collection reads both and keeps the seals of what it retires beside them (`collection::retirement_seals`).
+  The fold-band root registry names catalog roots and pins.
+  The storage-band retirement records describe the object changes the collector settles.
   The fork fan-out bound and the lineage chain through declared losses are `domain::lineage`'s.
   The writer asks for collection, erase jobs, custody key destroys and the successors its heads and job roots follow through `Collection`, a trait the writer's `DomainStorage` holds and the erasure band's `domain::collection::ByReachability` implements through `Reclamation`, `domain::collector::Collector` and the lineage successor reader.
   `multi::reclaim` is the writer's: it finishes what the writer committed (a pending erase's ledger entry and receipt, the destroys its custody revocations owe), its callers are the writer's commit, pipeline and timed paths, and it asks the erasure band for the destroys through `Collection`.
