@@ -4,6 +4,7 @@ mod retained_metadata;
 mod visibility;
 
 use self::{basis::bounds, visibility::covers_history};
+use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
 use rtdb_query_scan::{Head, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
@@ -40,7 +41,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
 use crate::compiled::{Admission, Predicates};
-use crate::{CandidateIids, ConstantEvaluator, DatabaseSnapshot, PreparedSearchQuery, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, invalid};
+use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter}, pages::{OwnedPage,PageBuilder}, invalid};
 
 const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
 const SCAN_BATCH_PAGES: usize = 4;
@@ -228,7 +229,7 @@ async fn decode_point_page(
 /// The events of `keys`, or of every entity, in one primary trie, read from the data pages whose metadata path covers them.
 /// `None` once more than `max_rows` rows would be inspected.
 pub(crate) async fn primary_point_events(
-    request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<crate::IidScope<'_>>, max_rows: usize,
+    request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
     read_ahead: bool, reuse: Option<&PointPages>,
     mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool>,
 ) -> Result<Option<usize>> {
@@ -499,7 +500,7 @@ struct RankProjection {
 
 struct ScanMatch {
     query: Option<Arc<rtdb_text::Query>>,
-    files: Option<crate::MatchAnswers>,
+    files: Option<MatchAnswers>,
     live: Option<Arc<dyn crate::LiveSearchTerms>>,
 }
 
@@ -711,7 +712,7 @@ pub(crate) struct PartitionScan {
     /// Parallel to the scan's matches: the query (`None` where it is null, so MATCH is too), and an accelerator's answers for some of the partition's data files.
     matches: Vec<ScanMatch>,
     ranking: Option<RankProjection>,
-    candidate_iids: Option<crate::CandidateIids>,
+    candidate_iids: Option<CandidateIids>,
     /// Parallel to the scan's columns: the match each evaluates, if any.
     slots: Vec<Option<usize>>,
     metadata_time: Option<Option<Value>>,
@@ -963,7 +964,7 @@ impl ScanCursor {
         Self::over_with_queries(scan, execution, pushdowns, database_partitions, storage, accelerate, &SearchQueries::default(), None).await
     }
 
-    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&crate::CandidateIids>) -> Result<Self> {
+    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
         if !execution.context.catalog.permits_table(&scan.table.name) {
             return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
         }
@@ -1123,7 +1124,7 @@ impl ScanCursor {
                                 pushdowns.as_ref().is_none_or(|filters| filters.iid_matches(&scan.columns, iid, canonical_entity_iids))
                                     && candidate_iids.as_ref().map_or_else(
                                         || scan.iids.as_ref().is_none_or(|existing| existing.contains(&iid)),
-                                        |existing: &crate::CandidateIids| existing.contains(iid))
+                                        |existing: &CandidateIids| existing.contains(iid))
                             }, &execution.context.memory) {
                                 // An unaffordable candidate set leaves the query to the plain scan, as above.
                                 Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => continue,
@@ -1139,7 +1140,7 @@ impl ScanCursor {
                     }
                 }
                 let verified_counts = *verifier.counts.lock();
-                if ranked_here && candidate_iids.as_ref().is_some_and(crate::CandidateIids::is_empty) {
+                if ranked_here && candidate_iids.as_ref().is_some_and(CandidateIids::is_empty) {
                     return Ok((parts, verified_counts));
                 }
                 if bounds.valid_time.is_point() && bounds.system_time.is_point()
@@ -1326,12 +1327,12 @@ impl Part {
     }
 }
 
-fn legacy_candidate_scan(scan: &Scan, candidates: Option<&crate::CandidateIids>, accelerator: &dyn crate::ScanAccelerator) -> Option<Scan> {
+fn legacy_candidate_scan(scan: &Scan, candidates: Option<&CandidateIids>, accelerator: &dyn crate::ScanAccelerator) -> Option<Scan> {
     let candidates = candidates.filter(|_| !accelerator.accepts_arrow_iids())?;
     Some(Scan { iids: Some(candidates.iter().collect()), ..scan.clone() })
 }
 
-fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: &crate::CandidateIids,
+fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: &CandidateIids,
     scores: &crate::CandidateScores, memory: &Arc<MemoryBudget>) -> Result<Option<crate::columnar::ColumnBatch>> {
     if iids.is_empty() { return Ok(None); }
     let position = match score {
@@ -1357,7 +1358,7 @@ fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: 
     Ok(Some(output))
 }
 
-async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usize>, projection: &[usize]) -> Result<Option<crate::OrderedScan>> {
+async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usize>, projection: &[usize]) -> Result<Option<OrderedScan>> {
     if scan.ordered_top_k.is_none() || scan.iids.is_some() || !scan.matches.is_empty() || retained_metadata::is_projected(scan) {
         return Ok(None);
     }
@@ -1392,10 +1393,10 @@ pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usi
         || execution.context.cell_opener(&scan.table.name).is_some() { return Ok(None); }
     let Some(output) = ordered(scan, execution, offset..limit, positions).await? else { return Ok(None); };
     Ok(Some(match output {
-        crate::OrderedScan::Covered(batches) => {
+        OrderedScan::Covered(batches) => {
             Box::new(CoveredBatches { batches, context: Arc::clone(&execution.context) })
         }
-        crate::OrderedScan::Payload { candidates, verify } => {
+        OrderedScan::Payload { candidates, verify } => {
             let mut payload = scan.clone();
             let predicate = verify.then(|| {
                 scan.predicates.iter().chain(scan.ordered_top_k.iter().flat_map(|top| &top.residuals))
@@ -1426,7 +1427,7 @@ pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usi
 }
 
 struct CoveredBatches {
-    batches: Box<dyn crate::OrderedBatches>,
+    batches: Box<dyn OrderedBatches>,
     context: Arc<crate::QueryContext>,
 }
 
@@ -1463,7 +1464,7 @@ struct OrderedPayload {
     join_memory: Option<Arc<MemoryReservation>>,
     execution: Execution,
     schema: Schema,
-    candidates: Option<Box<dyn crate::OrderedCandidates>>,
+    candidates: Option<Box<dyn OrderedCandidates>>,
     predicate: Option<Expr>,
     verify: bool,
     projection: Vec<usize>,
@@ -1735,7 +1736,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
         self.verify_ranked_rows(rows, column, ascending_id, scorer).await
     }
 
-    async fn retain_visible(&self, iids: &crate::CandidateIids) -> Result<Option<crate::CandidateIids>> {
+    async fn retain_visible(&self, iids: &CandidateIids) -> Result<Option<CandidateIids>> {
         let memory = &self.execution.context.memory;
         let iids = iids.clone().retain(|iid| self.within_pushdowns(iid), memory)?;
         if iids.is_empty() { return Ok(Some(iids)); }
@@ -2214,7 +2215,7 @@ impl PartitionScan {
             && !self.read.execution.context.catalog.admits_range_event_positions(&self.read.scan.table.name)
     }
 
-    fn reset_candidates(&mut self, candidates: crate::CandidateIids) {
+    fn reset_candidates(&mut self, candidates: CandidateIids) {
         debug_assert!(self.loaded.is_empty() && self.output.is_empty());
         self.candidate_iids = Some(candidates);
         self.initialized = false;
@@ -2245,7 +2246,7 @@ impl PartitionScan {
     }
     async fn initialize(&mut self) -> Result<()> {
         self.read.execution.context.check_cancelled()?;
-        if self.candidate_iids.as_ref().is_some_and(crate::CandidateIids::is_empty)
+        if self.candidate_iids.as_ref().is_some_and(CandidateIids::is_empty)
             || self.read.scan.iids.as_ref().is_some_and(BTreeSet::is_empty) || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
             self.initialized = true;
             return Ok(());
@@ -3322,7 +3323,8 @@ mod tests {
 
     #[tokio::test]
     async fn fts_arrow_scan_keeps_shared_queries_and_candidate_vectors_between_accelerators() {
-        use crate::{CandidateIids, ScanAccelerator, ScanRequest, ScanSelection};
+        use crate::{ScanAccelerator, ScanRequest, ScanSelection};
+
 
         struct Select(Iid);
         #[async_trait]
@@ -3350,7 +3352,7 @@ mod tests {
                 Ok(Some(ScanSelection { iids: CandidateIids::from_sorted(&[self.0], request.memory)?, scores: None }))
             }
 
-            async fn match_answers_prepared(&self, request: &ScanRequest<'_>, _: &str, query: &PreparedSearchQuery) -> Result<Option<crate::MatchAnswers>> {
+            async fn match_answers_prepared(&self, request: &ScanRequest<'_>, _: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
                 let prepared = request.constants.search_query(&self.1, rtdb_text::Analyzer::Simple).await?.unwrap();
                 assert!(std::ptr::eq(query, prepared.as_ref()));
                 assert!(request.iid_scope().unwrap().contains(&self.0));
@@ -3375,7 +3377,8 @@ mod tests {
 
     #[tokio::test]
     async fn arrow_visibility_uses_the_candidate_cut_and_sql_predicate() {
-        use crate::{CandidateIids, CandidateVerifier};
+        use crate::CandidateVerifier;
+
 
         let (state, table, events) = live_table();
         let snapshot = state.value().snapshot();
@@ -4419,7 +4422,7 @@ mod tests {
             storage: &storage, bounds: TemporalBounds { valid_time: at, system_time: at }, memory: &memory,
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
             constants: &constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
-        assert_eq!(primary_point_events(&request, slug, record, Some(crate::IidScope::Set(&keys)), 0, false, None,
+        assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None,
             |_, _| panic!("An over-budget page must not be opened")).await.unwrap(), None);
         let rows = crate::table_point_rows(&request, &keys).await.unwrap().unwrap();
         let columns = verifier.gather_search_rows(&scan, &rows, None, None).await.unwrap();
@@ -4586,7 +4589,7 @@ mod tests {
         store.put(&key, bytes.into()).await.unwrap();
 
         let keys = [events[0].iid].into();
-        let scope = Some(crate::IidScope::Set(&keys));
+        let scope = Some(IidScope::Set(&keys));
         for cached in [false, true] {
             if cached {
                 let mut reader = PageReader::new(&storage, key.clone());
@@ -4674,7 +4677,7 @@ mod tests {
             current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
             constants, verifier: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         let keys = [events[0].iid].into();
-        let scope = Some(crate::IidScope::Set(&keys));
+        let scope = Some(IidScope::Set(&keys));
         for cached in [false, true] {
             if cached {
                 let mut reader = PageReader::new(&storage, key.clone());
@@ -4734,7 +4737,7 @@ mod tests {
         let keys = [events[0].iid].into();
         let capped = catalogued(&request, &trie).clone().with_fork_cap(Some(Timestamp(150)));
         let mut visited = Vec::new();
-        primary_point_events(&request, &entry.slug, &capped, Some(crate::IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
+        primary_point_events(&request, &entry.slug, &capped, Some(IidScope::Set(&keys)), usize::MAX, false, None, |event, _| {
             visited.push((event.header.system_from, event.header.op));
             Ok(true)
         }).await.unwrap();
@@ -4784,7 +4787,7 @@ mod tests {
             let keys = [events[0].iid].into();
             let read = || async {
                 let mut visited = Vec::new();
-                primary_point_events(&request, &entry.slug, catalogued(&request, &trie), Some(crate::IidScope::Set(&keys)), usize::MAX, read_ahead, None, |event, _| {
+                primary_point_events(&request, &entry.slug, catalogued(&request, &trie), Some(IidScope::Set(&keys)), usize::MAX, read_ahead, None, |event, _| {
                     let crate::SearchRowLocation::Persisted { page, row, .. } = event.location else { panic!("Expected a persisted point location") };
                     visited.push((event.header.iid, page, row));
                     Ok(true)

@@ -159,7 +159,7 @@ fn seed_logical<'a>(runs: impl Iterator<Item = (usize, &'a rtdb_format::log::pro
 }
 
 fn nominate_live(segment: &rtdb_index::LiveTable, row: u32, matched: crate::runtime::LiveMatch<'_>,
-    request: &ScanRequest<'_>, scorer: &Scorer, order: TreeRankOrder, scope: Option<rtdb_query::IidScope<'_>>) -> Result<Option<Nomination>> {
+    request: &ScanRequest<'_>, scorer: &Scorer, order: TreeRankOrder, scope: Option<rtdb_query_accelerate::IidScope<'_>>) -> Result<Option<Nomination>> {
     if request.cancellation.is_cancelled() { return Err(search_cancelled()); }
     let source = segment.row(row)?;
     let header = source.header()?;
@@ -177,7 +177,7 @@ fn nominate_live(segment: &rtdb_index::LiveTable, row: u32, matched: crate::runt
 
 impl SearchAccelerator {
     pub(super) async fn logical_candidates(&self, request: &ScanRequest<'_>, definition: &SearchDefinition,
-        column: &str, prepared: &rtdb_query::PreparedSearchQuery, work: &mut NarrowingWork) -> Result<Option<BTreeSet<Iid>>> {
+        column: &str, prepared: &rtdb_query_accelerate::PreparedSearchQuery, work: &mut NarrowingWork) -> Result<Option<BTreeSet<Iid>>> {
         let Some(mut coverage) = logical_runs(&self.runtime, request, definition) else { return Ok(None); };
         let Some(field) = definition.columns.iter().position(|indexed| indexed == column) else { return Ok(None); };
         let query = prepared.query();
@@ -245,7 +245,7 @@ pub(super) struct PartitionRankSource<'a> {
     ascending_id: Option<ColumnId>,
     order: TreeRankOrder,
     verification_batch: usize,
-    scope: Option<rtdb_query::IidScope<'a>>,
+    scope: Option<rtdb_query_accelerate::IidScope<'a>>,
     sources: Vec<RecordedTree>,
     ranks: Vec<Option<TreeRanked>>,
     paged: Vec<(FileMembers<Arc<SearchFile>>, crate::file::PagedRanked)>,
@@ -256,7 +256,7 @@ pub(super) struct PartitionRankSource<'a> {
     gap_queued: bool,
     segments: Vec<&'a Arc<rtdb_index::LiveTable>>,
     visibility: Option<super::point::PackedVisibility>,
-    points: Option<rtdb_query::IidScope<'a>>,
+    points: Option<rtdb_query_accelerate::IidScope<'a>>,
     checked: BTreeSet<Iid>,
     nominated: usize,
     reservation: Arc<rtdb_columnar::MemoryReservation>,

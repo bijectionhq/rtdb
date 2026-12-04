@@ -22,7 +22,8 @@ use rtdb_columnar::{
     BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, retain_buffer_with_owner, to_field,
 };
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
-use rtdb_query::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan, ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query_accelerate::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
 use rtdb_types::{AnomalyCategory, Iid, LogicalType, Result, ScalarType, TimeUnit, Timestamp};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;

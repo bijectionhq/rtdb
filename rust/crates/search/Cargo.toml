@@ -10,6 +10,7 @@ publish.workspace = true
 experiments = []
 
 [dependencies]
+rtdb-query-accelerate.workspace = true
 rtdb-java-date.workspace = true
 rtdb-types.workspace = true
 rtdb-temporal.workspace = true

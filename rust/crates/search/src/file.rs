@@ -648,7 +648,7 @@ impl SearchFile {
         })
     }
 
-    pub(crate) fn match_selected_iids(self: &Arc<Self>, column: &str, query: &Query, iids: rtdb_query::IidScope<'_>,
+    pub(crate) fn match_selected_iids(self: &Arc<Self>, column: &str, query: &Query, iids: rtdb_query_accelerate::IidScope<'_>,
         memory: &Arc<MemoryBudget>,
     ) -> Result<MatchSet> {
         let field = self.column(column);
@@ -779,14 +779,14 @@ impl MatchSet {
 
 pub struct MemberMatches { set: Arc<MatchSet>, first: usize, pages: usize }
 
-impl rtdb_query::FileMatches for MemberMatches {
+impl rtdb_query_accelerate::FileMatches for MemberMatches {
     fn value(&self, page: usize, row: usize) -> Result<Option<bool>> {
         if page >= self.pages { return Err(corrupt("Search file member has no such page")); }
         self.set.value(self.first + page, row)
     }
 }
 
-impl rtdb_query::FileMatches for MatchSet {
+impl rtdb_query_accelerate::FileMatches for MatchSet {
     fn value(&self, page: usize, row: usize) -> Result<Option<bool>> { MatchSet::value(self, page, row) }
 }
 
@@ -845,7 +845,7 @@ impl Ranked {
         Ok(self.expand_in(None, &mut 0).map_or_else(Vec::new, |found| found.iter().collect()))
     }
 
-    pub(crate) fn expand_in(&mut self, scope: Option<rtdb_query::IidScope<'_>>, examined: &mut usize) -> Option<ScoredRuns> {
+    pub(crate) fn expand_in(&mut self, scope: Option<rtdb_query_accelerate::IidScope<'_>>, examined: &mut usize) -> Option<ScoredRuns> {
         self.0.as_mut().map(|windows| windows.expand(scope, examined))
     }
 
@@ -853,7 +853,7 @@ impl Ranked {
 }
 
 impl Windows {
-    fn expand(&mut self, scope: Option<rtdb_query::IidScope<'_>>, examined: &mut usize) -> ScoredRuns {
+    fn expand(&mut self, scope: Option<rtdb_query_accelerate::IidScope<'_>>, examined: &mut usize) -> ScoredRuns {
         let end = self.next.saturating_add(4).min(self.windows.len());
         let mut found = Vec::new();
         let mut scores = Vec::new();
@@ -1243,7 +1243,7 @@ mod tests {
         let query = Query::parse("\"overdue invoice\"");
         let iids = BTreeSet::from([Iid(rows[0].iid), Iid(rows[1].iid), Iid(rows[3].iid)]);
         let memory = MemoryBudget::new(1 << 20);
-        let selected = file.match_selected_iids("body", &query, rtdb_query::IidScope::Set(&iids), &memory).unwrap();
+        let selected = file.match_selected_iids("body", &query, rtdb_query_accelerate::IidScope::Set(&iids), &memory).unwrap();
         assert!(memory.used_bytes() > 0);
         assert_eq!(selected.value(0, 0).unwrap(), Some(true));
         assert_eq!(selected.value(0, 1).unwrap(), Some(false));
@@ -1269,7 +1269,7 @@ mod tests {
 
     #[test]
     fn a_group_file_keeps_each_members_runs_and_pages_with_that_member() {
-        use rtdb_query::FileMatches;
+        use rtdb_query_accelerate::FileMatches;
 
         let first = vec![Ok(vec![row(1, 30, "", "overdue"), row(1, 20, "", "paid")]),
                          Ok(vec![row(1, 10, "", "overdue")])];

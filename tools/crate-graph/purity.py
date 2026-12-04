@@ -25,6 +25,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
 PURE = ['rtdb-base', 'rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal', 'rtdb-lineage', 'rtdb-java-date', 'rtdb-observe', 'rtdb-columnar',
         'rtdb-format', 'rtdb-trie', 'rtdb-fold', 'rtdb-plan', 'rtdb-expr', 'rtdb-sql', 'rtdb-xtql', 'rtdb-query',
+        'rtdb-query-accelerate',
         'rtdb-query-scan',
         'rtdb-query-system',
         'rtdb-search', 'rtdb-vector', 'rtdb-spatial', 'rtdb-resolve']

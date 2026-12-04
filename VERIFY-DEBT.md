@@ -44,6 +44,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query): extract accelerator candidate and output contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-node -p rtdb-search -p rtdb-vector -p rtdb-ordered-index --tests` and `cargo test --locked -p rtdb-query-accelerate`.
+
 - `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
 
 - `refactor(directory): sample register time at its callers` (codex-purity-low). Built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi --all-targets` `cargo test --locked -p rtdb-identity register_time_truncates_to_milliseconds_and_clamps_at_the_epoch` and `cargo test --locked -p rtdb-cell a_cached_read_falls_due_on_the_runtime_clock`.

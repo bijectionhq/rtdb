@@ -5843,6 +5843,7 @@ dependencies = [
  "rtdb-pg-source",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-query-accelerate",
  "rtdb-resolve",
  "rtdb-search",
  "rtdb-session",
@@ -5900,6 +5901,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-query-accelerate",
  "rtdb-storage",
  "rtdb-temporal",
  "rtdb-types",
@@ -6048,6 +6050,7 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",
+ "rtdb-query-accelerate",
  "rtdb-query-scan",
  "rtdb-query-system",
  "rtdb-sql",
@@ -6065,6 +6068,21 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "rtdb-query-accelerate"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "async-trait",
+ "rtdb-columnar",
+ "rtdb-observe",
+ "rtdb-plan",
+ "rtdb-storage",
+ "rtdb-text",
+ "rtdb-types",
 ]
 
 [[package]]
@@ -6172,6 +6190,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-query-accelerate",
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",
@@ -6564,6 +6583,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-query-accelerate",
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-types",

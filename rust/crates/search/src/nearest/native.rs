@@ -5,7 +5,8 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, estimate_scalar_builder_bytes};
 use rtdb_index::fold_meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
-use rtdb_query::{CandidateIids, PreparedQuery, QueryContext, QueryCursor};
+use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
+use rtdb_query_accelerate::CandidateIids;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, FloatComponent, Interval, LogicalType, NumericCell, Result,
     ScalarType, TableRef, TemporalBounds, TimeUnit, Timestamp, Value,

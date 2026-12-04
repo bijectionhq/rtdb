@@ -1149,7 +1149,7 @@ mod tests {
         assert_eq!(exact.events(&iid(1024))?.len(), 1);
         let set = Arc::new(exact.match_set("body", &query, memory.reserve(exact.match_all_bytes())?)?);
         let member = set.member(0)?;
-        use rtdb_query::FileMatches;
+        use rtdb_query_accelerate::FileMatches;
         assert_eq!(member.value(0, 0)?, Some(true));
         assert_eq!(member.value(0, 1)?, Some(false));
         assert_eq!(member.value(0, 1024)?, Some(false));

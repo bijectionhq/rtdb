@@ -14,7 +14,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::keys::ArtefactOwner;
 use rtdb_index::{Snapshot, TrieState};
 use rtdb_plan::{BinaryOp, Catalog, Expr};
-use rtdb_query::{IidScope, MatchAnswers, PreparedSearchQuery, ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query_accelerate::{IidScope, MatchAnswers, PreparedSearchQuery};
 use rtdb_storage::ObjectKey;
 use rtdb_text::Query;
 use rtdb_types::{Anomaly, AnomalyCategory, EventOp, Iid, Result, TableRef, TemporalBounds, Timestamp};
@@ -99,7 +100,7 @@ impl ScanAccelerator for SearchAccelerator {
         let mut work = NarrowingWork::default();
         let candidates = self.narrow(request, Narrowing::default(), &mut work).await.and_then(|result| {
             result.map(|iids| {
-                Ok(ScanSelection { iids: rtdb_query::CandidateIids::from_set(iids, request.memory)?, scores: work.scores })
+                Ok(ScanSelection { iids: rtdb_query_accelerate::CandidateIids::from_set(iids, request.memory)?, scores: work.scores })
             }).transpose()
         });
         match candidates {
@@ -232,7 +233,7 @@ impl NarrowingWork {
 }
 
 impl SearchAccelerator {
-    async fn match_definition<'a>(&self, request: &ScanRequest<'a>) -> Result<Option<(&'a str, Arc<rtdb_query::PreparedSearchQuery>, SearchDefinition)>> {
+    async fn match_definition<'a>(&self, request: &ScanRequest<'a>) -> Result<Option<(&'a str, Arc<rtdb_query_accelerate::PreparedSearchQuery>, SearchDefinition)>> {
         let scan = request.scan;
         let mut conjuncts = Vec::new();
         for predicate in &scan.predicates { match_conjuncts(scan, predicate, &mut conjuncts); }

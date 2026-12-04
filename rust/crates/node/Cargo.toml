@@ -72,6 +72,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-query-accelerate.workspace = true
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 rtdb-text.workspace = true

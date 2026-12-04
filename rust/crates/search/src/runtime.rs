@@ -993,7 +993,7 @@ impl SearchRuntime {
     }
 
     pub(crate) fn match_set_for_scan(&self, database: &str, trie: &TrieFile, column: &str, query: &rtdb_text::Query,
-        iids: Option<rtdb_query::IidScope<'_>>, memory: &Arc<MemoryBudget>,
+        iids: Option<rtdb_query_accelerate::IidScope<'_>>, memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<crate::file::MatchSet>> {
         let cache_key = (database.to_string(), trie.identity.clone(), column.to_string(), query.clone());
         if let Some((opened, set)) = self.match_sets.entries.lock().get(&cache_key) {

@@ -1,0 +1,3 @@
+= rtdb-query-accelerate
+
+Candidate IID selections and passive search and ordered scan ports.

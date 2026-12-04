@@ -38,6 +38,8 @@ See the link:../dev/doc/rtdb-native-runtime.adoc[configuration and client settin
 
 == Ownership
 
+link:crates/query-accelerate/README.adoc[rtdb-query-accelerate] — Candidate IID selections and passive search and ordered scan ports.
+
 link:crates/query-scan/README.adoc[rtdb-query-scan] — IID page planning and merge ordering for scans.
 
 link:crates/query-system/README.adoc[rtdb-query-system] — System-table definitions, catalog bindings and allocation bounds.

@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::{BinaryOp, Expr};
-use rtdb_query::{CandidateIids, CatalogSnapshot, QueryContext, QueryOptions, ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query::{CatalogSnapshot, QueryContext, QueryOptions, ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query_accelerate::CandidateIids;
 use rtdb_types::{Iid, Result, Value};
 
 use crate::{

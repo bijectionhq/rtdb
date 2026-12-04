@@ -2,6 +2,7 @@ use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+use rtdb_query_accelerate::CandidateIids;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index::{EraseMark, LineageErasures, Snapshot, read::Read};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
@@ -146,7 +147,7 @@ pub struct CatalogSnapshot {
     databases: Arc<BTreeMap<String, DatabaseCapture>>,
     transaction_scoped: bool,
     archive_history: bool,
-    restricted_table: Option<(QualifiedTable, Option<crate::CandidateIids>)>,
+    restricted_table: Option<(QualifiedTable, Option<CandidateIids>)>,
     pub(crate) runtime: Option<Arc<dyn CatalogRuntime>>,
     pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
     pub(crate) fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>,
@@ -370,7 +371,7 @@ impl CatalogSnapshot {
         matches!(&self.restricted_table,
             Some((table, None)) if table == name)
     }
-    pub(crate) fn ranked_candidates(&self, name: &QualifiedTable) -> Option<&crate::CandidateIids> {
+    pub(crate) fn ranked_candidates(&self, name: &QualifiedTable) -> Option<&CandidateIids> {
         match self.restricted_table.as_ref() {
             Some((table, Some(iids))) if table == name => Some(iids),
             _ => None,
@@ -684,7 +685,7 @@ impl QueryContext {
 
     /// Restricts an ordinary ranked verifier to one visible table and its funded candidate IIDs.
     /// Requires a catalog without any prior relation selection.
-    pub fn for_ranked_candidates(self: Arc<Self>, table: QualifiedTable, iids: crate::CandidateIids) -> Result<Arc<Self>> {
+    pub fn for_ranked_candidates(self: Arc<Self>, table: QualifiedTable, iids: CandidateIids) -> Result<Arc<Self>> {
         if self.catalog.restricted_table.is_some() || !self.catalog.permits_table(&table) {
             return Err(invalid("scan-iid-scope", "Ranked candidates require an ordinary table in the held catalog"));
         }
@@ -695,7 +696,7 @@ impl QueryContext {
         self.with_table_selection(table, None)
     }
 
-    fn with_table_selection(mut self: Arc<Self>, table: QualifiedTable, selection: Option<crate::CandidateIids>) -> Arc<Self> {
+    fn with_table_selection(mut self: Arc<Self>, table: QualifiedTable, selection: Option<CandidateIids>) -> Arc<Self> {
         let context = Arc::make_mut(&mut self);
         context.catalog.restricted_table = Some((table, selection));
         context.catalog.runtime = None;
