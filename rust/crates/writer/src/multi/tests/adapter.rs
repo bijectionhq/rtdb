@@ -126,7 +126,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
 
     let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = crate::WritePipeline::start(Arc::clone(&database));
+    let pipeline = crate::WritePipeline::new(Arc::clone(&database));
     {
         let _writer = database.lock().await;
         assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), true, None).now_or_never().is_none());
@@ -150,7 +150,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = crate::WritePipeline::start(Arc::clone(&database));
+    let pipeline = crate::WritePipeline::new(Arc::clone(&database));
     let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, true, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 

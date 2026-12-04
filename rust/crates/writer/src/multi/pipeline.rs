@@ -4,7 +4,7 @@ use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreV
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use bytes::Bytes;
@@ -33,7 +33,7 @@ use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, TableRef, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
-    sync::{Mutex, OnceCell, mpsc, oneshot},
+    sync::{Mutex, MutexGuard, OnceCell, mpsc, oneshot},
     task::JoinHandle,
 };
 
@@ -180,14 +180,24 @@ impl Work {
 }
 
 pub struct WritePipeline {
-    input: mpsc::Sender<Command>,
-    control: mpsc::Sender<Control>,
-    task: JoinHandle<()>,
+    worker: OnceLock<Worker>,
     database: Arc<Mutex<MultiDatabase>>,
     append_settlement: Arc<Mutex<()>>,
     tokens: OnceCell<TokenAuthority>,
     /// The writer's fresh probe, read once from the database so a read's round runs outside its lock and command queue.
     fresh: OnceCell<rtdb_log::FreshProbe>,
+}
+
+struct Worker {
+    input: mpsc::Sender<Command>,
+    control: mpsc::Sender<Control>,
+    task: JoinHandle<()>,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl WritePipeline {
@@ -201,6 +211,9 @@ impl WritePipeline {
     pub async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest,
     ) -> Result<StoreVersionHoldReply> {
+        if let Some(mut database) = self.idle_database().await {
+            return Box::pin(database.store_retention().store_version_hold(reader, request)).await;
+        }
         self.request(|reply| Command::StoreVersionHold { reader, request, reply }).await
     }
 
@@ -220,6 +233,9 @@ impl WritePipeline {
     async fn enter_held_store_turn(
         &self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: StoreWatchReceiver,
     ) -> Result<StoreReadTurn> {
+        if let Some(mut database) = self.idle_database().await {
+            return Box::pin(database.store_retention().enter_held_store_turn(point, reader, hold, receiver)).await;
+        }
         self.request(|reply| Command::EnterHeldStoreRead { point, reader, hold, receiver, reply }).await
     }
 
@@ -233,11 +249,17 @@ impl WritePipeline {
 
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<LogPosition>> {
+        if let Some(mut database) = self.idle_database().await {
+            return Box::pin(database.flush_writer().flush()).await;
+        }
         self.request(Command::Flush).await
     }
 
     /// Parks the database between ordered writes (`MultiDatabase::park`).
     pub async fn park(&self) -> Result<Parked> {
+        if let Some(mut database) = self.idle_database().await {
+            return Box::pin(database.flush_writer().park()).await;
+        }
         self.request(Command::Park).await
     }
 
@@ -267,13 +289,39 @@ impl WritePipeline {
         self.request(|reply| Command::UnbindSource { retry_key, reply }).await
     }
 
-    pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
-        let (input, receive) = mpsc::channel(CAPACITY);
-        let (control, controls) = mpsc::channel(1);
-        let append_settlement = Arc::new(Mutex::new(()));
-        let task = tokio::spawn(run(Arc::clone(&database), Arc::clone(&append_settlement), receive, controls));
-        Self { input, control, task, database, append_settlement, tokens: OnceCell::new(), fresh: OnceCell::new() }
+    pub fn new(database: Arc<Mutex<MultiDatabase>>) -> Self {
+        Self {
+            worker: OnceLock::new(),
+            database,
+            append_settlement: Arc::new(Mutex::new(())),
+            tokens: OnceCell::new(),
+            fresh: OnceCell::new(),
+        }
     }
+
+    async fn worker(&self) -> Result<&Worker> {
+        if let Some(worker) = self.worker.get() { return Ok(worker); }
+        let database = self.database.lock().await;
+        if !matches!(database.role(), Role::Writer(_)) {
+            return Err(no_writer());
+        }
+        Ok(self.worker.get_or_init(|| {
+            let (input, receive) = mpsc::channel(CAPACITY);
+            let (control, controls) = mpsc::channel(1);
+            let task = tokio::spawn(run(Arc::clone(&self.database), Arc::clone(&self.append_settlement), receive, controls));
+            Worker { input, control, task }
+        }))
+    }
+
+    // Holding the database lock keeps the worker from starting during an idle operation.
+    async fn idle_database(&self) -> Option<MutexGuard<'_, MultiDatabase>> {
+        if self.worker.get().is_some() { return None; }
+        let database = self.database.lock().await;
+        self.worker.get().is_none().then_some(database)
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_worker(&self) -> bool { self.worker.get().is_some() }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
         self.submit(request, None).await
@@ -308,7 +356,7 @@ impl WritePipeline {
             .verify_claims_in(request.claims(), scope.as_ref().map(|scope| &scope.labels))
             .await;
         let (reply, result) = oneshot::channel();
-        self.input
+        self.worker().await?.input
             .send(Command::Transact(Work {
                 request,
                 scope,
@@ -321,10 +369,18 @@ impl WritePipeline {
     }
 
     pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
+        if let Some(mut database) = self.idle_database().await {
+            return database.writes().tx_status(key).await;
+        }
         self.request(|reply| Command::Status(key.to_vec(), reply)).await
     }
 
     pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
+        if !matches!(&request.operation, workload::Operation::Submit { .. } | workload::Operation::Settle { .. })
+            && let Some(mut database) = self.idle_database().await
+        {
+            return Box::pin(database.writes().managed_workload(request)).await;
+        }
         self.request(|reply| Command::Workload(Box::new(request), reply)).await
     }
 
@@ -350,6 +406,9 @@ impl WritePipeline {
     /// Advances the Store closure scan by a step that progresses, past routes that cannot yet
     /// ([`Writes::advance_store_closure`]); answers whether one did. The writer tick drives it.
     pub async fn scan_store_closure(&self) -> Result<bool> {
+        if let Some(mut database) = self.idle_database().await {
+            return Box::pin(database.writes().advance_store_closure(&mut None)).await;
+        }
         self.request(Command::ScanStoreClosure).await
     }
 
@@ -359,7 +418,11 @@ impl WritePipeline {
     /// at, which the read is at or above ([`rtdb_log::FreshCut::position`]).
     pub async fn confirm_read(&self) -> Result<rtdb_log::FreshCut> {
         let cut = self.fresh_cut().await?;
-        self.request(|reply| Command::ConfirmRead(cut, reply)).await?;
+        if let Some(mut database) = self.idle_database().await {
+            database.seat_lifecycle().confirm_cut(cut).await?;
+        } else {
+            self.request(|reply| Command::ConfirmRead(cut, reply)).await?;
+        }
         Ok(cut)
     }
 
@@ -394,6 +457,7 @@ impl WritePipeline {
     /// A publication the catalog does not apply, as when compaction superseded the trie meanwhile, leaves an orphan for
     /// collection rather than failing the pass.
     pub async fn build_derived(&self, builders: &[Arc<dyn ArtefactBuilder<PartitionValue>>], cancellation: &CancellationToken) -> Result<()> {
+        if builders.is_empty() { return Ok(()); }
         let (head, publisher) = self.planned_head().await?;
         let tables = head.catalog.tables().cloned().collect::<Vec<TableRef>>();
         let head = head.make_resident(&tables).await?;
@@ -415,14 +479,17 @@ impl WritePipeline {
 
     /// Settles and withdraws the writer between append groups; the caller then ends the writer epoch.
     pub async fn shutdown(&self) -> Result<()> {
+        if let Some(mut database) = self.idle_database().await {
+            return Box::pin(database.writes().shutdown_writer()).await;
+        }
         let (reply, result) = oneshot::channel();
-        self.control.send(Control::Shutdown { reply }).await.map_err(|_| pipeline_closed())?;
+        self.worker().await?.control.send(Control::Shutdown { reply }).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
     }
 
     async fn request<T>(&self, command: impl FnOnce(Reply<T>) -> Command) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.input.send(command(reply)).await.map_err(|_| pipeline_closed())?;
+        self.worker().await?.input.send(command(reply)).await.map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
     }
 }
@@ -469,12 +536,6 @@ pub struct PlannedPublisher<'a> {
 impl rtdb_fold::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
-    }
-}
-
-impl Drop for WritePipeline {
-    fn drop(&mut self) {
-        self.task.abort();
     }
 }
 

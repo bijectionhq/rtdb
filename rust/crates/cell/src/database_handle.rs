@@ -68,7 +68,7 @@ impl DatabaseHandle {
         let buffers = database.buffers();
         let exact_mirror = database.exact_mirror();
         let database = Arc::new(Mutex::new(database));
-        let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
+        let writes = Arc::new(WritePipeline::new(Arc::clone(&database)));
         Self {
             database: DatabaseControl(database), writes, database_id, clock, tokens, features, buffers, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),

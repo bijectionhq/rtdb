@@ -1822,12 +1822,34 @@ async fn admission_counts_the_rows_a_stalled_upload_holds() {
 }
 
 #[tokio::test]
+async fn a_read_only_attachment_starts_no_pipeline_worker() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let pipeline = crate::WritePipeline::new(Arc::new(tokio::sync::Mutex::new(writer)));
+
+    pipeline.confirm_read().await.unwrap();
+    pipeline.confirmed_head().await.unwrap();
+    assert!(!pipeline.scan_store_closure().await.unwrap());
+    assert!(!pipeline.has_worker());
+
+    pipeline.transact(put(1, 1, "first write")).await.unwrap();
+    assert!(pipeline.has_worker());
+    pipeline.shutdown().await.unwrap();
+
+    let follower = cell.reader(DATABASE).await;
+    let following = crate::WritePipeline::new(Arc::new(tokio::sync::Mutex::new(follower)));
+    assert!(following.transact(put(2, 2, "follower")).await.is_err());
+    assert!(!following.has_worker());
+}
+
+#[tokio::test]
 async fn a_continuous_writer_through_the_pipeline_still_cuts_and_a_follower_has_every_write() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
     let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = crate::WritePipeline::start(Arc::clone(&database));
+    let pipeline = crate::WritePipeline::new(Arc::clone(&database));
     for key in 1..=40u8 {
         pipeline.transact(put(key, i64::from(key), "continuous")).await.unwrap();
     }
@@ -1861,7 +1883,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     writer.flush_cut.upload_gate = Some(Arc::clone(&gate));
     let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = Arc::new(crate::WritePipeline::start(Arc::clone(&database)));
+    let pipeline = Arc::new(crate::WritePipeline::new(Arc::clone(&database)));
     let writes = {
         let pipeline = Arc::clone(&pipeline);
         tokio::spawn(async move {
@@ -1929,7 +1951,7 @@ async fn concurrent_store_leases_and_watch_turns_leave_the_log_unchanged() {
     let basis = writer.writes().transact(&put(1, 1, "watched")).await.unwrap().basis;
     let before = writer.db_log.head().await.unwrap();
     let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = Arc::new(crate::WritePipeline::start(Arc::clone(&database)));
+    let pipeline = Arc::new(crate::WritePipeline::new(Arc::clone(&database)));
     let mut readers = tokio::task::JoinSet::new();
     for _ in 0..384 {
         let pipeline = Arc::clone(&pipeline);
@@ -1947,6 +1969,7 @@ async fn concurrent_store_leases_and_watch_turns_leave_the_log_unchanged() {
     let mut turns = Vec::new();
     while let Some(joined) = readers.join_next().await { turns.push(joined.unwrap()); }
     assert_eq!(turns.len(), 384);
+    assert!(!pipeline.has_worker());
     assert_eq!(database.lock().await.db_log.head().await.unwrap(), before);
     for (key, turn) in turns {
         pipeline.store_version_hold([7; 32], StoreVersionHoldRequest::Release(key)).await.unwrap();
@@ -2860,7 +2883,7 @@ async fn a_revocation_acknowledged_serially_or_amid_a_batched_group_has_its_owed
 
     let inventory_sha256 = inventory(&writer, [6; 16]);
     let database = Arc::new(tokio::sync::Mutex::new(writer));
-    let pipeline = Arc::new(crate::WritePipeline::start(Arc::clone(&database)));
+    let pipeline = Arc::new(crate::WritePipeline::new(Arc::clone(&database)));
     let puts: Vec<_> = (20..60u8).map(|key| {
         let pipeline = Arc::clone(&pipeline);
         tokio::spawn(async move { pipeline.transact(put(key, i64::from(key), "grouped")).await })

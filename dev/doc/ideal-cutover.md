@@ -246,3 +246,5 @@ A pool move transfers the slot state before adopting the destination head.
 
 The local attachment catalog updates one name per attach or detach in a persistent ordered map.
 Readers keep the membership version they captured, and versions share unchanged branches.
+A placement allocates its writer queues and starts its worker when the first ordered write is submitted.
+Head confirmation and Store read leases operate under the database lock until the worker is running.
