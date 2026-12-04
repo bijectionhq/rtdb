@@ -56,7 +56,6 @@
    "rtdb.columnar/binary-cell",
    "rtdb.columnar/text-cell",
    "rtdb.config/environment-platform",
-   "rtdb.config/qualification",
    "rtdb.config/search-format",
    "rtdb.crash-log/seal-bound",
    "rtdb.crash-log/tx-ops",

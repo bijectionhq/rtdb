@@ -257,6 +257,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(tx,node): a forwarded transaction keeps the fingerprint its writer decides it under` (eg-s6/sqlwrite2): not built; run `cargo check --locked -p rtdb-tx -p rtdb-node --tests`, then `cargo test --locked -p rtdb-tx transact::peer`, `cargo test --locked -p rtdb-node --features testing --lib multi_serving::tests::a_resend_through_a_remote_writer`.
 
 - `build(release): retire classic native packaging and configuration qualification` (codex-rtdbconfig): built: no. Run `cargo check --locked -p rtdb-server -p rtdb-multi --features rtdb-multi/s3,rtdb-multi/aws,rtdb-server/all-backends --tests`, `cargo test --locked -p rtdb-server --test config startup_rejects_postgres_remote_configuration`, `cargo test --locked -p rtdb-server --lib hosted_fields_check_nested_settings_and_provider_tags` and the Python release matrix, build and packaged provenance unit tests in `test_matrix_plan.py`, `test_verify_matrix.py`, `test_build.py` and `test_run_clients.py`. Verify the Multi image and its compiled build report on the selected Linux platforms.
+- `build(crate-graph): drop the offline qualification error from the format inventory` (codex-rtdbconfig): built: no. No Cargo check or test filters apply to this inventory-only edit.
 
 ## Regressions
 
