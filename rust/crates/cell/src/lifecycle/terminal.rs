@@ -1,4 +1,3 @@
-use logkeeper_contract::Lsn;
 use rtdb_db::{TerminalMode, TerminalReply, WriterSeal};
 use rtdb_directory::Db;
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
@@ -59,7 +58,7 @@ impl CellLifecycle {
                 }
             }
         }
-        let parked_seal = self.parked_seal_at(db, &current.value, Lsn(decision.expected.position)).await?;
+        let parked_seal = self.parked_seal_at(db, &current.value, current.value.recorded()).await?;
         let reply = rtdb_db::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
             parked_seal.as_ref()).await?;
         Ok((Outcome::Done, Some(self.answer(name, reply).await)))

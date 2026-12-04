@@ -1005,6 +1005,10 @@ message RestoreReply {
 //
 // A drop of the sealed database is a later lifecycle step and does not change
 // the decision: REPLAY_ONLY after the drop answers the same TerminalSealed.
+// When an ordered request finds another decision that reached the log but is
+// still Deciding, it publishes that decision only after keeping its exact seal.
+// It returns Unavailable while the seal is missing, and REPLAY_ONLY continues
+// to answer NoDecision until the register records the decision as sealed.
 message SealTerminalRequest {
   // The database being sealed.
   bytes database_id = 1;

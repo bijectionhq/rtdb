@@ -106,7 +106,9 @@
         "rust/crates/db/src/terminal.rs"
       ],
       "require": {
-        "the terminal decider keeps the seal before settling the decision": "keep_seal\\(registers,\\s+cell,\\s+log,\\s+\\&decision,\\s+parked\\)\\.await\\?;\\s+settle\\(registers,\\s+cell,\\s+db,\\s+\\&deciding,\\s+deciding\\.value\\.sealed\\(\\)\\)\\.await\\?;"
+        "the terminal decider keeps the seal before settling the decision": "keep_seal\\(registers,\\s+cell,\\s+log,\\s+\\&decision,\\s+parked\\)\\.await\\?;\\s+settle\\(registers,\\s+cell,\\s+db,\\s+\\&deciding,\\s+deciding\\.value\\.sealed\\(\\)\\)\\.await\\?;",
+        "terminal recovery keeps exact evidence before settling another decision": "Some\\(Answer::Sealed\\s+\\{\\s*end\\s*\\}\\)\\s+if\\s+end\\s*==\\s*at\\s*=>\\s*\\{\\s*if\\s+!keep_seal\\(registers,\\s*cell,\\s*log,\\s*&other,\\s*parked\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Unavailable,\\s*\"rtdb/terminal-unsealed\",\\s*\"[^\"]+\"\\)\\);\\s*\\}\\s*settle\\(registers,\\s*cell,\\s*Db\\(log\\.database\\(\\)\\),\\s*&deciding,\\s*deciding\\.value\\.sealed\\(\\)\\)\\.await\\?;",
+        "the kept seal is verified and covers the terminal decision's cut": "let\\s+at\\s*=\\s*Lsn\\(decision\\.expected\\.position\\);\\s*let\\s+exact\\s*=\\s*\\|writer:\\s*&WriterSeal\\|\\s*writer\\.seal\\.is_some_and\\(\\|seal\\|\\s*seal\\.holds\\(at\\)\\s*&&\\s*seal\\.span_valid\\(writer\\.genesis\\.base\\)\\s*&&\\s*seal\\.verifies_batch\\(&writer\\.genesis\\.header\\(\\)\\)\\);"
       }
     },
     {

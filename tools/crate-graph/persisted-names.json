@@ -1153,6 +1153,7 @@
    "rtdb/terminal-register",
    "rtdb/terminal-seal",
    "rtdb/terminal-undecided",
+   "rtdb/terminal-unsealed",
    "rtdb/time-overflow",
    "rtdb/time-width",
    "rtdb/timed-store-authorization",
