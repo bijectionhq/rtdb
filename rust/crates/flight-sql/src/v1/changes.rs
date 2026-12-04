@@ -42,8 +42,6 @@ use super::{
 pub(super) const PROGRESS_ONLY: &str = "changes.progress-only";
 pub(super) const SHARED_IMAGES: &str = "changes.images.stream-v1";
 pub(super) const APPLIED_POSITIONS: &str = "changes.applied-positions";
-const IMAGE_HEADER: &str = "x-rtdb-changes-images";
-const IMAGE_STREAM: &str = "stream-v1";
 const IMAGE_END: [u8; 4] = [0; 4];
 const MAX_PACKED_BYTES: usize = 1 << 20;
 const MAX_DEFERRED_IMAGE_FIELDS: usize = 4;

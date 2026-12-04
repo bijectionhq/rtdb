@@ -727,13 +727,6 @@ fn document_struct(mut lists: Vec<SourceDocuments<'_>>, length: usize, arrays: &
     canonical_document_struct(&lists, length, arrays, memory, false)
 }
 
-fn document_observed_type_bytes(cell: ArrowCell<'_>) -> Result<usize> {
-    if crate::values::float_vector_field(cell.field) {
-        return Ok(cell.field.size().saturating_mul(16).saturating_add(4096));
-    }
-    cell.observed_type_bytes()
-}
-
 
 
 fn mixed_document_struct(lists: &[SourceDocuments<'_>], length: usize, arrays: &mut BatchBuilder) -> Result<Option<ArrayRef>> {

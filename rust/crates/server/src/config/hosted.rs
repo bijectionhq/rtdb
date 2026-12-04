@@ -26,16 +26,6 @@ pub(super) fn check_local(document: &Yaml) -> Result<()> {
     check_value(document, &fields)
 }
 
-pub fn native_multi_configuration_fields() -> Value {
-    let Value::Object(mut fields) = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
-        .expect("the embedded hosted configuration contract is valid JSON")
-    else { unreachable!("the hosted configuration contract is a mapping") };
-    let extensions: serde_json::Map<String, Value> = serde_json::from_str(include_str!("native-multi-fields.json"))
-        .expect("the embedded native Multi configuration extension is a valid mapping");
-    fields.extend(extensions);
-    Value::Object(fields)
-}
-
 /// A hosted node's key home is the domain's key buckets under its AWS KMS key: `domainStorage.keyService` with
 /// `kmsKeyArn`. A local `files` medium, or no domain storage, which leaves a node on a file or in-memory KMS, is refused
 /// `rtdb.server/hosted-key-home`, whatever the structural contract admits.

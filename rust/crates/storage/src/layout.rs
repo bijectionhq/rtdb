@@ -43,14 +43,6 @@ impl StorageRoot {
     }
 }
 
-pub fn require_readable_version(version: StorageVersion) -> Result<()> {
-    if version == CURRENT_STORAGE_VERSION {
-        Ok(())
-    } else {
-        Err(Anomaly::unsupported("rtdb.format/storage-version", format!("Unsupported storage version {}", version.0)))
-    }
-}
-
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
     u64::try_from(value).map_err(|_| Anomaly::incorrect("rtdb.format/negative-position", format!("{name} must be non-negative")))
 }

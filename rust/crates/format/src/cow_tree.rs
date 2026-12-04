@@ -964,28 +964,6 @@ pub async fn apply_allocated(
     require_allocated_root(root)
 }
 
-/// Applies sorted edits under an existing admission and gives each written page a fresh address.
-pub async fn apply_admitted_allocated(
-    store: &dyn PageStore,
-    base: Option<&RootRef>,
-    edits: Vec<Edit>,
-    input: Arc<MemoryReservation>,
-    summary: &dyn Summary,
-) -> Result<Option<RootRef>> {
-    let memory = Arc::clone(input.budget());
-    let (root, _) = apply_edits(
-        store,
-        base,
-        edits,
-        Some(input),
-        summary,
-        &memory,
-        PageWrites::Allocated,
-    )
-    .await?;
-    require_allocated_root(root)
-}
-
 fn require_allocated_root(root: Option<RootRef>) -> Result<Option<RootRef>> {
     if root
         .as_ref()

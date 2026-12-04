@@ -18,14 +18,6 @@ pub fn object_sort_properties(text: &str,memory: &Arc<MemoryBudget>) -> Result<O
     Ok(ObjectSort::from_property(properties.get(ObjectSort::PROPERTY).map(String::as_str)))
 }
 
-pub(crate) fn command_property(argument: &str) -> Result<ObjectSort> {
-    if argument.len() > MAX_BYTES { return Err(super::invalid("Native system property exceeds 4096 bytes")); }
-    let property = argument.strip_prefix("-D").ok_or_else(||super::invalid("Native system property must start with -D"))?;
-    let (name,value) = property.split_once('=').unwrap_or((property,""));
-    if name != ObjectSort::PROPERTY { return Err(super::invalid("Unsupported native system property")); }
-    Ok(ObjectSort::from_property(Some(value)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

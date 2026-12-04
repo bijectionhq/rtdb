@@ -1,4 +1,4 @@
-use std::{fmt, io::Read, path::{Path, PathBuf}, sync::OnceLock};
+use std::{fmt, sync::OnceLock};
 use rtdb_base::{Anomaly, Result};
 use crate::{CivilDate, CivilDateTime, Instant};
 use crate::tzdb::{self, Database, Rule, Rules, legacy::LegacyRules};
@@ -229,7 +229,7 @@ impl fmt::Display for ZoneId {
 /// - Errors: `xtdb/tzdb-unavailable` when the zone database cannot be loaded.
 pub fn timezone_names() -> Result<impl ExactSizeIterator<Item = &'static str>> { Ok(database()?.zones.iter().map(|zone| zone.name.as_str())) }
 
-/// The version of the zone database this process uses: `TZDB_VERSION` unless [`install_tzdb_file`] named a replacement.
+/// The version of the bundled time-zone rules.
 /// - Errors: `xtdb/tzdb-unavailable` when the zone database cannot be loaded.
 pub fn tzdb_version() -> Result<&'static str> { Ok(database()?.version.as_str()) }
 
@@ -241,37 +241,15 @@ pub fn legacy_rules(name: &str) -> Result<Option<(&'static str,&'static str,&'st
     Ok(Some((zone.name.as_str(),zone.legacy_name.as_str(),&database.legacy[zone.rules])))
 }
 
-/// The OpenJDK `tzdb.dat` the build selected and validated, which the zone database uses unless [`install_tzdb_file`] replaces it.
+/// The OpenJDK `tzdb.dat` the build selected and validated.
 static BUNDLED_TZDB: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/tzdb.dat"));
 
-static TZDB_FILE: OnceLock<Option<PathBuf>> = OnceLock::new();
 static DATABASE: OnceLock<Result<Database>> = OnceLock::new();
 
-/// Names the OpenJDK `tzdb.dat` that replaces the bundled one (the server reads it from `RTDB_TZDB_FILE`), as replacing
-/// a JDK's `lib/tzdb.dat` does; `None` keeps the bundled file. Install it before the first region lookup.
-/// - Errors: a different file was already installed, or a region lookup already loaded the database.
-pub fn install_tzdb_file(path: Option<PathBuf>) -> Result<()> {
-    let installed = TZDB_FILE.get_or_init(|| path.clone());
-    if *installed != path { return Err(Anomaly::fault("xtdb/tzdb-unavailable", "A different tzdb.dat was already installed")); }
-    if DATABASE.get().is_some() && path.is_some() { return Err(Anomaly::fault("xtdb/tzdb-unavailable", "The zone database was loaded before its tzdb.dat was installed")); }
-    Ok(())
-}
-
-/// The process's zone database, loaded on first use as the JVM loads its `lib/tzdb.dat`, so that, as there, the rules
-/// can be updated without a new build: from the installed OpenJDK `tzdb.dat` file, otherwise from the bundled one.
-/// A failed load fails every later region lookup the same way.
 fn database() -> Result<&'static Database> {
-    DATABASE.get_or_init(|| load(TZDB_FILE.get_or_init(|| None).as_deref())).as_ref().map_err(Clone::clone)
-}
-
-/// Decodes the `tzdb.dat` at `path`, or the bundled one, reading at most the format's one-MiB bound.
-fn load(path: Option<&Path>) -> Result<Database> {
-    let unavailable = |source: &dyn fmt::Display, message: &dyn fmt::Display| Anomaly::fault("xtdb/tzdb-unavailable", format!("Unable to load TZDB time-zone rules from {source}: {message}"));
-    let Some(path) = path else { return tzdb::decode(BUNDLED_TZDB).map_err(|message| unavailable(&"the bundled tzdb.dat", &message)); };
-    let mut bytes = Vec::new();
-    std::fs::File::open(path).and_then(|file| file.take(tzdb::MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| unavailable(&path.display(), &error))?;
-    tzdb::decode(&bytes).map_err(|message| unavailable(&path.display(), &message))
+    DATABASE.get_or_init(|| tzdb::decode(BUNDLED_TZDB).map_err(|message| {
+        Anomaly::fault("xtdb/tzdb-unavailable", format!("Unable to load TZDB time-zone rules from the bundled tzdb.dat: {message}"))
+    })).as_ref().map_err(Clone::clone)
 }
 
 impl Rules {
@@ -328,24 +306,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_replacement_tzdb_file_is_decoded_in_place_of_the_bundled_one() {
-        let directory = std::env::temp_dir().join(format!("rtdb-tzdb-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("tzdb.dat");
-        std::fs::write(&path, BUNDLED_TZDB).unwrap();
-        let database = load(Some(path.as_path())).unwrap();
-        assert_eq!(database.version, TZDB_VERSION);
-        assert!(database.zones.iter().any(|zone| zone.name == "Europe/Paris"));
-        std::fs::write(&path, &BUNDLED_TZDB[..BUNDLED_TZDB.len() / 2]).unwrap();
-        let truncated = load(Some(path.as_path())).unwrap_err();
-        assert!(truncated.to_string().contains("Unable to load TZDB time-zone rules"), "{truncated}");
-        std::fs::remove_dir_all(&directory).unwrap();
-        assert!(load(Some(path.as_path())).is_err());
-    }
-
-    #[test]
     fn the_bundled_tzdb_is_the_one_the_build_selected() {
-        assert_eq!(load(None).unwrap().version, TZDB_VERSION);
+        assert!(database().unwrap().zones.iter().any(|zone| zone.name == "Europe/Paris"));
         assert_eq!(tzdb_version().unwrap(), TZDB_VERSION);
     }
 }

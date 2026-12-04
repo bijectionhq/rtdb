@@ -235,30 +235,6 @@ pub fn owned_deadline_is_live(observed: i64, exclusive_deadline: i64) -> bool {
     observed < exclusive_deadline
 }
 
-/// Selects the origin for explicit acceptance-relative terms. Local receivers
-/// without hosted clock evidence use the original append sample.
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn acceptance_relative_time(slot: Option<i64>, observed: Option<i64>, appended: i64) -> i64 {
-    match (slot, observed) {
-        (Some(reading), _) | (None, Some(reading)) => reading,
-        (None, None) => appended,
-    }
-}
-
-/// Compares the full assertion identity. History is authenticated separately
-/// because it still supplies the business-time projection used by some guards.
-#[cfg(not(verus_keep_ghost))]
-pub(crate) fn owned_point_matches(
-    actual: Option<(i64, u64, i64)>, expected: Option<(i64, u64, i64)>,
-) -> bool {
-    match (actual, expected) {
-        (None, None) => true,
-        (Some(actual), Some(expected)) =>
-            actual.0 == expected.0 && actual.1 == expected.1 && actual.2 == expected.2,
-        _ => false,
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(admitted =>
     ensures admitted == (through <= predecessor && reading <= appended && reading <= observed
         && reading >= 0 && reading % 1000000 == 0

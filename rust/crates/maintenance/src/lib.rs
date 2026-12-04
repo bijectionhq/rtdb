@@ -24,7 +24,7 @@ pub use job::{
 };
 pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
-pub use publication::{CatalogSource, CompactionPublisher, TableRetirements};
+pub use publication::{CatalogSource, CompactionPublisher};
 
 /// Reading a stored file within the memory budget, as compaction reads its inputs.
 

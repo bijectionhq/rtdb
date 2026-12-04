@@ -36,21 +36,6 @@ pub fn decode_operation_rows(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result
     Ok(OperationRows { rows, reservation: scratch.reservation })
 }
 
-/// Preflights and decodes the complete IPC stream before visiting rows in wire order.
-/// Each callback borrows a logical row backed by reusable scratch.
-pub fn visit_operation_rows(bytes: &[u8], memory: &Arc<MemoryBudget>, mut visit: impl FnMut(&OperationValue)) -> Result<()> {
-    let stream = OwnedStream::read(bytes, memory)?;
-    let _schema_scratch = memory.reserve(schema_translation_bound(stream.schema())?)?;
-    let mut scratch = RowScratch { reservation: memory.reserve(0)?, used: 0 };
-    for page in stream.into_pages() {
-        for row in 0..page.batch().num_rows() {
-            scratch.used = 0;
-            visit(&read_row(page.batch(), row, &mut scratch)?);
-        }
-    }
-    Ok(())
-}
-
 struct RowScratch {
     reservation: Arc<MemoryReservation>,
     used: usize,

@@ -14,12 +14,6 @@ pub fn record(database: &str, source: i64, stage: &str, at: Option<u64>) {
     }
 }
 
-pub fn replica_read(database: &str, source: i64, offset: i64, started: Option<u64>) {
-    if let Some(started) = started {
-        eprintln!("RTDB_WRITE_PATH_REPLICA {database} {source} {offset} {started} {}", now_ns());
-    }
-}
-
 pub fn db_log(path: &Path) -> Option<(&str, &str)> {
     let role = match path.file_name()?.to_str()? {
         "LOG" => "source",

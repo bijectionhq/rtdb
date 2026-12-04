@@ -12,11 +12,3 @@ pub struct LineProvision {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clear_source_tables: Vec<TableRef>,
 }
-
-pub(super) fn application_table(table: &TableRef) -> bool {
-    !matches!(
-        table.schema.as_str(),
-        "xt" | "information_schema" | "pg_catalog"
-    ) && bounded(&table.schema)
-        && bounded(&table.table)
-}

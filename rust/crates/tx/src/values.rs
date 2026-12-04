@@ -644,53 +644,8 @@ pub(crate) fn contains_fixed_size_list(layout: &DataType) -> bool {
     }
 }
 
-pub(crate) fn float_vector_field(field: &arrow_schema::Field) -> bool {
-    if field.extension_type_name().is_some() { return false; }
-    match field.data_type() {
-        DataType::List(item) | DataType::FixedSizeList(item, _) if item.metadata().is_empty() => {
-            matches!(item.data_type(), DataType::Float32 | DataType::Float64)
-                || rtdb_types::ListValue::supports_float_union(item.data_type())
-        }
-        DataType::Union(legs, arrow_schema::UnionMode::Dense) => legs.iter().any(|(_, leg)| float_vector_field(leg))
-            && legs.iter().all(|(_, leg)| plain_scalar_field(leg) || float_vector_field(leg)),
-        _ => false,
-    }
-}
 
 
-
-
-fn row_arrow_field(field: &arrow_schema::Field, root: bool) -> bool {
-    let compatible = |field: &arrow_schema::Field| row_arrow_field(field, root);
-    if field.extension_type_name().is_some() {
-        return uuid_field(field) || root && field.extension_type_name() == Some("xt/clj-keyword")
-            && from_field(field).is_ok();
-    }
-    match field.data_type() {
-        DataType::Struct(fields) => {
-            let mut names = BTreeSet::new();
-            fields.iter().all(|field| names.insert(field.name()) && compatible(field))
-        }
-        DataType::List(item) | DataType::FixedSizeList(item, _) => compatible(item),
-        DataType::Union(legs, arrow_schema::UnionMode::Dense) => {
-            let mut names = BTreeSet::new();
-            let Ok(LogicalType::Union(types)) = from_field(field) else { return false; };
-            legs.iter().all(|(_, leg)| {
-                if !compatible(leg) { return false; }
-                let Ok(ty) = from_field(leg) else { return false; };
-                let Ok(name) = rtdb_columnar::leg_name(&ty) else { return false; };
-                names.insert(name) && types.iter().all(|candidate| {
-                    rtdb_columnar::leg_name(candidate).is_ok_and(|name| name != *leg.name() || *candidate == ty)
-                })
-            })
-        }
-        DataType::Null | DataType::Float16 | DataType::Date32 | DataType::Date64
-        | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_) | DataType::Timestamp(..) => true,
-        DataType::Interval(_) | DataType::Decimal32(..) | DataType::Decimal64(..)
-        | DataType::Decimal128(..) | DataType::Decimal256(..) if root => from_field(field).is_ok(),
-        _ => plain_scalar_field(&field.clone().with_metadata(Default::default())),
-    }
-}
 
 pub(crate) fn compatible_document_metadata(field: &arrow_schema::Field) -> bool {
     let metadata = field.metadata();

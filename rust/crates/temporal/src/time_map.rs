@@ -7,11 +7,6 @@ use rtdb_types::{EntityId, Iid, ListKind, LogicalType, ScalarType, StructFields,
 use sha2::{Digest, Sha256};
 
 pub const SCHEMA: &str = "rtdb";
-/// The slug of `rtdb.batches`.
-pub const BATCHES: &str = "rtdb$batches";
-/// The slug of `rtdb.receipts`.
-pub const RECEIPTS: &str = "rtdb$receipts";
-
 pub const BATCH_POS: &str = "pos";
 pub const BATCH_T: &str = "t";
 pub const BATCH_LABELS: &str = "labels";

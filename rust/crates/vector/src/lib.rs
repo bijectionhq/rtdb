@@ -20,6 +20,6 @@ pub use accelerate::{PREDICATE, VectorAccelerator};
 pub use definition::{Approximate, CatalogDefinition, DEFINITIONS, Definitions, KIND, Method, VectorDefinition, definitions_in};
 pub use lane::{VectorArtefacts, stage_native_generation};
 pub use nearest::{HeldVectorOverlay, NativeNearest, NearestQuery};
-pub use readiness::{committed_native_ready, mounted_native_definition, mounted_native_ready};
+pub use readiness::mounted_native_definition;
 pub use rows::{Partition, UnitProbe};
 pub use shortlist::{Budget, Cut, NativeVectorPath, Round, Shortlist, declined};

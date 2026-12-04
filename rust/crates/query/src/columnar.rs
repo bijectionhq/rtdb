@@ -4004,7 +4004,7 @@ pub(crate) async fn poll_nested_batch(input: &mut dyn BatchCursor) -> Result<Opt
 }
 
 pub(crate) fn retain_batch_state(input: BoxBatchCursor, reservation: Arc<MemoryReservation>) -> BoxBatchCursor { Box::new(RetainedBatchState { input, _reservation: reservation }) }
-/// As `pages::retain_page_state`, spending cooperative budget per batch.
+/// Retains the reservation while spending cooperative budget per batch.
 struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReservation> }
 #[async_trait::async_trait]
 impl BatchCursor for RetainedBatchState {
@@ -4056,21 +4056,6 @@ impl BatchCursor for CoalescingBatches {
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
     fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
-}
-
-pub(crate) fn batches_from_pages(pages: rtdb_query_cursor::BoxPageCursor, width: usize, memory: Arc<MemoryBudget>) -> BoxBatchCursor {
-    Box::new(BatchesFromPages { pages, width, memory })
-}
-struct BatchesFromPages { pages: rtdb_query_cursor::BoxPageCursor, width: usize, memory: Arc<MemoryBudget> }
-
-#[async_trait::async_trait]
-impl BatchCursor for BatchesFromPages {
-    async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        self.pages.next_page().await?.map(|page| {
-            if page.len() == 0 { ColumnBatch::empty_with_width(self.width, &self.memory) }
-            else { ColumnBatch::from_page(&page, &self.memory) }
-        }).transpose()
-    }
 }
 
 impl ColumnBatch {

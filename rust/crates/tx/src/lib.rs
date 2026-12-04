@@ -26,7 +26,7 @@ pub mod system_time;
 #[cfg(any(test, feature = "test-support"))]
 pub mod replica;
 mod inspection;
-pub use inspection::{OperationRows, OperationValue, decode_operation_rows, visit_operation_rows};
+pub use inspection::{OperationRows, OperationValue, decode_operation_rows};
 
 pub use values::*;
 pub use guard_attribution::attributed_historical_guard_original;

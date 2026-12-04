@@ -14,7 +14,6 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::{Clock as _, SystemClock};
-use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
@@ -153,9 +152,6 @@ impl Edge {
 
 /// The member record a node advertises: its writer key is how a redirect finds it.
 pub fn writer_digest(key: KeyDigest) -> String { key.iter().map(|byte| format!("{byte:02x}")).collect() }
-
-/// Whether `record` advertises the writer `key`.
-pub fn advertises(record: &MemberRecord, key: KeyDigest) -> bool { record.key_digest == writer_digest(key) }
 
 /// One pool's side of a pool move: the steps a node of that pool runs ([`CellLifecycle`] on the node itself, or the
 /// control process's proxy that sends each step to a node of the pool).

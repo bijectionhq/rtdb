@@ -10,17 +10,6 @@ use crate::{definition::{self, CatalogDefinition, VectorDefinition}, file::{Dire
 
 const MAX_BYTES: u64 = 256 << 20;
 
-pub async fn committed_native_ready(
-    context: Arc<QueryContext>, table: &TableRef, name: &str, declaration: &RankedIndexDeclaration,
-) -> Result<bool> {
-    context.reading(async {
-        let Some(definition) = native_definition(&context, table, name, declaration).await? else {
-            return Ok(false);
-        };
-        visit_native_generations(&context, &definition, None, |_, _| Ok(())).await
-    }).await
-}
-
 pub(crate) async fn native_definition(
     context: &Arc<QueryContext>, table: &TableRef, name: &str, declaration: &RankedIndexDeclaration,
 ) -> Result<Option<CatalogDefinition>> {
@@ -52,10 +41,6 @@ pub fn mounted_native_definition(table: &TableRef, name: &str,
         approximate: crate::Approximate::new(crate::Method::Ivf, f64::from_bits(recall_bits))?,
         generation,
     })
-}
-
-pub async fn mounted_native_ready(context: &Arc<QueryContext>, definition: &VectorDefinition) -> Result<bool> {
-    visit_native_generations(context, definition, None, |_, _| Ok(())).await
 }
 
 pub(crate) async fn visit_native_generations(

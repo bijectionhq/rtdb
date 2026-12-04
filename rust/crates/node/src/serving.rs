@@ -740,11 +740,6 @@ pub trait Feed: Send + Sync {
     }
 }
 
-/// The refusal of a managed workload request by an attachment without the Workload capability.
-pub fn managed_workload_unsupported() -> Anomaly {
-    Anomaly::unsupported("rtdb/managed-workload", "The attachment has no managed workload writer")
-}
-
 /// Reads and writes under a caller's row-visibility labels.
 #[async_trait]
 pub trait RowVisibility: Send + Sync {
@@ -945,27 +940,6 @@ pub(crate) async fn point_histories(
 ) -> Result<ReadSet> {
     let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
     reads::read(head, storage, &keys, at, bytes).await
-}
-
-/// The bytes a whole small system relation may read.
-const SYSTEM_RELATION_READ_BYTES: u64 = 8 << 20;
-
-/// The current image at the head of every entity in `table`, with the basis of the batch that wrote it.
-/// Small system relations (the deployment catalog) read this way instead of through SQL.
-pub async fn current_images(
-    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef,
-) -> Result<Vec<(Basis, Arc<StructFields<Value>>)>> {
-    let cut = head.cut();
-    let key = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
-    let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, SYSTEM_RELATION_READ_BYTES).await?;
-    let mut images = Vec::new();
-    for (_, history) in reads.range(table, &[], &[])? {
-        let Some(current) = history.iter().find(|event| event.valid_time.contains(cut.system_time)) else { continue };
-        let StoredOperation::Put(cells) = &current.operation else { continue };
-        let written = Basis::new(cut.basis.database_id(), reads::batch_written_at(head, storage, current.system_from).await?);
-        images.push((written, Arc::new(cells.clone())));
-    }
-    Ok(images)
 }
 
 pub(crate) fn require_unlabelled_store(meta: &FoldMeta) -> Result<()> {

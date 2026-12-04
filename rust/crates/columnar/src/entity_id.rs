@@ -6,7 +6,7 @@ use arrow_array::{
     cast::AsArray,
     types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
 };
-use arrow_buffer::{Buffer, ScalarBuffer};
+use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_types::{Anomaly, EntityId, Iid, Keyword, LogicalType, Result, ScalarType, TableIids};
 
@@ -127,54 +127,6 @@ fn id_cell<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -> Result
         }
         _ if array.is_null(row) => Err(invalid()),
         _ => Ok((field, array, row)),
-    }
-}
-
-/// The caller keeps the Arrow source charge alive with this validated identity.
-pub struct EntityIdLocator {
-    tag: u8,
-    payload: IdentityPayload,
-}
-
-enum IdentityPayload {
-    Integer([u8; 8]),
-    Uuid([u8; 16]),
-    Shared(Buffer),
-}
-
-impl EntityIdLocator {
-    pub fn read_owned(field: &Field, array: &dyn Array, row: usize) -> Result<Self> {
-        let (field, array, row) = id_cell(field, array, row)?;
-        let logical = from_field(field)?;
-        let id = borrow_id_scalar(&logical, array, row, false, true).ok_or_else(invalid)?;
-        let mut integer = [0; 8];
-        let (tag, _) = id.handle_parts(&mut integer);
-        let slice = |values: &Buffer, offsets: &[i32]| {
-            let start = offsets[row] as usize;
-            IdentityPayload::Shared(values.slice_with_length(start, offsets[row + 1] as usize - start))
-        };
-        let payload = match id {
-            EntityIdRef::String(_) | EntityIdRef::Keyword(_) => {
-                let text = array.as_string_opt::<i32>().ok_or_else(invalid)?;
-                slice(text.values(), text.value_offsets())
-            }
-            EntityIdRef::Binary(_) => {
-                let bytes = array.as_binary_opt::<i32>().ok_or_else(invalid)?;
-                slice(bytes.values(), bytes.value_offsets())
-            }
-            EntityIdRef::Integer(_) => IdentityPayload::Integer(integer),
-            EntityIdRef::Uuid(uuid) => IdentityPayload::Uuid(uuid),
-        };
-        Ok(Self { tag, payload })
-    }
-
-    pub fn cmp_parts(&self, parts: (u8, &[u8])) -> std::cmp::Ordering {
-        let payload = match &self.payload {
-            IdentityPayload::Integer(bytes) => bytes.as_slice(),
-            IdentityPayload::Uuid(bytes) => bytes.as_slice(),
-            IdentityPayload::Shared(bytes) => bytes.as_slice(),
-        };
-        (self.tag, payload).cmp(&parts)
     }
 }
 

@@ -263,10 +263,6 @@ pub(super) fn family(logical: &LogicalType) -> Option<Family> {
     scalar_family(logical, false)
 }
 
-pub(super) fn owned_family(logical: &LogicalType) -> Option<Family> {
-    scalar_family(logical, true)
-}
-
 fn scalar_family(logical: &LogicalType, owned: bool) -> Option<Family> {
     use ScalarType as S;
     let mut family = None;

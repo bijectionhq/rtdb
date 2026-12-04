@@ -10,7 +10,6 @@ use sha2::{Digest, Sha256};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
-static DEV_CHECKPOINT_KEY: OnceLock<String> = OnceLock::new();
 static DEV_STORE_GATE: OnceLock<PathBuf> = OnceLock::new();
 
 #[cfg(feature = "dst")]
@@ -21,12 +20,6 @@ pub type StoreReplyHook = Box<dyn Fn(Value) -> std::pin::Pin<Box<dyn std::future
 
 #[cfg(feature = "dst")]
 static STORE_REPLY_HOOK: OnceLock<StoreReplyHook> = OnceLock::new();
-
-#[cfg(feature = "dst")]
-pub type CheckpointCaptureHook = Box<dyn Fn(u64) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
-
-#[cfg(feature = "dst")]
-static CHECKPOINT_CAPTURE_HOOK: OnceLock<CheckpointCaptureHook> = OnceLock::new();
 
 #[derive(Serialize)]
 struct Observation {
@@ -58,38 +51,12 @@ pub fn hex(bytes: &[u8]) -> String {
     encoded
 }
 
-pub fn set_dev_checkpoint_key(key: String) -> bool {
-    enabled() && key.len() == 64 && key.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-        && DEV_CHECKPOINT_KEY.set(key).is_ok()
-}
-
-pub fn dev_checkpoint_matches(key: &[u8]) -> bool {
-    DEV_CHECKPOINT_KEY.get().is_some_and(|expected| *expected == digest(key))
-}
-
-pub fn set_dev_store_gate(path: PathBuf) -> bool {
-    enabled() && path.is_absolute() && DEV_STORE_GATE.set(path).is_ok()
-}
-
 pub fn dev_store_gate(stage: &str) -> Option<&'static Path> {
     selected_gate(DEV_STORE_GATE.get()?, stage)
 }
 
 #[cfg(feature = "dst")]
-pub fn set_store_reply_hook(hook: StoreReplyHook) -> bool {
-    enabled() && STORE_REPLY_HOOK.set(hook).is_ok()
-}
-
-#[cfg(feature = "dst")]
 pub fn store_reply_hook() -> Option<&'static StoreReplyHook> { STORE_REPLY_HOOK.get() }
-
-#[cfg(feature = "dst")]
-pub fn set_checkpoint_capture_hook(hook: CheckpointCaptureHook) -> bool {
-    enabled() && CHECKPOINT_CAPTURE_HOOK.set(hook).is_ok()
-}
-
-#[cfg(feature = "dst")]
-pub fn checkpoint_capture_hook() -> Option<&'static CheckpointCaptureHook> { CHECKPOINT_CAPTURE_HOOK.get() }
 
 fn selected_gate<'a>(path: &'a Path, stage: &str) -> Option<&'a Path> {
     let armed = std::fs::read_to_string(path).ok()?;

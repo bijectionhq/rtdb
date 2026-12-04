@@ -32,19 +32,6 @@ pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustl
     pem_server(certificate, private_key, None)
 }
 
-pub fn from_pem_identity_with_clients(certificate: &[u8], private_key: &[u8], client_ca: &[u8]) -> Result<rustls::ServerConfig> {
-    pem_server(certificate, private_key, Some(client_ca))
-}
-
-pub fn with_optional_client_ca(tls: &rustls::ServerConfig, client_ca: &[u8]) -> Result<rustls::ServerConfig> {
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let verifier = client_verifier(client_ca, provider.clone(), true)?;
-    Ok(rustls::ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions().map_err(invalid)?
-        .with_client_cert_verifier(verifier)
-        .with_cert_resolver(tls.cert_resolver.clone()))
-}
-
 fn client_verifier(
     client_ca: &[u8], provider: Arc<rustls::crypto::CryptoProvider>, allow_anonymous: bool,
 ) -> Result<Arc<dyn rustls::server::danger::ClientCertVerifier>> {

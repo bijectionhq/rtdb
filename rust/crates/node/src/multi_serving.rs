@@ -353,12 +353,6 @@ struct AdmittedRead {
     custody_scan: Option<CustodyScan>,
 }
 
-pub struct ManagedCheckpointRead<'a> {
-    pub table: &'a TableRef,
-    pub id: &'a EntityId,
-    pub carrier: &'a [u8],
-}
-
 /// The host can route an already authorized write to the node appointed for this database id.
 /// A route that crosses a process boundary carries the request in [`rtdb_tx::transact::peer`]'s encoding, which keeps
 /// the fingerprint the writer decides it under.

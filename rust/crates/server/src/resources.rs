@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
-use rtdb_crypt::KeyService;
 use rtdb_metrics::Registry;
 use rtdb_types::Result;
 use rtdb_storage::disk_cache::DiskCache;
@@ -49,22 +48,6 @@ pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSe
     let (primary, secondary, kms) = domain_key_media(settings).await?;
     rtdb_db::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
 }
-
-/// The key service of `config`'s storage domain, or `None` when it names none.
-#[cfg(feature = "multi")]
-pub async fn open_domain_key_service(config: &NodeConfiguration) -> Result<Option<Arc<dyn KeyService>>> {
-    match &config.domain_storage {
-        None => Ok(None),
-        Some(settings) => {
-            let keys: Arc<dyn KeyService> = Arc::new(domain_key_service(settings).await?);
-            Ok(Some(keys))
-        }
-    }
-}
-
-/// The key service of `config`'s storage domain: always `None`, since only a Multi build reads `domainStorage`.
-#[cfg(not(feature = "multi"))]
-pub async fn open_domain_key_service(_config: &NodeConfiguration) -> Result<Option<Arc<dyn KeyService>>> { Ok(None) }
 
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.

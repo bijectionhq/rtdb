@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, fmt};
 use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_LOG, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
 
 use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};
-use rtdb_types::{Anomaly, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
+use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -522,14 +522,6 @@ pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub(super) struct NoStoreClaims;
-
-impl ClaimVerifier for NoStoreClaims {
-    fn verify(&self, _: &Claim) -> Result<ClaimEvidence> {
-        Err(Anomaly::fault("rtdb.store/address-close-replay", "Store address close replay admits only ordered byte guards"))
-    }
 }
 
 fn invalid_batch() -> Anomaly {

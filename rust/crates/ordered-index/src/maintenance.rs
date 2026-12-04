@@ -25,7 +25,6 @@ use super::{
     Definition, DefinitionSet, checkpoint, definitions, format_error,
     pack::{self, Chain, PackPages, PackSpan},
     projection::{Changes, EventOrder, RevisionRoots},
-    replay_coverage::{classify_replay_block, replay_complete},
     tree::{AddressRef, Root, Tree},
 };
 
@@ -880,30 +879,6 @@ impl SourceFile {
             None => Ok(true),
             Some(after) => Ok(header.position.ok_or_else(incomplete_source)?.transaction.0 > after),
         }
-    }
-}
-
-struct ReplayCoverage<'a> {
-    pending: &'a [SourceFile],
-    rows: i64,
-}
-
-impl<'a> ReplayCoverage<'a> {
-    fn new(sources: &'a [SourceFile]) -> Self { Self { pending: sources, rows: 0 } }
-
-    fn observe(&mut self, block: i64, rows: i64) -> Result<bool> {
-        let next = self.pending.first().map(|source| (source.block, source.rows));
-        if !classify_replay_block(next, block, rows).ok_or_else(incomplete_source)? {
-            return Ok(false);
-        }
-        let Some((_, remaining)) = self.pending.split_first() else { return Err(incomplete_source()); };
-        self.rows = self.rows.checked_add(rows).ok_or_else(incomplete_source)?;
-        self.pending = remaining;
-        Ok(true)
-    }
-
-    fn finish(self, expected: i64) -> Result<()> {
-        if replay_complete(self.pending.is_empty(), self.rows, expected) { Ok(()) } else { Err(incomplete_source()) }
     }
 }
 

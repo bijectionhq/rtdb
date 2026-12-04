@@ -39,7 +39,7 @@ mod differential;
 pub use changes::changes;
 pub use cursor::{Cursor, Decision, decide};
 pub use history::{Delivery, Folded, Kind, Machine, StepError, Stepped, kind, step};
-pub use install::{VerifiedCut, capture, install, verify_cut, verify_image};
+pub use install::{VerifiedCut, capture, install, verify_cut};
 
 mod fixed_range;
 mod owned_changes;

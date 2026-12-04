@@ -16,10 +16,9 @@ use rtdb_types::{Anomaly, Result, SourcePosition};
 
 pub use remotes::RemoteConfig;
 pub use crate::custody_provider::Settings as CustodyProviderSettings;
-pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument, ProcessEnvironment};
+pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
 pub use properties::object_sort_properties;
 pub use host_zone::host_timezone_from;
-pub use hosted::native_multi_configuration_fields;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
@@ -347,15 +346,6 @@ pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_
         .map_err(|error| error.with_context("setting", APPLE_SYNC_SETTING.into()))
 }
 
-/// Installs the process-wide settings the libraries read no environment for: the `XTDB_VERSION` and `GIT_SHA` version
-/// overrides, and the `RTDB_TZDB_FILE` replacement for the bundled time-zone rules.
-/// - Errors: a setting already installed or used with a different value.
-pub fn install_process_settings(environment: &impl Fn(&str) -> Option<String>) -> Result<()> {
-    rtdb_types::install_runtime_version(environment("XTDB_VERSION").as_deref(), environment("GIT_SHA").as_deref())?;
-    rtdb_java_date::install_tzdb_file(environment("RTDB_TZDB_FILE").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))?;
-    rtdb_metrics::authority_trace::install(environment("RTDB_AUTHORITY_TRACE_PATH").filter(|path| !path.is_empty()).map(std::path::PathBuf::from))
-}
-
 /// The process setting that caps one query's spill files when the YAML sets no `query.spillLimitBytes`.
 pub const QUERY_SPILL_LIMIT_SETTING: &str = "RTDB_QUERY_SPILL_LIMIT_BYTES";
 
@@ -427,14 +417,6 @@ fn custody_providers(fields: &mut YamlFields) -> Result<Vec<CustodyProviderSetti
     Ok(providers)
 }
 
-pub fn parse_custody_provider_config(text: &str) -> Result<Vec<CustodyProviderSettings>> {
-    let mut value = parse_yaml(text)?;
-    resolve_env_vars(&mut value, &|name| std::env::var(name).ok())?;
-    let mut fields = YamlFields::new(value, "custody provider configuration")?;
-    let providers = custody_providers(&mut fields)?;
-    fields.finish()?;
-    Ok(providers)
-}
 fn health(value: Yaml) -> Result<HealthSettings> {
     let mut fields = YamlFields::new(value, "healthz")?;
     let settings = HealthSettings { host: bind_host(&mut fields)?, port: decode_port(&mut fields, "port", 0)? };
@@ -563,10 +545,6 @@ fn ratio(fields: &mut YamlFields, key: &str, default: f64) -> Result<f64> {
 }
 fn boolean(value: &Yaml, key: &str) -> Result<bool> { match scalar_string(value, key)?.as_str() { "true" => Ok(true), "false" => Ok(false), _ => Err(invalid(format!("{key} must be a boolean"))) } }
 fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration> { fields.string(key)?.map(|value| parse_duration(&value)).transpose().map(|value| value.unwrap_or(Duration::from_secs(seconds))) }
-fn signed_duration(fields: &mut YamlFields, key: &str, default: chrono::TimeDelta) -> Result<chrono::TimeDelta> {
-    fields.string(key)?.map(|value| parse_signed_duration(&value)).transpose().map(|value| value.unwrap_or(default))
-}
-
 /// Parses a non-negative ISO-8601 duration of days, hours, minutes and seconds.
 pub fn parse_duration(value: &str) -> Result<Duration> {
     let nanos = duration_nanos(value)?;

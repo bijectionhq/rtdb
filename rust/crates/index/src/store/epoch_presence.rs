@@ -104,10 +104,6 @@ pub(super) fn retire_manifest(
     Ok(())
 }
 
-pub(super) fn owns_manifest(view: &StoreView<'_>, key: &[u8]) -> Result<bool> {
-    Ok(view.row(&epoch_presence_owner_key(key))?.is_some())
-}
-
 pub(super) fn refuse_maintenance() -> Anomaly {
     Anomaly::incorrect("rtdb.store/epoch-presence-maintenance", "Epoch-owned derivatives require their exact closure or publication")
 }

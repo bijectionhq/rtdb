@@ -26,13 +26,6 @@ const GRANT_WINDOW: Duration = Duration::from_secs(30);
 
 pub const PLAINTEXT_DELIVERY_WINDOW: Duration = GRANT_WINDOW;
 
-/// A key owner waits this long after confirming its admission fence before
-/// reporting settlement. The margin covers rate differences between monotonic
-/// clocks at the reader and the owner. The wait starts again on an uncertain retry.
-pub async fn drain_unit_delivery() {
-    tokio::time::sleep(GRANT_WINDOW * 2).await;
-}
-
 /// A fixed transport cutoff checked by both the scheduling and wall clocks on this host.
 #[derive(Clone, Copy)]
 pub struct DeliveryDeadline {

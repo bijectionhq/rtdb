@@ -12,7 +12,7 @@ mod passthrough;
 mod publication;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
-pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
+pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, PLAINTEXT_DELIVERY_WINDOW};
 pub use local_erasure::LocalErasureCustody;
 
 use std::{ops::Range, path::Path, sync::Arc};

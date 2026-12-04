@@ -1045,12 +1045,6 @@ pub fn restore_spill_page_schema(batch: &RecordBatch, schema: &SchemaRef) -> Res
 /// Returns a replacement only when the stream reader would change the schema.
 pub fn adapt_stream_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> { decoded_schema::adapt_batch(batch) }
 
-/// Applies Java stream validity and the decoded schema, including the omission of empty timestamp timezones.
-/// The caller establishes that the Java stream writer models the batch layout.
-pub fn normalize_java_stream_batch(batch: &RecordBatch) -> Result<RecordBatch> {
-    decoded_schema::normalize_stream_validity(batch)
-}
-
 /// Rebase sliced runs and their enclosing arrays for a native V5 stream layout.
 /// The input batch already owns its value buffers, and the schema charge covers the new descriptors.
 pub fn normalize_native_stream_batch(batch: &OwnedBatch, schema: Arc<MemoryReservation>) -> Result<OwnedBatch> {
@@ -1544,12 +1538,6 @@ fn row_descriptors(rows: usize) -> Result<usize> { allocation_mul(allocation_add
 
 fn arrow_descriptors(rows: usize) -> Result<usize> {
     allocation_add(4096, allocation_mul(rows.div_ceil(8), 4)?)
-}
-
-/// Bounds message decoding scratch, including declared row descriptors and compressed buffer lengths.
-/// Reserve the returned byte count before invoking the Arrow reader and retain it through decoded-buffer use.
-pub fn message_allocation_bound(header: &[u8], body: &[u8]) -> Result<usize> {
-    framed_message_allocation_bound(header, body, header.len())
 }
 
 fn framed_message_allocation_bound(header: &[u8], body: &[u8], metadata_length: usize) -> Result<usize> {
@@ -2562,12 +2550,6 @@ pub fn write_schema_message_with_options(schema: &Schema, options: &IpcWriteOpti
     let mut bytes = Vec::new();
     write_message(&mut bytes, encoded, options).map_err(invalid)?;
     Ok(bytes)
-}
-
-/// Encodes an unframed IPC Schema message with genuine signed 32-bit decimal metadata.
-/// The caller reserves codec scratch and retains the returned bytes' allocation charge.
-pub fn write_schema_header(schema: &Schema) -> Result<Vec<u8>> {
-    write_schema_header_with_options(schema, &write_options()?)
 }
 
 /// Encodes an unframed schema using the caller's Arrow metadata version.

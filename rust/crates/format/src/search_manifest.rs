@@ -1,7 +1,6 @@
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_types::search_staging::SearchStagingOwner;
 use rtdb_types::{kernel::Pos, Anomaly, Result};
 
 use crate::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt};
@@ -65,72 +64,6 @@ impl SearchRun {
         let object = self.object.clone().ok_or_else(|| Anomaly::incorrect("rtdb.format/unpublished-search-run",
             "A search run is read only from the object it was published as"))?;
         rtdb_types::object_keys::published_object_key(object.try_into()?)
-    }
-}
-
-pub const MAX_PENDING_BYTES: usize = 40 * 1024;
-
-const STAGE_PREFIX: &[u8] = b"RTDB-search-stage-v2\0";
-
-pub struct StagedSearchRun {
-    pub run: SearchRun,
-    pub owner: Option<SearchStagingOwner>,
-}
-
-impl StagedSearchRun {
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        Self::validate(&self.run)?;
-        let mut bytes = STAGE_PREFIX.to_vec();
-        match self.owner {
-            Some(SearchStagingOwner::Directory { region, writer_epoch }) if !region.is_nil() && writer_epoch > 0 => {
-                bytes.push(1);
-                bytes.extend_from_slice(region.as_bytes());
-                bytes.extend_from_slice(&writer_epoch.to_be_bytes());
-            }
-            Some(SearchStagingOwner::Local { attachment }) if !attachment.is_nil() => {
-                bytes.push(2);
-                bytes.extend_from_slice(attachment.as_bytes());
-            }
-            Some(_) => return Err(invalid("Search upload intent has invalid writer custody")),
-            None => bytes.push(0),
-        }
-        self.run.encode(&mut bytes).map_err(invalid)?;
-        if bytes.len() > MAX_PENDING_BYTES { return Err(invalid("Search upload intent exceeds its size limit")); }
-        Ok(bytes)
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let malformed = || invalid("Search upload intent has invalid writer custody");
-        if bytes.len() > MAX_PENDING_BYTES { return Err(malformed()); }
-        let (kind, bytes) = bytes.strip_prefix(STAGE_PREFIX).and_then(|rest| rest.split_first()).ok_or_else(malformed)?;
-        let (owner, bytes) = match kind {
-            0 => (None, bytes),
-            1 => {
-                let (region, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-                let (epoch, bytes) = bytes.split_first_chunk::<8>().ok_or_else(malformed)?;
-                let (region, writer_epoch) = (uuid::Uuid::from_bytes(*region), u64::from_be_bytes(*epoch));
-                if region.is_nil() || writer_epoch == 0 { return Err(malformed()); }
-                (Some(SearchStagingOwner::Directory { region, writer_epoch }), bytes)
-            }
-            2 => {
-                let (attachment, bytes) = bytes.split_first_chunk::<16>().ok_or_else(malformed)?;
-                let attachment = uuid::Uuid::from_bytes(*attachment);
-                if attachment.is_nil() { return Err(malformed()); }
-                (Some(SearchStagingOwner::Local { attachment }), bytes)
-            }
-            _ => return Err(malformed()),
-        };
-        let run = SearchRun::decode(bytes).map_err(invalid)?;
-        Self::validate(&run)?;
-        Ok(Self { run, owner })
-    }
-
-    fn validate(run: &SearchRun) -> Result<()> {
-        run.validate()?;
-        if run.allocation.is_none() || run.publication.is_some() {
-            return Err(invalid("Search upload intent must name a fresh allocation"));
-        }
-        Ok(())
     }
 }
 

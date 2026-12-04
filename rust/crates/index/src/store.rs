@@ -19,7 +19,7 @@ use ::store::{derive, persistence::derive_work};
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LineageKeys, Interval, Result, StructFields, TableIids, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
-use crate::{TransactionBuffer, fold_meta::{Cut, FoldMeta}, visibility::{WRITTEN_BASIS_COLUMN, cells, visible_version, written_basis}};
+use crate::{fold_meta::{Cut, FoldMeta}, visibility::{WRITTEN_BASIS_COLUMN, cells, visible_version, written_basis}};
 
 pub mod closure_fence;
 mod effect_key;
@@ -396,20 +396,6 @@ fn retain_emitted(
     Ok(())
 }
 
-/// Resolve every derived write against `view` at `stamp`, returning the
-/// concrete `(key, value)` mutations to apply before plain writes (T3).
-pub fn resolve_derives(
-    view: &StoreView<'_>,
-    derives: &[derive::Derive],
-    stamp: StoreStamp,
-    work: &mut DeriveWorkBudget,
-) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
-    let mut native = Vec::new();
-    let writes = resolve_derives_with_maintenance(view, derives, stamp, work, &mut native)?;
-    if !native.is_empty() { return Err(epoch_presence::refuse_maintenance()); }
-    Ok(writes)
-}
-
 pub fn resolve_derives_with_maintenance(
     view: &StoreView<'_>, derives: &[derive::Derive], stamp: StoreStamp, work: &mut DeriveWorkBudget,
     native: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
@@ -631,31 +617,6 @@ pub fn resolve_derives_capturing(
         }
     }
     Ok(out)
-}
-
-/// Replay an ordinary Store maintenance request if it can touch a native
-/// epoch owner, even if the retained record omits the protected effect.
-pub fn has_epoch_presence_maintenance(view: &StoreView<'_>, derives: &[derive::Derive]) -> Result<bool> {
-    if derives.is_empty() { return Ok(false); }
-    for derive in derives {
-        let removal = matches!(derive.mode, derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. });
-        for level in derive.levels.iter().map(|level| (level.prefix.as_slice(), level.through.as_ref()))
-            .chain(removal.then_some((derive.manifest_prefix.as_slice(), None)))
-        {
-            let (prefix, through) = level;
-            let end = match through {
-                None => prefix_successor(prefix),
-                Some(through) => Some([prefix, through.as_slice(), &[0xff; 8], &[0x00]].concat()),
-            };
-            let range = KeyRange { start: prefix.to_vec(), end };
-            for (key, events) in view.entries(&range, None, true)? {
-                if view.visible(events).is_none() { continue; }
-                if epoch_presence::owns_manifest(view, key)? { return Ok(true); }
-                if !removal { break; }
-            }
-        }
-    }
-    Ok(false)
 }
 
 /// Why a derived removal (`derive::close`, `derive::purge`)
@@ -981,26 +942,6 @@ impl<'a> StoreView<'a> {
         }
         Ok(())
     }
-}
-
-/// Stages store mutations at `at` on `transaction`: a put is valid from the commit's system time onward and records
-/// its written basis; `None` deletes the key from then on.
-pub fn stage_store_writes(
-    transaction: &mut TransactionBuffer, at: Cut, writes: impl IntoIterator<Item = (Vec<u8>, Option<Vec<u8>>)>,
-) -> Result<()> {
-    let valid = Interval::new(at.system_time, Timestamp::MAX)?;
-    for (key, value) in writes {
-        let id = EntityId::Binary(key);
-        match value {
-            Some(value) => transaction.put(store_table(), StructFields::from([
-                ("_id".into(), id.as_value()),
-                (VALUE_COLUMN.into(), Value::Binary(value)),
-                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(at.basis.to_bytes().to_vec())),
-            ]), valid)?,
-            None => transaction.delete(store_table(), &id, valid)?,
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

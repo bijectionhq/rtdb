@@ -2,7 +2,7 @@ use rtdb_types::{Result, kernel::DatabaseId};
 use zeroize::Zeroizing;
 
 use crate::{
-    Context, DataKey, KeyFailure, KeyService, SealedRecord, ServiceGeneration, aad, aead,
+    Context, KeyFailure, KeyService, SealedRecord, ServiceGeneration, aad, aead,
     invalid_envelope,
 };
 
@@ -128,28 +128,6 @@ async fn open_envelope(
     Ok(ServicePlaintext { generation, bytes })
 }
 
-pub async fn unwrap_object_key(
-    keys: &dyn KeyService,
-    domain: DatabaseId,
-    context: Context,
-    envelope: &[u8],
-) -> Result<(ServiceGeneration, DataKey)> {
-    let envelope = Envelope::parse(aad::SERVICE_HEADER, envelope)?;
-    let generation = ServiceGeneration {
-        domain,
-        generation: envelope.number,
-    };
-    check_wrapped_size(keys, envelope.wrapped.len())?;
-    let key = keys
-        .unwrap(
-            generation,
-            envelope.wrapped,
-            &context.service_aad(generation),
-        )
-        .await?;
-    Ok((generation, key))
-}
-
 pub(super) fn check_wrapped_size(
     keys: &dyn KeyService,
     bytes: usize,
@@ -158,18 +136,4 @@ pub(super) fn check_wrapped_size(
         return Err(KeyFailure::InvalidEnvelope(invalid_envelope()));
     }
     Ok(())
-}
-
-/// A rewrapped key opens the original ciphertext with the AAD of its birth generation.
-pub fn open_with_object_key(
-    birth: ServiceGeneration,
-    context: Context,
-    key: &DataKey,
-    envelope: &[u8],
-) -> Result<Zeroizing<Vec<u8>>> {
-    let envelope = Envelope::parse(aad::SERVICE_HEADER, envelope)?;
-    if envelope.number != birth.generation {
-        return Err(invalid_envelope());
-    }
-    aead::open(key, &context.service_aad(birth), envelope.ciphertext)
 }

@@ -7,14 +7,6 @@ use rtdb_java_date::CivilDate;
 use serde::Serialize;
 use uuid::{Uuid, Variant};
 
-/// Retirement intents and installed receipts belong to the storage that writes them.
-pub const TRIE_RETIREMENT_DIRECTORY: &str = "~trie-retirements";
-
-pub fn is_trie_retirement_object(key: &str) -> bool {
-    key == TRIE_RETIREMENT_DIRECTORY || key.strip_prefix(TRIE_RETIREMENT_DIRECTORY)
-        .is_some_and(|suffix| suffix.starts_with('/'))
-}
-
 
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
     let bytes = value.as_bytes();
@@ -116,21 +108,6 @@ impl FromStr for PhysicalObjectName {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
 pub struct TableSlug(String);
 
-pub fn skipped_tx_key(position: crate::SourcePosition) -> String {
-    let digits = position.0.to_string();
-    format!("skipped-txs/{}{digits}", digits.len() - 1)
-}
-
-pub fn skipped_tx_position(path: &str) -> Option<crate::SourcePosition> {
-    let name = path.strip_prefix("skipped-txs/")?;
-    (1..=2).find_map(|width| {
-        let (_, digits) = name.split_at_checked(width)?;
-        let position = digits.parse::<i64>().ok().filter(|position| *position >= 0)?;
-        let source = crate::SourcePosition(position);
-        (skipped_tx_key(source) == path).then_some(source)
-    })
-}
-
 /// A loose data or metadata file of a compacted primary trie.
 pub fn is_compacted_primary_file(key: &str) -> bool {
     let Some((_, name)) = key.strip_prefix("tables/").and_then(|tail| tail.split_once('/')) else { return false; };
@@ -197,11 +174,6 @@ pub fn is_ranged_spatial_artefact(key: &str) -> bool {
     TableSlug::recorded(slug).ok().and_then(|slug| slug.parse_artefact_key(key))
         .is_some_and(|(owner, kind, id, _)| matches!(owner, ArtefactOwner::Trie(_))
             && kind == SPATIAL_ARTEFACT_KIND && id.encoding == SPATIAL_POSTING_ENCODING)
-}
-
-/// Serving catalog paths covered by the bounded exact reader inventory.
-pub fn is_catalog_retirement_file(key: &str) -> bool {
-    is_compacted_catalog_file(key)
 }
 
 impl TableSlug {

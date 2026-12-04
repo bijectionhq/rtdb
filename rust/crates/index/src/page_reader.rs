@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, estimate_builde
 use rtdb_format::{data::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
 use rtdb_types::object_keys::TableSlug;
 use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
-use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Result, Timestamp};
+use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
 use crate::{CatalogTrie, IndexBatch};
 
@@ -666,29 +666,6 @@ pub async fn route_pages(
         }
     }
     Ok(RoutedPages { file, pages, indexed: root.is_some(), _compact: compact, _full: full })
-}
-
-/// The header of every event of one persisted trie whose IID is among `iids`, reading only the pages its page index
-/// routes one of them to, or every page of a trie without one. Returns the number of pages read.
-#[doc(hidden)]
-pub async fn visit_trie_headers_of(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeSet<Iid>, mut visit: impl FnMut(EventHeader) -> Result<()>,
-) -> Result<usize> {
-    let routed = route_pages(storage, memory, cancellation, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;
-    let RoutedPages { mut file, pages, indexed, .. } = routed;
-    let count = file.open(memory).await?.layout.decoder.page_count();
-    let pages: Vec<usize> = if indexed { pages.into_keys().collect() } else { (0..count).collect() };
-    for &page in &pages {
-        if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::PutColumns(&[]), true).await?;
-        let events = EventBatch::new(batch)?;
-        let page_iids = events.iids()?;
-        for row in 0..events.len() {
-            if iids.contains(&page_iids.get(row)?) { visit(events.header(row)?)?; }
-        }
-    }
-    Ok(pages.len())
 }
 
 /// What reading one persisted trie's data pages for an erase's subjects found, page by page (IDEAL §6.2).

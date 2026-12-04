@@ -4,25 +4,9 @@ use vstd::prelude::*;
 #[cfg(not(verus_keep_ghost))]
 use crate::{
     digest::Digest,
-    history::{Folded, Machine},
     install::{ImageAnchor, ImageTable},
     intake::Watermarks,
 };
-
-#[cfg(not(verus_keep_ghost))]
-pub trait Codec {
-    type Machine: Machine;
-    type Image;
-    type Error;
-
-    fn checkpoint(
-        &self,
-        version: u64,
-        state: &Folded<Self::Machine>,
-    ) -> Result<Self::Image, Self::Error>;
-
-    fn restore(&self, image: &Self::Image) -> Result<Decoded<Self::Machine>, Self::Error>;
-}
 
 #[cfg(not(verus_keep_ghost))]
 pub struct Decoded<M> {

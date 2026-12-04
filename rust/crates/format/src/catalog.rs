@@ -2,7 +2,7 @@ use arrow_schema::Schema;
 use rtdb_types::{Anomaly, Result, TableRef};
 
 use crate::generated::xtdb::block::proto as pb;
-use rtdb_types::object_keys::{TableSlug, TrieKey};
+use rtdb_types::object_keys::TableSlug;
 
 pub const FIRST_TABLE_OID: u32 = 16_384;
 
@@ -40,7 +40,6 @@ impl TableEntry {
     }
 }
 
-pub use crate::publication_identity::same_publication_digest;
 
 /// Digest of the encoded checkpoint root, before encryption or packing.
 pub fn publication_digest(bytes: &[u8]) -> [u8; 32] {
@@ -54,20 +53,6 @@ pub fn legacy_table_ref(name: &str) -> Result<TableRef> {
         return Err(invalid(format!("Invalid recorded table name: {name}")));
     }
     Ok(TableRef::new(schema, table))
-}
-
-/// Resolves an installed artefact record to the file opened by its replayed catalog.
-pub fn replay_artefact_file(
-    slug: &TableSlug, trie: &TrieKey, record: &crate::log::proto::ArtefactRecord,
-) -> Result<Option<String>> {
-    if crate::term_directory::sealed_change(record).is_some() { return Ok(None); }
-    if record.kind() == crate::search_manifest::RECORD_KIND {
-        let change = crate::log::proto::SearchRunChange::from_artefact(record)?;
-        if change.retire_only() { return Ok(None); }
-        let run = change.run.ok_or_else(|| invalid("Search publication has no replay run"))?;
-        return Ok(Some(run.object_key()?));
-    }
-    Ok(Some(crate::artefact_keys::recorded_artefact_key(slug, trie, record)?))
 }
 
 pub const DECLARED_COLUMNS: &str = "io.rtdb.sql.declared-columns.v1";

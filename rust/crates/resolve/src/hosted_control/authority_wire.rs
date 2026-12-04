@@ -13,46 +13,6 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(fields => ensures
-    fields.0@ == bytes@.subrange(0, 8),
-    fields.1@ == bytes@.subrange(8, 24),
-    fields.2@ == bytes@.subrange(24, 40),
-))]
-pub(super) fn split_fields(bytes: &[u8; 40]) -> ([u8; 8], [u8; 16], [u8; 16]) {
-    let mut revision = [0; 8];
-    let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
-        i <= 8,
-        forall|j: int| 0 <= j < i ==> revision@[j] == bytes@[j],
-        decreases 8 - i,
-    ))]
-    while i < 8 {
-        revision[i] = bytes[i];
-        i += 1;
-    }
-    let mut database_id = [0; 16];
-    let mut writer = [0; 16];
-    let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(invariant
-        i <= 16,
-        forall|j: int| 0 <= j < i ==> database_id@[j] == bytes@[8 + j],
-        forall|j: int| 0 <= j < i ==> writer@[j] == bytes@[24 + j],
-        decreases 16 - i,
-    ))]
-    while i < 16 {
-        database_id[i] = bytes[8 + i];
-        writer[i] = bytes[24 + i];
-        i += 1;
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(revision@ =~= bytes@.subrange(0, 8));
-        assert(database_id@ =~= bytes@.subrange(8, 24));
-        assert(writer@ =~= bytes@.subrange(24, 40));
-    }
-    (revision, database_id, writer)
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(matches => ensures matches == (expected == Some(visible))))]
 pub(super) fn revision_matches(expected: Option<i64>, visible: i64) -> bool {
     expected == Some(visible)

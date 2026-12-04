@@ -2,7 +2,7 @@ use rtdb_types::{TableRef, kernel::{Entry, DatabaseId}};
 
 use crate::{
     admission_bounds::{SuffixVerdict, published_in_evidence, fold_matches, suffix_verdict},
-    codec::{Codec, Decoded, supported_codec},
+    codec::{Decoded, supported_codec},
     cursor::{ChainEntry, Cursor, Decision},
     digest::Digest,
     history::{Delivery, Folded, Machine, StepError, step},
@@ -280,21 +280,6 @@ pub fn replay_cursor<M>(
         tables: &decoded.tables,
     })?;
     ReplayCursor::restore(decoded.capture.clone(), evidence)
-}
-
-#[derive(Debug)]
-pub enum VerifyImageError<E> {
-    Decode(E),
-    Refused(Refusal),
-}
-
-pub fn verify_image<C: Codec>(
-    codec: &C,
-    image: &C::Image,
-    candidate: Candidate<<C::Machine as Machine>::Value>,
-) -> Result<VerifiedCut<C::Machine>, VerifyImageError<C::Error>> {
-    let decoded = codec.restore(image).map_err(VerifyImageError::Decode)?;
-    verify_cut(candidate, decoded).map_err(VerifyImageError::Refused)
 }
 
 pub fn verify_cut<M: Machine>(

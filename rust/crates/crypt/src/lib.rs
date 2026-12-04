@@ -19,8 +19,8 @@ use zeroize::Zeroizing;
 
 pub use custody::{CustodyKeys, CustodyVault};
 pub use envelope::{
-    ServicePlaintext, open_in_generation, open_with_object_key, open_with_service,
-    seal_with_service, sealed_service_record_size_bound, unwrap_object_key,
+    ServicePlaintext, open_in_generation, open_with_service,
+    seal_with_service, sealed_service_record_size_bound,
 };
 pub use bucket::{
     BucketKeyService, BucketPosture, DomainKey, KeyBucket, KeyPosture, Medium, StorageDomain,
@@ -41,17 +41,6 @@ pub type DataKey = Zeroizing<[u8; 32]>;
 pub struct Generation {
     pub database: Uuid,
     pub number: u64,
-}
-
-/// Custody of a staged successor's generation for one verified installation.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecoveryKeyHold {
-    pub authority: Uuid,
-    pub authority_sha256: [u8; 32],
-    pub operation: Uuid,
-    pub generation: Generation,
-    pub installation_sha256: [u8; 32],
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,26 +198,6 @@ pub fn stored_frame_digest(bytes: &[u8]) -> [u8; 32] {
 
 /// An opened record; `generation` is the P5 generation its data key was wrapped under.
 pub type Plaintext = ServicePlaintext;
-
-/// Encrypts an immutable object whose data key is held and transferred separately.
-pub fn seal_detached(
-    generation: Generation,
-    context: Context,
-    plaintext: &[u8],
-) -> Result<(DataKey, Vec<u8>)> {
-    let key = aead::random_key()?;
-    let ciphertext = aead::seal(&key, &context.aad(generation), plaintext)?;
-    Ok((key, ciphertext))
-}
-
-pub fn open_detached(
-    generation: Generation,
-    context: Context,
-    key: &DataKey,
-    ciphertext: &[u8],
-) -> Result<Zeroizing<Vec<u8>>> {
-    aead::open(key, &context.aad(generation), ciphertext)
-}
 
 /// Opens a record sealed in `domain`. A destroyed generation reads as `erased_under_view`.
 pub async fn open(

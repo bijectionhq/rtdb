@@ -1073,10 +1073,6 @@ impl Point {
     }
 }
 
-pub fn valid_family_authoring_controls(tables: &BTreeSet<TableRef>) -> bool {
-    tables.len() <= 16 && tables.iter().all(provision::application_table)
-}
-
 fn workload_receipt(view: &View<'_>, namespace: [u8; 32], key: &[u8]) -> Result<StoredReceipt> {
     receipts::find_receipt(view.reads, key, Some(namespace))?.ok_or_else(unknown_receipt)
 }

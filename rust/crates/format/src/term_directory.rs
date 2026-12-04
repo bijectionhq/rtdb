@@ -1,7 +1,7 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use crate::{cow_tree::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, search_manifest::RECORD_KIND};
+use crate::{cow_tree::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, TermDirectoryRoot}};
 use rtdb_types::object_keys::TableSlug;
 use rtdb_types::{Anomaly, Result};
 
@@ -76,13 +76,6 @@ impl RetiredTermDirectory {
         root.page_root()?;
         Ok(decoded)
     }
-}
-
-pub fn sealed_change(record: &ArtefactRecord) -> Option<SearchRunChange> {
-    if record.kind() != RECORD_KIND { return None; }
-    let change = SearchRunChange::from_artefact(record).ok()?;
-    change.term_directory.as_ref()?;
-    Some(change)
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.format/term-directory", message) }

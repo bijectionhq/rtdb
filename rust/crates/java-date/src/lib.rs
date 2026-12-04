@@ -54,6 +54,12 @@ pub use legacy_zone::LegacyTimeZone;
 #[cfg(feature = "legacy-date")]
 pub const LOCALE_DATA_SHA256: &str = locale_data::LOCALE_DATA_SHA256;
 
+#[cfg(all(test, feature = "legacy-date"))]
+#[test]
+fn locale_receipts_name_the_pinned_archive() {
+    assert_eq!(LOCALE_DATA_SHA256, "953468a698924bbf0a70b14cc900365d8311028209cf58473e0678a7f2042458");
+}
+
 #[cfg(feature = "legacy-date")]
 fn error(code: &str, message: impl std::fmt::Display) -> rtdb_base::Anomaly {
     rtdb_base::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
@@ -61,7 +67,7 @@ fn error(code: &str, message: impl std::fmt::Display) -> rtdb_base::Anomaly {
 
 pub use java_map::{compute_if_absent_indices as java_hash_map_compute_if_absent_order, indices as java_hash_map_order, put_all_indices as java_hash_map_put_all_order};
 pub use clojure_index::{CheckedIndex,ClojureKeyIndex,DuplicateKey,KeySemantics,clojure_string_hasheq,clojure_symbol_hasheq};
-pub use zone::{FixedOffset, ZoneId, install_tzdb_file, timezone_names, tzdb_version, TZDB_VERSION, TZDB_SHA256};
+pub use zone::{FixedOffset, ZoneId, timezone_names, tzdb_version, TZDB_VERSION, TZDB_SHA256};
 pub use calendar::{CalendarDate, CivilDate, CivilDateTime, DateUnit, parse_iso_local_time, MIN_CALENDAR_YEAR, MAX_CALENDAR_YEAR, MIN_EPOCH_DAY, MAX_EPOCH_DAY, NANOS_PER_DAY};
 pub use sql_time::{parse_sql_timestamp_micros, parse_sql_timestamp_cast, parse_sql_timestamp_instant, parse_sql_local_datetime, parse_sql_zoned_datetime, parse_sql_date_literal, parse_query_clock, validate_sql_time_literal};
 pub use duration_text::{DurationLiteral, format_iso_duration};

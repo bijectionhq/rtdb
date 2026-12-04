@@ -23,7 +23,6 @@ pub mod page_directory;
 pub mod page_patch;
 pub mod run_index;
 mod statistics;
-mod publication_identity;
 mod publication;
 pub mod temporal_text;
 pub mod term_directory;

@@ -23,12 +23,6 @@ pub trait ConfigurationEnvironment {
     fn lookup(&self, name: &str, memory: &Arc<MemoryBudget>) -> Result<Option<EnvironmentValue>>;
 }
 
-/// Process environment reads require the host to exclude concurrent native environment mutation.
-pub struct ProcessEnvironment;
-impl ConfigurationEnvironment for ProcessEnvironment {
-    fn lookup(&self, name: &str, memory: &Arc<MemoryBudget>) -> Result<Option<EnvironmentValue>> { process_value(name, memory) }
-}
-
 pub struct ParsedConfiguration {
     configuration: NodeConfiguration,
     warnings: Vec<String>,
@@ -185,44 +179,6 @@ impl<'de> Visitor<'de> for TextSeed<'_> {
     fn visit_str<E: de::Error>(self, value: &str) -> std::result::Result<String, E> { self.0.charge(mul(value.len(), 32).and_then(|bytes| add(bytes, 4096)))?; Ok(value.into()) }
     fn visit_string<E: de::Error>(self, value: String) -> std::result::Result<String, E> { self.0.charge(mul(value.capacity(), 32).and_then(|bytes| add(bytes, 4096)))?; Ok(value) }
 }
-
-#[cfg(unix)]
-fn process_value(name: &str, memory: &Arc<MemoryBudget>) -> Result<Option<EnvironmentValue>> {
-    use std::ffi::{CStr, CString, c_char};
-    unsafe extern "C" { fn getenv(name: *const c_char) -> *mut c_char; }
-    let _name = memory.reserve(add(mul(name.len(), 2)?, 4096)?)?;
-    let Ok(name) = CString::new(name) else { return Ok(None); };
-    let value = unsafe { getenv(name.as_ptr()) };
-    if value.is_null() { return Ok(None); }
-    let Ok(value) = unsafe { CStr::from_ptr(value) }.to_str() else { return Ok(None); };
-    EnvironmentValue::copy(value, memory).map(Some)
-}
-
-#[cfg(windows)]
-fn process_value(name: &str, memory: &Arc<MemoryBudget>) -> Result<Option<EnvironmentValue>> {
-    #[link(name = "kernel32")]
-    unsafe extern "system" { fn GetEnvironmentVariableW(name: *const u16, buffer: *mut u16, size: u32) -> u32; fn GetLastError() -> u32; fn SetLastError(error: u32); }
-    if name.contains('\0') { return Ok(None); }
-    let _name = memory.reserve(add(mul(name.len(), 4)?, 4096)?)?;
-    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
-    loop {
-        unsafe { SetLastError(0); }
-        let capacity = unsafe { GetEnvironmentVariableW(name.as_ptr(), std::ptr::null_mut(), 0) };
-        if capacity == 0 {
-            return if unsafe { GetLastError() } == 203 { Ok(None) } else { EnvironmentValue::copy("", memory).map(Some) };
-        }
-        let reservation = memory.reserve(add(mul(capacity as usize, 256)?, 4096)?)?;
-        let mut buffer = Zeroizing::new(vec![0u16; capacity as usize]);
-        let length = unsafe { GetEnvironmentVariableW(name.as_ptr(), buffer.as_mut_ptr(), capacity) };
-        if length >= capacity { continue; }
-        if length == 0 && unsafe { GetLastError() } == 203 { return Ok(None); }
-        let Ok(value) = String::from_utf16(&buffer[..length as usize]) else { return Ok(None); };
-        return Ok(Some(EnvironmentValue { value: Zeroizing::new(value), reservation }));
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn process_value(_: &str, _: &Arc<MemoryBudget>) -> Result<Option<EnvironmentValue>> { Err(Anomaly::unsupported("rtdb.config/environment-platform", "Budgeted environment lookup requires a Unix or Windows host")) }
 
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(|| invalid("Configuration allocation size overflow")) }
 fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(|| invalid("Configuration allocation size overflow")) }

@@ -27,12 +27,3 @@ pub(super) fn shift_metadata_position(
     }
     Some((transaction, ordinal.checked_add(application_rows)?))
 }
-
-/// Within a landing, each authored assertion receives the next distinct position.
-#[cfg_attr(verus_keep_ghost, verus_spec(next => ensures
-    (next is Some) == (prior < u32::MAX),
-    next is Some ==> next->Some_0 as int == prior as int + 1,
-))]
-pub(super) fn next_landing_position(prior: u32) -> Option<u32> {
-    prior.checked_add(1)
-}

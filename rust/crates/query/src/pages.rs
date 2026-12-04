@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
 use crate::QueryContext;
 use rtdb_query_cursor::{BoxCursor, BoxPageCursor, OwnedPage, PageBuilder, PageCursor};
@@ -8,20 +7,6 @@ use rtdb_query_cursor::{BoxCursor, BoxPageCursor, OwnedPage, PageBuilder, PageCu
 pub(crate) fn from_rows(input: BoxCursor, context: Arc<QueryContext>) -> BoxPageCursor {
     Box::new(RowPageCursor { input, context, exhausted: false })
 }
-pub(crate) fn retain_page_state(input: BoxPageCursor, reservation: Arc<MemoryReservation>) -> BoxPageCursor { Box::new(RetainedPageState { input, _reservation: reservation }) }
-struct RetainedPageState { input: BoxPageCursor, _reservation: Arc<MemoryReservation> }
-#[async_trait]
-impl PageCursor for RetainedPageState {
-    /// Each page spends cooperative budget, so a pipeline whose operators never wait on I/O still returns to the
-    /// scheduler, which only then polls the I/O driver - a cancel request's connection included.
-    async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        tokio::task::consume_budget().await;
-        self.input.next_page().await
-    }
-    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
-    fn scan_counts(&self) -> Option<rtdb_query_cursor::ScanCounts> { self.input.scan_counts() }
-}
-
 struct RowPageCursor { input: BoxCursor, context: Arc<QueryContext>, exhausted: bool }
 #[async_trait]
 impl PageCursor for RowPageCursor {
