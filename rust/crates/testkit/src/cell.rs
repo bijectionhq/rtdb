@@ -112,6 +112,8 @@ pub struct SuspendedReads {
     pub non_erase_at: Mutex<Option<u64>>,
     /// Set while every reading fails.
     pub unavailable: AtomicBool,
+    readable_from: std::sync::atomic::AtomicU64,
+    flush_on_park: AtomicBool,
     /// Set while a failed reading's segment waits within the margin of an open erase's deadline.
     pub within_margin: AtomicBool,
     /// The incidents raised for a failed reading within the margin.
@@ -332,6 +334,9 @@ impl Writer for FakeWriter {
             if self.needs_reseal() {
                 return Err(log_error(Refusal::Expired));
             }
+            if self.suspended.flush_on_park.swap(false, Ordering::SeqCst) {
+                self.flush().await?;
+            }
             let end = self.fenced().await?;
             *self.end.lock() = end;
             Ok(self.owed.lock().clone())
@@ -402,11 +407,12 @@ impl Writer for FakeWriter {
     fn close(&self) -> Fut<'_, ()> { ok(()) }
     /// As storage reads: every record the double appends is erasure, but the one `non_erase_at` plants, and a reading
     /// fails while `unavailable` is set.
-    fn read_suspended(&self, to: rtdb_writer::ReadTo) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
+    fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
         use rtdb_writer::SegmentReading;
         Box::pin(async move {
-            if !matches!(self.admission, WriterAdmission::Suspended { fence: Some(_), .. }) { return Ok(None) }
-            let from = *self.read_from.lock();
+            let WriterAdmission::Suspended { fence: Some(fence), .. } = self.admission else { return Ok(None) };
+            let readable_from = self.suspended.readable_from.load(Ordering::SeqCst);
+            let from = retry_from.unwrap_or_else(|| (*self.read_from.lock()).max(readable_from)).max(fence.position);
             let end = match to {
                 rtdb_writer::ReadTo::Rolled => match self.rolled.lock().last().copied().filter(|end| *end > from) {
                     Some(end) => end,
@@ -416,7 +422,7 @@ impl Writer for FakeWriter {
             };
             let planted = self.suspended.non_erase_at.lock().filter(|at| (from + 1..=end).contains(at));
             let reading = match planted {
-                _ if self.suspended.unavailable.load(Ordering::SeqCst) => {
+                _ if from < readable_from || self.suspended.unavailable.load(Ordering::SeqCst) => {
                     if self.suspended.within_margin.load(Ordering::SeqCst) {
                         self.suspended.late_incidents.fetch_add(1, Ordering::SeqCst);
                     }

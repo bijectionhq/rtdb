@@ -238,11 +238,10 @@ pub trait Writer: Send + Sync {
     fn witness_beacon(&self) -> Fut<'_, ()>;
     /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
     fn close(&self) -> Fut<'_, ()>;
-    /// Under a decided suspension, reads the records past the head through which the writer read its segments, through
-    /// the end of the newest segment it rolled past or through its head (storage's `WriteView::read_suspended`), raising
-    /// the incident of a record that is not erasure, or of a failed reading within the margin of an open erase's
-    /// deadline. `None` under no decided suspension, or with no rolled segment unread.
-    fn read_suspended(&self, to: rtdb_writer::ReadTo) -> Fut<'_, Option<rtdb_writer::SegmentReading>>;
+    /// Reads past the suspension fence and the writer's release cut, or retries from the register's verified cut.
+    /// The reading runs through the newest rolled segment or the writer's head and raises the applicable incidents.
+    /// `None` under no decided suspension, or with no rolled segment to read in the range.
+    fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>>;
     /// Lets the segments ending at or below `through` drop once a root covers them (storage's
     /// `SeatLifecycle::release_segments`).
     fn release_segments(&self, through: u64) -> Fut<'_, ()>;

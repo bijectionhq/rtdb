@@ -99,30 +99,38 @@ async fn a_suspended_writers_reading_names_a_record_that_is_not_erasure_and_its_
     use crate::{ReadTo, SegmentReading};
     let cell = Cell::new();
     let (mut writer, fence) = suspended_writer(&cell).await;
-    assert!(writer.drop_limit().0 < fence, "nothing past the floor is released before it is read");
+    let drop_limit = writer.drop_limit();
+    assert!(drop_limit.0 < fence);
+    assert_eq!(
+        writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(),
+        Some(SegmentReading::Erasure { from: fence, end: fence }),
+        "pre-fence puts do not enter the suspension scan",
+    );
+    assert_eq!(writer.drop_limit(), drop_limit, "the empty suspension scan leaves the ordinary drop limit in force");
     let erased = writer.writes().transact(&request(9, Op::Erase {
         table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: None,
     })).await.unwrap();
-    let Some(SegmentReading::Erasure { end, .. }) = writer.write_view().read_suspended(ReadTo::Head).await.unwrap() else {
+    let Some(SegmentReading::Erasure { from, end }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
         panic!("an erase and its maintenance are erasure")
     };
+    assert_eq!(from, fence);
     assert!(end >= erased.basis.position());
     writer.seat_lifecycle().release_segments(end);
     assert_eq!(writer.drop_limit().0, end, "segments ending at or below the read head may drop");
-    assert_eq!(writer.write_view().read_suspended(ReadTo::Rolled).await.unwrap(), None, "no rolled segment is unread");
+    assert_eq!(writer.write_view().read_suspended(ReadTo::Rolled, None).await.unwrap(), None, "no rolled segment is unread");
 
     writer.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: 0 });
     let slipped = writer.writes().transact(&put(5, 5, "slipped through")).await.unwrap().basis.position();
     writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
         scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: Some(TerminalCut { position: fence, time_micros: None }), retired_through: 0,
     });
-    let Some(SegmentReading::NonErase { position, .. }) = writer.write_view().read_suspended(ReadTo::Head).await.unwrap() else {
+    let Some(SegmentReading::NonErase { position, .. }) = writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap() else {
         panic!("a put is not erasure")
     };
     assert_eq!(position, slipped);
     writer.seat_lifecycle().admit_writes(WriterAdmission::Suspended {
         scope: ScopeRef { database_id: Db(DATABASE), writer_epoch: 1 }, fence: None, retired_through: 0,
     });
-    assert_eq!(writer.write_view().read_suspended(ReadTo::Head).await.unwrap(), None, "nothing is read while the suspension is decided");
+    assert_eq!(writer.write_view().read_suspended(ReadTo::Head, None).await.unwrap(), None, "nothing is read while the suspension is being decided");
     assert_eq!(writer.drop_limit().0, u64::MAX, "and nothing holds a drop");
 }

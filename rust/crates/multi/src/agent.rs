@@ -1604,9 +1604,9 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn read_suspended(&self, to: rtdb_writer::ReadTo) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
+    fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
         Box::pin(async move {
-            let reading = self.serving.database().lock().await.write_view().read_suspended(to).await?;
+            let reading = self.serving.database().lock().await.write_view().read_suspended(to, retry_from).await?;
             if let Some(rtdb_writer::SegmentReading::Unread { end, erase_by: Some(erase_by), .. }) = reading {
                 let agent = self.agent()?;
                 rtdb_erasure::raise_if_suspended_segment_late(agent.databases.storage(), self.db_id.0, end, erase_by).await;

@@ -100,6 +100,12 @@ pub enum SegmentReading {
 }
 
 impl SegmentReading {
+    pub fn from(&self) -> u64 {
+        match self {
+            Self::Erasure { from, .. } | Self::NonErase { from, .. } | Self::Unread { from, .. } => *from,
+        }
+    }
+
     pub fn end(&self) -> u64 {
         match self {
             Self::Erasure { end, .. } | Self::NonErase { end, .. } | Self::Unread { end, .. } => *end,
@@ -129,19 +135,20 @@ impl SeatLifecycle<'_> {
 }
 
 impl WriteView<'_> {
-    /// Under a decided suspension, reads the records past the head through which this writer read its segments: through
-    /// the end of the newest segment it rolled past (`None` with none unread), or through its head. A reading releases
-    /// nothing: the caller records it, then releases the segments it read ([`SeatLifecycle::release_segments`]).
-    /// `None` under no decided suspension.
-    pub async fn read_suspended(&self, to: ReadTo) -> Result<Option<SegmentReading>> {
+    /// Reads through the newest rolled segment or the writer's head, starting after the fence and the release cut.
+    /// A retry uses the register's verified cut in place of the release cut.
+    /// The caller records the reading before releasing segments ([`SeatLifecycle::release_segments`]).
+    pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {
         let from = match self.database.seat_state.admission {
-            WriterAdmission::Suspended { fence: Some(_), .. } => self.database.drop_limit().0,
+            WriterAdmission::Suspended { fence: Some(fence), .. } => {
+                retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)
+            }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => return Ok(None),
         };
         let end = match to {
             ReadTo::Rolled => match self.unread_segment() {
-                Some(unread) => unread.end,
-                None => return Ok(None),
+                Some(unread) if unread.end > from => unread.end,
+                _ => return Ok(None),
             },
             ReadTo::Head => self.database.state().coordinates.position(self.database.state().head)?.max(from),
         };

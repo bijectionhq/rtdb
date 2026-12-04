@@ -1697,7 +1697,10 @@ rule NoCommitAfterASuspensionReceipt {
     -- An erase bound to the suspended epoch is that server's output and is refused `Suspended`.
     -- Every other write from any route, a submit, a session write, a Store append, a source's ingest, a history window, a source binding, a restore and a handoff, is refused `Suspended` at its admission and again at its append.
     -- A suspension stretches no erasure: a suspended writer's segments drop on the schedule a serving writer's do, so their keys are destroyed when the drop law destroys them.
-    -- At each end of a segment while suspended, a roll in place, a teardown reseal or a failover, the writer reads that segment's records from the head through which it read its segments, and the node records the reading on the register: the verified head moves to the segment's end when each record is erasure or a record that commits no row.
+    -- At each end of a segment while suspended, a roll in place, a teardown reseal or a failover, the writer reads that segment from the later of its release cut and the suspension fence.
+    -- Segments at or below the suspension fence follow the ordinary drop limit.
+    -- The verified head moves to the reading's end when the range covers the previous verified head and each record is erasure or commits no row.
+    -- A reading whose start leaves a gap after the verified head and before any recorded breach holds its segments and retries from the verified head.
     -- A record that is not erasure raises the paged incident `rtdb_suspension_non_erase_record_total` with its position, and the register records the earliest such position, past which the verified head never moves; the segment still drops once a root covers it, since its evidence is the incident, the register and the root, not the segment.
     -- A reading that fails is retried at each writer tick, and only the segments it has not read wait for their drop; one that waits within `DEADLINE_MARGIN` of the earliest deadline of the erases the database holds open raises the incident `rtdb_erasure_suspended_segment_unread_total`, judged as the other erase-path deferrals are.
     -- A park reads its tail the same way, once before it drops the segments it rolled and once for what it appended; a park whose reading fails stops before its seal and drops nothing.

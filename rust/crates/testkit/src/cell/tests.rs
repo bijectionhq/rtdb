@@ -2147,6 +2147,31 @@ mod suspension {
     }
 
     #[tokio::test]
+    async fn a_reading_above_the_verified_cut_keeps_the_segment_and_retries_from_the_cut() {
+        use rtdb_writer::SegmentReading;
+
+        let Suspended { storage, registers, shared, x, db, .. } = suspended().await;
+        assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        let SuspensionRecord::Suspended { verified_through: cut, .. } = verified(&registers, &x, db).await else { panic!("suspended") };
+        let from = append_one(&x, db).await;
+        assert!(from > cut);
+        append_one(&x, db).await;
+        storage.suspended.readable_from.store(from, Ordering::SeqCst);
+
+        let end = roll(&shared, &x, db, 1).await;
+        assert_eq!(read_through(&storage, db), 0);
+        assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { verified_through, .. } if verified_through == cut));
+        let readings = storage.suspended.readings.lock().get(&db).cloned().unwrap();
+        assert_eq!(readings[0], SegmentReading::Erasure { from, end });
+        assert!(matches!(readings[1], SegmentReading::Unread { from, end: through, .. } if from == cut && through == end));
+
+        storage.suspended.readable_from.store(cut, Ordering::SeqCst);
+        assert!(!x.lifecycle.reseal(db).await.unwrap());
+        assert_eq!(read_through(&storage, db), end);
+        assert!(matches!(verified(&registers, &x, db).await, SuspensionRecord::Suspended { verified_through, .. } if verified_through == end));
+    }
+
+    #[tokio::test]
     async fn a_park_whose_reading_fails_drops_nothing_and_the_resume_parks_once_it_reads() {
         let Suspended { storage, x, db, epoch, .. } = suspended().await;
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
@@ -2171,6 +2196,7 @@ mod suspension {
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
         append_one(&x, db).await;
         let parked_on = head(&x.log, db).await.value.segment().expect("awake");
+        storage.suspended.flush_on_park.store(true, Ordering::SeqCst);
         store.lose_after(1);
         assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done, "the park stands: only its tail's record was lost");
         let through = parked_cut(&x, db).await.position;
