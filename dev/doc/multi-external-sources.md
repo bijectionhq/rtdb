@@ -2,8 +2,8 @@
 
 Status: design SOURCES-v1, acknowledged by logkeeper-c7 with four amendments, which this text includes.
 
-A Kafka Connect or Postgres CDC source today feeds a non-Multi database through `ReplicationDriver`'s `TermHandle::submit_external` (`replication/src/driver.rs`), with the resume token carried on each resolved transaction and read back from `ProgressMonitor`.
-Non-Multi deployments are being removed, so the sources move onto Multi first.
+A Kafka Connect or Postgres CDC source used to feed a non-Multi database through `ReplicationDriver`'s `TermHandle::submit_external` (`replication/src/driver.rs`), with the resume token carried on each resolved transaction and read back from `ProgressMonitor`.
+Non-Multi deployments are being removed, so both sources now run on Multi.
 This note fixes how a source runs as a Multi database's writer input.
 
 ## Requirements
@@ -87,7 +87,9 @@ Kafka uses manual partition assignment seeded from the cursor, never consumer-gr
 
 An indexer maps one upstream change, with its schema context, to `SourceWrite`s: `Put { table, id, doc, valid_from, valid_to }` or `Delete { table, id, valid_from, valid_to }`.
 It is a pure function: it holds no transaction handle, does no I/O, and maps the same change to the same rows every time, so a replayed change writes what it wrote the first time.
-Valid time is explicit on every row, and is when the fact became true or known upstream: a Postgres change's commit time, the time a snapshot was taken, or a row's own temporal columns.
+Valid time is explicit on every row, and is when the fact became true or known upstream: a Postgres change's commit time, the time a snapshot was taken, a row's own temporal columns, or a Kafka record's timestamp.
+A Kafka record without a timestamp has no valid time, so the docs indexer refuses it.
+A Kafka driver hands its batches to the port one at a time and reads its single partition from the cursor's offset, or from the low watermark when the cursor holds none; the batch's end is the offset after the last record it read, filtered or not.
 The driver stamps each row with the change's upstream position, so the position, and with it the cursor, stays the driver's.
 
 ### Objects and roles

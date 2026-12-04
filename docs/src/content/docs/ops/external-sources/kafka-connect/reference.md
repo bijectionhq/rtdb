@@ -2,6 +2,24 @@
 title: Kafka Connect External Source
 ---
 
+<details>
+<summary>Changelog (last updated v2.next)</summary>
+
+v2.next: valid time from the record timestamp
+
+: A document's valid time starts at its Kafka record's timestamp — see [valid time](#valid-time).
+
+  Previously the record timestamp was the row's system time, moved 1µs past the previous transaction's where it fell behind, and valid time followed system time.
+  Valid time records when a fact became known, so it comes from upstream, and system time is always the ingest time.
+  A record without a timestamp now halts the source rather than taking one from XTDB.
+
+  An `_id` field in a record's value is dropped from the document, which takes its `_id` from the key as before.
+
+  A custom indexer maps one record to rows, with no transaction handle, and states each row's valid time.
+  No configuration changes are needed.
+
+</details>
+
 ## Prerequisites
 
 A Kafka topic carrying the records you want to sync to XTDB.
@@ -162,7 +180,7 @@ indexer: !Docs
 
 #### Document `_id`
 
-The `_id` of each document is derived from the record key; an `_id` field in the value is overwritten.
+The `_id` of each document is derived from the record key; an `_id` field in the value is dropped.
 A single-field Struct key is unwrapped to its inner value automatically.
 A record with no usable key (none at all, a multi-field key, or a binary key) halts the source.
 
@@ -204,8 +222,10 @@ Record values are translated into XTDB [types](/reference/main/data-types) as fo
 
 The `!Docs` indexer halts on any record it can't index, such as one with an unusable key or a non-document value.
 
-#### System time
+#### Valid time
 
-The system time of each row is the timestamp of the Kafka record, so ensure the topic carries meaningful timestamps — for example by setting `message.timestamp.type=LogAppendTime` on the topic, or by having producers set an explicit timestamp.
-An upstream timestamp that doesn't follow the previous transaction's system time isn't refused: XTDB moves it 1µs past the previous transaction's system time.
-An upstream timestamp in the future is used as it is, and the transactions after it then take system times after it.
+Each document's valid time starts at the timestamp of its Kafka record, and a tombstone deletes the document from its record's timestamp.
+Ensure the topic carries meaningful timestamps — for example by setting `message.timestamp.type=LogAppendTime` on the topic, or by having producers set an explicit timestamp.
+A record without a timestamp halts the source.
+
+The system time of each row is the time XTDB ingested it.

@@ -54,7 +54,7 @@ pub fn open_backend_resources_with_keys(
             resources.with_native_checkpoint_keys(keys)
         };
     }
-    let mut sources = ExternalSources::new();
+    let sources = ExternalSources::new();
     let mut registrations = Vec::new();
     if let Some(settings) = &config.disk_cache {
         std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
@@ -80,13 +80,7 @@ pub fn open_backend_resources_with_keys(
         }).collect::<std::collections::BTreeMap<_, _>>();
         let (warnings, publication) = rtdb_kafka::KafkaWarningMetrics::publish(metrics)?;
         registrations.push(publication);
-        resources = resources.with_kafka_topic_creation(clusters.clone(), warnings, config.kafka_auto_create_topic, Arc::clone(memory))?;
-        #[cfg(feature = "kafka-connect")]
-        {
-            let (connect, publication) = rtdb_kafka_connect::ConnectSourceMetrics::publish(metrics)?;
-            registrations.push(publication);
-            sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(rtdb_node::KafkaConnectSourceFactory::new(clusters, Arc::clone(memory), Arc::new(rtdb_node::SystemClock)).with_observer(connect)));
-        }
+        resources = resources.with_kafka_topic_creation(clusters, warnings, config.kafka_auto_create_topic, Arc::clone(memory))?;
     }
     #[cfg(feature = "s3")]
     {
@@ -138,6 +132,18 @@ pub fn source_factories(config: &NodeConfiguration, memory: &Arc<MemoryBudget>) 
         }).collect();
         let factory = PostgresSourceFactory::from_remote_registry(remotes, Arc::clone(memory))?;
         sources.insert("xtdb.postgres.proto.PostgresSourceConfig".into(), Arc::new(factory));
+    }
+    #[cfg(feature = "kafka-connect")]
+    {
+        let clusters = config.remotes.iter().filter_map(|(name, remote)| match remote {
+            RemoteConfig::Kafka { bootstrap_servers, properties, properties_file, schema_registry_url } => Some((name.clone(), rtdb_kafka::KafkaClusterConfig {
+                bootstrap_servers: bootstrap_servers.clone(), properties_map: properties.iter().map(|(name, secret)| (name.clone(), secret.expose().to_owned())).collect(),
+                properties_file: properties_file.clone(), schema_registry_url: schema_registry_url.clone(),
+            })),
+            _ => None,
+        }).collect();
+        let factory = rtdb_node::KafkaConnectSourceFactory::new(clusters, Arc::clone(memory), Arc::new(rtdb_node::SystemClock));
+        sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }
     #[cfg(not(any(feature = "pg-source", feature = "kafka-connect")))]
     let _ = (config, memory);

@@ -22,14 +22,14 @@ use rtdb_compat::DatePattern;
 #[cfg(test)]
 mod date_environment;
 
-pub use config::{ConnectConfig, PluginSpec, ResumeToken, SourceConfig, TransformSpec, DOCS_TYPE, SOURCE_TYPE, proto};
+pub use config::{ConnectConfig, PluginSpec, SourceConfig, TransformSpec, DOCS_TYPE, SOURCE_TYPE, proto};
 pub use data::{ConnectData, ConnectField, ConnectSchema, SchemaKind, SinkRecord};
 pub use schema_graph::SchemaReference;
 pub use rtdb_compat::{DateClock,DateEnvironment,DateEnvironmentInput,LOCALE_DATA_SHA256};
 #[cfg(feature = "connect-ingest")]
-pub use docs::{DocsIndexer, RecordIndexer, SourceTransactions};
+pub use docs::{DocsIndexer, RecordIndexer};
 #[cfg(feature = "connect-ingest")]
-pub use driver::{SourceDriver, SourceIdentity, SourceObserver, SourceOptions, SourceRegistration, SourceStatus};
+pub use driver::{SourceDriver, SourceIdentity, SourceObserver, SourceOptions, SourceRegistration, SourceStatus, resume_offset, watermarks};
 #[cfg(feature = "connect-ingest")]
 pub use source_metrics::ConnectSourceMetrics;
 pub use plugins::{ConversionContext, Converter, ConverterFactory, PluginRegistry, Predicate, PredicateFactory, Transform, TransformFactory, TransformChain};

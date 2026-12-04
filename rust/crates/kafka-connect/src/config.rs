@@ -28,18 +28,6 @@ impl SourceConfig {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResumeToken(pub i64);
-impl ResumeToken {
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let token = proto::KafkaConnectSourceToken::decode(bytes).map_err(|cause| error("invalid-token", cause))?;
-        let offset = token.offset.unwrap_or_default();
-        if offset < 0 { return Err(error("invalid-token", "Kafka resume offset is negative")); }
-        Ok(Self(offset))
-    }
-    pub fn encode(self) -> Vec<u8> { proto::KafkaConnectSourceToken { offset: Some(self.0) }.encode_to_vec() }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PluginSpec { pub class_name: String, pub options: BTreeMap<String, String> }
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,32 +1,28 @@
 use std::{borrow::Cow, sync::Arc};
-use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_replication::TermHandle;
-use rtdb_tx::{OpenTransaction, TransactionWriter, WriterResult};
-use rtdb_types::{Interval, ListValue, Result, StructFields, TableRef, Timestamp, Value};
-use super::{ConnectSchema, ResumeToken, SchemaKind, SinkRecord, error};
+use rtdb_db::SourceWrite;
+use rtdb_types::{ListValue, Result, StructFields, TableRef, Timestamp, Value};
+use super::{ConnectSchema, SchemaKind, SinkRecord, error};
 
 const DOCUMENT_NODE_BYTES: usize = 4096;
 const MAX_DOCUMENT_DEPTH: usize = 128;
 
-pub struct SourceTransactions<'a> { pub(crate) term: &'a TermHandle }
-impl SourceTransactions<'_> {
-    /// Resolves and waits for admitted read-back before returning; offsets are never committed to Kafka.
-    pub async fn submit(&mut self, writer: Box<dyn TransactionWriter>, timestamp_millis: Option<i64>, token: ResumeToken) -> Result<()> {
-        let timestamp = timestamp_millis.map(|value| value.checked_mul(1000).map(Timestamp).ok_or_else(|| error("invalid-timestamp", "Kafka timestamp exceeds microsecond range"))).transpose()?;
-        self.term.resolve_external(writer, timestamp, Some(token.encode())).await?;
-        Ok(())
-    }
+/// Maps one Kafka record to the rows it writes. An indexer holds no transaction and does no I/O, so a record read again
+/// writes what it wrote before. The driver hands it each record once, after the transforms, and holds the record until
+/// its rows are ingested.
+pub trait RecordIndexer: Send + Sync {
+    fn index(&self, record: &mut SinkRecord) -> Result<Vec<SourceWrite>>;
 }
-#[async_trait]
-pub trait RecordIndexer: Send {
-    async fn index_records(&mut self, records: Vec<SinkRecord>, transactions: &mut SourceTransactions<'_>) -> Result<()>;
-}
+
+/// Writes each record's value as the document of its key, from the record's timestamp; a tombstone deletes it.
 pub struct DocsIndexer { table: TableRef }
 impl DocsIndexer {
     pub fn new(table: TableRef) -> Self { Self { table } }
-    pub fn writer(&self, mut record: SinkRecord) -> Result<Box<dyn TransactionWriter>> {
+}
+impl RecordIndexer for DocsIndexer {
+    /// Holds the charge for the document on the record, beside the charges of what the document reuses.
+    fn index(&self, record: &mut SinkRecord) -> Result<Vec<SourceWrite>> {
+        let valid_from = record_time(record)?;
         let memory = record.reservations.first().map(|charge| Arc::clone(charge.budget()));
         let conversion = DocumentConversion { memory: memory.as_ref() };
         if let Some(memory) = &memory {
@@ -38,27 +34,23 @@ impl DocsIndexer {
                 .ok_or_else(document_overflow)?;
             record.reservations.push(memory.reserve(bound)?);
         }
-        let id = conversion.resolve_id(&record)?;
-        let entity = id.entity_id()?;
-        let operation = if record.value.value == Value::Null { StoredOperation::Delete } else {
-            let value = conversion.convert_with_schema(std::mem::replace(&mut record.value.value, Value::Null), record.value.schema.as_deref(), 0).map_err(|cause| record.context(cause))?;
-            let Value::Struct(mut fields) = value else { return Err(record.context(error("docs-non-struct-value", "Expected Struct or Map at top level"))); };
-            fields.insert("_id".into(), id);
-            StoredOperation::Put(fields)
-        };
-        Ok(Box::new(DocWriter { table: self.table.clone(), id: entity, operation: Some(operation), _reservations: record.reservations }))
+        let id = conversion.resolve_id(record)?.entity_id()?;
+        let table = self.table.clone();
+        if record.value.value == Value::Null {
+            return Ok(vec![SourceWrite::Delete { table, id, valid_from, valid_to: None }]);
+        }
+        let value = conversion.convert_with_schema(std::mem::replace(&mut record.value.value, Value::Null), record.value.schema.as_deref(), 0).map_err(|cause| record.context(cause))?;
+        let Value::Struct(mut doc) = value else { return Err(record.context(error("docs-non-struct-value", "Expected Struct or Map at top level"))); };
+        doc.remove("_id");
+        Ok(vec![SourceWrite::Put { table, id, doc, valid_from, valid_to: None }])
     }
 }
-#[async_trait]
-impl RecordIndexer for DocsIndexer {
-    async fn index_records(&mut self, records: Vec<SinkRecord>, transactions: &mut SourceTransactions<'_>) -> Result<()> {
-        for record in records {
-            let (timestamp, token) = (record.timestamp_millis, ResumeToken(record.offset));
-            let writer = self.writer(record)?;
-            transactions.submit(writer, timestamp, token).await?;
-        }
-        Ok(())
-    }
+
+/// When the record became known upstream: its Kafka timestamp. A record without one has no valid time to write at.
+fn record_time(record: &SinkRecord) -> Result<Timestamp> {
+    let millis = record.timestamp_millis
+        .ok_or_else(|| record.context(error("docs-no-timestamp", "Record has no timestamp to take its valid time from")))?;
+    millis.checked_mul(1000).map(Timestamp).ok_or_else(|| record.context(error("invalid-timestamp", "Kafka timestamp exceeds microsecond range")))
 }
 fn convert_document(value: Value) -> Result<Value> {
     Ok(match value {
@@ -270,18 +262,6 @@ fn map_key(value: Value) -> Result<String> {
         _ => return Err(error("conversion-error", "Connect map key has no native Java string representation")),
     })
 }
-struct DocWriter { table: TableRef, id: rtdb_types::EntityId, operation: Option<StoredOperation>, _reservations: Vec<Arc<MemoryReservation>> }
-#[async_trait]
-impl TransactionWriter for DocWriter {
-    async fn write(&mut self, transaction: &mut OpenTransaction<'_>) -> Result<WriterResult> {
-        let system_from = transaction.tx_key().system_time;
-        let operation = self.operation.take().ok_or_else(|| error("indexer-reused", "Document writer was already resolved"))?;
-        let iid = transaction.iids(&self.table).of(&self.id);
-        transaction.append(self.table.clone(), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from, valid_time: Interval::new(system_from, Timestamp::MAX)?, operation, recency: None })?;
-        Ok(WriterResult::Committed { user_metadata: None })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,12 +275,31 @@ mod tests {
         assert!(conversion.resolve_id(&record(ConnectData::schemaless(Value::Struct(StructFields::from([("key".into(), Value::I64(8))]))), Value::Null)).unwrap_err().code.ends_with("docs-invalid-key"));
         assert!(conversion.resolve_id(&record(ConnectData::null(), Value::Struct(StructFields::from([("_id".into(), Value::I64(8))])))).unwrap_err().code.ends_with("docs-no-key"));
     }
+    fn at(mut record: SinkRecord, millis: i64) -> SinkRecord { record.timestamp_millis = Some(millis); record }
     #[test]
     fn docs_reject_scalar_value_and_accept_tombstones_before_submission() {
         let indexer = DocsIndexer::new(TableRef::parse("events").unwrap());
-        assert!(indexer.writer(record(ConnectData::schemaless(Value::I64(8)), Value::I64(9))).is_err());
-        assert!(indexer.writer(record(ConnectData::schemaless(Value::I64(8)), Value::Null)).is_ok());
+        assert!(indexer.index(&mut at(record(ConnectData::schemaless(Value::I64(8)), Value::I64(9)), 1)).is_err());
+        assert!(indexer.index(&mut at(record(ConnectData::schemaless(Value::I64(8)), Value::Null), 1)).is_ok());
         assert_eq!(convert_document(Value::Map { entries: vec![(Value::I32(7), Value::Bool(true))], sorted: false }).unwrap(), Value::Struct(StructFields::from([("7".into(), Value::Bool(true))])));
+    }
+    #[test]
+    fn a_document_runs_from_its_record_timestamp_under_its_key_and_a_tombstone_deletes_it() {
+        let indexer = DocsIndexer::new(TableRef::parse("events").unwrap());
+        let value = Value::Struct(StructFields::from([("_id".into(), Value::I64(99)), ("name".into(), Value::Utf8("a".into()))]));
+        assert_eq!(indexer.index(&mut at(record(ConnectData::schemaless(Value::I64(8)), value), 7)).unwrap(), vec![SourceWrite::Put {
+            table: TableRef::parse("events").unwrap(), id: rtdb_types::EntityId::Integer(8),
+            doc: StructFields::from([("name".into(), Value::Utf8("a".into()))]), valid_from: Timestamp(7_000), valid_to: None,
+        }]);
+        assert_eq!(indexer.index(&mut at(record(ConnectData::schemaless(Value::I64(8)), Value::Null), 9)).unwrap(), vec![SourceWrite::Delete {
+            table: TableRef::parse("events").unwrap(), id: rtdb_types::EntityId::Integer(8), valid_from: Timestamp(9_000), valid_to: None,
+        }]);
+    }
+    #[test]
+    fn a_record_without_a_timestamp_is_refused() {
+        let indexer = DocsIndexer::new(TableRef::parse("events").unwrap());
+        let error = indexer.index(&mut record(ConnectData::schemaless(Value::I64(8)), Value::Null)).unwrap_err();
+        assert!(error.code.ends_with("docs-no-timestamp"), "{error:?}");
     }
     fn logical(name: &str) -> super::super::ConnectSchema {
         let mut schema = super::super::ConnectSchema::new(if name == "Timestamp" { SchemaKind::I64 } else { SchemaKind::I32 });
@@ -381,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn writer_admits_graph_backed_packed_lists_and_releases_schema_view_scratch() {
+    fn indexing_admits_graph_backed_packed_lists_and_releases_schema_view_scratch() {
         use crate::schema_graph::{GraphBuilder, Node, NodeKind, Scalar};
         use arrow_array::Float32Array;
 
@@ -406,10 +405,12 @@ mod tests {
         let memory = MemoryBudget::new(source_bytes + writer_bytes + view_bytes);
         record.reservations.push(memory.reserve(source_bytes).unwrap());
 
-        let writer = DocsIndexer::new(TableRef::parse("events").unwrap()).writer(record).unwrap();
+        record.timestamp_millis = Some(1);
+        let written = DocsIndexer::new(TableRef::parse("events").unwrap()).index(&mut record).unwrap();
         assert_eq!(memory.used_bytes(), source_bytes + writer_bytes);
         assert_eq!(memory.peak_bytes(), source_bytes + writer_bytes + view_bytes);
-        drop(writer);
+        drop(written);
+        drop(record);
         assert_eq!(memory.used_bytes(), 0);
     }
 }

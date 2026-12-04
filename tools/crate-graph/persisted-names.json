@@ -346,6 +346,7 @@
    "rtdb.multi/no-pgwire",
    "rtdb.multi/not-a-node",
    "rtdb.multi/not-control",
+   "rtdb.multi/not-ended",
    "rtdb.multi/object-nonces",
    "rtdb.multi/open",
    "rtdb.multi/owned-writer-closing",
