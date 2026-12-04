@@ -52,11 +52,11 @@ Status:
 | `multi/src/agent/watch.rs:115` | `tokio::time::Instant::now` | pacing | A visited database's next deadline. | runtime clock |
 | `cell/src/databases.rs:168` | `Instant::now` | pacing | How long a read of the worker records answers. | runtime clock |
 | `cell/src/format_gate.rs:65` | `Instant::now` | pacing | How long a read of the neighbourhood answers the format gate. | runtime clock |
-| `multi/src/main.rs:379` | `SystemTime::now` | decision | Certificate validity when the identity is loaded; X.509 is defined on wall time, and a keeper witness is only reachable over TLS. | injected |
-| `multi/src/main.rs:387` | `SystemTime::now` | decision | Same, for an issued identity. | injected |
-| `multi/src/main.rs:408` | `SystemTime::now` | decision | The standing of a certificate that is never renewed. | injected |
-| `multi/src/main.rs:411` | `SystemTime::now` | pacing | When to look at that standing again. | injected |
-| `multi/src/main.rs:414` | `SystemTime::now` | decision | The standing again. | injected |
+| `multi/src/command.rs:191` | `SystemTime::now` | decision | Certificate validity when the identity is loaded; X.509 is defined on wall time, and a keeper witness is only reachable over TLS. | injected |
+| `multi/src/command.rs:199` | `SystemTime::now` | decision | Same, for an issued identity. | injected |
+| `multi/src/command.rs:220` | `SystemTime::now` | decision | The standing of a certificate that is never renewed. | injected |
+| `multi/src/command.rs:223` | `SystemTime::now` | pacing | When to look at that standing again. | injected |
+| `multi/src/command.rs:226` | `SystemTime::now` | decision | The standing again. | injected |
 | `cell/src/peer.rs:225` | `SystemTime::now` | decision | A dialled peer's certificate validity. | injected (`Dialer::with_clock`) |
 | `cell/src/peer.rs:269` | `SystemTime::now` | decision | An accepted peer's certificate validity. | injected (`peer::serve`) |
 | `cell/src/zone_peers.rs:95` | `Instant::now` | pacing | When the zone's peer roster was read. | runtime clock |

@@ -1122,7 +1122,7 @@ rule CellLimitsComeFromTheNode {
     -- The keepers expire a segment that holds no record after their `segment_expiry_secs`, which is at least 60 · q: a keeper refuses to start below that, and a node cannot see the keepers' value.
     -- Logkeeper bounds an append by its record count, so a node has no batch byte limit.
     -- Each log reports its cell's limits, and a database reads them through its seat's log.
-    -- See: multi/src/main.rs, log/src/db_log.rs (DbLog::cell_limits)
+    -- See: multi/src/command.rs (start_node), log/src/db_log.rs (DbLog::cell_limits)
     when: NodeStarted(node)
 
     requires: node.flags.q_cell_ms > 0

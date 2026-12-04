@@ -391,6 +391,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(multi): a heads read refuses a seal path whose seals do not link` (eg-s7/headsv1b): built: no. Run `cargo test --locked -p rtdb-multi a_seal_path_whose_seals_do_not_link_is_refused_as_corrupted`.
 - `docs(crate-graph): drop fix 12 slice 7 after classic record sealing left serving` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 
+- `refactor(multi): the node command's arguments and assembly live in the library` (eg-s7/ffi): built: no. Run `cargo check --locked -p rtdb-multi --tests` and `cargo test --locked -p rtdb-multi --lib command::tests` (the three argument tests moved from the binary).
 
 ## Regressions
 

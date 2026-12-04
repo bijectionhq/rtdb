@@ -10,6 +10,7 @@
 #![recursion_limit = "256"]
 
 pub mod agent;
+pub mod command;
 pub mod control;
 pub mod handoff;
 pub mod heads;
