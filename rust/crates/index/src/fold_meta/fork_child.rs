@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence, custody::Custody};
+use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence, custody::Custody, retention::Retention};
 
 impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
@@ -38,15 +38,17 @@ impl FoldMeta {
                 latest_revocation: _, // (2)
                 used_placements: used_custody_placements, // (1)
             },
-            scoped_holds: _, // (2)
+            retention: Retention {
+                scoped: _, // (2)
+                pins: _, // (2)
+                fork_pins: _, // (2)
+                window_micros: history_window_micros, // (1)
+            },
             attached: _, // (2)
             format_floor, // (1)
-            history_window_micros, // (1)
             fork_depth, // (1), one deeper
             succeeds_loss: _, // (2): a loss successor's own forks succeed nothing
             ancestors: _, // (3)
-            fork_pins: _, // (2)
-            pins: _, // (2)
             fork_caps, // (3)
             restores: _, // (2): the parent's restores are positions of the parent's feed
             evicted_restore: _, // (2)
@@ -98,7 +100,7 @@ impl FoldMeta {
             definitions,
             custody: Custody { groups: custody, used_placements: used_custody_placements.clone(), ..Custody::default() },
             format_floor: fresh.format_floor.max(*format_floor),
-            history_window_micros: *history_window_micros,
+            retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             fork_depth,
             fork_caps,
             source: source.clone(),

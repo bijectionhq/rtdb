@@ -37,17 +37,17 @@ impl HeldPin {
 impl FoldMeta {
     /// The pin `name`, while it holds.
     pub fn pin(&self, name: &str) -> Option<HeldPin> {
-        self.pins.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
+        self.retention.pins.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
     }
 
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
-        self.pins.values().filter(|pin| pin.holds(self.witnessed_lo)).map(|pin| pin.time).min()
+        self.retention.pins.values().filter(|pin| pin.holds(self.witnessed_lo)).map(|pin| pin.time).min()
     }
 
     /// The pins that still hold, by name.
     pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        self.pins.iter().filter(|(_, pin)| pin.holds(self.witnessed_lo)).map(|(name, pin)| (name, *pin))
+        self.retention.pins.iter().filter(|(_, pin)| pin.holds(self.witnessed_lo)).map(|(name, pin)| (name, *pin))
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
@@ -55,7 +55,7 @@ impl FoldMeta {
     /// Every decision on retention reads these.
     pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
         let lo = self.witnessed_lo.max(witnessed);
-        self.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
+        self.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
 
     pub(super) fn apply_pin(&mut self, name: String, pin: HeldPin) -> Result<()> {
@@ -65,31 +65,31 @@ impl FoldMeta {
                 .with_context("latest-until", pin.time.0.saturating_add(most).into()));
         }
         self.expire_pins();
-        if !self.pins.contains_key(&name) && self.pins.len() >= self.limits.pins {
+        if !self.retention.pins.contains_key(&name) && self.retention.pins.len() >= self.limits.pins {
             return Err(Anomaly::overloaded(OverloadCause::Pins));
         }
-        match self.pins.get(&name) {
+        match self.retention.pins.get(&name) {
             Some(held) if held.time == pin.time && held.after == pin.after => {
-                self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
+                self.retention.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
             }
             Some(_) => return Err(Anomaly::incorrect(PIN_CONFLICT, "A pin of that name holds another time")
                 .with_context("pin", name.into())),
-            None => { self.pins.insert(name, pin); }
+            None => { self.retention.pins.insert(name, pin); }
         }
         Ok(())
     }
 
     pub(super) fn release_pin(&mut self, name: &str) {
-        self.pins.remove(name);
+        self.retention.pins.remove(name);
         self.expire_pins();
     }
 
     pub(super) fn expire_pins(&mut self) {
         let witnessed_lo = self.witnessed_lo;
-        let expired: Vec<_> = self.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
+        let expired: Vec<_> = self.retention.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {
-            self.pins.remove(&name);
+            self.retention.pins.remove(&name);
         }
     }
 }
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(reused.pin("snapshot"), Some(HeldPin { time: Timestamp(5), expires: Timestamp(15), at: None, after: None }));
 
         let cleaned = expired.apply(FoldMetaEffect::ReleasePin { name: "other".into() })?;
-        assert!(cleaned.pins.is_empty());
+        assert!(cleaned.retention.pins.is_empty());
         Ok(())
     }
 

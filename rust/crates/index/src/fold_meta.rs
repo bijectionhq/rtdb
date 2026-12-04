@@ -23,6 +23,7 @@ mod fork_pins;
 mod missing_key;
 mod pins;
 mod restore;
+mod retention;
 mod group_counts;
 mod schema;
 mod scoped_hold;
@@ -42,6 +43,7 @@ pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, Resto
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 use custody::Custody;
+use retention::Retention;
 pub use custody_placement::{
     CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
     PlacedOccurrence, ReservationRequest,
@@ -497,8 +499,7 @@ pub struct FoldMeta {
     #[serde(skip)]
     definitions: Map<TableRef, Arc<Vec<Defined>>>,
     custody: Custody,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
+    retention: Retention,
     /// The secondary databases attached to this one, restored with the root that records them.
     #[serde(skip)]
     attached: Map<String, AttachedConfig>,
@@ -506,10 +507,6 @@ pub struct FoldMeta {
     /// Zero, the first format, is the floor of a log that never raised one, and is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_format")]
     format_floor: u32,
-    /// How far back in system time compaction keeps superseded versions in the current files. Zero, the default, is
-    /// not written, so it has one encoding.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    history_window_micros: u64,
     /// How many forks deep this database is: zero for one created empty, its parent's plus one for a fork child.
     /// Zero is not written, so it has one encoding.
     #[serde(default, skip_serializing_if = "is_first_depth")]
@@ -522,11 +519,6 @@ pub struct FoldMeta {
     /// This database id's fork ancestors, parent first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ancestors: Vec<Ancestor>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    fork_pins: Map<[u8; 16], PinnedRoot>,
-    /// The named holds on this database's own history, each at the system time it holds from, until it expires.
-    #[serde(skip)]
-    pins: Map<String, HeldPin>,
     /// The caps of the forks this database id descends from at a cut below their basis root, until every file they
     /// cap has been rewritten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -627,7 +619,7 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
+        let FoldMeta { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor, fork_depth, succeeds_loss, ancestors, fork_caps, restores, evicted_restore, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
         Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
     }
 }
@@ -635,7 +627,7 @@ impl From<FoldMeta> for FoldMetaWire {
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
         let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
-        Self { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), pins: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
+        Self { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor, fork_depth, succeeds_loss, ancestors, fork_caps, restores, evicted_restore, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -645,8 +637,8 @@ impl FoldMeta {
             head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
             lineage: LineageId(database_id), edge: None, store: StoreFence::default(),
             definitions: Map::new(), custody: Custody::default(),
-            scoped_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erasure: Erasure::default(), witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
+            retention: Retention::default(),
+            attached: Map::new(), format_floor: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erasure: Erasure::default(), witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }
@@ -664,7 +656,7 @@ impl FoldMeta {
     pub fn limits(&self) -> FoldMetaLimits { self.limits }
     pub fn named(&self) -> NamedMeta {
         NamedMeta {
-            definitions: self.definitions.clone(), attached: self.attached.clone(), pins: self.pins.clone(),
+            definitions: self.definitions.clone(), attached: self.attached.clone(), pins: self.retention.pins.clone(),
             kept_names: self.kept_names.clone(),
         }
     }
@@ -672,7 +664,7 @@ impl FoldMeta {
         let NamedMeta { definitions, attached, pins, kept_names } = named;
         self.definitions = definitions;
         self.attached = attached;
-        self.pins = pins;
+        self.retention.pins = pins;
         self.kept_names = kept_names;
         self
     }
@@ -686,7 +678,7 @@ impl FoldMeta {
 
     pub fn format_floor(&self) -> u32 { self.format_floor }
 
-    pub fn history_window(&self) -> Duration { Duration::from_micros(self.history_window_micros) }
+    pub fn history_window(&self) -> Duration { Duration::from_micros(self.retention.window_micros) }
 
     /// How many forks deep this database is; a fork of it is one deeper.
     pub fn fork_depth(&self) -> u32 { self.fork_depth }
@@ -703,7 +695,7 @@ impl FoldMeta {
     /// The window the history floor trails each published root by: the folded one, or [`DEFAULT_HISTORY_WINDOW`] while
     /// none is set.
     pub fn readable_window(&self) -> Duration {
-        match self.history_window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
+        match self.retention.window_micros { 0 => DEFAULT_HISTORY_WINDOW, _ => self.history_window() }
     }
 
     /// A fork child's ancestors: `parent`, forked from at `at`, then the parent's own.
@@ -828,7 +820,7 @@ impl FoldMeta {
                 if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
                     return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
                 }
-                self.history_window_micros = micros;
+                self.retention.window_micros = micros;
             }
             FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),
@@ -855,12 +847,12 @@ impl FoldMeta {
             ("custody-groups", self.custody.groups.len() > limits.custody_groups),
             ("custody-placements", self.custody.used_placements.len() > limits.custody_placements),
             ("custody-releases", self.custody.groups.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
-            ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
+            ("scoped-holds", self.retention.scoped.len() > limits.scoped_holds),
             ("store-holds", self.store.holds.len() > limits.store_holds),
             ("store-writer-transitions", self.store.writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
-            ("fork-pins", self.fork_pins.len() > limits.fork_pins),
-            ("pins", self.pins.len() > limits.pins),
+            ("fork-pins", self.retention.fork_pins.len() > limits.fork_pins),
+            ("pins", self.retention.pins.len() > limits.pins),
         ];
         match full.into_iter().find(|(_, full)| *full) {
             Some((map, _)) => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fold-meta-full", format!("The database's {map} budget is full"))

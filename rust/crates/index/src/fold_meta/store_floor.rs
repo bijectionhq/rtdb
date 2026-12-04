@@ -43,7 +43,7 @@ impl FoldMeta {
 
     pub fn check_store_purge_retention(&self) -> Result<()> {
         // Scoped holds use projected bases with a different version line.
-        if !self.scoped_holds.is_empty() {
+        if !self.retention.scoped.is_empty() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-retention",
                 "A scoped hold still retains history"));
         }

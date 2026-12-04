@@ -97,13 +97,13 @@ impl ScopedHoldCommand {
 
 impl FoldMeta {
     pub fn scoped_hold(&self, id: [u8; 16], owner: [u8; 32]) -> Option<&ScopedHold> {
-        self.scoped_holds.get(&(owner, id)).map(|held| &held.hold)
+        self.retention.scoped.get(&(owner, id)).map(|held| &held.hold)
     }
 
     /// The lowest history floor any folded scoped hold was decided under, expired or not: the compaction horizon stays
     /// at or below it, so every version a held basis reads survives compaction.
     pub fn oldest_scoped_hold_floor(&self) -> Option<Timestamp> {
-        self.scoped_holds.values().map(|held| held.floor).min()
+        self.retention.scoped.values().map(|held| held.floor).min()
     }
 
     /// `publication` is the hold's publication row as the writer's label scope sees it at the hold's basis and valid
@@ -134,19 +134,19 @@ impl FoldMeta {
         match command {
             ScopedHoldCommand::Retain(hold) => {
                 if !(1..=MAX_HOLD_MICROS).contains(&hold.expires_at.0.saturating_sub(now.0))
-                    || self.scoped_holds.contains_key(&(hold.owner, hold.id))
+                    || self.retention.scoped.contains_key(&(hold.owner, hold.id))
                 {
                     return Err(unavailable());
                 }
-                let live_count = self.scoped_holds.values().filter(|prior| now < prior.hold.expires_at).count();
-                let scope_count = self.scoped_holds.values()
+                let live_count = self.retention.scoped.values().filter(|prior| now < prior.hold.expires_at).count();
+                let scope_count = self.retention.scoped.values()
                     .filter(|prior| prior.hold.owner == hold.owner && now < prior.hold.expires_at).count();
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
                 self.check_scoped_publication(&hold.address(addresses)?, publication)
             }
-            ScopedHoldCommand::Release { id, owner } => self.scoped_holds.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
+            ScopedHoldCommand::Release { id, owner } => self.retention.scoped.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
         }
     }
 
@@ -164,18 +164,18 @@ impl FoldMeta {
     pub(super) fn apply_scoped_hold(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
-        let expired = self.scoped_holds.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
+        let expired = self.retention.scoped.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
-            self.scoped_holds.remove(&id);
+            self.retention.scoped.remove(&id);
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
                 let hold = hold.address(addresses.ok_or_else(super::unaddressed)?)?;
-                self.scoped_holds.insert((hold.owner, hold.id), HeldScope { hold, floor });
+                self.retention.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {
-                self.scoped_holds.remove(&(owner, id));
+                self.retention.scoped.remove(&(owner, id));
             }
         }
         Ok(())
