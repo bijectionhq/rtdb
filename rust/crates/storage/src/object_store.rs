@@ -368,12 +368,6 @@ pub trait ObjectStore: Send + Sync {
     /// Identifies a loose allocation by the S3 address this owner will use,
     /// including for names reserved before the first provider write.
     fn s3_publication_address(&self, _key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> { None }
-    /// Resolves the provider address selected by the current held storage view.
-    async fn replica_publication_address(&self, key: &ObjectKey) -> Result<Option<(rtdb_types::S3ObjectNamespace, String)>> {
-        let observed = self.observe_head(key).await?;
-        Ok(observed.version.map(|version| (version.namespace, version.key))
-            .or_else(|| self.s3_publication_address(key)))
-    }
     /// Whether returned bytes may be reused across reads without returning to this owner.
     fn permits_shared_read_cache(&self) -> bool { false }
     /// Whether physical transfers already acquire provider capacity.
@@ -396,8 +390,6 @@ pub trait ObjectStore: Send + Sync {
             "The storage does not provide a reclamation ledger",
         ))
     }
-    /// Exposes checkpoint staging when writes can use the local store's own admission.
-    fn checkpoint_publication_store(&self) -> Option<&LocalStore> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
     /// Resolves the single payload named by an authenticated replica delivery.
@@ -408,13 +400,6 @@ pub trait ObjectStore: Send + Sync {
     /// Published checkpoint files survive a process restart on the same storage.
     fn syncs_checkpoints(&self) -> bool { false }
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> { None }
-    /// Opens the storage projection owned by an exact log snapshot hold.
-    async fn open_log_snapshot(
-        &self, _authority: Arc<dyn std::any::Any + Send + Sync>,
-    ) -> rtdb_types::Result<Arc<dyn ObjectStore>> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.storage/snapshot-custody",
-            "The storage provider cannot open the log's exact snapshot"))
-    }
     /// Bounds SQL execution and transport even if the answer uses only in-memory rows.
     async fn catalog_delivery_lease(&self) -> rtdb_types::Result<Option<Arc<crate::ReadLease>>> {
         Ok(None)
@@ -438,8 +423,6 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Whether physical trie retirement belongs to a coordinated storage authority.
     fn defers_trie_releases(&self) -> bool { false }
-    /// The custodian can settle covered receipt L0 after releasing its recovery dependencies.
-    fn releases_receipt_l0(&self) -> bool { false }
     /// Records an installed retirement with its storage authority before its files are released.
     /// Readers never hold it back: the retirement was selected from tries superseded before the garbage-as-of horizon.
     /// Returns false only while the authority cannot record it yet and expects the caller to retry.
@@ -462,12 +445,6 @@ pub trait ObjectStore: Send + Sync {
     /// A fresh metadata read, with a provider version when the store can observe one.
     async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
         Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
-    }
-    /// Observes every logical key from storage, sharing evidence for members of one physical publication.
-    async fn observe_heads(&self, keys: &[ObjectKey]) -> Result<BTreeMap<ObjectKey, ObjectObservation<StoredObject>>> {
-        let mut observed = BTreeMap::new();
-        for key in keys { observed.insert(key.clone(), self.observe_head(key).await?); }
-        Ok(observed)
     }
     /// Observes the current provider version of a loose object owned by this store.
     /// Missing, inherited, packed or unversioned objects return no evidence.
@@ -653,11 +630,6 @@ pub trait ObjectStore: Send + Sync {
         ))
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
-    /// Publishes from a private file descriptor without requiring a plaintext path.
-    async fn put_private_file(&self, _key: &ObjectKey, _source: File, _with_publication: bool)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        Err(Error::Closed("The store has no private file publication".into()))
-    }
     /// Returns the identity from the successful write or from the read that verified an identical existing object.
     async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         self.put(key, bytes).await?;
@@ -691,8 +663,6 @@ pub trait ObjectStore: Send + Sync {
             "The store has no reclamation provider".into(),
         ))
     }
-    /// Whether block collection may submit offloaded payloads for deferred reclamation.
-    fn queues_offloaded_payload_reclamation(&self) -> bool { false }
     /// Reclaims an unreachable immutable object in storage with local settlement.
     /// A false result leaves the collector's obligation pending.
     async fn reclaim_unreachable_object(&self, _key: &ObjectKey) -> Result<bool> {
@@ -1500,11 +1470,9 @@ impl ObjectStore for LocalStore {
     ) -> rtdb_types::Result<ReclamationLedger> {
         Ok(ReclamationLedger::new(Ledger::local(self), database, cipher))
     }
-    fn checkpoint_publication_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
 
     fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
-    fn releases_receipt_l0(&self) -> bool { self.catalog.is_some() }
 
     async fn advance_catalog_floor(
         &self,

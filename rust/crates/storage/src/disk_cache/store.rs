@@ -111,7 +111,6 @@ impl ObjectStore for CachedStore {
         self.remote.admit_catalog(cut, checkpoint).await
     }
     fn defers_trie_releases(&self) -> bool { self.remote.defers_trie_releases() }
-    fn releases_receipt_l0(&self) -> bool { self.remote.releases_receipt_l0() }
     async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         self.remote.advance_catalog_floor(installed).await
     }
@@ -131,9 +130,6 @@ impl ObjectStore for CachedStore {
     }
     async fn observe_head(&self, key: &ObjectKey) -> Result<crate::ObjectObservation<StoredObject>> {
         self.remote.observe_head(key).await
-    }
-    async fn observe_heads(&self, keys: &[ObjectKey]) -> Result<std::collections::BTreeMap<ObjectKey, crate::ObjectObservation<StoredObject>>> {
-        self.remote.observe_heads(keys).await
     }
     async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<crate::ObjectObservation<Bytes>> {
         self.remote.observe_range(key, range).await
@@ -278,7 +274,6 @@ impl ObjectStore for CachedStore {
         self.cache.invalidate(&self.key(key)?)?;
         Ok(true)
     }
-    fn queues_offloaded_payload_reclamation(&self) -> bool { self.remote.queues_offloaded_payload_reclamation() }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
 }

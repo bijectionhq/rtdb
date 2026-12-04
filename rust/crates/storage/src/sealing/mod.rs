@@ -20,7 +20,7 @@ pub(crate) fn private_tempdir() -> tempfile::TempDir {
     tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700)).tempdir().unwrap()
 }
 
-use std::{collections::BTreeMap, ops::Range, path::Path, sync::Arc};
+use std::{ops::Range, path::Path, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -600,9 +600,6 @@ impl ObjectStore for EncryptingStore {
     fn defers_trie_releases(&self) -> bool {
         self.inner.defers_trie_releases()
     }
-    fn releases_receipt_l0(&self) -> bool {
-        self.inner.releases_receipt_l0()
-    }
     async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> Result<bool> {
         self.inner.advance_catalog_floor(installed).await
     }
@@ -625,16 +622,6 @@ impl ObjectStore for EncryptingStore {
             value: self.plain(observed.value)?,
             version: observed.version,
         })
-    }
-    async fn observe_heads(
-        &self,
-        keys: &[ObjectKey],
-    ) -> crate::Result<BTreeMap<ObjectKey, ObjectObservation<StoredObject>>> {
-        let mut observed = self.inner.observe_heads(keys).await?;
-        for head in observed.values_mut() {
-            head.value.size = self.plain(head.value.clone())?.size;
-        }
-        Ok(observed)
     }
     async fn retirement_version(
         &self,
@@ -971,15 +958,6 @@ impl ObjectStore for EncryptingStore {
             .await
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
         self.put(key, Bytes::from(bytes)).await
-    }
-    async fn put_private_file(
-        &self, key: &ObjectKey, source: std::fs::File, with_publication: bool,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        if !object::framed(key) { return Err(Error::InvalidKey(key.to_string())); }
-        let local = self.inner.local_maintenance_store().ok_or_else(|| Error::Closed(
-            "Private file publication requires the original Local enrollment".into()))?;
-        let file = local.io_region().run_blocking(move || object::prepare_file_handle("<private-file>".into(), source)).await?;
-        self.put_prepared_file(key, file, with_publication).await
     }
 
     async fn put_with_publication(
