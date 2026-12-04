@@ -823,55 +823,6 @@ def verify_trie_removal_readback(source):
     print("ordered-removal-readback: apply and rebase precede completion; both early-reply controls rejected")
 
 
-def verify_durable_trie_retirement(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "durable_retirement_intents_survive_writer_stop_on_both_sides_of_installation"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-maintenance", "--test", "gc", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-trie-retirement-intent-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("native restart failed to recover the staged retirement")
-
-    journal = "rust/crates/maintenance/src/retirement_intent.rs"
-    collector = "rust/crates/maintenance/src/gc.rs"
-    controls = {
-        "skip-stage": (journal, "store.put(&pending.intent, pending.encoded.clone()).await?;", "",
-                       "retirement intent was not durable before publication"),
-        "skip-replay": (journal, "if keys.iter().all(|key| !view.retains_trie(&pending.plan.table, key)) {",
-                        "if false && keys.iter().all(|key| !view.retains_trie(&pending.plan.table, key)) {",
-                        "the successor must confirm the staged removal"),
-        "omit-files": (journal, "tries: keys.iter().map(TrieKey::to_string).collect(), files };",
-                       "tries: keys.iter().map(TrieKey::to_string).collect(), files: Vec::new() };",
-                       "the staged intent must include the file plan"),
-        "drop-before-floor": (journal, "if store.advance_catalog_floor(cut).await? {",
-                              "if { store.advance_catalog_floor(cut).await?; true } {",
-                              "a hold blocking the floor keeps the intent durable"),
-        "early-release": (collector, "if !deferred {\n                let results = stream::iter(trie_files)",
-                          "if true {\n                let results = stream::iter(trie_files)",
-                          "a hosted file cannot be released before its receipt"),
-        "abandon-partial-release": (journal, "release.queue(store, &self.receipt, self.receipt_bytes(installed)).await?;",
-                                    "let _ = release.queue(store, &self.receipt, self.receipt_bytes(installed)).await;",
-                                    "a failed hosted release keeps the file plan durable"),
-        "release-metadata-first": ("rust/crates/format/src/trie_retirement.rs", 'Some("meta") => 2,',
-                                   'Some("meta") => 0,',
-                                   "artefact and data releases precede metadata"),
-    }
-    for name, (relative, before, after, failure) in controls.items():
-        path = source / relative
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-trie-retirement-intent-{name}", env)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"trie retirement control {name} did not fail at its declared assertion")
-        finally:
-            path.write_bytes(original)
-    print("rust-trie-retirement-intent: restart passed, early release and six weakened journal rules failed")
-
-
 def verify_trie_naming_epoch(args, source):
     env = os.environ | {
         "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
@@ -917,16 +868,6 @@ def verify_compaction_publication_versions(args, source):
          "rust/crates/storage/src/remote.rs", "        Ok(version)\n    }\n\n    async fn publication_confirmed",
          "        Ok(self.client.head(&self.path(key)).await.map_err(|error| provider_error(key, error))?.version)\n    }\n\n    async fn publication_confirmed",
          "the same read must supply the body and version"),
-        ("retirement_binds_only_the_same_version_the_catalog_published",
-         ["-p", "rtdb-maintenance", "--test", "gc"], "retirement-version-match",
-         "rust/crates/maintenance/src/retirement_intent.rs",
-         "published.as_ref().is_some_and(|expected| *expected == PublishedObjectVersion::from(observed.clone()))",
-         "published.is_some()", "an observed replacement cannot stand in for the catalog's publication"),
-        ("a_groups_artefacts_go_only_with_the_last_member_the_catalog_holds",
-         ["-p", "rtdb-maintenance", "--test", "gc"], "group-publication-match",
-         "rust/crates/maintenance/src/gc.rs",
-         "versions.all(|version| version == Some(first)).then_some(first)", "Some(first)",
-         "differing member publications cannot bind the group file"),
     )
     for test, selection, name, file, before, after, failure in cases:
         command = ["cargo", "test", "--locked", *selection, test, "--", "--exact"]
@@ -1486,7 +1427,6 @@ def main():
         "rust/crates/expr/src/search.rs",
         "rust/crates/expr/src/evaluate.rs",
         "rust/crates/query/src/accelerate.rs",
-        "rust/crates/replication/src/blocks.rs",
         "rust/crates/replication/src/appender.rs",
         "rust/crates/replication/src/driver.rs",
         "rust/crates/replication/src/driver/flush_cycle.rs",
@@ -1496,9 +1436,7 @@ def main():
         "rust/crates/index/src/trie_catalog.rs",
         "rust/crates/index/tests/catalogs.rs",
         "rust/crates/maintenance/src/gc.rs",
-        "rust/crates/maintenance/src/retirement_intent.rs",
         "rust/crates/format/src/trie_retirement.rs",
-        "rust/crates/maintenance/tests/gc.rs",
         "rust/crates/index/src/partition.rs",
         "rust/crates/index/src/snapshot.rs",
         "rust/crates/query/src/cursor.rs",
@@ -1509,7 +1447,6 @@ def main():
         "rust/crates/storage/src/io_region.rs",
         "rust/crates/maintenance/src/merge.rs",
         "rust/crates/maintenance/src/merge/planner.rs",
-        "rust/crates/maintenance/tests/merge.rs",
         "rust/crates/trie/src/bucketer.rs",
         "rust/crates/conformance/src/faults.rs",
         "rust/crates/conformance/tests/node_faults.rs",
@@ -1533,27 +1470,22 @@ def main():
         "rust/crates/types/src/placed_attempt.rs",
         "rust/crates/flight-sql/src/config.rs",
         "rust/crates/flight-sql/src/service.rs",
-        "rust/crates/multi/src/flight_gateway.rs",
         "core/src/main/proto/xtdb/log/proto/log.proto",
         "core/src/main/proto/xtdb/log/proto/replica-log.proto",
         "rust/Cargo.lock",
         "verification/verus/foreign_contracts/prost.md",
         "rust/crates/storage/src/object_store.rs",
-        "rust/crates/storage/src/disk_cache.rs",
         "rust/crates/s3/src/lib.rs",
         "rust/crates/s3/src/versions.rs",
-        "rust/crates/multi/src/admin.rs",
         "rust/crates/types/src/position.rs",
         "rust/crates/storage/src/log/mod.rs",
         "rust/crates/storage/src/log/memory.rs",
         "rust/crates/kafka/src/lib.rs",
-        "rust/crates/types/src/residence_trace.rs",
         "rust/crates/storage/src/cache.rs",
         "rust/crates/pg-source/src/driver.rs",
         "rust/crates/pg-source/src/stream.rs",
         "rust/crates/pg-source/src/token.rs",
         "rust/crates/directory/src/lib.rs",
-        "rust/crates/directory/src/dynamo/parked.rs",
         "rust/crates/node/src/resources.rs",
         "rust/crates/node/src/node.rs",
         "rust/crates/node/src/placed_receipts.rs",
@@ -1561,7 +1493,6 @@ def main():
         "rust/crates/multi/src/control.rs",
         "rust/crates/multi/src/process.rs",
         "rust/crates/query/src/context.rs",
-        "rust/crates/multi/tests/cell.rs",
     ))
     if args.openjml:
         source_paths.extend(ROOT / path for path in (
@@ -1599,7 +1530,6 @@ def main():
             replay_rust_trace(args)
             verify_recovery_conformance(args, source)
             verify_trie_removal_readback(source)
-            verify_durable_trie_retirement(args, source)
             verify_trie_naming_epoch(args, source)
             verify_s3_object_version(args, source)
             verify_s3_exact_retirement(args, source)

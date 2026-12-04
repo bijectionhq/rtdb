@@ -317,7 +317,7 @@ See [Hosted Multi](rtdb-multi-writer-driven.md#412-hosted-multi) for runtime con
 
 An installation's appends share one version line.
 Today one writer bounds ordering, resolution and its resident set (object storage is elastic); Bijection's `kernel.md` states this ceiling honestly.
-RTDB's endgame splits an ordering tier from place-sharded resolvers and storage, with epoch-fenced place handoff and no change to commit order (modeled in [`verification/tla/ShardedOrder.tla`](../../verification/tla/ShardedOrder.tla)).
+RTDB's endgame splits an ordering tier from place-sharded resolvers and storage, with epoch-fenced place handoff and no change to commit order (modeled in [`verification/future/ShardedOrder.tla`](../../verification/future/ShardedOrder.tla)).
 
 `rtdb.store.v1.Append` accepts `Bound { key, delta, min, max }` operations over 64-bit signed big-endian integers (absent key = `0`).
 At the append's version, the store adds `delta` and refuses the whole append (`rtdb.store/bound`, mapped to `rtdb.owned/bound` in Bijection) if the sum leaves `[min, max]` or overflows `i64`.

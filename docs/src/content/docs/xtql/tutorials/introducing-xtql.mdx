@@ -150,7 +150,7 @@ This has the effect of imposing 'join conditions' over the inputs.
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples.yaml" snippet="joins-sql-1" lang="sql" />
 
-- For non-equality cases, we can use a [`where`](../reference/main/xtql/queries.html#where) clause (where we have a full SQL-inspired expression standard library at our disposal)
+- For non-equality cases, we can use a [`where`](/reference/main/xtql/queries.html#where) clause (where we have a full SQL-inspired expression standard library at our disposal)
 
     <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="joins-xtql-2" lang="clojure" />
 
@@ -174,21 +174,21 @@ The `unify` operator accepts 'unify clauses' - e.g. `from`, `where`, `with`, `jo
 
 ### Projections
 
-- We can create new columns from old ones using [`with`](../reference/main/xtql/queries.html#with):
+- We can create new columns from old ones using [`with`](/reference/main/xtql/queries.html#with):
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="proj-xtql-1" lang="clojure" />
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples.yaml" snippet="proj-sql-1" lang="sql" />
 
-  We can also use [`with`](../reference/main/xtql/queries.html#with) within [`unify`](../reference/main/xtql/queries.html#unify) - this creates new logic variables which we can then unify in the same way.
+  We can also use [`with`](/reference/main/xtql/queries.html#with) within [`unify`](/reference/main/xtql/queries.html#unify) - this creates new logic variables which we can then unify in the same way.
 
-- Where [`with`](../reference/main/xtql/queries.html#with) adds to the available columns, [`return`](../reference/main/xtql/queries.html#return) only yields the specified columns to the next operation:
+- Where [`with`](/reference/main/xtql/queries.html#with) adds to the available columns, [`return`](/reference/main/xtql/queries.html#return) only yields the specified columns to the next operation:
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="proj-xtql-2" lang="clojure" />
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples.yaml" snippet="proj-sql-2" lang="sql" />
 
-- Where we don't need any additional projections, we can use [`without`](../reference/main/xtql/queries.html#without):
+- Where we don't need any additional projections, we can use [`without`](/reference/main/xtql/queries.html#without):
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="proj-xtql-3" lang="clojure" />
 
@@ -196,7 +196,7 @@ The `unify` operator accepts 'unify clauses' - e.g. `from`, `where`, `with`, `jo
 
 ### Aggregations
 
-To count/sum/average values, we use [`aggregate`](../reference/main/xtql/queries.html#aggregate):
+To count/sum/average values, we use [`aggregate`](/reference/main/xtql/queries.html#aggregate):
 
 <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="aggr-xtql-1" lang="clojure" />
 
@@ -207,16 +207,16 @@ To count/sum/average values, we use [`aggregate`](../reference/main/xtql/queries
 When we've found the documents we're interested in, it's common to then want a tree of related information.
 For example, if a user is reading an article, we might also want to show them details about the author as well as any comments.
 
-(Users of existing EDN Datalog databases may already be familiar with ['pull'](../reference/main/xtql/queries.html#subqueries) - in XTQL, because subqueries are a first-class concept, we rely extensively on these to express a more powerful/composable behaviour.)
+(Users of existing EDN Datalog databases may already be familiar with ['pull'](/reference/main/xtql/queries.html#subqueries) - in XTQL, because subqueries are a first-class concept, we rely extensively on these to express a more powerful/composable behaviour.)
 
 <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="pull-xtql-1" lang="clojure" />
 
 <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples.yaml" snippet="pull-sql-1" lang="sql" />
 
-In this example, we use [`pull`](../reference/main/xtql/queries.html#subqueries) to pull back a single map - we know that there's only one author per article (in our system).
-When it's a one-to-many relationship, we use [`pull*`](../reference/main/xtql/queries.html#subqueries) - this returns any matches in a vector.
+In this example, we use [`pull`](/reference/main/xtql/queries.html#subqueries) to pull back a single map - we know that there's only one author per article (in our system).
+When it's a one-to-many relationship, we use [`pull*`](/reference/main/xtql/queries.html#subqueries) - this returns any matches in a vector.
 
-Also note that, because we have the full power of subqueries, we can express requirements like 'only get me the most recent 10 comments' using ordinary query operations, without any support within [`pull`](../reference/main/xtql/queries.html#subqueries) itself.
+Also note that, because we have the full power of subqueries, we can express requirements like 'only get me the most recent 10 comments' using ordinary query operations, without any support within [`pull`](/reference/main/xtql/queries.html#subqueries) itself.
 
 ## Bitemporality
 
@@ -227,7 +227,7 @@ If not, forgive me - we'll follow this up with more XTDB 2.x bitemporality conte
 
 - In XTDB 1.x, queries had to be 'point-in-time' - you had to pick a single valid/transaction time for the whole query.
 
-  In XTQL, while there are sensible defaults set for the whole query, you can override this on a per-[`from`](../reference/main/xtql/queries.html#from) basis by wrapping the table name in a vector and providing temporal parameters:
+  In XTQL, while there are sensible defaults set for the whole query, you can override this on a per-[`from`](/reference/main/xtql/queries.html#from) basis by wrapping the table name in a vector and providing temporal parameters:
 
   <IncludeCode file="src/test/resources/docs/xtql_tutorial_examples_xtql.yaml" snippet="bitemp-xtql-1" lang="clojure" />
 

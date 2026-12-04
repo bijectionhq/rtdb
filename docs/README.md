@@ -35,10 +35,6 @@ All commands are run from the `docs` folder of the project, from a terminal:
 | `npm run astro -- --help` | Get help using the Astro CLI |
 | `npm run build-api-docs` | Builds API docs for Clojure to `dist/clojure-docs`. |
 
-## Reference documentation versioning
-
-To create a new reference documentation version, `./bin/snapshot-reference-docs.sh <new-version>`.
-
 ## Deploy
 
 We use [AWS Amplify](https://aws.amazon.com/amplify/hosting/) to host the static site.

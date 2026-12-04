@@ -430,7 +430,7 @@ Lines in erasure-named files (`*eras*`, `*erase*`, `*reclaim*`, `*footprint*`, i
 
 ### 6.9 Dead code
 
-From `tools/deadmods.py` and `tools/deaditems.py` (source heuristics that over-approximate liveness; verify each before deleting).
+From `tools/crate-graph/tools/deadmods.py` and `tools/crate-graph/tools/deaditems.py` (source heuristics that over-approximate liveness; verify each before deleting).
 
 Dead top-level modules (23, 5,877 lines): `adapter::held` (199), `affinity::router` (507), `crypt::key_table` (573) with `crypt::framed_key` (46), `crypt::receiver_clock` (191), `fold::cover` (61), `format::trie_retirement` (166), `index::row_address` (211), `maintenance::edges` (300), `metrics::logging` (1,064), `node::inspection_render` (461), `node::table_retirement` (79), `pg-source::intake` (126), `pg-source::integration` (453; test-only by cfg), `s3::scoped` (205), `search::hybrid` (188), `search::readiness` (61), `storage::attestation` (35), `storage::release` (163), `store::gc` (279), `store::replica_binding` (179) with `storage::replay_replicas` (297), `types::db_log` (33).
 

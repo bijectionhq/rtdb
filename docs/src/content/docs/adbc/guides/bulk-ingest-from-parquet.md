@@ -167,7 +167,7 @@ with conn.cursor() as cur:
 ## Runnable example
 
 A self-contained script that writes a Parquet fixture and bulk-loads it is in the repository at
-[`docs/adbc/examples/bulk-ingest-from-parquet/main.py`](https://github.com/xtdb/xtdb/tree/main/docs/src/content/docs/adbc/examples/bulk-ingest-from-parquet/main.py).
+[`docs/src/content/docs/adbc/examples/bulk-ingest-from-parquet/main.py`](https://github.com/xtdb/xtdb/tree/main/docs/src/content/docs/adbc/examples/bulk-ingest-from-parquet/main.py).
 
 ```bash
 docker run --rm -p 5432:5432 -p 3000:3000 ghcr.io/xtdb/xtdb:nightly

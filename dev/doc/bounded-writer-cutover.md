@@ -203,7 +203,7 @@ pub enum Resolved { Decided(Resolution, Arc<StagedWrite>), NeedReads(BTreeSet<Re
 Every open, follower catch-up and promotion is: read the newest `RootPublish` at or below the head, `BoundedCatalog::install(root)`, then replay the log from `through + 1`.
 The replay tail is at most `U` bytes (TB-1), so open time and memory do not depend on data size.
 
-### 2.10 Log records (`rust/crates/format/src/log.rs`)
+### 2.10 Log records (`rust/crates/format/src/db_log.rs`)
 
 `Record::Checkpoint` and `Record::RankedCatalog` are deleted.
 `Record::Publish(PublishRecord)` (the `proto::Publication` with full `File` descriptors, built by `Record::publish(&kernel::Publication, Vec<publication::File>)` and read back with `PublishRecord::into_parts() -> (kernel::Publication, Vec<FileMeta>)`; `ChainedBody::Publication` carries the same record), `Record::RootPublish(kernel::RootPublish)` and `Record::Removed { names: Vec<ObjectName> }` are added; `Record::Tx` is the batch.
@@ -460,7 +460,7 @@ The one deletion of something a current root names is an erase's condemned copy,
 ### 11.4 The format gate (L8)
 
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
-`rtdb_directory::format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
+`rtdb_directory::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
 `rtdb_db::FormatGate::pool_reads()` is the port a writer asks, `multi::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.
