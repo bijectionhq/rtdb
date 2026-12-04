@@ -90,7 +90,6 @@ With the Bijection scoped reader, mount the issuer's `client_id` and `client_sec
 Bijection's reader verifies the expected projected namespace for its commissioned public label.
 Private proof capture uses the explicit `protected_reads` field when the scoped custody capability is enabled.
 The checked Original custody owner provides independent authentication for resolving proofs and controlling release, disposal and drain.
-See link:rtdb-custody-release-handoff.md#scoped-v1-reads-and-exact-holds[scoped custody evidence] for the action boundary.
 
 === Single-provider and fixed qualification profiles
 

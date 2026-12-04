@@ -27,13 +27,7 @@ dev/doc/control-plane-cutover.md	rtdb_server::multi::observed_domain_storage
 dev/doc/control-plane-cutover.md	rust/bench/local_planned_moves.py
 dev/doc/gc.allium	api/GarbageCollectorConfig.kt
 dev/doc/gc.allium	api/log/ReplicaMessage.kt
-dev/doc/rtdb-assertion-families.md	../../rust/crates/multi/src/keys/assertion/family/world_rank_transfer.rs
-dev/doc/rtdb-assertion-families.md	../../rust/crates/multi/src/keys/assertion/family/world_rank_transfer/wire.rs
-dev/doc/rtdb-assertion-families.md	rust/crates/flight-sql/src/owned_family.rs
-dev/doc/rtdb-assertion-families.md	rust/crates/multi/src/keys/assertion/family.rs
-dev/doc/rtdb-assertion-families.md	rust/crates/multi/src/process/owned_worlds/assertion_families.rs
 dev/doc/rtdb-crates-and-test-parity.md	core/xtdb/api
-dev/doc/rtdb-custody-release-handoff.md	rtdb_node::ManagedCheckpointProvider
 dev/doc/rtdb-engine-proof-evidence.md	../../rust/crates/logkeeper/tests/contract.rs
 dev/doc/rtdb-engine-proof-evidence.md	../../rust/crates/logkeeper/tests/faults.rs
 dev/doc/rtdb-engine-proof-evidence.md	../../rust/crates/logkeeper/tests/proofs.rs

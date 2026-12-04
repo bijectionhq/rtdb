@@ -87,7 +87,6 @@ The stamp contains the original placement scope (40 bytes), attached database eq
 The final-count operand on the existing `protected_membership` condition is byte `02`, the raw 106-byte prefix, and the existing 64 ASCII lowercase hex bytes of the unit fence ID.
 The existing row-membership operand starts with byte `00`.
 
-World census and pinned parent point details are in xref:rtdb-assertion-families.md[Assertion families].
 Bijection must provision the split relations before opening new-format holds and update the carrier, locator, winner body, retained ciphertext binding and replay or retirement records together.
 Restore must validate the exact original scope and use the original event positions and full typed handle when replaying puts, residues and admitted purges.
 Switch only from an empty shared-carrier population or a paired cutover that accounts for every provider and retained cut before serving v2.
