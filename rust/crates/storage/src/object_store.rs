@@ -1818,7 +1818,7 @@ mod mapping_tests {
 
     #[test]
     fn no_object_key_names_the_key_home_so_no_replica_peer_or_disk_cache_can_route_one() {
-        for key in ["keys", "keys/d/lineage/00", "keys/cell/logkeeper/p/epoch/1"] {
+        for key in ["keys", "keys/d/lineage/00", "keys/cell/seg/1"] {
             assert!(matches!(ObjectKey::new(key), Err(Error::InvalidKey(_))), "{key}");
         }
         assert!(ObjectKey::new("tables/keys/data").is_ok(), "only the top-level directory is the key home's");

@@ -141,7 +141,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
 }
 
 impl RunningNode {
-    /// `SIGTERM` (OD-SP12): drain within the stop timeout, then stop. Holdings not released by then fail over after `q_W`.
+    /// `SIGTERM` (OD-SP12): drain within the stop timeout, then stop. Databases still held by then fail over when another node seals them.
     pub async fn shutdown(mut self) -> Result<()> {
         let _ = tokio::time::timeout(DRAIN_WITHIN, self.agent.drain()).await;
         self.stop().await
