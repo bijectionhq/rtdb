@@ -139,13 +139,13 @@ DEC-E8 taint is implemented with every summary opaque: a live file admitted befo
 DEC-E2 is implemented per reference: each file reference records the `(incarnation, generation)` that sealed it, and each root counts them in a fixed-size summary, beside the generations its pages may be sealed under.
 A root's `Announce` names those generations; collection marks a unit key reached exactly when a walked root's summary counts it.
 A journal record is sealed under the key-service key `(incarnation, generation)` that also wraps that generation's unit key, so destroying a generation leaves its journal records, and every archive copy of their bytes, unopenable.
-A destroyed generation's units refuse `rtdb/unit-erased` to every reader within `UNIT_KEY_LEASE` (30 seconds) of the destruction, the longest a node serves a cached unit key (DEC-E6).
+A destroyed generation's units refuse `rtdb/unit-unreadable` to every reader within `UNIT_KEY_LEASE` (30 seconds) of the destruction, the longest a node serves a cached unit key (DEC-E6).
 DEC-E6's plaintext residency is implemented as a local plaintext cache above `UnitStore` (`storage/src/sealing/plaintext_cache.rs`), keyed by unit and tagged with the generation that sealed it and, for a custody cell, the group's origin and group.
 An entry expires with the lease of the unit key that opened it and is renewed only by leasing that key again, so no plaintext outlives `UNIT_KEY_LEASE`; the destroying node evicts a generation's or custody key's entries before the destroy reports done.
 The cache keeps bytes, not answers, so the read-time erase mask still applies above it.
 Plaintext in RAM is a copy, so enabling the cache turns off core dumps (`RLIMIT_CORE` 0, and `PR_SET_DUMPABLE` 0 on Linux) and locks each entry's pages with `mlock`; where the budget cannot be locked, the cache stays off with a warning unless the configuration declares the swap encrypted.
 A spill to disk is sealed under a key held only in the process's memory, so a restart leaves it unreadable, and nothing in the cache is offered to zone peers.
-A journal record or store object sealed under a destroyed generation refuses `rtdb/unit-erased` too, not a key-service fault.
+A journal record or store object sealed under a destroyed generation refuses `rtdb/unit-unreadable` too, not a key-service fault.
 The erasure deadline is the rotation's recorded retirement deadline plus the ledger grace.
 δ_e is when the erased data must be unreadable on every node, not when its key is destroyed: another node that unwrapped the key, or cached plaintext under it, serves on until its lease ends.
 So every key an erasure deadline covers, a retired generation's and a revoked custody group's, is destroyed by its destroy time, and the destroy time satisfies
@@ -156,7 +156,7 @@ with the destroy time δ_e − `UNIT_KEY_LEASE` − `ERASURE_DESTROY_MARGIN` (`f
 At the destroy time the generation is destroyed whatever still names it, and each incarnation whose registered or pinned root still names it is reported with an error-level event (`rtdb_erasure_forced_unreadable`); the clean destroy, between the retirement deadline and the destroy time, has the destroy time as its latest.
 A domain refuses a ledger grace shorter than `UNIT_KEY_LEASE` plus the margin, so the destroy time never precedes the retirement deadline.
 `ErasureDeadline` and `CustodyDestroy` are owed at the destroy time, not at δ_e.
-Before the destroy time a live session lease on the generation delays its destruction; at it a lease does not, and the session's reads refuse `rtdb/unit-erased` by δ_e.
+Before the destroy time a live session lease on the generation delays its destruction; at it a lease does not, and the session's reads refuse `rtdb/unit-unreadable` by δ_e.
 Once a key's δ_e is known, the reclaim pass records it in the key's ledger, and every session lease taken on the key afterwards expires no later than δ_e.
 Every incarnation plans `Rewrite` jobs from the moment its root counts a generation other than its own, so descendants start draining at the rotation rather than at a margin before the deadline.
 DEC-E11 is implemented through erasure notices rather than a parent-held re-targeted `Fork` root.
@@ -177,9 +177,9 @@ Erased rows read as absent at every cut.
 At a cut at or after an erase, the head included, temporal resolution applies the erase as a mask over every older event of the entity, whichever file still holds them, so a read does not wait for the rewrite.
 An erased or revoked cell whose rewrite has not run, while its key still exists, reads as absent rather than refusing.
 `rtdb/erasure-pending` is the retryable refusal of the work that waits on an erasure, such as its receipt and its rotation (`Busy`; SQLSTATE `40001` over pgwire, a retry delay over Flight SQL).
-A read that reaches units of a destroyed generation refuses with `rtdb/unit-erased`, which is permanent (`Forbidden`; SQLSTATE `42501` over pgwire, `PermissionDenied` over Flight SQL): no retry can open a destroyed generation.
+A read that reaches a unit whose key is gone refuses with `rtdb/unit-unreadable`: storage cannot tell why a key is gone, so a punctured or destroyed key reads the same, and a served read restarts once on the newest root before returning it.
 A key reclamation pass skips a key whose erasure is pending and fails on a destroyed unit.
-A read whose cut precedes a table's latest erase refuses `rtdb/erasure-pending` while that table still holds a file admitted before the erase, since the cut would read the erased rows back from it; `admit_read` applies this gate to the confirmed and the mirrored read paths alike.
+A read or change feed whose cut precedes a table's latest erase is served before the rewrite, masked by the full lineage ledgers; it refuses `rtdb/erasure-pending` only while its masks do not yet hold that erase and a file or live segment may still hold its rows, so the refusal clears when the erase is armed, never at the rewrite.
 Every erase has a legal deadline, `erase_by`: the erase's recorded system time plus the legal erasure bound L, 30 days (`LEGAL_ERASURE_BOUND`).
 The invariant is that `erase_by` is never later than the legal deadline; earlier is safe.
 It is computed from the recorded system time alone, so every node folds the same value, and the fold keeps it per erase until the head passes it, at most 1,024 apart, past which a new erase lowers the newest one's deadline instead.
