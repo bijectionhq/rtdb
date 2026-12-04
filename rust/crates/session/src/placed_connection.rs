@@ -36,19 +36,63 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn receipt_authority(attachment: &Self::Attachment) -> &AwaitAuthority;
     async fn reopen_settled(&self, database: &str);
     async fn receiver_time(&self) -> Result<Timestamp>;
-    async fn admit_attached(
-        &self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
-    ) -> Result<Option<Arc<Self::Attachment>>>;
-    fn admitted_database(&self, admitted: Option<Arc<Self::Attachment>>, database: &str, placement: Option<&Weak<Self::Attachment>>) -> Result<Arc<Self::Attachment>>;
-    fn attached_database(&self, database: &str, placement: Option<&Weak<Self::Attachment>>) -> Result<Arc<Self::Attachment>>;
+
+    async fn admit(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<()> {
+        self.admit_attached(database, access, identity, cancellation).await.map(|_| ())
+    }
+
+    /// Admits as `admit` does, returning the database attached under that name when admission looked it up.
+    async fn admit_attached(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Option<Arc<Self::Attachment>>> {
+        self.ensure_open()?;
+        // Revalidation is usually ready at once; only a pending one waits under the node's and the caller's cancellation.
+        let mut revalidation = std::pin::pin!(identity.revalidate(self.now()));
+        match futures::poll!(revalidation.as_mut()) {
+            std::task::Poll::Ready(outcome) => outcome?,
+            std::task::Poll::Pending => self.cancellation().run_until_cancelled(cancellation.run_until_cancelled(revalidation)).await.flatten().ok_or_else(cancelled)??,
+        }
+        if cancellation.is_cancelled() { return Err(cancelled()); }
+        self.ensure_open()?;
+        let mut local = self.catalog().database(database).ok();
+        // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
+        if local.is_none() {
+            if self.catalog().reopen_settled(database, tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + crate::REOPEN_WAIT).await {
+                local = self.catalog().database(database).ok();
+            }
+            if local.is_none() { return Err(lost_placement(database)); }
+        }
+        identity.authorize_database(database, access)?;
+        Ok(local)
+    }
+
+    async fn await_durable_source(
+        &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+        self.attached_database(database, placement)?;
+        Ok(())
+    }
+
+    fn admitted_database(&self, admitted: Option<Arc<Self::Attachment>>, database: &str, placement: Option<&Weak<Self::Attachment>>) -> Result<Arc<Self::Attachment>> {
+        let Some(current) = admitted else { return self.attached_database(database, placement) };
+        if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
+            return Err(lost_placement(database));
+        }
+        Ok(current)
+    }
+
+    fn attached_database(&self, database: &str, placement: Option<&Weak<Self::Attachment>>) -> Result<Arc<Self::Attachment>> {
+        let current = self.catalog().database(database).map_err(|_| lost_placement(database))?;
+        if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
+            return Err(lost_placement(database));
+        }
+        Ok(current)
+    }
+
     async fn query_context_in_placement(
         &self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>,
         identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>>;
-    async fn await_durable_source(
-        &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
-    ) -> Result<()>;
     async fn open_write(
         &self, database: &str, options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken,
     ) -> Result<OpenWrite<PlacedWrite<Self::Attachment>>>;
@@ -257,3 +301,5 @@ pub async fn open_log_sql<A: ServingAttachment>(
 pub fn lost_placement(database: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
+
+fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }

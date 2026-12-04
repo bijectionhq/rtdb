@@ -230,60 +230,9 @@ impl Node {
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
 
-    async fn admit(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<()> {
-        self.admit_attached(database, access, identity, cancellation).await.map(|_| ())
-    }
-
-    /// Admits as `admit` does, returning the database attached under that name when admission looked it up.
-    async fn admit_attached(&self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Option<Arc<Database>>> {
-        self.ensure_open()?;
-        // Revalidation is usually ready at once; only a pending one waits under the node's and the caller's cancellation.
-        let mut revalidation = std::pin::pin!(identity.revalidate(self.now()));
-        match futures::poll!(revalidation.as_mut()) {
-            std::task::Poll::Ready(outcome) => outcome?,
-            std::task::Poll::Pending => self.run.token.run_until_cancelled(cancellation.run_until_cancelled(revalidation)).await.flatten().ok_or_else(cancelled)??,
-        }
-        if cancellation.is_cancelled() { return Err(cancelled()); }
-        self.ensure_open()?;
-        let mut local = self.catalog.database(database).ok();
-        // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
-        if local.is_none() {
-            if self.catalog.reopen_settled(database, self.runtime_now() + REOPEN_WAIT).await {
-                local = self.catalog.database(database).ok();
-            }
-            if local.is_none() { return Err(lost_placement(database)); }
-        }
-        identity.authorize_database(database, access)?;
-        Ok(local)
-    }
-
     pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
         NativeSessionService::open(self.clone(), database.into(), identity)
     }
-    async fn await_durable_source(
-        &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
-    ) -> Result<()> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        self.attached_database(database, placement)?;
-        Ok(())
-    }
-
-    fn admitted_database(&self, admitted: Option<Arc<Database>>, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
-        let Some(current) = admitted else { return self.attached_database(database, placement) };
-        if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
-            return Err(lost_placement(database));
-        }
-        Ok(current)
-    }
-
-    fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
-        let current = self.catalog.database(database).map_err(|_| lost_placement(database))?;
-        if placement.is_some_and(|expected| !std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current))) {
-            return Err(lost_placement(database));
-        }
-        Ok(current)
-    }
-
     /// Re-admit access to the databases of an already held catalog.
     pub async fn admit_retained_catalog(
         &self, catalog: &CatalogSnapshot, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
@@ -563,24 +512,10 @@ impl PlacedSessionHost for Node {
     fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
-    async fn admit_attached(
-        &self, database: &str, access: DatabaseAccess, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
-    ) -> Result<Option<Arc<Database>>> {
-        Node::admit_attached(self, database, access, identity, cancellation).await
-    }
-    fn admitted_database(&self, admitted: Option<Arc<Database>>, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
-        Node::admitted_database(self, admitted, database, placement)
-    }
-    fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> { Node::attached_database(self, database, placement) }
     async fn query_context_in_placement(
         &self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         Node::query_context_in_placement(self, database, basis, identity, placement, cut, cancellation).await
-    }
-    async fn await_durable_source(
-        &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
-    ) -> Result<()> {
-        Node::await_durable_source(self, database, identity, placement, cancellation).await
     }
     async fn open_write(
         &self, database: &str, options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,

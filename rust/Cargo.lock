@@ -6348,6 +6348,7 @@ dependencies = [
  "base64 0.22.1",
  "bcrypt",
  "chrono",
+ "futures",
  "hmac 0.12.1",
  "parking_lot",
  "rand_core 0.6.4",
