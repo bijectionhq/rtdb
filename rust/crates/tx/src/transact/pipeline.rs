@@ -363,11 +363,10 @@ impl TransactPipeline {
     /// A funded decision that spends an offer ([`crate::transact::FundingCommand::takes_terminal`]) takes a [`Frame::timed`]: its
     /// original is pending until the terminal settles it. A booking or a prepared appointment publishes at its own
     /// position.
-    #[allow(clippy::too_many_arguments)]
     pub fn decide_funded(
-        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        authority: Option<ScopedTransact<'_>>, funding: FundingInput, record_limit: usize,
+        &mut self, input: FundedDecisionInput<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier,
     ) -> Result<Decision> {
+        let FundedDecisionInput { frame, request, now, features, authority, funding, record_limit } = input;
         self.decide_with(frame, Input {
             request, position: 0, now, features, claims, authority, workload: None, funding: Some(funding),
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,

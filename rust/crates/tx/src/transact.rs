@@ -656,6 +656,17 @@ pub struct ScopedTransact<'a> {
     pub labels: &'a LabelScope,
 }
 
+/// One funded request at its reserved frame and sampled time.
+pub struct FundedDecisionInput<'a> {
+    pub frame: Frame,
+    pub request: &'a Transact,
+    pub now: Timestamp,
+    pub features: &'a [&'a str],
+    pub authority: Option<ScopedTransact<'a>>,
+    pub funding: FundingInput,
+    pub record_limit: usize,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct TimedStoreEvidence {
     before: Timestamp,

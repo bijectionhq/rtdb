@@ -12,7 +12,7 @@ use rtdb_index::read_set::{ReadSet, prefetch};
 use rtdb_tx::{
     DecisionClock,
     transact::{
-        FundingCommand, FundingInput, Receipt, ScopedTransact, Transact, TransactPipeline,
+        FundedDecisionInput, FundingCommand, FundingInput, Receipt, ScopedTransact, Transact, TransactPipeline,
         TransactState, TransactionRecord, workload, Frame,
     },
 };
@@ -106,8 +106,11 @@ impl Writes<'_> {
             else if scope.is_some() { SCOPED_FEATURES }
             else { self.database.write_view().write_features() };
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
-        let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet|
-            pipeline.decide_funded(frame, request, reads, now, features, &claims, scope, funding, record_limit);
+        let decide = |pipeline: &mut TransactPipeline, frame: Frame, reads: &ReadSet| {
+            pipeline.decide_funded(FundedDecisionInput {
+                frame, request, now, features, authority: scope, funding, record_limit,
+            }, reads, &claims)
+        };
         let decision = resolve_at_next(writer, coordinates, command.takes_terminal(), &buffers, request, scope, &mut held, decide)
             .await?;
         let mut write = match plan(decision, writer_epoch, coordinates)?.holding(held) {
