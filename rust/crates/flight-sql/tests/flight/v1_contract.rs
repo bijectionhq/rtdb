@@ -615,7 +615,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         fn token_authority(&self) -> Option<rtdb_storage::crypt::tokens::TokenAuthority> { Some(self.tokens.clone()) }
         fn features(&self) -> &[&str] { self.inner.features() }
         fn writer(&self) -> Option<&dyn rtdb_session::Writer> { self.inner.writer() }
-        fn feed(&self) -> Option<&dyn rtdb_node::serving::Feed> { self.inner.feed() }
+        fn feed(&self) -> Option<&dyn rtdb_session::Feed> { self.inner.feed() }
 
         async fn query(
             &self,

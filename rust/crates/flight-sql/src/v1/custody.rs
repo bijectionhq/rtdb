@@ -1,3 +1,4 @@
+use rtdb_session::CustodyContributors;
 use std::{collections::HashMap, fmt, future::Future, sync::Arc, time::Duration};
 
 use arrow_flight as flight;
@@ -14,7 +15,7 @@ use rtdb_node::{
     Database, DatabaseAccess, SessionIdentity,
     serving::ConfirmedCustodyOccurrence,
     serving::custody_release::{
-        ClosureSurvivorAttestation, CustodyContributors, CustodyProviderInstallation,
+        ClosureSurvivorAttestation, CustodyProviderInstallation,
         CustodyProviderMount, CustodyResponseOwner, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
         MountedEpochRetirement, MountedFactRetirement, OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     },
@@ -871,7 +872,7 @@ impl Service {
         owner: [u8; 32],
         proofs: &[Vec<u8>],
         cutoff: Timestamp,
-    ) -> Result<(CustodyContributors, Basis, Option<u64>), Status> {
+    ) -> Result<(Basis, Option<u64>), Status> {
         if !(1..=MAX_READ_PROOFS).contains(&proofs.len()) {
             return Err(unavailable());
         }

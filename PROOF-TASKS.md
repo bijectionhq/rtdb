@@ -187,6 +187,9 @@ No prover runs until the final pass: a written task names its checker command in
   The retry request pairs that claim with the operations in `session/src/write_retry.rs`.
   Bind each observation at its current owner and carry the connection between them through the mutation controls.
 
+- Node row feed cut (codex-nodeslim): the workload applied watch now belongs to the `WorkloadFeed` implementation, and Flight derives its table demand from the session change request.
+  Update the `view-cache` watcher shell and the `change-feed` delivery-view shell to follow those two bindings.
+
 ## P13 A seal re-checks its keyring per object
 - status: written 813f91f32c
 - answered: at encryption. A check at authorisation is only an early exit; the guarantee is the check adjacent to each chunk's AEAD in `unit::{seal, seal_stream}`, through `SealingKeyring::current`, which `AssignedKeyring` answers from its lease clock after the header writes and that chunk's plaintext read. A lapsed lease stops the seal with `LeaseEnded`; the sealer discards what it wrote and re-leases with a fresh key-home read (`PublicationKeys::renewed`), at most `SEAL_ATTEMPTS` times, then refuses. Only test code can seal under a bare `Keyring`.

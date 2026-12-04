@@ -25,7 +25,7 @@ use crate::{
 
 mod inherited;
 
-pub type CustodyContributors = BTreeSet<(CustodyGroupId, [u8; 32])>;
+use rtdb_session::CustodyContributors;
 
 #[derive(Clone)]
 pub struct CustodyProviderInstallation {

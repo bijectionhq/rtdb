@@ -1,5 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod feed;
+pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, append_change_rows};
+
 mod open_write;
 pub use open_write::{OpenWrite, OpenWriteBackend};
 

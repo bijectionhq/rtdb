@@ -1,3 +1,4 @@
+use rtdb_session::CustodyContributors;
 use async_trait::async_trait;
 use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::Admission;
@@ -29,7 +30,7 @@ pub use epoch_retirement::{
 };
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
-    CapturedCustodyRank, CustodyContributors, CustodyProviderInstallation, CustodyProviderMount,
+    CapturedCustodyRank, CustodyProviderInstallation, CustodyProviderMount,
     CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement, MountedResponseRelease,
     RegisteredCustodyResponse,
     custody_frame_commitment,

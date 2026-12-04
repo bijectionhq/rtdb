@@ -6730,6 +6730,7 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-reader",
  "rtdb-index-store",
+ "rtdb-log",
  "rtdb-java-date",
  "rtdb-metrics",
  "rtdb-observe",

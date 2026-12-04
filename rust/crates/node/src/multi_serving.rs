@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 
 use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
-use rtdb_session::{StoreWatch, StoreWatchResult, Writer};
+use rtdb_session::{ChangeGroup, ChangeOrder, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
 use rtdb_storage::crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
@@ -25,10 +25,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Adapter, AttachmentHealth, Custody, Feed, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
+    CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
+    Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
-    WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
+    change_page, claim_scope, cut, require_unlabelled_store,
 };
 use crate::{Database, DatabaseCatalog};
 
@@ -1022,10 +1022,6 @@ impl Writer for MultiServing {
 
 #[async_trait]
 impl Workload for MultiServing {
-    async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
-        self.database.lock().await.watch_applied()
-    }
-
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.serve(async {
@@ -1085,6 +1081,13 @@ impl Workload for MultiServing {
                 })
             }).await.ok_or_else(interrupted)?
         }).await
+    }
+}
+
+#[async_trait]
+impl WorkloadFeed for MultiServing {
+    async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
+        self.database.lock().await.watch_applied()
     }
 
     async fn changes_workload_root(
@@ -1529,7 +1532,8 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::placed::{FixedWitnesses, TestCell};
-    use crate::serving::{ChangeImages, ChangeKind, cut::Reads};
+    use crate::serving::cut::Reads;
+    use rtdb_session::{ChangeImages, ChangeKind};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {

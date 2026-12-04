@@ -19,7 +19,9 @@ use rtdb_format::protected_row::CustodyPayload;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, Custody};
+use rtdb_session::ChangePage;
+
+use super::Custody;
 
 pub(crate) use rtdb_tx::transact::prepare_custody as prepare;
 
@@ -487,7 +489,8 @@ mod tests {
 
         #[tokio::test]
         async fn a_change_feed_read_without_opening_omits_a_revoked_groups_rows() {
-            use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
+            use crate::serving::{ChangeSource, change_page};
+            use rtdb_session::{ChangeImages, ChangeOrder, Changes};
             let (head, _vault, storage, _) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;

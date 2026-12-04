@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/serving.rs"
+        "rust/crates/session/src/feed.rs"
       ],
       "require": {
         "the workload poll marks progress then re-admits on each read at the admitted cut": "let mut applied = match workload \\{\\s*Some\\(workload\\) => Some\\(workload\\.watch_applied\\(\\)\\.await\\),\\s*None => None,\\s*\\};\\s*loop \\{\\s*if let Some\\(applied\\) = &mut applied \\{ applied\\.mark_seen\\(\\); \\}\\s*let cut = admit\\(\\)\\.await\\?;\\s*let workload = workload\\.ok_or_else\\(\\|\\| map_anomaly\\(workload::denied\\(\\)\\)\\)\\?;\\s*let page = workload\\.changes_workload_root\\(self\\.clone\\(\\), cut\\.basis, cancellation\\)\\.await\\.map_err\\(&map_anomaly\\)\\?;",

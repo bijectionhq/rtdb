@@ -277,8 +277,9 @@ mod tests {
 
     /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
     /// record at 10, which the head has folded, through `until`.
-    async fn page_from_the_cap(until: u64) -> crate::serving::ChangePage {
-        use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
+    async fn page_from_the_cap(until: u64) -> rtdb_session::ChangePage {
+        use crate::serving::{ChangeSource, change_page};
+        use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_index_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
@@ -306,7 +307,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
-        use crate::serving::{ChangeImages, ChangeOrder, ChangeSource, Changes, ServingScope, reads::projected};
+        use crate::serving::{ChangeSource, ServingScope, reads::projected};
+        use rtdb_session::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_index_meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };

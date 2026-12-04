@@ -49,7 +49,8 @@ mod capture_tests {
     };
 
     use rtdb_session::{CaptureResidency, LogQueryCapture};
-    use crate::serving::{ChangeImages, ChangeOrder, Changes, QueryHead, cut::{self, HeadResidency}};
+    use crate::serving::{QueryHead, cut::{self, HeadResidency}};
+    use rtdb_session::{ChangeImages, ChangeOrder, Changes};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }
@@ -143,7 +144,7 @@ mod capture_tests {
             limit: 1, wait: Duration::ZERO,
         };
 
-        let snapshot = cut::read(&head, head.cut(), &changes.reads()).await.unwrap();
+        let snapshot = cut::read(&head, head.cut(), &cut::Reads::Tables(changes.read_tables())).await.unwrap();
         assert_eq!(snapshot.trie_entries(&docs()).len(), 1);
         assert!(snapshot.trie_entries(&other()).is_empty());
     }

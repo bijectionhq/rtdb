@@ -27,7 +27,7 @@ impl Service {
     pub(super) async fn workload_root_cut(
         &self,
         call: &Call,
-    ) -> Result<(Arc<Database>, rtdb_node::serving::WorkloadReadCut), Status> {
+    ) -> Result<(Arc<Database>, rtdb_session::WorkloadReadCut), Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
         let driver = database.serving_driver();
         let (authority, point, expires_at) = grant
@@ -76,7 +76,7 @@ impl Service {
             .map_err(error::anomaly)?;
         Ok((
             database,
-            rtdb_node::serving::WorkloadReadCut {
+            rtdb_session::WorkloadReadCut {
                 basis: cut.basis,
                 custody_groups,
             },

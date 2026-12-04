@@ -23,7 +23,7 @@ use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{PreparedStreamRow, RowStreamEncoder};
 use rtdb_index_meta::RestoreMark;
-use rtdb_node::serving::{ChangeImages, ChangeKind, ChangeOrder, Changes};
+use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_node::{Database};
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{QueryContext, QueryCursor};
@@ -900,7 +900,7 @@ impl Service {
                     || error::map_status(rtdb_native_api::flight::error::cancelled()),
                 ).await?;
                 let now = self.0.node.now();
-                let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
+                let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), rtdb_node::serving::cut::Reads::Tables(change.read_tables()));
                 let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
                 let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()), rtdb_index_reader::open_source);
