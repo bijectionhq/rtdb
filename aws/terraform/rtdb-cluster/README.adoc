@@ -134,7 +134,7 @@ The outputs `data_bucket_name`, `primary_key_bucket_name`, `replica_key_bucket_n
 
 === Logkeeper segment keys
 
-Each Logkeeper segment has one data key, `K_S` (IDEAL §0.1), kept in the storage domain's key home at `keys/<domain>/seg/<segment>` in both key buckets.
+Each Logkeeper segment has one data key, `K_S` (IDEAL §0.1), kept in the storage domain's key home at `keys/<domain>/db/<db>/seg/<segment>` (per database, so orphan collection lists one database's keys) in both key buckets.
 It is wrapped under its pool's key-encryption key, `keys/<domain>/kek/<pool>`, which is wrapped by the domain KMS key; each node unwraps the KEK once and caches it, so no KMS call is made per segment.
 The KEK path is this module's choice until the Logkeeper staging interface names one.
 The node role:
@@ -145,7 +145,7 @@ The node role:
 * encrypts and decrypts with the domain key and its replica under the encryption context `domain = <domain>`.
 
 A KEK is never deleted.
-Workers read no Logkeeper log and open no custody group: they read only lineage keys, keyrings and token keys, and are denied `seg/*`, `kek/*` and `lineage/*/custody/*`.
+Workers read no Logkeeper log and open no custody group: they read only lineage keys, keyrings and token keys, and are denied `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
 
 Keepers hold no keys: they store ciphertext only.
 The keeper role, `rtdb.<cell>.keeper`, for the Logkeeper module's keeper tasks, has no key-home or KMS access; it may only list, read and write its hints under `hint/<cell>/` in the registers bucket (`multi_keeper.tf`).

@@ -26,7 +26,7 @@
 #   keyrings/<lineage>/<keyring>                 a publication's keyring         node, worker: create-only, If-Match
 #                                                                                (successors, punctures, names; and
 #                                                                                retirement by tombstone, nodes)
-#   seg/<segment>                                a Logkeeper segment's data key  node: create-only (the sealer, at
+#   db/<db>/seg/<segment>                        a Logkeeper segment's data key  node: create-only (the sealer, at
 #                                                K_S (IDEAL §0.1), wrapped under  genesis); read (writers, readers);
 #                                                its pool's KEK                  delete (the dropper, when S drops)
 #   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
@@ -56,7 +56,7 @@
 #             publishing anything), so `ensure_lineage` only reads it: no kms:Encrypt and no lineage write.
 #             Workers read no Logkeeper log (no keeper hints or `--log`) and open no custody group: they read only
 #             lineage keys (and each lineage's `destroyed` marker), keyrings and token keys, and are denied
-#             `seg/*`, `kek/*` and `lineage/*/custody/*`.
+#             `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   ingress   no domain storage and no keys.
 #   keeper    no keys and no key-home access (multi_keeper.tf): keepers store ciphertext only.
 # Every process opens both buckets and may unwrap in either region, so every grant names both regions' buckets and
@@ -76,7 +76,7 @@ locals {
     keyrings = "keyrings/*"
     lineage  = "lineage/*"
     custody  = "lineage/*/custody/*"
-    segments = "seg/*"
+    segments = "db/*/seg/*"
     kek      = "kek/*"
     # A token-key generation, `<database id>/<generation>`: the database id is 64 hex digits, which no key-home
     # directory name matches.
@@ -276,7 +276,7 @@ resource "aws_iam_role_policy" "multi" {
 # objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings and custody keys
 # by an If-Match tombstone, never a delete. Two key-bucket deletes: disposing the last member of a fork family destroys
 # its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace a live family's
-# key); and the dropper of a Logkeeper segment S deletes its key `seg/<S>` before keepers drop its bytes (IDEAL
+# key); and the dropper of a Logkeeper segment S deletes its key `db/<db>/seg/<S>` before keepers drop its bytes (IDEAL
 # §0.1), which erases every copy of S. A KEK is never deleted. The key buckets are never versioned, replicated or locked (storage.tf), so the delete leaves
 # no readable copy. Everything below a lineage (`lineage/<lineage>/…`: custody keys and the create-only marker that
 # forbids re-creating a destroyed lineage) stays undeletable by an explicit deny.
