@@ -18,7 +18,6 @@ pub mod handoff;
 pub use rtdb_storage::sealing::cipher;
 pub mod ingress;
 pub mod lifecycle_api;
-pub mod metrics;
 pub mod peer;
 pub mod process;
 pub mod relay;

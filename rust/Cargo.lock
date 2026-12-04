@@ -5557,7 +5557,6 @@ dependencies = [
  "rtdb-identity",
  "rtdb-lineage",
  "rtdb-logkeeper",
- "rtdb-metrics",
  "rtdb-node",
  "rtdb-pgwire",
  "rtdb-plan",

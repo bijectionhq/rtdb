@@ -65,8 +65,6 @@ pub struct RunningNode {
     pub peer_address: SocketAddr,
     cancellation: CancellationToken,
     tasks: JoinSet<Result<()>>,
-    /// The control plane's counters on the server's registry, published while the node runs.
-    _metrics: rtdb_metrics::MetricRegistration,
 }
 
 pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
@@ -107,14 +105,6 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
             return Err(error);
         }
     };
-    // The control plane's counters go on the registry the server runtime built, which its `/metrics` renders.
-    let metrics = match crate::metrics::register(server.metrics()) {
-        Ok(metrics) => metrics,
-        Err(error) => {
-            server.shutdown();
-            return Err(error);
-        }
-    };
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A node needs a pgwire listener"))?.address();
     let listeners = Listeners { pgwire, flight_sql: server.addresses().flight_sql };
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
@@ -147,7 +137,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
     let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), registers: settings.registers });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
-    Ok(RunningNode { server, agent, peer_address, cancellation, tasks, _metrics: metrics })
+    Ok(RunningNode { server, agent, peer_address, cancellation, tasks })
 }
 
 impl RunningNode {
