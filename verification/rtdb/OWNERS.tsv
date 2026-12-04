@@ -957,6 +957,7 @@ verification/rtdb/shells/collector.json	r-w3-storage
 verification/rtdb/shells/compactor.json	r-w5-compaction
 verification/rtdb/shells/default-catalog.json	r-w2-replication
 verification/rtdb/shells/default-writer.json	r-w2-replication
+verification/rtdb/shells/fold-subfolds.json	r-w2-fold
 verification/rtdb/shells/eraser.json	r-w7-erase
 verification/rtdb/shells/multi-replay.json	eg-multi-holder
 verification/rtdb/shells/multi-writer.json	eg-multi-agent
@@ -1147,6 +1148,7 @@ verification/verus/compaction_step/**	r-w5-compaction
 verification/verus/direct_archive_plan/**	r-w9-retire-docs
 verification/verus/envelope/**	r-w7-erase
 verification/verus/erase_kernel/**	r-w7-erase
+verification/verus/fold_format_floor/**	r-w2-fold
 verification/verus/fold/**	r-w2-fold
 verification/verus/foreign_contracts/**	r-w0-infra
 verification/verus/framing_decoders/**	r-w2-fold

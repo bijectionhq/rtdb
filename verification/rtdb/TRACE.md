@@ -19,6 +19,7 @@
 | P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
 | P17 exclusion-aware custody index | `format/src/custody_index.rs` `any_excluding`, `with`, `join`, `filtered`, and the summary codec, with `index/src/catalog/pages/tables.rs` and `maintenance/src/key_tables.rs` | `RTDB.Repr.Catalog.CustodyIndex.Exclusions` |
 | P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `ErasureView::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
+| P19 FoldMeta sub-fold steps, fork and restore | `index/src/fold_meta/{custody,retention,lineage,definitions,attachments,format_floor,source,erasure,fork_child,restore}.rs` and `index/src/store/writer.rs` | `RTDB.Core.FoldMetaLaws`, `fold_format_floor`, and `shells/fold-subfolds.json` |
 | P20 FoldMeta effect routing and refusal atomicity | `index/src/fold_meta.rs` `FoldMeta::{apply, apply_above, apply_effect}`, `Head::witness`, and `index/src/fold_meta/pins.rs` `Retention::expire_pins` | `RTDB.Core.FoldMetaDispatch` and `shells/fold-meta.json` |
 | Held row admission correspondence | `node/src/node/owned_rows.rs` `OwnedRowReader::{open_point_at, open_historical_point, nominate_expired_identity, resolve_expiry_nomination, open_valid_during}` and `OwnedValidHistory::{next_batch, witness}` | `system_time` correspondence mount and `shells/held-rows.json` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
@@ -154,3 +155,10 @@ The same checks preserve the scope-only effect, the deterministic retry key and 
 The in-flight proof takes a minimum of the own-fold deadlines and each missed IID's recorded interval, so retaining only the latest mask cannot discard an earlier recorded deadline.
 The comparison admits equality on the keeper lower bound, and without a fresh witness a missed erase prevents delivery.
 The closed-erase proof uses the minimum timestamp sentinel with the maximum configured offset, which is below the keeper's civil time.
+
+P19 checks the monotone format floor on the live transition through the `fold_format_floor` Verus area.
+The retired classic `fold` harness remains retired.
+The source correspondence checks the remaining sub-fold rules against their current modules.
+Forks take their head and lineage origin from the pinned root and their read visibility from the selected cap under that root.
+The child starts database-local holds, fences, erases and restore history fresh while inheriting the lineage, floors, history window, used placement ids and the source binding under its original owner.
+A restore clips definitions and custody placements, holds the existing fences and erasure state, adds a cap, and rewinds the source binding without rewinding its cursor.

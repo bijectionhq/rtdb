@@ -540,6 +540,32 @@ class ShellTests(unittest.TestCase):
             "if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {", ("if false {",),
         )
 
+    def test_fold_subfold_source_owner_and_pin_expiry(self):
+        shell = "fold-subfolds"
+        self.check_rejected_replacements(
+            shell, "only the non-rewound binding owner runs the source",
+            "self.binding.as_ref().filter(|binding| binding.owner == own && !binding.rewound)",
+            ("self.binding.as_ref().filter(|binding| !binding.rewound)",),
+        )
+        self.check_rejected_replacements(
+            shell, "source advances only for the owning current binding",
+            "if binding.bound_at != bound_at {\n            return Err(rebound());\n        }", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "expiry removes every pin that no longer holds",
+            "for name in expired {\n            self.pins.remove(&name);\n        }", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "fork visibility names the selected cut while keeping the pinned basis",
+            "ForkCap { at, position: cut.basis.position(), system_time: cut.system_time }",
+            ("ForkCap { at, position: at, system_time: head.system_time }",),
+        )
+        self.check_rejected_replacements(
+            shell, "restore leaves the source cursor in place and requires rebinding",
+            "let source = Source { binding: source.binding.map(|binding| SourceBinding { rewound: true, ..binding }), ..source };",
+            ("let source = source;",),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

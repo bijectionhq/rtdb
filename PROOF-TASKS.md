@@ -185,9 +185,9 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `committed_since` answering `Some(false)` past `ATTEMPT_SCAN_RECORDS`; `never_committed` ignoring a recorded frame — each must fail.
 
 ## P19 The fold area splits along the FoldMeta sub-folds
-- status: todo (split out of P7)
+- status: claimed: codex-rtdb 2026-12-04T15:41:18+01:00
 - answered: two positions, two roles. `forked_at` (3) is the root basis the child's fold starts from; `ForkCap` (1) is the visibility bound for reads. The lineage-cursor obligation names `ForkCap` for what the child may see and `forked_at` for where its state comes from.
-- files: `rust/crates/index/src/fold_meta.rs` and `fold_meta/{custody,retention,lineage,definitions,attachments,format_floor,source,erasure}.rs`, `rust/crates/index/src/store/writer.rs` (`StoreFence` writer transitions), landed `25f0c548d6`, `eacaca1e30`, `1fd26185fb`; `verification/rtdb/fold/area.json`.
+- files: `rust/crates/index/src/fold_meta.rs` and `fold_meta/{custody,retention,lineage,definitions,attachments,format_floor,source,erasure}.rs`, `rust/crates/index/src/store/writer.rs` (`StoreFence` writer transitions), landed `25f0c548d6`, `eacaca1e30`, `1fd26185fb`; `verification/verus/fold_format_floor/area.json`, `verification/rtdb/shells/fold-subfolds.json`, and `RTDB.Core.FoldMetaLaws`. The classic `fold` area was retired by `8ee9ef6490`.
   Since the eg-s5/foldmeta move each sub-fold also answers its own queries: the erase deadline step is `Erasure::record` in `fold_meta/erasure.rs` (which `FoldMeta::record_erase` calls with the head), and the single-sub-fold queries sit on their sub-fold in `fold_meta/{restore,group_counts,fork_pins,scoped_hold,store_fence,store_holds,missing_key,custody_placement,custody_release}.rs` and `store/writer.rs`; the dispatcher and every step P20 names are unchanged.
 - obligation: each sub-fold's step preserves its own invariants — custody group lifecycle, erase deadline monotonicity, Store-fence epochs, pin and hold expiry, fork caps and restores, the format floor's monotonicity, the source cursor's owner and `bound_at` checks — and `fork_child` and `restored` carry each sub-fold as their `(1)`/`(2)`/`(3)` annotations state.
 - maps-to: `dev/doc/db.allium` FoldMeta effects; `dev/doc/crate-graph-target.md` sub-fold list
