@@ -2882,11 +2882,12 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "rooted")).await.unwrap();
     writer.flush().await.unwrap();
-    let rooted = writer.head().cut().basis.position();
+    let rooted = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     let file = rtdb_store::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a tenure that has since ended, so only the unrooted publication keeps it.
-    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, &file).await.unwrap();
-    cell.store.put(&file, bytes::Bytes::from_static(b"published")).await.unwrap();
+    let (keys, sealing) = writer.options.units.publication(crate::domain::TenureTag::new(cell.store.clone(), DATABASE, Some(0)));
+    sealing.put(&file, bytes::Bytes::from_static(b"published")).await.unwrap();
+    keys.publish().await.unwrap();
     crate::domain::record_unrooted(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
 
     collect_all(&cell).await;
@@ -2896,7 +2897,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
 
     writer.transact(&put(2, 2, "past the publication")).await.unwrap();
     writer.flush().await.unwrap();
-    assert!(writer.head().cut().basis.position() > rooted);
+    assert!(writer.state().root_publishes.clone().unwrap().1.root_publish.through.0 > rooted);
     collect_all(&cell).await;
     cell.at(10 + 2 * 60_000_005);
     collect_all(&cell).await;
@@ -3026,7 +3027,8 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
     const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let secrets = [(DATABASE, [1; 32]), (OTHER, [2; 32])];
     let cell = Cell::with_lineage_secrets(Arc::new(Lineages(secrets.into())));
-    let store: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
+    let store: Arc<dyn rtdb_store::ObjectStore> =
+        Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings)));
     let mut reached = Vec::new();
     let mut tops = Vec::new();
     for (db_id, secret) in secrets {

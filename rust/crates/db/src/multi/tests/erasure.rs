@@ -418,13 +418,12 @@ async fn an_erase_covers_a_descendants_dropped_table_file_that_only_an_older_ret
 
 #[tokio::test]
 async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_tenure() {
-    let (cell, _parent, _child) = erased_in_a_family().await;
+    let (cell, parent, _child) = erased_in_a_family().await;
     let raw: Arc<dyn rtdb_store::ObjectStore> = cell.store.clone();
-    let key = rtdb_store::ObjectKey::new(format!("data/test/patches/{}/raced", DATABASE.simple())).unwrap();
-    let ring = rtdb_types::kernel::KeyringId { lineage: rtdb_types::kernel::LineageId([1; 16]), keyring: [2; 16] };
+    let key = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let uploads = crate::domain::tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
-    rtdb_storage::sealing::unit_store::UploadTag::tag(uploads.as_ref(), &key, ring).await.unwrap();
-    raw.put(&key, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    let (_keys, sealing) = parent.options.units.publication(uploads.clone());
+    sealing.put(&key, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later tenure registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;
