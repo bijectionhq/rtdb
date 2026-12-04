@@ -1,0 +1,93 @@
+use logkeeper_contract::{Head, Refusal, WriteError};
+use rtdb_directory::{Db, Pool};
+use rtdb_directory::registers::due::DueMarker;
+use rtdb_directory::registers::name::NameRecord;
+use rtdb_log::{address, log_error, write_error};
+use rtdb_types::{Anomaly, Result};
+
+use crate::decide::{self, Outcome, Place};
+use crate::pool_id;
+
+use super::{CellLifecycle, checked, ended};
+
+impl CellLifecycle {
+    /// Pool move, in `A` (steps 1 and 2): flush as a park does, then `End{root, successor: B}`. From here every `A`
+    /// node answers `Elsewhere{B}`; a `B` node adopts the head ([`CellLifecycle::adopt_moved`]).
+    pub async fn move_out(&self, name: &str, to: &Pool) -> Result<Outcome> {
+        if *to == self.options.pool { return Ok(Outcome::Done); }
+        let (db, _) = match self.bound(name).await? {
+            Ok(bound) => bound,
+            Err(outcome) => return Ok(outcome),
+        };
+        self.move_db_out(db, to).await
+    }
+
+    /// [`CellLifecycle::move_out`] for `db`, whatever names it.
+    pub async fn move_db_out(&self, db: Db, to: &Pool) -> Result<Outcome> {
+        if *to == self.options.pool { return Ok(Outcome::Done); }
+        let successor = address::successor_ref(pool_id(to)?, db.0);
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
+        match decide::place(&current, self.options.me) {
+            Place::Ended { moved: Some(pool) } => return Ok(Outcome::Elsewhere { pool }),
+            Place::Ended { moved: None } => return Ok(Outcome::Gone),
+            Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
+            Place::Here => {
+                if !self.held.lock().contains_key(&db) {
+                    self.wake_locked(db, false).await?;
+                }
+                // Park first (storage's park_cold and seal_parked: a root exact at the recovered end), then end the
+                // parked head with that root: one more CAS, on the same path as a cold database's move.
+                let parked = self.park_locked(db).await?;
+                let Head::Cold { .. } = parked.value else {
+                    return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
+                };
+                ended(self.seal(db, parked.version, decide::moved_out(successor)).await?)?;
+            }
+            Place::Parked { version, .. } => {
+                ended(self.seal(db, version, decide::moved_out(successor)).await?)?;
+            }
+        }
+        Ok(Outcome::Elsewhere { pool: to.clone() })
+    }
+
+    /// Pool move, in `B` (steps 3 and 4): read `A`'s `End`, create `head/<B>/<db> = Cold{root, through: end}` from it
+    /// alone, and bind the name in `B`. Idempotent: a repeat finds both done.
+    ///
+    /// The `End` is checked ([`checked`]) before anything is adopted: `A`'s register took it by a CAS that cannot
+    /// inspect it, so a forged certificate is refused `rtdb/fence-certificate` here, before `B` has a head or a name.
+    /// The adopt carries the `End`'s chain and certificate on, and `B`'s log checks them again.
+    pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
+        let from_log = self.logs.of(from)?.database(db.0);
+        let old = from_log.head().await.map_err(log_error)?;
+        checked(&from_log, &old.value)?;
+        let moved = decide::moved_in(old.value, db, from, &self.options.pool)?;
+        // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
+        // expiry on its `End` without acting, so it is owed here, at the time it was due.
+        for marker in self.registers.timers().markers_of(from, &db.to_string()).await? {
+            if !decide::owed_after_move(marker.kind) { continue; }
+            let name = self.registers.timers().marker_name(&marker).await?;
+            self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
+        }
+        let log = self.db_log(db);
+        match log.heads.adopt(&log.db, moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
+            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
+            // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
+            Err(error @ WriteError::Unknown(_)) => if self.head(db).await?.is_none() { return Err(write_error(error)) },
+            Err(error) => return Err(write_error(error)),
+        }
+        self.bind(name, db).await?;
+        Ok(Outcome::Done)
+    }
+
+    /// Pool move, in `A` (step 6, hygiene, after the control plane moved the route): `Bound{db} → Moved{B}`.
+    pub async fn mark_moved(&self, name: &str, to: &Pool) -> Result<Outcome> {
+        if let Some(observed) = self.registers.names().name(&self.options.pool, name).await?
+            && matches!(observed.value, NameRecord::Bound { .. })
+        {
+            self.registers.names().put_name(&self.options.pool, name, Some(&observed), &NameRecord::Moved { pool: to.clone() }).await?;
+        }
+        Ok(Outcome::Done)
+    }
+}
