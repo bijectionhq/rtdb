@@ -389,7 +389,7 @@ async fn replayed_unsigned_argument_payloads_bind_signed_and_keep_source_bytes()
 async fn transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_abort() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut context = context();
-    let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(Arc::clone(&context.memory), 16, false, true).unwrap();
+    let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(Arc::clone(&context.memory), 16, false, true).unwrap();
     context.tracer = Some(tracer.clone());
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let arguments = SqlArguments::from_rows(vec![vec![Value::Bool(true)], vec![Value::Bool(true)]], &context.memory).unwrap();

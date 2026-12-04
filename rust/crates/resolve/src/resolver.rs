@@ -1337,7 +1337,7 @@ mod tests {
 
 
     struct CapturingWriter {
-        store: Arc<rtdb_store_fs::LocalStore>,
+        store: Arc<dyn rtdb_keys::storage::catalog_authority::CatalogAuthority>,
         proposed_floor: rtdb_types::CatalogCut,
         cursor: Option<Box<dyn WriteQueryCursor>>,
     }
@@ -1345,8 +1345,6 @@ mod tests {
     #[async_trait]
     impl TransactionWriter for CapturingWriter {
         async fn write(&mut self, tx: &mut dyn WriteTransaction) -> Result<WriterResult> {
-            use rtdb_keys::storage::catalog_authority::CatalogAuthority;
-
             assert!(self.store.advance_catalog_floor(self.proposed_floor).await?,
                 "an active transaction registers no catalog and never holds the floor back");
             tx.execute_sql("INSERT INTO docs RECORDS {_id: 42}", None).await?;
@@ -1357,12 +1355,10 @@ mod tests {
 
     #[tokio::test]
     async fn transaction_resolution_registers_no_catalog_with_storage() {
-        use rtdb_store_fs::LocalStore;
-        use rtdb_keys::storage::ObjectStore;
         use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
         let directory = tempfile::tempdir().unwrap();
-        let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file));
+        let open = || Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
         let store = open();
         let mut writer = CapturingWriter {
             store: open(),
