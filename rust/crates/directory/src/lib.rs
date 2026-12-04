@@ -22,7 +22,7 @@ pub mod store;
 pub mod s3;
 
 pub use registers::{
-    AliasKind, Db, DueKind, DueMarker, LossRecord, LossStage, MaskingMark, MemberKey, MemberRecord, MemberRole, NamedRecord, PoolDomainRecord, Registers, RetryId, RetryRecord, RetryTimer, SegmentSubject, SubjectMember, SurvivingCut, Tagged, records_format_gate,
+    AliasKind, Db, DueKind, DueMarker, LossRecord, LossStage, MaskingMark, MemberKey, MemberRecord, MemberRole, NamedRecord, Registers, RetryId, RetryRecord, RetryTimer, SegmentSubject, SubjectMember, SurvivingCut, Tagged, records_format_gate,
 };
 pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
 #[cfg(feature = "s3")]

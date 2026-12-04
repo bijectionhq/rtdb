@@ -424,7 +424,7 @@ async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()
 }
 
 async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
-    registers.pool_domain(pool).await?.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown",
+    registers.pool_domains().pool_domain(pool).await?.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown",
         format!("Pool {pool} has not bound a storage domain: none of its nodes has started")))
 }
 
@@ -437,9 +437,9 @@ mod tests {
         use rtdb_directory::FileStore;
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
-        registers.bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
-        registers.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
-        registers.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
+        registers.pool_domains().bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
+        registers.pool_domains().bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
+        registers.pool_domains().bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
         same_domain(&registers, &blue, &also_blue).await.unwrap();
         assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code, "rtdb.multi/move-domain");
         let unknown = same_domain(&registers, &blue, &unstarted).await.unwrap_err();
