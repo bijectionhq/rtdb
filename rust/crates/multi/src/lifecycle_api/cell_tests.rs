@@ -205,9 +205,9 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_eq!(registers.names().name(&pool("p"), "orders-undone").await.unwrap().unwrap().value.serving(), Some(kept));
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "restored in place");
 
-    let dropped = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(4) }).await.expect("drop");
+    let dropped = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(4), caller_label: Bytes::new() }).await.expect("drop");
     assert_eq!(dropped.database_id, created.database_id);
-    let again = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(5) }).await;
+    let again = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(5), caller_label: Bytes::new() }).await;
     assert_eq!(again, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)), "a new key finds it dropped");
 }
 
@@ -507,7 +507,7 @@ async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
     let other = api.bind_for(Caller::Pool(pool("q")), "alice");
-    let drop = proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(2) };
+    let drop = proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), caller_label: Bytes::new() };
     assert_eq!(other.drop_database(drop.clone()).await, Err(Reason::Forbidden(Empty {})));
     let fork = proto::ForkRequest { database_id: created.database_id.clone(), retry_key: retry_key(3), child_name: "copy".into(), at: 5, ..Default::default() };
     assert_eq!(other.fork(fork).await, Err(Reason::Forbidden(Empty {})));
@@ -540,6 +540,55 @@ async fn an_unfinished_request_is_re_driven_with_its_planned_database() {
     let bound = registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving().expect("bound");
     let retried = api.bind("alice").create(create("orders", 1)).await.expect("re-driven");
     assert_eq!(db_of(&retried.database_id), bound, "the retry finished its own attempt, not another database");
+}
+
+#[tokio::test]
+async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_rebind() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    let caller_label = Bytes::from_static(&[0, 0xff, b't']);
+    let request = proto::DropRequest { caller_label: caller_label.clone(), ..drop_request(db, 2) };
+
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    assert_eq!(backend.drop_database(request.clone()).await, Err(Reason::Unavailable(Empty {})));
+    let record = registers.drops().dropped(&pool("p"), db).await.unwrap().unwrap();
+    assert_eq!(record.origin.caller_label.as_slice(), caller_label.as_ref());
+    let replacement = backend.create(create("orders", 3)).await.unwrap();
+    let replayed = backend.drop_database(request.clone()).await.unwrap();
+    assert_eq!(replayed.database_id, created.database_id);
+    assert_eq!(replayed.unreadable_by_micros, record.unreadable_by_micros);
+    assert_eq!(replayed.caller_label, Some(caller_label));
+    assert_ne!(replacement.database_id, replayed.database_id);
+
+    registers.drops().forget_drop(&pool("p"), db).await.unwrap();
+    assert_eq!(backend.drop_database(request.clone()).await, Ok(replayed));
+    assert_eq!(backend.drop_database(proto::DropRequest { caller_label: Bytes::new(), ..request }).await,
+        Err(Reason::KeyConflict(Empty {})));
+}
+
+#[tokio::test]
+async fn a_drop_rejects_an_oversized_caller_label_before_ending_the_database() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let backend = api.bind("alice");
+    let db = db_of(&backend.create(create("orders", 1)).await.unwrap().database_id);
+    let request = proto::DropRequest { caller_label: vec![0; 257].into(), ..drop_request(db, 2) };
+    assert!(matches!(backend.drop_database(request).await, Err(Reason::Unsupported(_))));
+    assert!(registers.drops().dropped(&pool("p"), db).await.unwrap().is_none());
+    assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
+}
+
+#[test]
+fn a_drop_retry_reply_without_the_caller_label_is_refused() {
+    let reply = proto::DropReply {
+        outcome: Some(proto::drop_reply::Outcome::Dropped(proto::Dropped {
+            database_id: Bytes::new(), unreadable_by_micros: 10, caller_label: None,
+        })),
+    };
+    assert!(super::decode_reply(super::Verb::Drop, &reply.encode_to_vec()).is_none());
 }
 
 #[tokio::test]
@@ -643,7 +692,7 @@ fn scripted(registers: &Registers, outcome: Answered) -> Arc<LifecycleApi> {
 }
 
 fn drop_request(db: Db, key: u8) -> proto::DropRequest {
-    proto::DropRequest { database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: retry_key(key) }
+    proto::DropRequest { database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: retry_key(key), caller_label: Bytes::new() }
 }
 
 #[tokio::test]
@@ -1258,7 +1307,7 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
 
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
     api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
-    let retry = proto::DropRequest { database_id: super::wire(db), retry_key: super::admin_key(b"delete/id", db.0.as_bytes()) };
+    let retry = proto::DropRequest { database_id: super::wire(db), retry_key: super::admin_key(b"delete/id", db.0.as_bytes()), caller_label: Bytes::new() };
     let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry.retry_key);
     api.begin(&id, &super::Request::Drop(retry).digest(), None).await.unwrap();
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));

@@ -6,6 +6,9 @@ use uuid::Uuid;
 
 pub type Digest = [u8; 32];
 
+/// Maximum byte length of the opaque caller label on a database drop.
+pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
+
 /// A fork ancestor, and the position through which this database id's history is the ancestor's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ancestor {

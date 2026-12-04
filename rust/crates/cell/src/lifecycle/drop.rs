@@ -4,7 +4,7 @@ use logkeeper_contract::{Head, HeadVersion, SegmentRef};
 use rtdb_store::directory::{Db};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::due::DueKind;
-use rtdb_store::directory::registers::dropped::DropRecord;
+use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -16,23 +16,28 @@ use super::{CellLifecycle, ended};
 impl CellLifecycle {
     /// Drop: `dispose` timer, then `seal(End)`, then the name `Dropped`. Disposal follows from the timer.
     pub async fn drop_name(&self, name: &str) -> Result<Outcome> {
-        self.drop_binding(name, None).await
+        self.drop_binding(name, None, false, &DropOrigin::default()).await
     }
 
     /// The control plane's explicit drop of a quarantined database, which can retain log segments.
     pub async fn drop_quarantined(&self, name: &str, db: Db) -> Result<Outcome> {
-        self.drop_binding(name, Some(db)).await
+        self.drop_binding(name, Some(db), true, &DropOrigin::default()).await
     }
 
-    async fn drop_binding(&self, name: &str, quarantine: Option<Db>) -> Result<Outcome> {
+    /// Drops the exact database admitted by the control process.
+    pub(crate) async fn drop_bound(&self, name: &str, db: Db, origin: &DropOrigin) -> Result<Outcome> {
+        self.drop_binding(name, Some(db), false, origin).await
+    }
+
+    async fn drop_binding(&self, name: &str, expected: Option<Db>, drop_quarantine: bool, origin: &DropOrigin) -> Result<Outcome> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
-        if quarantine.is_some_and(|expected| expected != db) {
+        if expected.is_some_and(|expected| expected != db) {
             return Ok(Outcome::Gone);
         }
-        match self.end_database(db, quarantine.is_some()).await? {
+        match self.end_database(db, drop_quarantine, origin).await? {
             Outcome::Done => {}
             other => return Ok(other),
         }
@@ -50,10 +55,10 @@ impl CellLifecycle {
     /// seal is what drives disposal: a drop is acknowledged only after it is durable, and a drop that crashed between
     /// its seal and that arm is not acknowledged, and its retry arms again (the name still binds the database).
     pub async fn end(&self, db: Db) -> Result<Outcome> {
-        self.end_database(db, false).await
+        self.end_database(db, false, &DropOrigin::default()).await
     }
 
-    async fn end_database(&self, db: Db, drop_quarantine: bool) -> Result<Outcome> {
+    async fn end_database(&self, db: Db, drop_quarantine: bool, origin: &DropOrigin) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         // Step 1: before the decision.
@@ -70,9 +75,9 @@ impl CellLifecycle {
         if quarantined
             && let Some(segment) = current.value.segment()
         {
-            self.end_quarantined(db, current.version, &segment).await?;
+            self.end_quarantined(db, current.version, &segment, origin).await?;
         } else {
-            match self.end_via_park(db, current).await? {
+            match self.end_via_park(db, current, origin).await? {
                 Outcome::Done => {}
                 other => return Ok(other),
             }
@@ -84,26 +89,26 @@ impl CellLifecycle {
         Ok(Outcome::Done)
     }
 
-    async fn end_quarantined(&self, db: Db, version: HeadVersion, segment: &SegmentRef) -> Result<()> {
+    async fn end_quarantined(&self, db: Db, version: HeadVersion, segment: &SegmentRef, origin: &DropOrigin) -> Result<()> {
         // The fence's end is terminal authority only. Waking or parking here would fold the quarantined suffix.
         let fence = self.own.maintenance.fence(segment).await.map_err(write_error)?;
         let (end, _, true) = fence.check(segment, self.own.verifier.as_ref()).map_err(log_error)? else {
             return Err(log_error(logkeeper_contract::Refusal::InvalidFence));
         };
-        self.record_drop(db).await?;
+        self.record_drop_with_origin(db, origin).await?;
         ended(self.seal(db, version, decide::end(end)).await?)?;
         self.drop_writer(db).await;
         Ok(())
     }
 
-    async fn end_via_park(&self, db: Db, current: logkeeper_contract::Versioned<Head>) -> Result<Outcome> {
+    async fn end_via_park(&self, db: Db, current: logkeeper_contract::Versioned<Head>, origin: &DropOrigin) -> Result<Outcome> {
         match decide::place(&current, self.options.me) {
             // A `seal_terminal` decision's `End` is disposed of only after its drop: its terminal register moves
             // `Sealed → Dropped` here, which `LogEnded::read` then admits. A drop's own `End` needs nothing more.
             Place::Ended { moved: None } if matches!(&current.value, Head::End { cause: logkeeper_contract::EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()) => {
                 let terminals = self.registers.terminals();
                 if terminals.terminal_dropped(&self.options.cell, db).await?.is_none() {
-                    self.record_drop(db).await?;
+                    self.record_drop_with_origin(db, origin).await?;
                     terminals.drop_terminal(&self.options.cell, db).await?;
                 }
             }
@@ -116,7 +121,7 @@ impl CellLifecycle {
                 // Every `End`'s basis is a checkpoint (IDEAL §0.2), so a `Hot` head ends from a root exact at its
                 // recovered end: park first (storage's `park_cold` and `seal_parked`), then end the parked head
                 // terminally at that root's `through`, as a pool move does.
-                self.record_drop(db).await?;
+                self.record_drop_with_origin(db, origin).await?;
                 let parked = self.park_locked(db).await?;
                 let Head::Cold { through, .. } = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
@@ -130,7 +135,7 @@ impl CellLifecycle {
                 // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
                 self.arm(&awake_marker(&self.options.pool, db, self.clock.unix_millis(), self.options.timing.awake), None).await?;
-                self.record_drop(db).await?;
+                self.record_drop_with_origin(db, origin).await?;
                 ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }
         }
@@ -140,6 +145,10 @@ impl CellLifecycle {
     /// Records `db`'s drop before its seal, whatever asked for it: by when its data is unreadable, the lower bound of the
     /// keepers' witnessed time now plus the legal erasure bound. An earlier drop's record stands.
     pub(crate) async fn record_drop(&self, db: Db) -> Result<DropRecord> {
+        self.record_drop_with_origin(db, &DropOrigin::default()).await
+    }
+
+    async fn record_drop_with_origin(&self, db: Db, origin: &DropOrigin) -> Result<DropRecord> {
         if let Some(recorded) = self.registers.drops().dropped(&self.options.pool, db).await? { return Ok(recorded); }
         let nonce = fresh_nonce();
         let witnessed = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
@@ -148,7 +157,7 @@ impl CellLifecycle {
                 format!("The keepers' time witness for {db}'s drop does not check ({error}); retry"))
         })?;
         let bound = i64::try_from(rtdb_fold::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        let record = DropRecord { unreadable_by_micros: time.lo.saturating_add(bound) };
+        let record = DropRecord { unreadable_by_micros: time.lo.saturating_add(bound), origin: origin.clone() };
         self.registers.drops().record_drop(&self.options.pool, db, &record).await
     }
 }

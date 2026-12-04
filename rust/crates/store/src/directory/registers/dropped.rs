@@ -1,4 +1,4 @@
-//! `dropped/<pool>/<db>`: the legal deadline of a database's drop, written create-only by the pool's node whose act
+//! `dropped/<pool>/<db>`: the first drop receipt, written create-only by the pool's node whose act
 //! decides the drop, before its seal, whatever asked for the drop. The first recorded drop is the earliest and stands;
 //! the database's disposal pages against it, and the lifecycle API answers it until the disposal timer collects it.
 
@@ -10,12 +10,30 @@ use crate::directory::store::{ConditionalStore, Put};
 use rtdb_types::{Anomaly, Result};
 
 /// The value of `dropped/<pool>/<db>`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DropRecord {
     /// By when the dropped database's data is unreadable, in microseconds: the lower bound of the keepers' witnessed
     /// time when the drop was admitted, plus the legal erasure bound.
     pub unreadable_by_micros: i64,
+    pub origin: DropOrigin,
+}
+
+/// The admitted caller metadata of a drop, empty for an operator or timer drop.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropOrigin {
+    #[serde(deserialize_with = "caller_label")]
+    pub caller_label: Vec<u8>,
+    pub retry: Option<super::retry::RetryId>,
+}
+
+fn caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
+    let label = Vec::<u8>::deserialize(deserializer)?;
+    if label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
+        return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
+    }
+    Ok(label)
 }
 
 pub struct DropRegisters<'a> {
@@ -48,7 +66,7 @@ impl DropRegisters<'_> {
     pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
         let key = Self::drop_key(pool, db)?;
         match cas(self.store, &key, None, record).await? {
-            Put::Applied(_) => Ok(*record),
+            Put::Applied(_) => Ok(record.clone()),
             Put::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)
                 .ok_or_else(|| crate::directory::outcome_unknown("A recorded drop vanished; retry")),
         }
@@ -65,13 +83,18 @@ mod tests {
     use super::*;
     use super::super::tests::{db, registers};
 
+    #[test]
+    fn a_deadline_only_drop_record_from_the_previous_format_is_refused() {
+        assert!(serde_json::from_str::<DropRecord>(r#"{"unreadable_by_micros":10}"#).is_err());
+    }
+
     #[tokio::test]
     async fn the_first_recorded_drop_stands() {
         let registers = registers();
         let pool = Pool::new("p");
-        let first = DropRecord { unreadable_by_micros: 10 };
+        let first = DropRecord { unreadable_by_micros: 10, origin: DropOrigin { caller_label: vec![0, 255], retry: None } };
         assert_eq!(registers.drops().record_drop(&pool, db(1), &first).await.unwrap(), first);
-        assert_eq!(registers.drops().record_drop(&pool, db(1), &DropRecord { unreadable_by_micros: 20 }).await.unwrap(), first);
+        assert_eq!(registers.drops().record_drop(&pool, db(1), &DropRecord { unreadable_by_micros: 20, origin: DropOrigin::default() }).await.unwrap(), first);
         assert_eq!(registers.drops().dropped(&pool, db(1)).await.unwrap(), Some(first));
         assert_eq!(registers.drops().dropped(&pool, db(2)).await.unwrap(), None);
     }

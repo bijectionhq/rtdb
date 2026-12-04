@@ -409,7 +409,7 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
 
     async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> rtdb_types::Result<admin::ErasureProof> {
         self.deployments.lock().unwrap().push(format!("delete {}", request.deployment));
-        let dropped = proto::Dropped { database_id: TENANT.to_wire(), unreadable_by_micros: DROPPED_DEADLINE };
+        let dropped = proto::Dropped { database_id: TENANT.to_wire(), unreadable_by_micros: DROPPED_DEADLINE, caller_label: Some(bytes::Bytes::new()) };
         Ok(admin::ErasureProof { deployment: request.deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: DROPPED_DEADLINE })
     }
 }

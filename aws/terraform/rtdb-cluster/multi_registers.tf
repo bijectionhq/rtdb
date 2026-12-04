@@ -9,7 +9,7 @@
 #                                                                       role deletes it only by break-glass
 #                                                                       (`allow_domain_rebind`)
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
-#   dropped/<pool>/<db>             a drop's legal deadline             that pool's nodes; create-only, then delete
+#   dropped/<pool>/<db>             first Drop receipt             that pool's nodes; create-only, then delete
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete

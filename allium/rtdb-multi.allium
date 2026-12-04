@@ -1442,7 +1442,11 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- A drop or delete is authorised against the pool whose `name/` record binds the id, the `named/` hint only locating that record.
     -- Past the retry record, the name that binds the chosen id answers the create, as a retried create of a planned id is answered.
     -- A delete drops the database the name binds, or answers the drop of the one its `Dropped` record names, under a retry record keyed by that database.
-    -- A drop answers its recorded legal deadline while the deadline record or a recorded retry reply remains, and a drop of the ended database answers `Gone` after both have expired.
+    -- A bound drop takes an opaque caller label of at most 256 bytes.
+    -- The first admitted drop fixes its label and deadline in the same record.
+    -- The original authenticated retry can recover this receipt after losing the node's reply, including after the name binds a replacement.
+    -- The control process keeps the receipt under the retry key before sending it.
+    -- A drop of the ended database answers `Gone` after both the deadline record and the retry reply have expired.
     -- A workload grant may create the deployment it names and nothing else: a delete or a drop needs the host's deployment administration grant, even of a deployment the workload created.
     -- See: proto/rtdb.admin.v1.proto, flight-sql/src/admin.rs, multi/src/lifecycle_api.rs (create_deployment, delete_deployment, LifecycleRelay)
     when: DeploymentAdministered(name, verb)

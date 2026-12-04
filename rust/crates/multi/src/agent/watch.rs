@@ -52,7 +52,7 @@ mod drop_record_tests {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
-        let record = DropRecord { unreadable_by_micros: 10_000 };
+        let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
         let drops = registers.drops();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
@@ -75,7 +75,7 @@ mod drop_record_tests {
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
         let [first, second, other] = [1, 2, 3].map(|id| Db(uuid::Uuid::from_u128(id)));
-        let record = DropRecord { unreadable_by_micros: 10_000 };
+        let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
         for (pool, db) in [(&pool, first), (&pool, second), (&other_pool, other)] {
             registers.drops().record_drop(pool, db, &record).await.unwrap();
         }

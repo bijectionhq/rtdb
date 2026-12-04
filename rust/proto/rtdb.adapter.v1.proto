@@ -879,9 +879,12 @@ message CreateReply {
 }
 
 // rtdb.adapter.v1.drop. Afterwards the name refuses Gone{DROPPED}.
+// An identical retry returns the first receipt for as long as its key is retained.
 message DropRequest {
   bytes database_id = 1;
   bytes retry_key = 2;
+  // Opaque origin or tenant label, at most 256 bytes. Omission means empty.
+  bytes caller_label = 3;
 }
 
 message Dropped {
@@ -893,6 +896,8 @@ message Dropped {
   // fork child's own reads of what it inherited are the child's, and its
   // drop bounds them.
   sint64 unreadable_by_micros = 2;
+  // The label in the first Drop record. Present even when empty.
+  optional bytes caller_label = 3;
 }
 
 message DropReply {

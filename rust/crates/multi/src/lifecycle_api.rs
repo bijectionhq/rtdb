@@ -431,7 +431,10 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             proto::create_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::Drop | Verb::DeleteDeployment => match proto::DropReply::decode(bytes).ok()?.outcome? {
-            proto::drop_reply::Outcome::Dropped(dropped) => Ok(Done::Dropped(dropped)),
+            proto::drop_reply::Outcome::Dropped(dropped) => {
+                dropped.caller_label.as_ref().filter(|label| label.len() <= rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES)?;
+                Ok(Done::Dropped(dropped))
+            }
             proto::drop_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::Fork => match proto::ForkReply::decode(bytes).ok()?.outcome? {
@@ -552,7 +555,7 @@ impl LifecycleApi {
             Ok(Err(reason)) => return Err(reason),
             Err(error) => return Err(refusal(&error)),
         };
-        let drop = proto::DropRequest { database_id: wire(db), retry_key: admin_key(b"delete/id", db.0.as_bytes()) };
+        let drop = proto::DropRequest { database_id: wire(db), retry_key: admin_key(b"delete/id", db.0.as_bytes()), caller_label: Bytes::new() };
         self.decide(caller, &RetryId::new(ADMIN_PRINCIPAL, &drop.retry_key), &Request::Drop(drop), None).await
     }
 
@@ -630,7 +633,14 @@ impl LifecycleApi {
                 _ => false,
             };
             let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), kept, ..record.value.clone() };
-            if let Err(error) = self.registers().retries().put_retry(self.cell(), id, Some(&record.tag), &value).await {
+            let saved = self.registers().retries().put_retry(self.cell(), id, Some(&record.tag), &value).await;
+            if matches!(&reply, Ok(Done::Dropped(_))) {
+                match saved {
+                    Ok(Put::Applied(_)) => {}
+                    Ok(Put::Conflict) => return self.replay(id, request).await,
+                    Err(error) => return Err(refusal(&error)),
+                }
+            } else if let Err(error) = saved {
                 tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
             }
         }
@@ -708,7 +718,7 @@ impl LifecycleApi {
     async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Planned>, again: bool) -> Result<Reply<Done>> {
         match request {
             Request::Create(request) => self.create(caller, request, planned).await,
-            Request::Drop(request) => self.drop_database(caller, request, again).await,
+            Request::Drop(request) => self.drop_database(caller, id, request, again).await,
             Request::Fork(request) => self.fork(caller, request, planned).await,
             Request::Restore(request) => self.restore(caller, id, request, planned).await,
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
@@ -747,29 +757,42 @@ impl LifecycleApi {
         })
     }
 
-    async fn drop_database(&self, caller: &Caller, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
+    async fn drop_database(&self, caller: &Caller, id: &RetryId, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
+        use rtdb_store::directory::registers::dropped::DropOrigin;
+
+        if request.caller_label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
+            return Err(Anomaly::incorrect("rtdb.multi/drop-caller-label", "A drop caller label may contain at most 256 bytes"));
+        }
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
-            // Dropped, by an earlier attempt that may have stopped before deleting the kept fork decision or recording
-            // its outcome, or by another request.
-            Err(Reason::Gone(Gone { cause, rescope, current_scope })) if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 => {
-                let db = Db(uuid::Uuid::from_slice(&request.database_id).map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-                forget_fork_decision(self.registers(), self.cell(), db).await?;
-                if again && cause == GoneCause::Dropped as i32 {
-                    let Some(pool) = self.routed_pool(db).await? else { return Ok(Err(unavailable())) };
-                    if let Some(dropped) = self.dropped(&pool, db).await? {
-                        return Ok(Ok(dropped));
-                    }
+            Err(reason @ Reason::Gone(Gone { cause, .. }))
+                if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 =>
+            {
+                let db = Db(uuid::Uuid::from_slice(&request.database_id)
+                    .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
+                if cause == GoneCause::Dropped as i32 {
+                    forget_fork_decision(self.registers(), self.cell(), db).await?;
                 }
-                return Ok(Err(Reason::Gone(Gone { cause, rescope, current_scope })));
+                if again
+                    && let Some(pool) = self.routed_pool(db).await?.filter(|pool| caller.admits(pool))
+                    && let Some(dropped) = self.dropped(&pool, db, Some(id)).await?
+                {
+                    forget_fork_decision(self.registers(), self.cell(), db).await?;
+                    return Ok(Ok(dropped));
+                }
+                return Ok(Err(reason));
             }
             Err(reason) => return Ok(Err(reason)),
         };
-        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &Act::Drop { name: resolved.name.clone() }).await?;
+        let act = Act::DropBound {
+            name: resolved.name.clone(), db: resolved.db,
+            origin: DropOrigin { caller_label: request.caller_label.to_vec(), retry: Some(id.clone()) },
+        };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
             Ok(_) => {
                 forget_fork_decision(self.registers(), self.cell(), resolved.db).await?;
-                Ok(self.dropped(&resolved.pool, resolved.db).await?.ok_or_else(|| {
+                Ok(self.dropped(&resolved.pool, resolved.db, None).await?.ok_or_else(|| {
                     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/drop-unrecorded",
                         format!("{}'s drop records no deadline yet; retry", resolved.db))
                 })?)
@@ -778,12 +801,15 @@ impl LifecycleApi {
         })
     }
 
-    /// Reads the drop's reply from its deadline record while the record is retained.
-    async fn dropped(&self, pool: &Pool, db: Db) -> Result<Option<Done>> {
+    /// Reads the first drop's reply, matching its original authenticated request when recovering a lost act reply.
+    async fn dropped(&self, pool: &Pool, db: Db, retry: Option<&RetryId>) -> Result<Option<Done>> {
         self.registers().quarantines().require_clear(self.cell(), db).await?;
-        Ok(self.registers().drops().dropped(pool, db).await?.map(|record| {
-            Done::Dropped(proto::Dropped { database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros })
-        }))
+        Ok(self.registers().drops().dropped(pool, db).await?
+            .filter(|record| retry.is_none_or(|id| record.origin.retry.as_ref() == Some(id)))
+            .map(|record| Done::Dropped(proto::Dropped {
+                database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros,
+                caller_label: Some(record.origin.caller_label.into()),
+            })))
     }
 
     /// The pool the name `db`'s `named/` record names routes to.

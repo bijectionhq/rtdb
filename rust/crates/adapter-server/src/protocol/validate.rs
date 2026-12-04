@@ -618,6 +618,7 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
 
 pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
     database(&request.database_id)?;
+    require(request.caller_label.len() <= rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES, "drop caller label exceeds 256 bytes")?;
     retry_key(&request.retry_key)
 }
 

@@ -168,7 +168,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
-        record = "self.record_drop(db).await?;"
+        record = "self.record_drop_with_origin(db, origin).await?;"
         parked = "ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;"
         self.check_rejected_replacements(
             "drop-deadline", "a parked drop records the deadline before its terminal seal",
@@ -181,7 +181,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "drop-deadline", "an unbound timer records the deadline before ending the head",
-            f"{record}\n                match self.seal(db, version, decide::end(through)).await? {{",
+            "self.record_drop(db).await?;\n                match self.seal(db, version, decide::end(through)).await? {",
             ("match self.seal(db, version, decide::end(through)).await? {",),
         )
 

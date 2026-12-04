@@ -10,7 +10,7 @@ use std::time::Duration;
 use rtdb_store::directory::registers::suspension::{Resume, ServingScope as SuspensionScope, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_store::directory::{Cell, Db, Pool};
-use rtdb_store::directory::registers::named::SurvivingCut;
+use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,7 @@ pub enum Act {
     ReadServingScope { name: String, db: Db },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
+    DropBound { name: String, db: Db, origin: DropOrigin },
     DropQuarantined { name: String, db: Db },
     AcceptQuarantine { name: String, db: Db, seal: Vec<u8> },
     /// Fork `parent → child`, as of `as_of_micros` or at the head. The child is born keeping `window_secs` of history,
@@ -177,7 +178,7 @@ impl Act {
     /// The name the act is about: the edge ranks the pool's nodes for its database.
     pub fn name(&self) -> &str {
         match self {
-            Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropQuarantined { name, .. }
+            Self::Create { name, .. } | Self::ReadServingScope { name, .. } | Self::Drop { name } | Self::DropBound { name, .. } | Self::DropQuarantined { name, .. }
             | Self::AcceptQuarantine { name, .. } | Self::Restore { name, .. } | Self::MoveOut { name, .. }
             | Self::AdoptMoved { name, .. } | Self::MarkMoved { name, .. } | Self::DeclareLost { name, .. }
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
@@ -327,6 +328,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         }
         Act::ReadServingScope { db, .. } => Acted { scope: Some(lifecycle.serving_scope(db).await?), ..plain(Outcome::Done) },
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
+        Act::DropBound { name, db, origin } => plain(lifecycle.drop_bound(&name, db, &origin).await?),
         Act::DropQuarantined { name, db } => plain(lifecycle.drop_quarantined(&name, db).await?),
         Act::AcceptQuarantine { name, db, seal } => plain(lifecycle.accept_quarantine(&name, db, &seal).await?),
         Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {

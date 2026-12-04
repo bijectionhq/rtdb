@@ -1,5 +1,5 @@
 {
- "format_version": 102,
+ "format_version": 103,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -270,6 +270,7 @@
    "rtdb.multi/disposed-unknown",
    "rtdb.multi/domain-storage",
    "rtdb.multi/drop",
+   "rtdb.multi/drop-caller-label",
    "rtdb.multi/drop-unrecorded",
    "rtdb.multi/embedded-no-control",
    "rtdb.multi/embedded-not-served",
@@ -1577,10 +1578,12 @@
    "rtdb.adapter.v1.Cut.time_micros=3",
    "rtdb.adapter.v1.DropReply.dropped=1",
    "rtdb.adapter.v1.DropReply.refusal=2",
+   "rtdb.adapter.v1.DropRequest.caller_label=3",
    "rtdb.adapter.v1.DropRequest.database_id=1",
    "rtdb.adapter.v1.DropRequest.retry_key=2",
    "rtdb.adapter.v1.DropTable.permit_digest=2",
    "rtdb.adapter.v1.DropTable.table=1",
+   "rtdb.adapter.v1.Dropped.caller_label=3",
    "rtdb.adapter.v1.Dropped.database_id=1",
    "rtdb.adapter.v1.Dropped.unreadable_by_micros=2",
    "rtdb.adapter.v1.EndedHead.Lost.pool=1",
@@ -3499,6 +3502,7 @@
    "Act::create",
    "Act::declare_lost",
    "Act::drop",
+   "Act::drop_bound",
    "Act::drop_quarantined",
    "Act::fork",
    "Act::mark_moved",
