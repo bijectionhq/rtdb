@@ -106,14 +106,14 @@ theorem held_view_exact_before_deadline (history held : List (Event Key Value))
     (complete : held.filter (inCut basis) = history.filter (inCut basis))
     (before : wall < deadline) :
     (∀ key, needs key → ¬ ledger.closed (.key key)) ∧
-      (if Views.withheld cut applied eraseAt touches (decide (deadline ≤ wall)) inherited then
-        .error .erasedUnderView else answer held basis meets window) =
+      (if Views.withheld cut applied eraseAt touches (decide (deadline < wall)) inherited then
+        .error .erasedSinceBasis else answer held basis meets window) =
         .ok ((rows history basis).filterMap (project window)) := by
   have sameRows : rows held basis = rows history basis := by
     simp only [rows, liveEvents, complete]
   have clearGate :
-      Views.withheld cut applied eraseAt touches (decide (deadline ≤ wall)) inherited = false := by
-    simp [Views.withheld, Int.not_le.mpr before]
+      Views.withheld cut applied eraseAt touches (decide (deadline < wall)) inherited = false := by
+    simp [Views.withheld, Int.not_lt_of_ge (Int.le_of_lt before)]
   exact ⟨fun key needed => Reclamation.recovery_root_keeps_its_keys valid live (covered key needed),
     by simp [clearGate, fresh_never_refuses (events := held) captured, sameRows]⟩
 

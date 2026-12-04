@@ -356,55 +356,19 @@ theorem reference_point_factor (pieces : List (Piece Image))
   · rintro ⟨piece, present, rfl, result⟩
     exact reference_winner_sound pieces piece present time aligned cut iid seen cap system valid result
 
-theorem erase_refusal_factors (pieces : List (Piece Image)) (time : Nat → Int)
-
-    (aligned : Aligned pieces time)
-    (cut seen : Nat) (cap : Int) (meets : Nat → Bool) :
-    Temporal.Erased (pieces.map referenceEvent) ⟨time cut, time seen, cap⟩ meets ↔
-      ∃ iid, meets iid = true ∧ ErasedUnderView (den pieces) cut seen iid := by
-  have visibleOrder (piece : Piece Image) (member : piece ∈ pieces) :
-      time cut < piece.event.prec.system ∧ piece.event.prec.system ≤ time seen ↔
-        cut < piece.event.pos ∧ piece.event.pos ≤ seen := by
-    simp only [← Int.not_le, ← Nat.not_le, aligned piece member cut, aligned piece member seen]
-  constructor
-  · rintro ⟨event, present, marker, afterCut, observed, touching⟩
-    obtain ⟨piece, member, rfl⟩ := List.mem_map.mp present
-    rw [reference_event_erases] at marker
-    rw [reference_event_time] at afterCut observed
-    obtain ⟨past, seen⟩ := (visibleOrder piece member).mp ⟨afterCut, observed⟩
-    exact ⟨piece.event.iid, touching, piece.event, ⟨marker, piece, member, rfl⟩, rfl, past, seen⟩
-  · rintro ⟨iid, touching, event, ⟨marker, piece, member, rfl⟩, key, past, seen⟩
-    obtain ⟨afterCut, observed⟩ := (visibleOrder piece member).mpr ⟨past, seen⟩
-    refine ⟨referenceEvent piece, List.mem_map.mpr ⟨piece, member, rfl⟩, ?_, ?_, ?_, ?_⟩
-    · simpa only [reference_event_erases] using marker
-    · simpa only [reference_event_time] using afterCut
-    · simpa only [reference_event_time] using observed
-    · simpa only [reference_event_key, key] using touching
-
-theorem masked_removal_preserves_refusal (pieces : List (Piece Image)) (erase : Event Image)
-    (cut seen iid : Nat) :
-    ErasedUnderView (den (maskBefore erase pieces)) cut seen iid ↔
-      ErasedUnderView (den pieces) cut seen iid := by
-  simp only [ErasedUnderView, erase_frontier_survives_mask]
-
 theorem masked_removal_preserves_admitted_point (pieces : List (Piece Image)) (erase : Event Image)
     (cut seen iid : Nat) (cap system valid : Int)
-    (marker : (den pieces).erases erase) (key : erase.iid = iid) (known : erase.pos ≤ seen)
-    (accepted : ¬ ErasedUnderView (den pieces) cut seen iid) :
-    ∀ event, Winner (withinSystem (den (maskBefore erase pieces)) cap system) cut cut iid valid event ↔
-      Winner (withinSystem (den pieces) cap system) cut cut iid valid event := by
-  have inCut : erase.pos ≤ cut := by
-    by_cases earlier : erase.pos ≤ cut
-    · exact earlier
-    · exact False.elim (accepted ⟨erase, marker, key, Nat.lt_of_not_ge earlier, known⟩)
+    (marker : (den pieces).erases erase) (known : erase.pos ≤ seen) :
+    ∀ event, Winner (withinSystem (den (maskBefore erase pieces)) cap system) cut seen iid valid event ↔
+      Winner (withinSystem (den pieces) cap system) cut seen iid valid event := by
   intros
-  simp only [Winner, bounded_candidate, masked_candidates_equal pieces erase marker inCut]
+  simp only [Winner, bounded_candidate, masked_candidates_equal pieces erase marker known]
 
 theorem marker_floor_preserves_bounded_point (pieces : List (Piece Image))
-    (bound cut iid : Nat) (cap system valid : Int)
+    (bound cut seen iid : Nat) (cap system valid : Int)
     (absorbed : MasksAlreadyAbsorbed (den pieces) bound) :
-    ∀ event, Winner (withinSystem (den (dropMarkers bound pieces)) cap system) cut cut iid valid event ↔
-      Winner (withinSystem (den pieces) cap system) cut cut iid valid event := by
+    ∀ event, Winner (withinSystem (den (dropMarkers bound pieces)) cap system) cut seen iid valid event ↔
+      Winner (withinSystem (den pieces) cap system) cut seen iid valid event := by
   intros
   simp only [Winner, bounded_candidate, marker_drop_preserves_candidates pieces bound absorbed]
 
@@ -424,8 +388,6 @@ theorem marker_floor_preserves_bounded_point (pieces : List (Piece Image))
 #print axioms reference_candidates_factor
 #print axioms reference_winner_sound
 #print axioms reference_point_factor
-#print axioms erase_refusal_factors
-#print axioms masked_removal_preserves_refusal
 #print axioms masked_removal_preserves_admitted_point
 #print axioms marker_floor_preserves_bounded_point
 

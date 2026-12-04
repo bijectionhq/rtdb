@@ -73,23 +73,23 @@ theorem wrong_catalog_cut_refused {ledger : State} {clipReason : Position → Re
   simp [missingManifestKey, wrong]
 
 inductive DeliveryFailure where
-  | erasedUnderView
+  | erasedSinceBasis
   | unsorted
   | keyRead (failure : KeyReadFailure)
   deriving DecidableEq, Repr
 
 def deliveryFailure (stop : Bool) (history : Option RTDB.Core.Temporal.Refusal)
     (key : Option KeyReadFailure) : Option DeliveryFailure :=
-  if stop then some .erasedUnderView else
+  if stop then some .erasedSinceBasis else
     match history with
-    | some .erasedUnderView => some .erasedUnderView
+    | some .erasedSinceBasis => some .erasedSinceBasis
     | some .unsorted => some .unsorted
     | none => key.map .keyRead
 
 theorem erased_single_origin (stop : Bool) (history : Option RTDB.Core.Temporal.Refusal)
     (key : Option KeyReadFailure) :
-    deliveryFailure stop history key = some .erasedUnderView ↔
-      stop = true ∨ history = some .erasedUnderView := by
+    deliveryFailure stop history key = some .erasedSinceBasis ↔
+      stop = true ∨ history = some .erasedSinceBasis := by
   cases history with
   | none => cases stop <;> cases key <;> simp [deliveryFailure]
   | some refusal => cases stop <;> cases refusal <;> simp [deliveryFailure]

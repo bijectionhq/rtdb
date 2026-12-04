@@ -21,28 +21,22 @@ def Floor.admits (floor : Floor) (head : Nat) (point : Point) : Prop :=
   floor.position ≤ point.cut ∧ floor.system ≤ point.system ∧ head ≤ point.seen ∧
     point.cut ≤ point.seen ∧ point.system < point.cap
 
-def Point.refuses (point : Point) (denotation : Den Image) : Prop :=
-  ErasedUnderView denotation point.cut point.seen point.iid
-
 def Point.wins (point : Point) (denotation : Den Image) (event : Event Image) : Prop :=
-  Winner (withinSystem denotation point.cap point.system) point.cut point.cut point.iid point.valid event
+  Winner (withinSystem denotation point.cap point.system) point.cut point.seen point.iid point.valid event
 
 def SamePoint (point : Point) (left right : Den Image) : Prop :=
-  (point.refuses left ↔ point.refuses right) ∧
-    (¬ point.refuses left → ∀ event, point.wins left event ↔ point.wins right event)
+  ∀ event, point.wins left event ↔ point.wins right event
 
 theorem SamePoint.trans {point : Point} {left middle right : Den Image}
-    (before : SamePoint point left middle) (after : SamePoint point middle right) : SamePoint point left right := by
-  refine ⟨before.1.trans after.1, ?_⟩
-  intro clear event
-  exact (before.2 clear event).trans (after.2 (fun refused => clear (before.1.mpr refused)) event)
+    (before : SamePoint point left middle) (after : SamePoint point middle right) : SamePoint point left right :=
+  fun event => (before event).trans (after event)
 
 def SameInContext (floor : Floor) (head : Nat) (left right : Den Image) : Prop :=
   ∀ (context : Den Image) (point : Point),
     floor.admits head point → SamePoint point (context.join left) (context.join right)
 
 theorem SameInContext.refl (floor : Floor) (head : Nat) (denotation : Den Image) :
-    SameInContext floor head denotation denotation := fun _ _ _ => ⟨Iff.rfl, fun _ _ => Iff.rfl⟩
+    SameInContext floor head denotation denotation := fun _ _ _ _ => Iff.rfl
 
 theorem SameInContext.observe {floor : Floor} {head : Nat} {left right : Den Image} {point : Point}
     (same : SameInContext floor head left right) (admitted : floor.admits head point) :
@@ -126,24 +120,14 @@ theorem fold_markers_preserve_admitted_points (outside : Den Image) (pieces : Li
       (outside.join (den pieces)) := by
   intro context point admitted
   rw [← Den.join_assoc, ← Den.join_assoc]
-  have sameRefusal : (point.refuses ((context.join outside).join (den (maskBeforeAll markers pieces)))) ↔
-      point.refuses ((context.join outside).join (den pieces)) := by
-    simp only [Point.refuses, ErasedUnderView, Den.join, full_mask_keeps_markers]
-  refine ⟨sameRefusal, ?_⟩
-  intro clear event
-  have present (erase : Event Image) (member : erase ∈ markers) :
-      ((context.join outside).join (den pieces)).erases erase := by
+  have observed : ∀ erase ∈ markers, ((context.join outside).join (den pieces)).erases erase ∧
+      (erase.iid = point.iid → erase.pos ≤ point.seen) := by
+    intro erase member
+    refine ⟨?_, fun _ => Nat.le_trans (known erase member).2 (Nat.le_trans planned admitted.2.2.1)⟩
     rw [Den.join_assoc]
     exact Or.inr (known erase member).1
-  have atCut : ∀ erase ∈ markers, ((context.join outside).join (den pieces)).erases erase ∧
-      (erase.iid = point.iid → erase.pos ≤ point.cut) := by
-    intro erase member
-    refine ⟨present erase member, ?_⟩
-    intro iid
-    have observed := Nat.le_trans (known erase member).2 (Nat.le_trans planned admitted.2.2.1)
-    exact Nat.le_of_not_gt fun afterCut =>
-      clear (sameRefusal.mpr ⟨erase, present erase member, iid, afterCut, observed⟩)
-  simp only [Point.wins, Winner, bounded_candidate, full_mask_keeps_candidates _ _ _ atCut]
+  intro event
+  simp only [Point.wins, Winner, bounded_candidate, full_mask_keeps_candidates _ _ _ observed]
 
 def StableBlocker (floor : Floor) (prior next : Event Image) : Prop :=
   next.op.isErase = false ∧ next.iid = prior.iid ∧ prior.prec.before next.prec ∧
@@ -192,44 +176,42 @@ theorem clip_write_preserves_admitted_points (floor : Floor) (head : Nat) (piece
   intro context point admitted
   change SamePoint point (context.join ((den retained).join after))
     (context.join ((den retained).join before))
-  refine ⟨?_, ?_⟩
-  · simp only [Point.refuses, ErasedUnderView, Den.join, erasures]
-  · intro _ event
-    simp only [Point.wins]
-    rw [bounded_join context ((den retained).join after), bounded_join context ((den retained).join before)]
-    symm
-    apply drop_invisible_in_context
-    · exact congrArg (fun (markers : Event Image → Prop) erase =>
-        (den retained).erases erase ∨ markers erase) erasures.symm
-    · rintro other ⟨stored, time⟩
-      rcases stored with left | right
-      · exact ⟨Or.inl left, time⟩
-      · obtain ⟨same, covers, _⟩ :=
-          (Merge.clipped_writes_cover_exactly_unblocked_points piece write blockers point.valid other).mp right
-        exact ⟨Or.inr ((single_write piece write other point.valid).mpr ⟨same, covers⟩), time⟩
-    · intro old iid atCut stored removed
-      obtain ⟨held, time⟩ := stored
-      rcases held with kept | input
-      · exact False.elim (removed ⟨Or.inl kept, time⟩)
-      · obtain ⟨same, covers⟩ := (single_write piece write old point.valid).mp input
-        rw [same] at iid atCut time removed ⊢
-        have blocked : ∃ blocker ∈ blockers, blocker.contains point.valid := by
-          apply Classical.byContradiction
-          intro clear
-          have clipped :=
-            (Merge.clipped_writes_cover_exactly_unblocked_points piece write blockers point.valid piece.event).mpr
-              ⟨rfl, covers, fun blocker member inside => clear ⟨blocker, member, inside⟩⟩
-          exact removed ⟨Or.inr clipped, time⟩
-        obtain ⟨blocker, member, coversPoint⟩ := blocked
-        obtain ⟨newer, filtered, rfl⟩ := List.mem_map.mp member
-        obtain ⟨retainedNewer, newerBlocks⟩ := List.mem_filter.mp filtered
-        rcases of_decide_eq_true newerBlocks with ⟨isWrite, sameIid, precedes, atFloor | sameTime⟩
-        · have atSystem := Int.le_trans atFloor.2 admitted.2.1
-          exact ⟨newer.event, sameIid.trans iid, Nat.le_trans atFloor.1 admitted.1,
-            ⟨Or.inl ⟨isWrite, newer, retainedNewer, rfl, coversPoint⟩,
-              Int.lt_of_le_of_lt atSystem admitted.2.2.2.2, atSystem⟩, precedes⟩
-        · exact ⟨newer.event, sameIid.trans iid, Nat.le_trans sameTime.1 atCut,
-            ⟨Or.inl ⟨isWrite, newer, retainedNewer, rfl, coversPoint⟩, by simpa [sameTime.2] using time⟩, precedes⟩
+  intro event
+  simp only [Point.wins]
+  rw [bounded_join context ((den retained).join after), bounded_join context ((den retained).join before)]
+  symm
+  apply drop_invisible_in_context
+  · exact congrArg (fun (markers : Event Image → Prop) erase =>
+      (den retained).erases erase ∨ markers erase) erasures.symm
+  · rintro other ⟨stored, time⟩
+    rcases stored with left | right
+    · exact ⟨Or.inl left, time⟩
+    · obtain ⟨same, covers, _⟩ :=
+        (Merge.clipped_writes_cover_exactly_unblocked_points piece write blockers point.valid other).mp right
+      exact ⟨Or.inr ((single_write piece write other point.valid).mpr ⟨same, covers⟩), time⟩
+  · intro old iid atCut stored removed
+    obtain ⟨held, time⟩ := stored
+    rcases held with kept | input
+    · exact False.elim (removed ⟨Or.inl kept, time⟩)
+    · obtain ⟨same, covers⟩ := (single_write piece write old point.valid).mp input
+      rw [same] at iid atCut time removed ⊢
+      have blocked : ∃ blocker ∈ blockers, blocker.contains point.valid := by
+        apply Classical.byContradiction
+        intro clear
+        have clipped :=
+          (Merge.clipped_writes_cover_exactly_unblocked_points piece write blockers point.valid piece.event).mpr
+            ⟨rfl, covers, fun blocker member inside => clear ⟨blocker, member, inside⟩⟩
+        exact removed ⟨Or.inr clipped, time⟩
+      obtain ⟨blocker, member, coversPoint⟩ := blocked
+      obtain ⟨newer, filtered, rfl⟩ := List.mem_map.mp member
+      obtain ⟨retainedNewer, newerBlocks⟩ := List.mem_filter.mp filtered
+      rcases of_decide_eq_true newerBlocks with ⟨isWrite, sameIid, precedes, atFloor | sameTime⟩
+      · have atSystem := Int.le_trans atFloor.2 admitted.2.1
+        exact ⟨newer.event, sameIid.trans iid, Nat.le_trans atFloor.1 admitted.1,
+          ⟨Or.inl ⟨isWrite, newer, retainedNewer, rfl, coversPoint⟩,
+            Int.lt_of_le_of_lt atSystem admitted.2.2.2.2, atSystem⟩, precedes⟩
+      · exact ⟨newer.event, sameIid.trans iid, Nat.le_trans sameTime.1 atCut,
+          ⟨Or.inl ⟨isWrite, newer, retainedNewer, rfl, coversPoint⟩, by simpa [sameTime.2] using time⟩, precedes⟩
 
 def clipAppend (floor : Floor) (retained : List (Piece Image)) (piece : Piece Image) : List (Piece Image) :=
   if write : piece.event.op.isErase = false then
@@ -321,7 +303,7 @@ theorem masked_clip_stream_preserves_admitted_points (floor : Floor) (outside : 
     (outside.join (den (maskBeforeAll markers input)))).trans mask
 
 theorem complete_marker_elision_preserves_admitted_point (point : Point)
-    (outside pieces : List (Piece Image)) (bound : Nat) (admitted : bound ≤ point.cut)
+    (outside pieces : List (Piece Image)) (bound : Nat)
     (complete : ∀ piece ∈ outside, bound < piece.event.pos)
     (absorbed : MasksAlreadyAbsorbed (den pieces) bound)
     (ordered : ∀ valid event, (den outside).writes valid event →
@@ -355,50 +337,35 @@ theorem complete_marker_elision_preserves_admitted_point (point : Point)
       omega
     · exact absorbed marker presentInPieces below valid event insideWrite iid ⟨prior, applies⟩
   rw [← distributed]
-  refine ⟨marker_drop_preserves_refusal _ bound bound point.cut point.seen point.iid (Nat.le_refl _) admitted, ?_⟩
-  intro _ event
+  intro event
   simp only [Point.wins, Winner, bounded_candidate, marker_drop_preserves_candidates _ bound covered]
 
-theorem suffix_preserves_point_winners (point : Point) (prior suffix : Den Image)
-    (writesAfter : ∀ event, suffix.writes point.valid event → point.cut < event.pos)
-    (markersAfter : ∀ event, suffix.erases event → point.cut < event.pos) :
-    ∀ event, point.wins (prior.join suffix) event ↔ point.wins prior event := by
-  have maskSame (event : Event Image) :
-      Masked (prior.join suffix) point.cut event ↔ Masked prior point.cut event := by
-    simp only [Masked, Den.join]
-    constructor
-    · rintro ⟨marker, inPrefix | inSuffix, iid, atCut, earlier, applies⟩
-      · exact ⟨marker, inPrefix, iid, atCut, earlier, applies⟩
-      · exact False.elim (Nat.not_lt_of_ge atCut (markersAfter marker inSuffix))
-    · rintro ⟨marker, inPrefix, iid, atCut, earlier, applies⟩
-      exact ⟨marker, Or.inl inPrefix, iid, atCut, earlier, applies⟩
-  have candidateSame (event : Event Image) :
-      Candidate (prior.join suffix) point.cut point.cut point.iid point.valid event ↔
-        Candidate prior point.cut point.cut point.iid point.valid event := by
-    unfold Candidate
-    rw [maskSame]
-    simp only [Den.join]
-    constructor
-    · rintro ⟨iid, atCut, inPrefix | inSuffix, clear⟩
-      · exact ⟨iid, atCut, inPrefix, clear⟩
-      · exact False.elim (Nat.not_lt_of_ge atCut (writesAfter event inSuffix))
-    · rintro ⟨iid, atCut, inPrefix, clear⟩
-      exact ⟨iid, atCut, Or.inl inPrefix, clear⟩
-  simp only [Point.wins, Winner, bounded_candidate, candidateSame, implies_true]
-
-theorem suffix_preserves_point_refusal (point : Point) (nextSeen : Nat) (prior suffix : Den Image)
+theorem suffix_preserves_point_winners (point : Point) (nextSeen : Nat) (prior suffix : Den Image)
     (advanced : point.seen ≤ nextSeen)
     (observed : ∀ marker, prior.erases marker → marker.pos ≤ point.seen)
-    (untouched : ∀ marker, suffix.erases marker → marker.iid = point.iid →
-      point.cut < marker.pos → nextSeen < marker.pos) :
-    ErasedUnderView (prior.join suffix) point.cut nextSeen point.iid ↔ point.refuses prior := by
-  simp only [ErasedUnderView, Point.refuses, Den.join]
-  constructor
-  · rintro ⟨marker, inPrefix | inSuffix, iid, afterCut, atSeen⟩
-    · exact ⟨marker, inPrefix, iid, afterCut, observed marker inPrefix⟩
-    · exact False.elim (Nat.not_lt_of_ge atSeen (untouched marker inSuffix iid afterCut))
-  · rintro ⟨marker, inPrefix, iid, afterCut, atSeen⟩
-    exact ⟨marker, Or.inl inPrefix, iid, afterCut, Nat.le_trans atSeen advanced⟩
+    (writesAfter : ∀ event, suffix.writes point.valid event → point.cut < event.pos)
+    (unseen : ∀ marker, suffix.erases marker → marker.iid = point.iid → nextSeen < marker.pos) :
+    ∀ event, ({ point with seen := nextSeen } : Point).wins (prior.join suffix) event ↔ point.wins prior event := by
+  have maskSame (event : Event Image) (key : event.iid = point.iid) :
+      Masked (prior.join suffix) nextSeen event ↔ Masked prior point.seen event := by
+    simp only [Masked, Den.join]
+    constructor
+    · rintro ⟨marker, inPrefix | inSuffix, iid, atSeen, earlier, applies⟩
+      · exact ⟨marker, inPrefix, iid, observed marker inPrefix, earlier, applies⟩
+      · exact False.elim (Nat.not_lt_of_ge atSeen (unseen marker inSuffix (iid.trans key)))
+    · rintro ⟨marker, inPrefix, iid, atSeen, earlier, applies⟩
+      exact ⟨marker, Or.inl inPrefix, iid, Nat.le_trans atSeen advanced, earlier, applies⟩
+  have candidateSame (event : Event Image) :
+      Candidate (prior.join suffix) point.cut nextSeen point.iid point.valid event ↔
+        Candidate prior point.cut point.seen point.iid point.valid event := by
+    constructor
+    · rintro ⟨iid, atCut, inPrefix | inSuffix, clear⟩
+      · exact ⟨iid, atCut, inPrefix, fun masked => clear ((maskSame event iid).mpr masked)⟩
+      · exact False.elim (Nat.not_lt_of_ge atCut (writesAfter event inSuffix))
+    · rintro ⟨iid, atCut, inPrefix, clear⟩
+      exact ⟨iid, atCut, Or.inl inPrefix, fun masked => clear ((maskSame event iid).mp masked)⟩
+  intro event
+  simp only [Point.wins, Winner, bounded_candidate, candidateSame]
 
 theorem substitution_at_point
     (point : Point) (nextSeen : Nat) (earlier later prior suffix : Den Image)
@@ -410,16 +377,11 @@ theorem substitution_at_point
     (markersAfter : ∀ event, suffix.erases event → point.cut < event.pos)
     (untouched : ∀ marker, suffix.erases marker → marker.iid = point.iid →
       point.cut < marker.pos → nextSeen < marker.pos) :
-    let reread := { point with seen := nextSeen }
-    (point.refuses earlier ↔ reread.refuses later) ∧
-      (¬ point.refuses earlier → ∀ event, point.wins earlier event ↔ reread.wins later event) := by
-  have equivalentRefusal := old.1.trans
-    ((suffix_preserves_point_refusal point nextSeen prior suffix advanced observed untouched).symm.trans new.1.symm)
-  refine ⟨equivalentRefusal, ?_⟩
-  intro clear event
-  exact (old.2 clear event).trans
-    ((suffix_preserves_point_winners point prior suffix writesAfter markersAfter event).symm.trans
-      (new.2 (fun refused => clear (equivalentRefusal.mpr refused)) event).symm)
+    ∀ event, point.wins earlier event ↔ ({ point with seen := nextSeen } : Point).wins later event := by
+  intro event
+  have stable := suffix_preserves_point_winners point nextSeen prior suffix advanced observed writesAfter
+    (fun marker present key => untouched marker present key (markersAfter marker present)) event
+  exact (old event).trans (stable.symm.trans (new event).symm)
 
 inductive Trace (Image : Type) : Floor → Nat → Den Image → Den Image → Prop where
   | start (floor : Floor) (head : Nat) (shared : Den Image) : Trace Image floor head shared shared
@@ -453,7 +415,6 @@ theorem trace_preserves_admitted_points (trace : Trace Image floor head represen
 #print axioms masked_clip_stream_preserves_admitted_points
 #print axioms complete_marker_elision_preserves_admitted_point
 #print axioms suffix_preserves_point_winners
-#print axioms suffix_preserves_point_refusal
 #print axioms substitution_at_point
 #print axioms trace_preserves_admitted_points
 

@@ -42,7 +42,7 @@ theorem fold_unsorted_refuses {events : List (Event Key Value)}
   | error reason =>
     cases reason with
     | unsorted => rfl
-    | erasedUnderView => exact False.elim (foldFrom_ne_erasedUnderView computed)
+    | erasedSinceBasis => exact False.elim (foldFrom_ne_erasedSinceBasis computed)
   | ok resultRows =>
     exact False.elim (outside (foldFrom_acceptance_is_ordered (previous := none) computed))
 

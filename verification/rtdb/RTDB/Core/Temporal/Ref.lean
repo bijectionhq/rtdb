@@ -342,15 +342,8 @@ def capturedAnswer [DecidableEq Key] [Ord Key] (events : List (Event Key Value))
     (window : Window) : List (Row Key Value) :=
   (admittedRows events basis).filterMap (project window)
 
-def Erased (events : List (Event Key Value)) (basis : Basis) (meets : Key → Bool) : Prop :=
-  ∃ event ∈ events, event.op.isErase = true ∧ basis.cut < event.time ∧
-    event.time ≤ basis.seen ∧ meets event.iid = true
-
-def erasureTouches (basis : Basis) (meets : Key → Bool) (event : Event Key Value) : Bool :=
-  event.op.isErase && basis.cut < event.time && event.time ≤ basis.seen && meets event.iid
-
 inductive Refusal where
-  | erasedUnderView
+  | erasedSinceBasis
   | unsorted
   deriving DecidableEq, Repr
 

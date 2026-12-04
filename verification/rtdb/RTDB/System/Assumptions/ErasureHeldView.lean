@@ -23,8 +23,8 @@ theorem held_erasure_answer_exact_before_deadline {params : Params} {env : Envir
     (early : (now : Int) + params.uncertainty.microseconds < deadline) :
     (∀ key, needs key → ¬ ledger.closed (.key key)) ∧
       (if Erase.Views.withheld cut applied eraseAt touches
-        (decide (deadline ≤ env.wallReading reader now)) inherited then
-        .error .erasedUnderView else answer held basis meets window) =
+        (decide (deadline < env.wallReading reader now)) inherited then
+        .error .erasedSinceBasis else answer held basis meets window) =
         .ok ((rows history basis).filterMap (project window)) := by
   have seenAtCut : basis.seen = basis.cut := by
     dsimp only [Execution.physicalReadBasis] at captured
@@ -36,11 +36,11 @@ theorem held_erasure_answer_exact_before_deadline {params : Params} {env : Envir
   exact Erase.Temporal.held_view_exact_before_deadline history held basis meets window
     cut applied eraseAt touches inherited valid live covered seenAtCut complete wallBefore
 
-theorem clock_skew_can_withhold_at_the_early_margin_boundary :
+theorem an_in_flight_witness_at_the_deadline_still_admits_delivery :
     let now : Int := 100
     let uncertainty : Int := 1
     let deadline : Int := 101
     now + uncertainty = deadline ∧
-      Erase.Views.withheld 0 0 1 true (decide (deadline ≤ now + uncertainty)) false = true := by decide
+      Erase.Views.withheld 0 0 1 true (decide (deadline < now + uncertainty)) false = false := by decide
 
 end RTDB.System.Assumptions

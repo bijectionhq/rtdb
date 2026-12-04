@@ -6,17 +6,6 @@ variable {Key Value : Type} [DecidableEq Key] [Ord Key]
 variable {events : List (Event Key Value)} {basis : Basis}
 variable {meets : Key → Bool} {window : Window}
 
-omit [DecidableEq Key] [Ord Key] in
-theorem erasureTouches_iff {event : Event Key Value} :
-    erasureTouches basis meets event = true ↔
-      event.op.isErase = true ∧ basis.cut < event.time ∧
-        event.time ≤ basis.seen ∧ meets event.iid = true := by
-  simp [erasureTouches, Bool.and_eq_true, and_assoc]
-
-omit [DecidableEq Key] [Ord Key] in
-theorem erased_iff : Erased events basis meets ↔ events.any (erasureTouches basis meets) = true := by
-  simp only [Erased, List.any_eq_true, erasureTouches_iff]
-
 theorem answer_ne_error (cause : Refusal) : answer events basis meets window ≠ .error cause := by
   simp [answer]
 
@@ -47,7 +36,7 @@ theorem deterministic :
   simp [answer, capturedAnswer, admittedRows, liveAdmitted, samePrefix]
 
 theorem withheld_never_substitutes (payload : Value) (readable : Bool) :
-    (if readable then .ok payload else .error Refusal.erasedUnderView) =
+    (if readable then .ok payload else .error Refusal.erasedSinceBasis) =
       Except.ok observed → observed = payload := by
   by_cases h : readable <;> simp [h, eq_comm]
 

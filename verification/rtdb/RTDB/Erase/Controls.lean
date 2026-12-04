@@ -143,12 +143,12 @@ theorem minimum_rewrite_bound_keeps_erased_material :
 
 def keyRefusalAsErasure (failure : Views.KeyReadFailure) : Views.DeliveryFailure :=
   match failure with
-  | .refused (.erased _) => .erasedUnderView
+  | .refused (.erased _) => .erasedSinceBasis
   | failure => .keyRead failure
 
 theorem key_refusal_cannot_render_a_query_erasure :
     let failure : Views.KeyReadFailure := .refused (.erased 9)
-    keyRefusalAsErasure failure = .erasedUnderView ∧
+    keyRefusalAsErasure failure = .erasedSinceBasis ∧
       Views.deliveryFailure false none (some failure) = some (.keyRead failure) := by
   decide
 

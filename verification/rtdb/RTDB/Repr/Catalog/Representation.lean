@@ -192,7 +192,7 @@ theorem applied_marker_merge_preserves_future_points
       omega
     · exact ordered valid event retained marker erased below precedes
   have same := complete_marker_elision_preserves_admitted_point point (context ++ outside) clipped bound
-    (Nat.le_trans boundAtFloor admitted.1) boundary absorbed order
+    boundary absorbed order
   have split := represented_partitions_into_inputs_and_remaining contents catalog publication tail
   rw [split] at known ⊢
   rw [applied_represents_the_output_plus_the_remaining_input contents catalog next publication tail position applied,

@@ -85,17 +85,17 @@ private theorem dispatch_ne_error {event : Event Key Value} (refusal : Refusal) 
     dispatch meets event erasures later state ≠ .error refusal := by
   cases state <;> cases erased : event.op.isErase <;> simp [dispatch, erased]
 
-theorem step_ne_erasedUnderView [Ord Key] [DecidableEq Key]
+theorem step_ne_erasedSinceBasis [Ord Key] [DecidableEq Key]
     {event : Event Key Value} {previous : Option (Cursor Key Value)} :
-    step basis meets previous event ≠ .error .erasedUnderView := by
+    step basis meets previous event ≠ .error .erasedSinceBasis := by
   unfold step
   split
   · simp
   · exact dispatch_ne_error _
 
-theorem foldFrom_ne_erasedUnderView [Ord Key] [DecidableEq Key]
+theorem foldFrom_ne_erasedSinceBasis [Ord Key] [DecidableEq Key]
     {events : List (Event Key Value)} {previous : Option (Cursor Key Value)} :
-    foldFrom basis meets previous events ≠ .error .erasedUnderView := by
+    foldFrom basis meets previous events ≠ .error .erasedSinceBasis := by
   induction events generalizing previous with
   | nil => simp [foldFrom]
   | cons event rest ih =>
@@ -103,7 +103,7 @@ theorem foldFrom_ne_erasedUnderView [Ord Key] [DecidableEq Key]
     | error refusal =>
       cases refusal with
       | unsorted => simp [foldFrom, current]
-      | erasedUnderView => exact False.elim (step_ne_erasedUnderView current)
+      | erasedSinceBasis => exact False.elim (step_ne_erasedSinceBasis current)
     | ok result =>
       obtain ⟨cursor, rows⟩ := result
       cases remaining : foldFrom basis meets (some cursor) rest with
@@ -111,7 +111,7 @@ theorem foldFrom_ne_erasedUnderView [Ord Key] [DecidableEq Key]
       | error refusal =>
         cases refusal with
         | unsorted => simp [foldFrom, current, remaining]
-        | erasedUnderView => exact False.elim (ih remaining)
+        | erasedSinceBasis => exact False.elim (ih remaining)
 
 theorem orderedFrom_of_pairwise [Ord Key] {events : List (Event Key Value)}
     (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true)) :
@@ -140,7 +140,7 @@ theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
     cases stepResult : step basis meets previous event with
     | error refusal =>
       cases refusal with
-      | erasedUnderView => simp [foldFrom, stepResult]
+      | erasedSinceBasis => simp [foldFrom, stepResult]
       | unsorted => simp [step, stepOrdered', dispatch_ne_error] at stepResult
     | ok result =>
       obtain ⟨cursor, rows⟩ := result
@@ -150,7 +150,7 @@ theorem foldFrom_ne_unsorted [Ord Key] [DecidableEq Key]
       | ok later => simp [foldFrom, stepResult, outcome]
       | error refusal =>
         cases refusal with
-        | erasedUnderView => simp [foldFrom, stepResult, outcome]
+        | erasedSinceBasis => simp [foldFrom, stepResult, outcome]
         | unsorted => exact False.elim (smaller outcome)
 
 end RTDB.Core.Temporal

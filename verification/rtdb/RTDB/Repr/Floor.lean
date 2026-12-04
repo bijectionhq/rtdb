@@ -5,9 +5,6 @@ namespace RTDB.Repr
 def dropMarkers (bound : Nat) (pieces : List (Piece Image)) : List (Piece Image) :=
   pieces.filter fun piece => decide (piece.event.op.isErase = false ∨ bound < piece.event.pos)
 
-def ErasedUnderView (denotation : Den Image) (cut seen iid : Nat) : Prop :=
-  ∃ erase, denotation.erases erase ∧ erase.iid = iid ∧ cut < erase.pos ∧ erase.pos ≤ seen
-
 theorem kept_erases (pieces : List (Piece Image)) (bound : Nat) (erase : Event Image) :
     (den (dropMarkers bound pieces)).erases erase ↔ (den pieces).erases erase ∧ bound < erase.pos := by
   simp only [den, dropMarkers, List.mem_filter, decide_eq_true_eq]
@@ -27,17 +24,6 @@ theorem drop_markers_keeps_writes (pieces : List (Piece Image)) (bound : Nat) :
     exact ⟨isWrite, piece, held, same, covers⟩
   · rintro ⟨isWrite, piece, held, rfl, covers⟩
     exact ⟨isWrite, piece, ⟨held, Or.inl isWrite⟩, rfl, covers⟩
-
-theorem marker_drop_preserves_refusal (pieces : List (Piece Image)) (bound floor cut seen iid : Nat)
-    (belowFloor : bound ≤ floor) (admitted : floor ≤ cut) :
-    ErasedUnderView (den (dropMarkers bound pieces)) cut seen iid ↔
-      ErasedUnderView (den pieces) cut seen iid := by
-  simp only [ErasedUnderView, kept_erases]
-  constructor
-  · rintro ⟨erase, ⟨present, _⟩, key, past, observed⟩
-    exact ⟨erase, present, key, past, observed⟩
-  · rintro ⟨erase, present, key, past, observed⟩
-    exact ⟨erase, ⟨present, by omega⟩, key, past, observed⟩
 
 def MasksAlreadyAbsorbed (denotation : Den Image) (bound : Nat) : Prop :=
   ∀ erase, denotation.erases erase → erase.pos ≤ bound →
@@ -70,15 +56,11 @@ theorem marker_drop_preserves_candidates (pieces : List (Piece Image)) (bound : 
     rintro ⟨erase, ⟨present, _⟩, same, observed, older, applies⟩
     exact unmasked ⟨erase, present, same, observed, older, applies⟩
 
-theorem marker_drop_above_floor (pieces : List (Piece Image)) (bound floor cut seen iid : Nat)
-    (belowFloor : bound ≤ floor) (admitted : floor ≤ cut)
+theorem marker_drop_preserves_winners (pieces : List (Piece Image)) (bound cut seen iid : Nat)
     (absorbed : MasksAlreadyAbsorbed (den pieces) bound) :
-    (ErasedUnderView (den (dropMarkers bound pieces)) cut seen iid ↔
-      ErasedUnderView (den pieces) cut seen iid) ∧
-    (∀ valid event, Winner (den (dropMarkers bound pieces)) cut seen iid valid event ↔
-      Winner (den pieces) cut seen iid valid event) := by
-  refine ⟨marker_drop_preserves_refusal pieces bound floor cut seen iid belowFloor admitted, ?_⟩
-  simp only [Winner, marker_drop_preserves_candidates pieces bound absorbed, implies_true]
+    ∀ valid event, Winner (den (dropMarkers bound pieces)) cut seen iid valid event ↔
+      Winner (den pieces) cut seen iid valid event := by
+  simp only [Winner, marker_drop_preserves_candidates pieces bound absorbed]
 
 def pruneSystemCells (floor : Int) (cells : List Span) : List Span :=
   cells.filter fun cell => decide (floor < cell.upper)
@@ -98,8 +80,7 @@ theorem prune_system_cells (cells : List Span) (floor system : Int) (admitted : 
 #print axioms kept_erases
 #print axioms drop_markers_keeps_writes
 #print axioms full_mask_absorbs_lower_markers
-#print axioms marker_drop_preserves_refusal
 #print axioms marker_drop_preserves_candidates
-#print axioms marker_drop_above_floor
+#print axioms marker_drop_preserves_winners
 
 end RTDB.Repr
