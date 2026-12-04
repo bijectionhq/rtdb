@@ -910,7 +910,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let registers = registers();
     let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
     bound(&registers, db).await;
-    let decision = TerminalDecision { successor, expected: TerminalCut { position: 7, time_micros: 700 }, capture_digest: [9; 32] };
+    let decision = TerminalDecision { successor, expected: TerminalCut { position: 7, time_micros: Some(700) }, capture_digest: [9; 32] };
     let api_answering = |answer: Option<wire::TerminalAnswer>| {
         let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
         (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options()), acts)
@@ -945,4 +945,25 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let short = proto::SealTerminalRequest { capture_digest: Bytes::from(vec![9; 31]), ..order };
     assert!(matches!(api.bind("a").seal_terminal(short).await, Err(Reason::Unsupported(_))), "a malformed decision is refused");
     assert!(acts.acts.lock().unwrap().is_empty(), "and reaches no node");
+}
+
+/// An expected head at which no batch assigned a time, as an empty log's, is a decision with no time rather than a
+/// malformed request: the node checks that its head reads none there, and the final cut carries none either.
+#[tokio::test]
+async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() {
+    use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+    let registers = registers();
+    let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
+    bound(&registers, db).await;
+    let decision = TerminalDecision { successor, expected: TerminalCut { position: 0, time_micros: None }, capture_digest: [9; 32] };
+    let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed(decision)), acts: Default::default() });
+    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options());
+    let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
+    let order = proto::SealTerminalRequest {
+        expected_head: Some(untimed.clone()), ..seal_terminal_request(db, successor, proto::LifecycleMode::Order)
+    };
+
+    let sealed = api.bind("a").seal_terminal(order).await.expect("sealed");
+    assert_eq!(sealed.r#final, Some(untimed), "the final cut is the expected head, with no time");
+    assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, .. }] if *asked == decision));
 }

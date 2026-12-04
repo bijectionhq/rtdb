@@ -39,7 +39,7 @@ pub(crate) mod tags;
 pub(crate) use tags::WriterUploadTag;
 mod versioned;
 
-pub use lineage::MAX_FORK_FANOUT;
+pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub use source_credentials::KeyHomeSourceCredentials;
 pub(crate) use lineage_secrets::record_birth;

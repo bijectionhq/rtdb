@@ -210,3 +210,31 @@ fn an_unknown_seal_is_settled_by_the_head_read_after_it() {
     assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(4)), AfterUnknown::Retry);
     assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(5)), AfterUnknown::Moved);
 }
+
+#[test]
+fn the_expected_time_holds_only_when_it_is_the_time_read_absence_included() {
+    assert!(expected_time_holds(None, None), "a cut at which no batch assigned a time expects none");
+    assert!(expected_time_holds(Some(700), Some(700)));
+    assert!(!expected_time_holds(Some(700), None), "a time where none was assigned");
+    assert!(!expected_time_holds(None, Some(700)), "no time where one was assigned");
+    assert!(!expected_time_holds(Some(700), Some(701)));
+}
+
+#[test]
+fn a_successor_passes_only_as_a_direct_fork_at_the_expected_cut() {
+    let expected = TerminalCut { position: 7, time_micros: Some(700) };
+    let forked = |at, as_of| ChildBirth::Forked { at, as_of };
+    assert_eq!(successor_fork(forked(7, None), &expected), SuccessorFork::At);
+    assert_eq!(successor_fork(forked(7, Some(700)), &expected), SuccessorFork::At, "as of the expected head's own time");
+    assert_eq!(successor_fork(forked(7, Some(699)), &expected), SuccessorFork::NotAt { fork: Some((7, Some(699))) },
+        "as of a time before the expected head's misses what it recorded last");
+    assert_eq!(successor_fork(forked(5, None), &expected), SuccessorFork::NotAt { fork: Some((5, None)) }, "an earlier fork");
+    assert_eq!(successor_fork(forked(9, None), &expected), SuccessorFork::NotAt { fork: Some((9, None)) }, "a later fork");
+    assert_eq!(successor_fork(ChildBirth::NotForked, &expected), SuccessorFork::NotAt { fork: None });
+    assert_eq!(successor_fork(ChildBirth::Unrecorded, &expected), SuccessorFork::Unrecorded);
+
+    let untimed = TerminalCut { position: 7, time_micros: None };
+    assert_eq!(successor_fork(forked(7, Some(1)), &untimed), SuccessorFork::At, "no batch time for an as-of cut to miss");
+    assert_eq!(successor_unrecorded(db(2)).category, AnomalyCategory::Unavailable, "retryable");
+    assert_eq!(successor_unrecorded(db(2)).code, TERMINAL_SUCCESSOR_UNRECORDED);
+}

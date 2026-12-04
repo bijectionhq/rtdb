@@ -7,7 +7,10 @@
 use super::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
+use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_log::{LogId, LogLimits};
+
+use crate::wire::TerminalAnswer;
 
 /// Logkeeper's id of `db`.
 fn log_db(db: Db) -> logkeeper_contract::DbId { logkeeper_contract::DbId(db.0.as_u128()) }
@@ -1804,8 +1807,7 @@ async fn fresh_read_reports_the_probed_cut_when_local_apply_is_ahead() {
 
 /// A declared loss is never disposed of through `dispose` (VERIFY-DEBT, API-v1 re-pin): nothing arms a `dispose`
 /// marker for the lost database, a stray one settles once without disposing or re-arming, and the disposal backstop
-/// (an `awake` or `sweep` marker reading its `End`) arms none either. Its objects go by reachability once the
-/// successor's roots stop referencing them, which is storage's collection, not a marker's.
+/// (an `awake` or `sweep` marker reading its `End`) arms none either.
 #[tokio::test]
 async fn a_declared_loss_arms_no_disposal_and_a_stray_dispose_marker_settles_once() {
     let registers = registers();
@@ -1841,20 +1843,20 @@ async fn a_declared_loss_arms_no_disposal_and_a_stray_dispose_marker_settles_onc
 /// the database is disposed.
 #[tokio::test]
 async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
-    use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+    use TerminalDecision;
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let runner = runner_of(&registers, &storage, &p, &x, "x");
     let db = created(&x, "n").await;
-    let successor = Db(uuid::Uuid::new_v4());
-    let decision = TerminalDecision { successor, expected: TerminalCut { position: 0, time_micros: 0 }, capture_digest: [5; 32] };
-    // A parked head at position 0 has no recorded time to check; the successor is not in this pool, so not checked.
+    parked_checkpoint(&x, db).await;
+    let successor = forked(&x, "n", "s").await;
+    let decision = TerminalDecision { successor, expected: parked_cut(&x, db).await, capture_digest: [5; 32] };
     let (_, answer) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
-    assert_eq!(answer, Some(crate::wire::TerminalAnswer::Sealed(decision)));
+    assert_eq!(answer, Some(TerminalAnswer::Sealed(decision)));
     let (_, replayed) = x.lifecycle.seal_terminal("n", decision, true).await.expect("replay");
-    assert_eq!(replayed, Some(crate::wire::TerminalAnswer::Sealed(decision)), "a replay answers the decision that stands");
+    assert_eq!(replayed, Some(TerminalAnswer::Sealed(decision)), "a replay answers the decision that stands");
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()));
 
     let early = DueMarker::of_db(p.clone(), now_ms(), DueKind::Dispose, db);
@@ -1867,4 +1869,161 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     assert!(registers.terminals().terminal_dropped(&Cell::new("c"), db).await.expect("register").is_some(), "the drop moved the register");
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db], "disposed after its drop");
+}
+
+// -------------------------------------------------------------------------------------------------
+// TERM-v1: the successor and expected-time checks
+
+/// `parent`'s fork `child` at its head, born parked in the parent's pool.
+async fn forked(node: &Node, parent: &str, child: &str) -> Db {
+    match node.lifecycle.fork(parent, child, None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    }
+}
+
+/// `db`'s parked cut: its position and the time this node reads there.
+async fn parked_cut(node: &Node, db: Db) -> TerminalCut {
+    let Head::Cold { through, .. } = head(&node.log, db).await.value else { panic!("parked") };
+    TerminalCut { position: through.0, time_micros: cut_time_at(through.0) }
+}
+
+/// A parent `n` in pool `a`, forked `early` at its first root, then written and parked again and forked `exact` at
+/// that cut; a node `y` of pool `b` under the same cell CA.
+struct Forks {
+    x: Node,
+    y: Node,
+    parent: Db,
+    early: Db,
+    exact: Db,
+    early_cut: TerminalCut,
+    cut: TerminalCut,
+}
+
+async fn forks() -> Forks {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let (a, b) = (pool("a"), pool("b"));
+    let (log_a, log_b) = one_cell_ca();
+    let x = node(&registers, &storage, vec![(a.clone(), log_a.as_writer(key(1))), (b.clone(), log_b.as_writer(key(1)))], "x", key(1));
+    let y = node(&registers, &storage, vec![(b.clone(), log_b.as_writer(key(2))), (a.clone(), log_a.as_writer(key(2)))], "y", key(2));
+    let parent = created(&x, "n").await;
+    parked_checkpoint(&x, parent).await;
+    let early_cut = parked_cut(&x, parent).await;
+    let early = forked(&x, "n", "early").await;
+    assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
+    let segment = head(&x.log, parent).await.value.segment().expect("awake");
+    let record = |bytes: &'static [u8]| vec![Record::plain(Bytes::from_static(bytes))];
+    x.writer_of(parent).append(segment.genesis.base, record(b"a")).await.expect("append");
+    x.writer_of(parent).append(Lsn(segment.genesis.base.0 + 1), record(b"b")).await.expect("append");
+    assert_eq!(x.lifecycle.park(parent).await.expect("park"), Outcome::Done);
+    let cut = parked_cut(&x, parent).await;
+    assert!(early_cut.position < cut.position);
+    let exact = forked(&x, "n", "exact").await;
+    Forks { x, y, parent, early, exact, early_cut, cut }
+}
+
+impl Forks {
+    fn decision(&self, successor: Db) -> TerminalDecision {
+        TerminalDecision { successor, expected: self.cut, capture_digest: [5; 32] }
+    }
+
+    /// Moves `child` from pool `a` to pool `b`: `a` ends its head moved, `b` adopts it.
+    async fn moved(&self, child: &str, db: Db) {
+        assert_eq!(self.x.lifecycle.move_out(child, &pool("b")).await.expect("move out"), Outcome::Elsewhere { pool: pool("b") });
+        assert_eq!(self.y.lifecycle.adopt_moved(child, &pool("a"), db).await.expect("adopt"), Outcome::Done);
+    }
+
+    /// The fork taken before the expected cut, and a database that is no fork of the parent at all, are refused
+    /// `NotForkedAt` with nothing decided; the fork at the expected cut seals.
+    async fn only_the_exact_fork_seals(&self) {
+        let (_, early) = self.x.lifecycle.seal_terminal("n", self.decision(self.early), false).await.expect("seal_terminal");
+        assert_eq!(early, Some(TerminalAnswer::NotForkedAt { fork_cut: Some(self.early_cut) }), "a fork before the cut");
+        let stranger = Db(uuid::Uuid::new_v4());
+        let (_, none) = self.x.lifecycle.seal_terminal("n", self.decision(stranger), false).await.expect("seal_terminal");
+        assert_eq!(none, Some(TerminalAnswer::NotForkedAt { fork_cut: None }), "no fork of the parent");
+        assert!(matches!(head(&self.x.log, self.parent).await.value, Head::Cold { .. }), "nothing was sealed");
+
+        let decision = self.decision(self.exact);
+        let (_, sealed) = self.x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
+        assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision)));
+        assert!(matches!(head(&self.x.log, self.parent).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
+    }
+}
+
+#[tokio::test]
+async fn a_terminal_seal_checks_a_successor_parked_in_the_same_pool() {
+    let forks = forks().await;
+    forks.only_the_exact_fork_seals().await;
+}
+
+#[tokio::test]
+async fn a_terminal_seal_checks_a_successor_moved_to_another_pool() {
+    let forks = forks().await;
+    forks.moved("early", forks.early).await;
+    forks.moved("exact", forks.exact).await;
+    assert!(matches!(head(&forks.x.log, forks.early).await.value, Head::End { cause: EndCause::Moved { .. }, .. }),
+        "this pool reads the successor's head ended");
+    forks.only_the_exact_fork_seals().await;
+}
+
+#[tokio::test]
+async fn a_terminal_seal_checks_an_awake_successor() {
+    let forks = forks().await;
+    for successor in [forks.early, forks.exact] {
+        assert_eq!(forks.x.lifecycle.wake(successor, false).await.expect("wake"), Outcome::Writing { db: successor });
+    }
+    forks.only_the_exact_fork_seals().await;
+}
+
+/// The expected head's time is checked at every head: one at which no batch assigned a time expects none, and one at
+/// which a batch did expects that batch's. Either mismatch answers `HeadMoved` with the time read, deciding nothing.
+#[tokio::test]
+async fn a_terminal_seal_checks_the_expected_time_whether_or_not_a_batch_assigned_one() {
+    let forks = forks().await;
+    let x = &forks.x;
+    let empty = created(x, "e").await;
+    let stranger = Db(uuid::Uuid::new_v4());
+    let at_empty = |time_micros| TerminalDecision { successor: stranger, expected: TerminalCut { position: 0, time_micros }, capture_digest: [5; 32] };
+    let (_, timed) = x.lifecycle.seal_terminal("e", at_empty(Some(5)), false).await.expect("seal_terminal");
+    assert_eq!(timed, Some(TerminalAnswer::HeadMoved { position: 0, time_micros: None }), "an empty log recorded no time");
+    let (_, untimed) = x.lifecycle.seal_terminal("e", at_empty(None), false).await.expect("seal_terminal");
+    assert_eq!(untimed, Some(TerminalAnswer::NotForkedAt { fork_cut: None }), "no time expected, none read: on to the successor");
+    assert!(matches!(head(&x.log, empty).await.value, Head::Cold { .. }));
+
+    let cut = forks.cut;
+    assert!(cut.time_micros.is_some(), "a batch assigned the parent's cut a time");
+    let decision = |time_micros| TerminalDecision { successor: forks.exact, expected: TerminalCut { time_micros, ..cut }, capture_digest: [5; 32] };
+    for wrong in [None, cut.time_micros.map(|time| time + 1)] {
+        let (_, moved) = x.lifecycle.seal_terminal("n", decision(wrong), false).await.expect("seal_terminal");
+        assert_eq!(moved, Some(TerminalAnswer::HeadMoved { position: cut.position, time_micros: cut.time_micros }), "expected {wrong:?}");
+    }
+    let (_, sealed) = x.lifecycle.seal_terminal("n", decision(cut.time_micros), false).await.expect("seal_terminal");
+    assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision(cut.time_micros))));
+}
+
+/// An awake database is parked before its seal, so the expected cut is checked against an exact head: a cut it has
+/// not reached answers `HeadMoved` with the parked head, and its own cut seals.
+#[tokio::test]
+async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
+    let parent = created(&x, "n").await;
+    parked_checkpoint(&x, parent).await;
+    let successor = forked(&x, "n", "s").await;
+    let cut = parked_cut(&x, parent).await;
+    assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
+
+    let ahead = TerminalCut { position: cut.position + 1, time_micros: cut_time_at(cut.position + 1) };
+    let (_, moved) = x.lifecycle.seal_terminal("n", TerminalDecision { successor, expected: ahead, capture_digest: [5; 32] }, false)
+        .await.expect("seal_terminal");
+    assert_eq!(moved, Some(TerminalAnswer::HeadMoved { position: cut.position, time_micros: cut.time_micros }));
+    assert!(x.lifecycle.writing().is_empty(), "the seal parked it");
+
+    assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
+    let decision = TerminalDecision { successor, expected: cut, capture_digest: [5; 32] };
+    let (_, sealed) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
+    assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision)));
 }

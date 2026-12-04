@@ -24,7 +24,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, Reclamation, ResealRefused,
+    ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, Reclamation, ResealRefused,
     SourceBinding, SourceCursor, SourceFactories, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
@@ -837,6 +837,14 @@ impl Storage for NodeStorage {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             database.load_newest_root().await?;
             Ok(database.restore_cap_time(position).await?.map(|time| time.0))
+        })
+    }
+
+    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let buffers = agent.databases.storage().buffers();
+            rtdb_db::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
         })
     }
 

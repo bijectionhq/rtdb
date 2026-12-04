@@ -312,14 +312,14 @@ mod tests {
     #[test]
     fn a_terminal_seal_and_its_answers_round_trip() {
         let decision = TerminalDecision {
-            successor: Db(uuid::Uuid::from_u128(2)), expected: TerminalCut { position: 7, time_micros: 700 }, capture_digest: [9; 32],
+            successor: Db(uuid::Uuid::from_u128(2)), expected: TerminalCut { position: 7, time_micros: Some(700) }, capture_digest: [9; 32],
         };
         let act = Act::SealTerminal { name: "n".into(), decision, replay: false };
         assert_eq!(serde_json::from_str::<Act>(&serde_json::to_string(&act).unwrap()).unwrap(), act);
         assert_eq!(act.name(), "n");
         for answer in [
             TerminalAnswer::Sealed(decision), TerminalAnswer::Terminal(decision), TerminalAnswer::HeadMoved { position: 9, time_micros: None },
-            TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position: 3, time_micros: 300 }) }, TerminalAnswer::Gone,
+            TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position: 3, time_micros: Some(300) }) }, TerminalAnswer::Gone,
             TerminalAnswer::NoDecision,
         ] {
             let acted = Acted { terminal: Some(answer), ..Acted {

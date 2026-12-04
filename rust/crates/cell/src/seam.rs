@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_db::{CredentialRef, SourceCursor, Withdrawn};
+use rtdb_db::{ChildBirth, CredentialRef, SourceCursor, Withdrawn};
 use rtdb_directory::{Db, DueKind, Millis};
 use rtdb_directory::registers::named::SurvivingCut;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, RootBasis, Versioned, Writer as LogWriter};
@@ -252,6 +252,9 @@ pub trait Storage: Send + Sync {
     fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
+    /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
+    /// placed and whether or not either is awake (`rtdb_db::child_birth`).
+    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;

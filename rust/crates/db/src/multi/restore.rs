@@ -198,13 +198,11 @@ impl MultiDatabase {
         Ok(())
     }
 
-    /// The system time of the batch at `position`, the newest batch at or below a restore's cap: the time a change
-    /// feed reports the restore went back to. `None` at position zero, below every batch.
+    /// The system time of the newest batch at or below `position`, a restore's cap or a cut: the time a change feed
+    /// reports the restore went back to, and the time a `seal_terminal` expects at its cut. `None` where no batch at or
+    /// below `position` assigned one, position zero included.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        if position == 0 {
-            return Ok(None);
-        }
-        crate::head::batch_time(self.state().transactions.head(), &self.buffers, position).await.map(Some)
+        crate::head::recorded_time(self.state().transactions.head(), &self.buffers, position).await
     }
 
     /// The head's last restore, from its fold.

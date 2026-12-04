@@ -488,7 +488,10 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     crate::domain::record_birth(store, child, &root).await?;
     match (root.lost(), &root) {
         (Some(lost), _) => crate::domain::record_child(store, lost, child, crate::domain::Birth::DeclaredLoss).await?,
-        (None, ColdRoot::Fork(fork)) => crate::domain::record_child(store, fork.parent, child, crate::domain::Birth::Fork).await?,
+        (None, ColdRoot::Fork(fork)) => {
+            let birth = crate::domain::Birth::Fork { at: fork.at, as_of: fork.as_of().map(|time| time.0) };
+            crate::domain::record_child(store, fork.parent, child, birth).await?
+        }
         (None, _) => {}
     }
     root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;

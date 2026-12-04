@@ -8,8 +8,10 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rtdb_db::ChildBirth;
 use rtdb_directory::{Db, DueKind, Pool};
 use rtdb_directory::registers::route::Tier;
+use rtdb_directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{
     Checkpoint, DbId, Digest32, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
@@ -295,6 +297,48 @@ pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
         Head::Hot { writer, genesis, .. } if *writer == me => Some(SegmentRef::new(genesis.clone())),
         _ => None,
     }
+}
+
+// -------------------------------------------------------------------------------------------------
+// Terminal seal (TERM-v1)
+
+/// The code of a `seal_terminal` whose successor this domain's lineage manifests list as a fork child of the sealed
+/// database but whose own manifest, the record of its cut, is not here.
+pub const TERMINAL_SUCCESSOR_UNRECORDED: &str = "rtdb.multi/terminal-successor-unrecorded";
+
+/// Whether the expected head's time is the time read at its position, the last batch's at or below it: equal, both
+/// absent included, so a head at which no batch assigned a time is checked as every other.
+pub fn expected_time_holds(expected: Option<i64>, recorded: Option<i64>) -> bool { expected == recorded }
+
+/// What TERM-v1's successor check answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SuccessorFork {
+    /// A direct fork of the sealed database at the expected cut.
+    At,
+    /// Not one; `fork` is its own cut in the sealed database, position and as-of time, when it forks it at all.
+    NotAt { fork: Option<(u64, Option<i64>)> },
+    /// Its cut is not recorded in this domain: refused, retryable ([`successor_unrecorded`]).
+    Unrecorded,
+}
+
+/// The successor check over what the lineage manifests record of the successor's birth, read wherever it is placed.
+/// A fork at the expected position passes unless it read the parent as of a time before the expected head's.
+pub fn successor_fork(birth: ChildBirth, expected: &TerminalCut) -> SuccessorFork {
+    match birth {
+        ChildBirth::Forked { at, as_of }
+            if at == expected.position && as_of.is_none_or(|as_of| expected.time_micros.is_none_or(|time| as_of >= time)) =>
+        {
+            SuccessorFork::At
+        }
+        ChildBirth::Forked { at, as_of } => SuccessorFork::NotAt { fork: Some((at, as_of)) },
+        ChildBirth::NotForked => SuccessorFork::NotAt { fork: None },
+        ChildBirth::Unrecorded => SuccessorFork::Unrecorded,
+    }
+}
+
+pub fn successor_unrecorded(successor: Db) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_SUCCESSOR_UNRECORDED, format!(
+        "The cut of {successor}, which this database forked, is not recorded in this domain; retry once it is readable here"))
 }
 
 // -------------------------------------------------------------------------------------------------

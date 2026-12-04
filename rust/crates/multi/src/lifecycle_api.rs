@@ -706,7 +706,7 @@ impl LifecycleApi {
         let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay };
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await.map_err(|error| refusal(&error))?;
         let cut = |position: u64, time_micros: Option<i64>| proto::Cut { database_id: request.database_id.clone(), position, time_micros };
-        let decided = |decision: &TerminalDecision| (Bytes::copy_from_slice(decision.successor.0.as_bytes()), cut(decision.expected.position, Some(decision.expected.time_micros)));
+        let decided = |decision: &TerminalDecision| (Bytes::copy_from_slice(decision.successor.0.as_bytes()), cut(decision.expected.position, decision.expected.time_micros));
         match acted.terminal {
             Some(TerminalAnswer::Sealed(sealed)) => {
                 let (successor_database_id, final_cut) = decided(&sealed);
@@ -723,7 +723,7 @@ impl LifecycleApi {
                 Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(cut(position, time_micros)) }))
             }
             Some(TerminalAnswer::NotForkedAt { fork_cut }) => Err(Reason::NotForkedAt(proto::refusal::NotForkedAt {
-                fork_cut: fork_cut.map(|at| cut(at.position, Some(at.time_micros))),
+                fork_cut: fork_cut.map(|at| cut(at.position, at.time_micros)),
             })),
             Some(TerminalAnswer::Gone) => Err(gone(GoneCause::Unspecified)),
             Some(TerminalAnswer::NoDecision) => Err(Reason::NoDecision(Empty {})),
@@ -1116,8 +1116,8 @@ fn decided(reply: &Reply<Done>) -> bool {
 
 fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }
 
-/// The decision a `seal_terminal` asks for: its successor, the expected cut with its recorded time, and the caller's
-/// 32-byte digest. Refused `Incorrect` when any is missing or malformed.
+/// The decision a `seal_terminal` asks for: its successor, the expected cut with its recorded time, absent where no batch
+/// assigned one, and the caller's 32-byte digest. Refused `Incorrect` when any other part is missing or malformed.
 fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDecision> {
     let incorrect = |message: &str| Anomaly::incorrect("rtdb.multi/seal-terminal", message.to_owned());
     let successor = uuid::Uuid::from_slice(&request.successor_database_id).map_err(|_| incorrect("A successor id is 16 bytes"))?;
@@ -1125,9 +1125,8 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
     if expected.database_id != request.database_id {
         return Err(incorrect("The expected head is a cut of another database"));
     }
-    let time_micros = expected.time_micros.ok_or_else(|| incorrect("The expected head carries its recorded time"))?;
     let capture_digest = <[u8; 32]>::try_from(request.capture_digest.as_ref()).map_err(|_| incorrect("A capture digest is 32 bytes"))?;
-    Ok(TerminalDecision { successor: Db(successor), expected: TerminalCut { position: expected.position, time_micros }, capture_digest })
+    Ok(TerminalDecision { successor: Db(successor), expected: TerminalCut { position: expected.position, time_micros: expected.time_micros }, capture_digest })
 }
 
 fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or fork reached its act with no planned database") }

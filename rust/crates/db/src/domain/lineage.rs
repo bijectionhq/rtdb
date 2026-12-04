@@ -25,8 +25,8 @@ use super::versioned::{Versioned, framed, unframed};
 /// lineage a collection pass reads. A pass that finds more refuses, and deletes nothing.
 pub const MAX_FORK_FANOUT: usize = 256;
 
-/// The manifest format; a node refuses a manifest of another (L8).
-const FORMAT: u8 = 1;
+/// The manifest format; a node refuses a manifest of another (L8). Format 1 recorded a fork birth without its cut.
+const FORMAT: u8 = 2;
 
 /// One fork edge: when the fork opened it, the parent's newest root then, and the roots the fork has read since, each
 /// as its position and top-page digest. No root read yet is a pending edge.
@@ -50,8 +50,8 @@ pub type ForkEdges = BTreeMap<String, ForkEdge>;
 /// How a database was born of its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Birth {
-    /// A fork at any cut.
-    Fork,
+    /// A fork of the parent's publication at position `at`, read as of `as_of` when its cut was a time.
+    Fork { at: u64, as_of: Option<i64> },
     /// The parent's declared-loss successor.
     DeclaredLoss,
 }
@@ -181,6 +181,30 @@ async fn edit(store: &dyn ObjectStore, database: Uuid, mut change: impl FnMut(&m
     }
 }
 
+/// What the lineage manifests record of `child`'s birth of `parent`, read from the domain store wherever either is
+/// placed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChildBirth {
+    /// A fork of `parent`'s publication at `at`, read as of `as_of` when its cut was a time.
+    Forked { at: u64, as_of: Option<i64> },
+    /// `parent`'s manifest does not list `child`, or `child` was born of it otherwise than by a fork: a declared loss's
+    /// successor.
+    NotForked,
+    /// `parent`'s manifest lists `child`, but `child`'s own manifest, the only record of its cut, is not in this domain.
+    Unrecorded,
+}
+
+/// [`ChildBirth`] of `child` from `parent`. A fork child is listed in `parent`'s manifest only after its own records
+/// its birth, so a child `parent` does not list was never forked from it.
+pub async fn child_birth(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<ChildBirth> {
+    if !lineage(store, parent).await?.children.contains(&child) { return Ok(ChildBirth::NotForked); }
+    Ok(match lineage(store, child).await?.born_of {
+        Some(Parent { database, birth: Birth::Fork { at, as_of } }) if database == parent => ChildBirth::Forked { at, as_of },
+        Some(_) => ChildBirth::NotForked,
+        None => ChildBirth::Unrecorded,
+    })
+}
+
 /// `database`'s manifest: its parent, its children and its open edges.
 pub(crate) async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage> {
     decode(manifest(database).read(store).await?.bytes.as_ref())
@@ -271,11 +295,13 @@ mod tests {
 
     use super::*;
 
+    const FORK: Birth = Birth::Fork { at: 7, as_of: None };
+
     #[tokio::test]
     async fn a_lineage_manifest_of_an_unknown_format_is_refused() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (parent, child) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        record_child(store.as_ref(), parent, child, Birth::Fork).await.unwrap();
+        record_child(store.as_ref(), parent, child, FORK).await.unwrap();
         assert_eq!(lineage(store.as_ref(), parent).await.unwrap().children, BTreeSet::from([child]));
 
         let other = manifest(Uuid::from_u128(3));
@@ -289,10 +315,10 @@ mod tests {
     async fn a_tree_walk_from_any_member_finds_the_whole_family_and_nothing_else() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let [top, child, grandchild, sibling, stranger] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-        record_child(store.as_ref(), top, child, Birth::Fork).await.unwrap();
-        record_child(store.as_ref(), child, grandchild, Birth::Fork).await.unwrap();
+        record_child(store.as_ref(), top, child, FORK).await.unwrap();
+        record_child(store.as_ref(), child, grandchild, FORK).await.unwrap();
         record_child(store.as_ref(), top, sibling, Birth::DeclaredLoss).await.unwrap();
-        record_child(store.as_ref(), stranger, Uuid::from_u128(6), Birth::Fork).await.unwrap();
+        record_child(store.as_ref(), stranger, Uuid::from_u128(6), FORK).await.unwrap();
 
         let family = BTreeSet::from([top, child, grandchild, sibling]);
         for member in family.clone() {
@@ -306,9 +332,41 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let chain: Vec<Uuid> = (1..=MAX_FORK_DEPTH as u128 + 2).map(Uuid::from_u128).collect();
         for pair in chain.windows(2) {
-            record_child(store.as_ref(), pair[0], pair[1], Birth::Fork).await.unwrap();
+            record_child(store.as_ref(), pair[0], pair[1], FORK).await.unwrap();
         }
         let refused = tree(store.as_ref(), *chain.last().unwrap()).await.unwrap_err();
         assert_eq!(refused.code, "rtdb/lineage-too-deep");
+    }
+
+    #[tokio::test]
+    async fn a_format_1_manifest_which_records_no_fork_cut_is_refused() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let child = Uuid::from_u128(2);
+        let old = manifest(child);
+        let observed = old.read(store.as_ref()).await.unwrap();
+        let body = br#"{"born_of":{"database":"00000000-0000-0000-0000-000000000001","birth":"Fork"},"children":[],"edges":{}}"#;
+        assert!(old.swap(store.as_ref(), &observed, framed(1, body)).await.unwrap());
+        let refused = lineage(store.as_ref(), child).await.unwrap_err();
+        assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Unsupported, "rtdb/lineage-manifest-format"));
+    }
+
+    #[tokio::test]
+    async fn a_childs_birth_is_its_fork_cut_only_when_both_manifests_record_the_fork() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let [parent, forked, as_of, successor, stranger, unrecorded] = [1, 2, 3, 4, 5, 6].map(Uuid::from_u128);
+        record_child(store.as_ref(), parent, forked, Birth::Fork { at: 7, as_of: None }).await.unwrap();
+        record_child(store.as_ref(), parent, as_of, Birth::Fork { at: 7, as_of: Some(650) }).await.unwrap();
+        record_child(store.as_ref(), parent, successor, Birth::DeclaredLoss).await.unwrap();
+        record_child(store.as_ref(), stranger, Uuid::from_u128(7), FORK).await.unwrap();
+        record_child(store.as_ref(), parent, unrecorded, FORK).await.unwrap();
+        remove(store.as_ref(), unrecorded).await.unwrap();
+
+        let birth = |child| child_birth(store.as_ref(), parent, child);
+        assert_eq!(birth(forked).await.unwrap(), ChildBirth::Forked { at: 7, as_of: None });
+        assert_eq!(birth(as_of).await.unwrap(), ChildBirth::Forked { at: 7, as_of: Some(650) });
+        assert_eq!(birth(successor).await.unwrap(), ChildBirth::NotForked, "a loss successor is no fork");
+        assert_eq!(birth(stranger).await.unwrap(), ChildBirth::NotForked, "a database the parent does not list");
+        assert_eq!(birth(Uuid::from_u128(7)).await.unwrap(), ChildBirth::NotForked, "another parent's child");
+        assert_eq!(birth(unrecorded).await.unwrap(), ChildBirth::Unrecorded, "listed, with no manifest of its own here");
     }
 }

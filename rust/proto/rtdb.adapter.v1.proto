@@ -724,10 +724,14 @@ message SealTerminalRequest {
   // The database being sealed.
   bytes database_id = 1;
   // The successor, which must have been forked from database_id at
-  // expected_head. It may live in another cell.
+  // expected_head. It may be placed in any pool, awake or not: RTDB reads its
+  // fork from the lineage records of database_id's storage domain, and refuses
+  // a successor those records list as a fork of database_id whose cut they do
+  // not hold with Unavailable, which a retry may clear.
   bytes successor_database_id = 2;
-  // The head the caller observed: position and recorded time. The seal is
-  // refused HeadMoved unless the head is exactly this cut.
+  // The head the caller observed: position and recorded time, the time absent
+  // where no Batch has assigned one at or below position. The seal is refused
+  // HeadMoved unless the head is exactly this cut, its time included.
   Cut expected_head = 3;
   // A 32-byte digest the caller binds into the decision. RTDB does not
   // interpret it; it is returned unchanged in TerminalSealed.

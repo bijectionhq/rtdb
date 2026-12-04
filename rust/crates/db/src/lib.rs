@@ -8,8 +8,8 @@ mod replay;
 mod terminal;
 
 pub use domain::{
-    Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials, WorkerDirectory,
-    lineage_of,
+    ChildBirth, Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials,
+    WorkerDirectory, child_birth, lineage_of,
 };
 pub use domain::collection::{Audit, ByReachability, Collected, DisposalProgress, Reclamation};
 pub use domain::collector::Collector;

@@ -21,7 +21,7 @@ use logkeeper_contract::{
 };
 pub use logkeeper_testkit::LogCall;
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_db::Withdrawn;
+use rtdb_db::{ChildBirth, Withdrawn};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -507,6 +507,10 @@ impl Storage for FakeStorage {
     }
 
     fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
+
+    fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
+        Box::pin(async move { rtdb_db::child_birth(self.objects.as_ref(), parent.0, child.0).await })
+    }
 
     /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>> {

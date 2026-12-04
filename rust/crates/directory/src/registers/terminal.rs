@@ -18,11 +18,12 @@ use crate::Cell;
 use crate::store::{ConditionalStore, Put, Tag};
 use rtdb_types::Result;
 
-/// A position of the database's history and the time RTDB recorded there.
+/// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
+/// it assigned one, as an empty log or a root with no batch of its own reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalCut {
     pub position: u64,
-    pub time_micros: i64,
+    pub time_micros: Option<i64>,
 }
 
 /// One `seal_terminal` request, as the decision it asks for.

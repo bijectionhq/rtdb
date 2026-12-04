@@ -363,6 +363,31 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
 }
 
+/// A cut at which no batch assigned a time, here a root whose records are the wake's and the park's, reads no time
+/// rather than an unretained one: the time a `seal_terminal` expects there is absent. A batch written since reads its
+/// own.
+#[tokio::test]
+async fn a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let parked = writer.park_cold().await.unwrap();
+    let through = writer.seal_parked(parked).await.unwrap().value.recorded().0;
+    assert!(through > 0, "the wake and the park logged records that are no batches");
+
+    let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
+    reader.load_newest_root().await.unwrap();
+    assert_eq!(reader.restore_cap_time(through).await.unwrap(), None);
+    assert_eq!(reader.restore_cap_time(0).await.unwrap(), None);
+
+    let parked = handle.head().await.unwrap();
+    let mut writer = wake(&cell, &handle, parked).await;
+    writer.transact(&put(1, 1, "timed")).await.unwrap();
+    let written = writer.head().cut();
+    assert_eq!(writer.restore_cap_time(written.basis.position()).await.unwrap(), Some(written.system_time));
+}
+
 /// Where `db` lives in a memory log's cell and pool.
 fn parent_ref(db: Uuid) -> DbRef {
     db_ref(&scope(), db)

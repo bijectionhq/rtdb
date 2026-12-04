@@ -172,7 +172,7 @@ mod tests {
     fn decision(successor: u128, position: u64) -> TerminalDecision {
         TerminalDecision {
             successor: Db(Uuid::from_u128(successor)),
-            expected: TerminalCut { position, time_micros: 0 },
+            expected: TerminalCut { position, time_micros: None },
             capture_digest: [7; 32],
         }
     }
