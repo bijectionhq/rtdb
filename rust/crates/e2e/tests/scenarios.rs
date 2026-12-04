@@ -8,7 +8,7 @@ use std::time::Duration;
 use rtdb_directory::{Db, DueKind, DueMarker};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, segment_members};
 use logkeeper_contract::next::log::{Head as Register, HeadRecord};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
+use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_multi::cell::seam::ChildWindow;
 use rtdb_multi::cell::wire::{self, Act};
@@ -636,23 +636,26 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     node.put(db, &[(1, "first segment")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
-    let SegmentKey::Present(k1) = cell.segment_key(POOL, s1).await.unwrap() else { panic!("S1 has its K_S") };
+    assert!(matches!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Present(_)), "S1 has its K_S");
 
-    let s2 = rolled_past(&node, db, s1).await;
+    // A loaded run may reseal a segment onto fresh members as soon as it is installed: the poll may see a later
+    // segment than the roll's, so S2 is the segment the CAS after S1's installed.
+    rolled_past(&node, db, s1).await;
     let cases = head_cases(&cell, &node, db).await;
-    assert_eq!(installed(&cases)[..2], [s1, s2], "the roll off S1 is the one CAS that installs S2");
+    assert_eq!(installed(&cases)[0], s1);
+    let s2 = installed(&cases)[1];
     assert_eq!(installed(&cases).len(), cases.len() - 1, "every head CAS but the creation's installs a segment");
-    let SegmentKey::Present(k2) = cell.segment_key(POOL, s2).await.unwrap() else { panic!("S2 has its K_S") };
-    assert_ne!(k1, k2, "a roll takes a fresh K_S");
+    assert!(cell.segment_keys().unwrap().contains(&s2), "S2 has its K_S");
+    assert_ne!(created_key(&cell, s1), created_key(&cell, s2), "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
     assert!(retired(&cell, s1).await, "S1's K_S is deleted once a checkpoint covers E(S1)");
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment")]));
 
-    let s3 = rolled_past(&node, db, s2).await;
+    rolled_past(&node, db, s2).await;
     let cases = head_cases(&cell, &node, db).await;
-    assert_eq!(installed(&cases)[..3], [s1, s2, s3], "the roll off S2 is the one CAS that installs S3");
+    let s3 = installed(&cases)[2];
     assert_eq!(installed(&cases).len(), cases.len() - 1, "every head CAS but the creation's installs a segment");
-    assert!(matches!(cell.segment_key(POOL, s3).await.unwrap(), SegmentKey::Present(_)));
+    assert!(cell.segment_keys().unwrap().contains(&s3), "S3 has its K_S");
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
     // The roll reopened the database on a fresh writer, which a client reconnects to.
@@ -751,7 +754,9 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
 /// Every head CAS `db` has had, once the head `node` reads is the last of them (within 2s). Asserts what holds of
 /// them under any load: no CAS lost its condition, versions rise by one, each `Hot` CAS installs a segment no earlier
 /// CAS named and, when it continues a segment, continues the one the CAS before it installed, and a `Cold` CAS seals
-/// the segment before it.
+/// the segment before it. Every key file of the cell is then a segment's `K_S` that a node created and that a `Hot`
+/// CAS installed, a lost CAS named, or no CAS named: a genesis attempt short of its quorum, or a seal whose CAS is still
+/// in flight.
 async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
     let mut seen = None;
     for _ in 0..100 {
@@ -781,12 +786,42 @@ async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
                     Register::End { .. } => panic!("no scenario here ends {db:?}"),
                 }
             }
+            key_files_are_created_segments(cell, &installed, &cases.lost);
             return cases.applied;
         }
         seen = Some((version, cases));
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("the head never settled on its last CAS: (version, CASes) {seen:?}");
+}
+
+/// Asserts that every key file of the cell holds a `K_S` some node created, and sorts each into the installed
+/// segments' and the orphans', the orphans into those a lost CAS named and those no CAS named.
+fn key_files_are_created_segments(
+    cell: &Cell, installed: &std::collections::BTreeSet<SegmentId>, lost: &[HeadRecord],
+) -> (Vec<SegmentId>, Vec<SegmentId>, Vec<SegmentId>) {
+    let created: std::collections::BTreeSet<SegmentId> = cell.created_keys().into_iter().map(|(segment, _)| segment).collect();
+    let lost: std::collections::BTreeSet<SegmentId> = lost.iter().filter_map(|case| match &case.head {
+        Register::Hot { segment, .. } => Some(*segment),
+        _ => None,
+    }).collect();
+    let (mut ours, mut named_lost, mut unnamed) = (Vec::new(), Vec::new(), Vec::new());
+    for file in cell.segment_keys().unwrap() {
+        assert!(created.contains(&file), "{file:?}'s key file holds a K_S a node created");
+        if installed.contains(&file) {
+            ours.push(file);
+        } else if lost.contains(&file) {
+            named_lost.push(file);
+        } else {
+            unnamed.push(file);
+        }
+    }
+    (ours, named_lost, unnamed)
+}
+
+/// The data key `segment`'s `K_S` was created with.
+fn created_key(cell: &Cell, segment: SegmentId) -> [u8; 32] {
+    cell.created_keys().into_iter().find(|(created, _)| *created == segment).expect("a K_S a node created").1
 }
 
 /// The segment each `Hot` CAS of `cases` installs, in order.
@@ -898,11 +933,11 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
     let first = log.query(&segment).await.unwrap().commit;
     let short = log.checkpoint(&segment, first, [7; 32], g1.masking_base).expect("the first write ends a batch");
 
-    let s2 = rolled_past(&node, db, s1).await;
+    rolled_past(&node, db, s1).await;
     put_after_roll(&node, db, &[(2, "on S2")]).await;
     // A loaded run may roll S2 too before this point: the test goes on with the segment the writer's last CAS installed.
     let cases = head_cases(&cell, &node, db).await;
-    assert_eq!(installed(&cases)[..2], [s1, s2], "the roll off S1 installs S2");
+    assert_eq!(installed(&cases)[0], s1);
     let Register::Hot { genesis: g2, .. } = &cases.last().unwrap().head else { panic!("the roll keeps it awake") };
     let g2 = g2.clone();
     let end = g2.predecessor_end();
@@ -1101,4 +1136,48 @@ async fn under(cell: &Cell, prefix: &str) -> Vec<String> {
 
 async fn uploads(cell: &Cell) -> std::collections::BTreeSet<String> {
     under(cell, "~objects/").await.into_iter().collect()
+}
+
+// Segment-key distinctness.
+// Setup: one cell, one node, D_SEG 2s; one keeper of S1 stopped, so a genesis may fall short of its quorum and retry.
+// Actions and assertions:
+// 1. The writer rolls until a key file exists that no head CAS named: an orphan of a short genesis attempt.
+// 2. Every `K_S` a node created, installed or orphan, wraps a data key no other `K_S` wraps.
+// Must NOT happen: an orphan's `K_S` unwrapping to an installed segment's data key, so that deleting the installed
+// segment's `K_S` leaves its records readable.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs logkeeper fresh genesis key (04)"]
+async fn every_segment_key_wraps_a_data_key_of_its_own() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "one")]).await.unwrap();
+    let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
+    cell.keepers().stop(g1.members[0].keeper);
+    let mut segment = s1;
+    let mut orphaned = false;
+    for _ in 0..6 {
+        segment = rolled_past(&node, db, segment).await;
+        let cases = head_cases(&cell, &node, db).await;
+        let installed = installed(&cases).into_iter().collect();
+        let (_, named_lost, unnamed) = key_files_are_created_segments(&cell, &installed, &cell.head_cases(db).lost);
+        if !(named_lost.is_empty() && unnamed.is_empty()) {
+            orphaned = true;
+            break;
+        }
+    }
+    assert!(orphaned, "a genesis attempt short of its quorum leaves an orphan key file");
+
+    let created = cell.created_keys();
+    for file in cell.segment_keys().unwrap() {
+        if let SegmentKey::Present(key) = cell.segment_key(POOL, file).await.unwrap() {
+            assert!(created.contains(&(file, *key.as_bytes())), "{file:?}'s key file unwraps to the data key it was created with");
+        }
+    }
+    for (at, (segment, key)) in created.iter().enumerate() {
+        for (other, other_key) in &created[at + 1..] {
+            assert!(key != other_key, "{segment:?} and {other:?} wrap one data key");
+        }
+    }
+    node.kill().await;
 }

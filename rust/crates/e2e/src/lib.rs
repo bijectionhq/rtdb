@@ -22,6 +22,8 @@ use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, P
 use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::next::log::HeadRecord;
+use rtdb_logkeeper::log::{Key32, SegmentKeyError, SegmentKeys};
+use logkeeper_contract::segment_keys::SegmentKey as ContractSegmentKey;
 use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion, KeeperId, Log, LogLimits, LogResult, Lsn, PoolId, SegmentId, SegmentRef, WriterKey};
 use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts, WriterDatabases};
@@ -134,6 +136,8 @@ pub struct Cell {
     witness_ahead: std::sync::Mutex<i64>,
     /// Every head register CAS any node of the cell made.
     head_cases: Arc<std::sync::Mutex<HeadCases>>,
+    /// Every `K_S` any node of the cell asked the key home to create, with the data key it wraps.
+    created_keys: Arc<std::sync::Mutex<Vec<(SegmentId, [u8; 32])>>>,
 }
 
 /// A temporary directory removed on drop, without a dependency for it.
@@ -167,6 +171,7 @@ impl Cell {
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
             head_cases: Arc::default(),
+            created_keys: Arc::default(),
         }
     }
 
@@ -204,7 +209,10 @@ impl Cell {
         if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
-        let segment_keys = Arc::new(keyhome::SegmentKeys::new(home, kms));
+        let segment_keys = Arc::new(CreatedKeys {
+            home: keyhome::SegmentKeys::new(home, kms),
+            created: Arc::clone(&self.created_keys),
+        });
         let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell, LIMITS, config,
             self.keepers.identities(), segment_keys)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
@@ -284,6 +292,10 @@ impl Cell {
         applied.sort_by_key(|record| record.version);
         HeadCases { applied, lost: of(&cases.lost) }
     }
+
+    /// Every `K_S` a node of the cell asked to create, with the data key it wraps, in the order asked. A create is
+    /// recorded before it is written, so every key file's create is here once the file exists.
+    pub fn created_keys(&self) -> Vec<(SegmentId, [u8; 32])> { self.created_keys.lock().unwrap().clone() }
 
     fn head_registers(&self) -> Arc<HeadRegisters> {
         Arc::new(HeadRegisters { store: Arc::clone(self.registers.store()), cases: Arc::clone(&self.head_cases) })
@@ -463,6 +475,25 @@ impl Logs for TierLogs {
 struct HeadRegisters {
     store: Arc<dyn ConditionalStore>,
     cases: Arc<std::sync::Mutex<HeadCases>>,
+}
+
+/// The key home's segment keys, recording each create on the cell.
+struct CreatedKeys {
+    home: keyhome::SegmentKeys,
+    created: Arc<std::sync::Mutex<Vec<(SegmentId, [u8; 32])>>>,
+}
+
+impl SegmentKeys for CreatedKeys {
+    fn create<'a>(&'a self, pool: &'a PoolId, segment: SegmentId, key: &'a Key32) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> {
+        self.created.lock().unwrap().push((segment, *key.as_bytes()));
+        self.home.create(pool, segment, key)
+    }
+
+    fn get<'a>(&'a self, pool: &'a PoolId, segment: SegmentId) -> BoxFuture<'a, std::result::Result<ContractSegmentKey, SegmentKeyError>> {
+        self.home.get(pool, segment)
+    }
+
+    fn delete<'a>(&'a self, segment: SegmentId) -> BoxFuture<'a, std::result::Result<(), SegmentKeyError>> { self.home.delete(segment) }
 }
 
 /// Head register CASes, as [`Cell::head_cases`] answers them.
