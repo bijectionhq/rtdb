@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_fold::meta::Cut;
+use rtdb_cell::AdapterLifecycle;
 use rtdb_types::{Result, Timestamp};
 use tokio_util::sync::CancellationToken;
 
@@ -32,16 +32,6 @@ pub trait Adapter: AdapterReader {
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
     async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()>;
-}
-
-/// The attachment operations that maintain an adapter feed and its protected rows.
-#[async_trait]
-pub trait AdapterLifecycle: Send + Sync {
-    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
-
-    /// The adapter's erase, through the database's one erase entry point.
-    async fn erase_rows(&self, request: rtdb_tx::adapter::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::ErasedRows>;
 }
 
 /// The attachment an adapter exchange is admitted against.

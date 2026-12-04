@@ -4408,12 +4408,12 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
     assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
 }
 
-fn adapter_erase(key: u8, reach: rtdb_tx::adapter::EraseReach) -> rtdb_tx::adapter::EraseRows {
-    rtdb_tx::adapter::EraseRows {
+fn adapter_erase(key: u8, reach: rtdb_types::adapter_erase::EraseReach) -> rtdb_types::adapter_erase::EraseRows {
+    rtdb_types::adapter_erase::EraseRows {
         table: table(),
         key: vec![key; 16],
         permit_digest: [7; 32],
-        selector: rtdb_tx::adapter::EraseSelector::Keys(vec![rtdb_tx::adapter::EraseKey::Bytes(b"subject".to_vec())]),
+        selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]),
         reach,
     }
 }
@@ -4548,7 +4548,7 @@ async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
 
 #[tokio::test]
 async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the_original_cut_and_deadline() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4569,7 +4569,7 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
 
 #[tokio::test]
 async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4582,8 +4582,8 @@ async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
     writer.writes().transact(&put(3, 3, "after")).await.unwrap();
     assert_eq!(crate::erasure_test::adapter_erase::erase_rows(&mut writer, adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
 
-    let nothing = rtdb_tx::adapter::EraseRows {
-        selector: rtdb_tx::adapter::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"x".to_vec(), Some(b"y".to_vec()))]).unwrap()),
+    let nothing = rtdb_types::adapter_erase::EraseRows {
+        selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"x".to_vec(), Some(b"y".to_vec()))]).unwrap()),
         ..adapter_erase(10, IssuerAndDescendants)
     };
     let unmatched = crate::erasure_test::adapter_erase::erase_rows(&mut writer, nothing).await.unwrap();
@@ -4593,7 +4593,7 @@ async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
 
 #[tokio::test]
 async fn an_adapter_erase_retry_answers_its_recorded_frame_rather_than_the_logs() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4613,7 +4613,7 @@ async fn an_adapter_erase_retry_answers_its_recorded_frame_rather_than_the_logs(
 
 #[tokio::test]
 async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_key_expired_and_erases_nothing() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4631,7 +4631,7 @@ async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_k
 
 #[tokio::test]
 async fn an_erase_attempt_that_committed_before_recording_its_frame_is_never_erased_again() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4654,7 +4654,7 @@ async fn an_erase_attempt_that_committed_before_recording_its_frame_is_never_era
 
 #[tokio::test]
 async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_rows_read_absent() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4678,7 +4678,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
 
 #[tokio::test]
 async fn an_erase_attempt_that_stopped_before_committing_erases_on_its_retry() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4694,7 +4694,7 @@ async fn an_erase_attempt_that_stopped_before_committing_erases_on_its_retry() {
 
 #[tokio::test]
 async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fork_from_it() {
-    use rtdb_tx::adapter::EraseReach::Family;
+    use rtdb_types::adapter_erase::EraseReach::Family;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -4722,7 +4722,7 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
 #[tokio::test]
 #[ignore = "§0 lane: a fork child installs its root's catalog one position past the erase it applies, so an erase on it is refused InvalidErasurePosition"]
 async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
-    use rtdb_tx::adapter::EraseReach::Family;
+    use rtdb_types::adapter_erase::EraseReach::Family;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
@@ -4738,7 +4738,7 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
 
 #[tokio::test]
 async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry_returns_the_original_cut() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4747,8 +4747,8 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
     writer.writes().transact(&erasable(3)).await.unwrap();
     assert_eq!(visible_adapter_rows(&writer).await, 2);
 
-    let predicate = |key| rtdb_tx::adapter::EraseRows {
-        selector: rtdb_tx::adapter::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+    let predicate = |key| rtdb_types::adapter_erase::EraseRows {
+        selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     let first = crate::erasure_test::adapter_erase::erase_rows(&mut writer, predicate(9)).await.unwrap();
@@ -4759,28 +4759,28 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
 
 #[tokio::test]
 async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     put_adapter_key(&mut writer, 1, b"subject").await;
     writer.writes().transact(&erasable(3)).await.unwrap();
-    let predicate = |key, end: &[u8]| rtdb_tx::adapter::EraseRows {
-        selector: rtdb_tx::adapter::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
+    let predicate = |key, end: &[u8]| rtdb_types::adapter_erase::EraseRows {
+        selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(end.to_vec()))]).unwrap()),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     crate::erasure_test::adapter_erase::erase_rows(&mut writer, predicate(9, b"t")).await.unwrap();
 
     let other = crate::erasure_test::adapter_erase::erase_rows(&mut writer, predicate(9, b"u")).await.unwrap_err();
     assert_eq!((other.category, other.code.as_str()), (AnomalyCategory::Conflict, "rtdb/idempotency-key"), "another predicate");
-    let keys = rtdb_tx::adapter::EraseRows { selector: rtdb_tx::adapter::EraseSelector::Keys(vec![rtdb_tx::adapter::EraseKey::Bytes(b"s".to_vec())]), ..adapter_erase(9, IssuerAndDescendants) };
+    let keys = rtdb_types::adapter_erase::EraseRows { selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"s".to_vec())]), ..adapter_erase(9, IssuerAndDescendants) };
     let other = crate::erasure_test::adapter_erase::erase_rows(&mut writer, keys).await.unwrap_err();
     assert_eq!(other.code, "rtdb/idempotency-key", "keys under the predicate's key");
 }
 
 #[tokio::test]
 async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_the_erase_job_covers_the_waiting_ones() {
-    use rtdb_tx::adapter::EraseReach::IssuerAndDescendants;
+    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -4789,8 +4789,8 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
     put_adapter_key(&mut writer, 6, b"two").await;
     put_adapter_key(&mut writer, 7, b"three").await;
     writer.writes().transact(&erasable(2)).await.unwrap();
-    let erase = |retry, key: &[u8]| rtdb_tx::adapter::EraseRows {
-        selector: rtdb_tx::adapter::EraseSelector::Keys(vec![rtdb_tx::adapter::EraseKey::Bytes(key.to_vec())]),
+    let erase = |retry, key: &[u8]| rtdb_types::adapter_erase::EraseRows {
+        selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(key.to_vec())]),
         ..adapter_erase(retry, IssuerAndDescendants)
     };
     crate::erasure_test::adapter_erase::erase_rows(&mut writer, erase(3, b"one")).await.unwrap();

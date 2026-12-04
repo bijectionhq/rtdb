@@ -123,6 +123,7 @@ pub mod store;
 pub mod store_watch_drain;
 pub mod runtime;
 
+pub mod adapter_erase;
 pub mod log_address;
 pub mod writer_seal;
 pub mod lost_end;

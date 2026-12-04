@@ -115,8 +115,8 @@ impl crate::AdapterAttachment for Database {
         self.serving_driver().adapter()
     }
 
-    fn adapter_lifecycle(&self) -> Option<&dyn crate::AdapterLifecycle> {
-        self.serving_driver().lifecycle().map(|driver| driver as &dyn crate::AdapterLifecycle)
+    fn adapter_lifecycle(&self) -> Option<&dyn rtdb_cell::AdapterLifecycle> {
+        self.serving_driver().lifecycle().map(|driver| driver as &dyn rtdb_cell::AdapterLifecycle)
     }
 }
 

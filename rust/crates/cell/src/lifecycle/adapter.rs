@@ -1,0 +1,14 @@
+use async_trait::async_trait;
+use rtdb_fold::meta::Cut;
+use rtdb_types::{Result, Timestamp, adapter_erase::{EraseRows, ErasedRows}};
+use tokio_util::sync::CancellationToken;
+
+/// The attachment operations that maintain an adapter feed and its protected rows.
+#[async_trait]
+pub trait AdapterLifecycle: Send + Sync {
+    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
+
+    /// The adapter's erase, through the database's one erase entry point.
+    async fn erase_rows(&self, request: EraseRows, cancellation: &CancellationToken) -> Result<ErasedRows>;
+}

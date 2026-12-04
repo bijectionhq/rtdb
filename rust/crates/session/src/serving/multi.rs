@@ -26,7 +26,8 @@ use uuid::Uuid;
 
 use crate::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
 use rtdb_writer::{StoreReadTurn, TimedStoreAppend, TimedStoreReceipt};
-use crate::{Adapter, AdapterLifecycle, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
+use rtdb_cell::AdapterLifecycle;
+use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
 use rtdb_writer::{IngestActivity, run_source_ingest};
 use crate::FreshViewCoalescer;
@@ -1119,7 +1120,7 @@ impl AdapterLifecycle for MultiServing {
         self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
     }
 
-    async fn erase_rows(&self, request: rtdb_tx::adapter::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::ErasedRows> {
+    async fn erase_rows(&self, request: rtdb_types::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter_erase::ErasedRows> {
         self.serve(async { self.database.lock().await.erase_rows(request).await }).await
     }
 

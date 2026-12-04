@@ -34,7 +34,7 @@ use rtdb_fold::meta::store_rows::StoreReads as _;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_fold::meta::EraseBy;
 use rtdb_fold::persisted::ReadKey;
-use rtdb_tx::adapter::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
+use rtdb_types::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
     Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, ErasePredicate, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,

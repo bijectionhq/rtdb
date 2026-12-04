@@ -40,6 +40,8 @@ use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{Logs, pool_id};
 use rtdb_identity::Clock as _;
 
+mod adapter;
+pub use adapter::AdapterLifecycle;
 mod create;
 pub use create::Planned;
 mod drop;

@@ -115,7 +115,7 @@ pub struct DomainStorage {
 /// Orders an adapter erase on the database's writer.
 #[async_trait::async_trait]
 pub trait AdapterErasure: Send + Sync {
-    async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_tx::adapter::EraseRows) -> Result<rtdb_tx::adapter::ErasedRows>;
+    async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_types::adapter_erase::EraseRows) -> Result<rtdb_types::adapter_erase::ErasedRows>;
 }
 
 /// The domain's collection and erase passes, as its writers ask for them.
