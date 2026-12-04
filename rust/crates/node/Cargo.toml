@@ -60,6 +60,7 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-erasure.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-reclaim = { path = "../reclaim" }

@@ -118,7 +118,7 @@ mod tests {
             let view = SqlSnapshotView::at_times(&context, &TimeBasis { databases })?;
             Ok(view.catalog.database("xtdb")?.partitions()[0].clone())
         };
-        let partition = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let apply = |key| {
             let write = TransactionBuffer::new(partition.snapshot(), key, Arc::clone(&memory)).unwrap().stage().unwrap();
             partition.apply(&write).unwrap();
