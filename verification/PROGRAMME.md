@@ -389,7 +389,7 @@ The Rust replay checks resolver and point-cell rows and visibility rectangle mem
 The [oracle gate](rtdb/evidence/W4-temporal-oracle-audit.md) confirms exact regeneration and audits the Lean trace.
 Verus checks the temporal, interval and ceiling decisions and the fragment refinement.
 
-The native decision sources are in `rust/crates/temporal`, with Verus areas `temporal`, `temporal_admission` and `interval_intersection`.
+The native decision sources are in `rust/crates/fold/src/temporal`, with Verus areas `temporal`, `temporal_admission` and `interval_intersection`.
 The combined temporal area retains the ceiling operations and their controls. [Combined ceiling audit](rtdb/evidence/W4-ceiling-area-audit.md)
 
 **Kernel obligations:**
