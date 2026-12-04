@@ -51,7 +51,10 @@ An Exact retry with the same key returns that seal, the inline segment genesis a
 A read at a retained position returns its rows and the same Exact frame evidence after a roll or park drops the log segment.
 A position below the published history floor receives a definite `CutRetired` refusal, without rows.
 A pin can hold that floor at its protected cut.
-A synthetic position with no batch frame, such as a cold restore marker, can receive `SealUnavailable`.
+A synthetic position with no committed frame, such as a cold restore marker, receives the definite `CutUnsealable` refusal when Exact evidence is requested.
+For a cold restore, read at `ChangesRestored.cap` to see the state selected by the restore.
+For other synthetic cuts, probe earlier positions within the history window to find the nearest committed frame.
+A committed frame whose Exact seal is pending receives the retryable `SealUnavailable` refusal.
 The original stored seal's signed commit watermark may be lower than its batch end.
 The response's cut records the committed position.
 
@@ -63,7 +66,7 @@ The response's cut records the committed position.
 
 A bound drop accepts an opaque caller label of at most 256 bytes.
 Its first receipt fixes that label and the witnessed unreadability deadline.
-The same authenticated retry key returns that receipt after a lost reply.
+The same authenticated retry key recovers that receipt from the pool's Drop record after a lost reply, including after disposal collects the sealed evidence archive.
 
 Read, changes, hold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.

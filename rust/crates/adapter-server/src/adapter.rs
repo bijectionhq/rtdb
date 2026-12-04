@@ -149,12 +149,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
         };
         let (read, view) = call.adapter("rtdb/adapter-read", "This attachment has no adapter read")?
             .adapter_read(ranges, request.at, read_evidence, &call.cancellation).await
-            .map_err(|error| match request.at {
-                Some(position) if error.code == rtdb_types::CUT_RETIRED => Reason::CutRetired(proto::refusal::CutRetired {
-                    cut: Some(proto::Cut { database_id: database.to_wire(), position, time_micros: None }),
-                }),
-                _ => refusal_of(&error),
-            })?;
+            .map_err(|error| read_cut_refusal(database, request.at, &error))?;
         let position = read.cut.basis.position();
         let cut = proto::Cut {
             database_id: database.to_wire(),
@@ -282,11 +277,26 @@ async fn tip_evidence<D: AdapterAttachment>(call: &AdapterCall<D>) -> Option<pro
     Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
-/// The seal of the batch holding `cut`, from the writer or the keepers, or `SealUnavailable` naming the cut once its
-/// segment was dropped: an exact seal never falls back to a covering one.
+fn unsealable_cut(cut: proto::Cut) -> Reason {
+    Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut) })
+}
+
+fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
+    let cut = |position| proto::Cut { database_id: database.to_wire(), position, time_micros: None };
+    match (error.code.as_str(), at) {
+        (rtdb_types::CUT_RETIRED, Some(position)) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
+        (rtdb_types::CUT_UNSEALABLE, _) => at.or_else(|| error.context.get("position").and_then(|value| value.as_u64()))
+            .map_or_else(|| refusal_of(error), |position| unsealable_cut(cut(position))),
+        _ => refusal_of(error),
+    }
+}
+
+/// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
 async fn exact_evidence<D: AdapterAttachment>(call: &AdapterCall<D>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let adapter = call.adapter("rtdb/adapter-seal", "This attachment has no adapter writer")?;
-    let exact = adapter.adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| refusal_of(&error))?;
+    let exact = adapter.adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| {
+        if error.code == rtdb_types::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
+    })?;
     sealed_exactly(exact, cut)
 }
 
@@ -1333,6 +1343,26 @@ mod tests {
         })));
         let Reason::CursorExpired(none) = cursor_expired(floor, None) else { panic!("a cursor below the floor expires") };
         assert_eq!(none.restores, Some(Restores::NoRestore(proto::Empty {})), "a confirmed absence is not a missing answer");
+    }
+
+    #[test]
+    fn a_synthetic_cut_and_a_pending_seal_have_distinct_wire_refusals() {
+        let database = DatabaseId([3; 16]);
+        let cut = proto::Cut { database_id: database.to_wire(), position: 7, time_micros: None };
+        let error = Anomaly::new(rtdb_types::AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "Synthetic cut")
+            .with_context("position", cut.position.into());
+        let wire_reason = |reason| {
+            let frame = read_refusal_frame(reason).unwrap();
+            let reply = proto::ReadReply::decode(frame.app_metadata).unwrap();
+            let Some(proto::read_reply::Outcome::Refusal(refused)) = reply.outcome else { panic!("expected refusal") };
+            refused.reason.unwrap()
+        };
+        for at in [Some(cut.position), None] {
+            assert_eq!(wire_reason(read_cut_refusal(database, at, &error)),
+                Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) }));
+        }
+        assert_eq!(wire_reason(sealed_exactly(None, &cut).unwrap_err()),
+            Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut) }));
     }
 
     #[test]

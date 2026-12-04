@@ -1185,7 +1185,8 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- Before parking or dropping a covered segment, the writer keeps each committed frame's digest and original batch seal in a sealed object tied to the database and position.
     -- A named read of a retained frame returns its rows and this Exact evidence while the published history window or a pin protects the cut.
     -- A read below the published floor receives the definite CutRetired refusal.
-    -- A cut without a committed frame, such as a cold restore marker, has no Exact batch seal.
+    -- An Exact request at a cut without a committed frame, such as a cold restore marker, receives the definite CutUnsealable refusal.
+    -- A committed frame whose Exact batch seal is pending receives the retryable SealUnavailable refusal.
     -- The adapter verifies the inline seal under its genesis before sending a custody receipt.
     -- A park can keep the writer's seal at its end with the genesis of the segment it drops, giving a terminal seal or a fork Exact evidence at the parked cut.
     -- A fork at an older cut inside a dropped segment or over a fence-certificate checkpoint can lack the Exact seal a custody anchor requires.
@@ -1465,7 +1466,7 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- A delete drops the database the name binds, or answers the drop of the one its `Dropped` record names, under a retry record keyed by that database.
     -- A bound drop takes an opaque caller label of at most 256 bytes.
     -- The first admitted drop fixes its label and deadline in the same record.
-    -- The original authenticated retry can recover this receipt after losing the node's reply, including after the name binds a replacement.
+    -- The original authenticated retry can recover this receipt from the pool's drop record after losing the node's reply, including after the name binds a replacement or disposal collects the sealed evidence archive.
     -- The control process keeps the receipt under the retry key before sending it.
     -- A drop of the ended database answers `Gone` after both the deadline record and the retry reply have expired.
     -- A workload grant may create the deployment it names and nothing else: a delete or a drop needs the host's deployment administration grant, even of a deployment the workload created.

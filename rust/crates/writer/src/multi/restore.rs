@@ -179,11 +179,16 @@ impl Forks<'_> {
             let scope_change = match scope_change {
                 Some(mut scope) => {
                     scope.cut_time_micros = self.database.fork_history().restore_cap_time(position).await?.map(|time| time.0);
-                    if position > 0
-                        && let Some((frame_digest, sealed)) = self.database.write_view().adapter_cut_evidence(position).await?
-                    {
-                        let sealed = sealed.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
-                        scope.exact_cut = Some(RestoredCutSeal { frame_digest, sealed });
+                    if position > 0 {
+                        match self.database.write_view().adapter_cut_evidence(position).await {
+                            Ok(Some((frame_digest, sealed))) => {
+                                let sealed = sealed.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
+                                scope.exact_cut = Some(RestoredCutSeal { frame_digest, sealed });
+                            }
+                            Ok(None) => {}
+                            Err(error) if error.code == rtdb_types::CUT_UNSEALABLE => {}
+                            Err(error) => return Err(error),
+                        }
                     }
                     Some(scope)
                 }

@@ -2,7 +2,7 @@ use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentRef};
 use rtdb_keys::storage::receipt_seals;
 use rtdb_log::{DatabaseLog, WriterSeal, log_error};
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
 
 use super::pipeline::WriteView;
@@ -45,23 +45,50 @@ fn invalid_evidence() -> Anomaly {
 }
 
 impl WriteView<'_> {
-    /// Reads the stable digest and seal of a retained cut together.
+    /// Reads a retained frame's stable digest and original seal.
+    /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
         if let Some(kept) = self.kept_cut(position).await? {
             return Ok(Some(kept));
         }
-        let Some((log, segment, batch)) = self.original_cut(position).await? else { return self.kept_cut(position).await };
+        let state = self.database.state();
         let at = Lsn(position);
-        match log.reads.read(&segment, at, 1).await {
-            Ok(page) => {
-                let Some((found, frame)) = page.records.into_iter().next() else { return Err(invalid_evidence()) };
-                if found != at { return Err(invalid_evidence()); }
-                let digest = self.frame_digest(at, &frame.bytes)?;
-                Ok(Some((digest, WriterSeal { genesis: segment.genesis, seal: Some(batch) })))
-            }
-            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => self.kept_cut(position).await,
-            Err(error) => Err(log_error(error)),
+        if at > state.head {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
+        let mut committed = at.0.checked_sub(state.floor.0)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .is_some_and(|offset| offset < state.records.len());
+        if let Some((log, segment)) = self.cut_segment(at).await? {
+            let batch = Self::original_batch_seal(log, &segment, at).await?;
+            if batch.is_some() || !committed {
+                match log.reads.read(&segment, at, 1).await {
+                    Ok(page) => match page.records.into_iter().next().filter(|(found, _)| *found == at) {
+                        Some((_, frame)) => match batch {
+                            Some(batch) => {
+                                let digest = self.frame_digest(at, &frame.bytes)?;
+                                return Ok(Some((digest, WriterSeal { genesis: segment.genesis, seal: Some(batch) })));
+                            }
+                            None => committed = true,
+                        },
+                        None if batch.is_some() => return Err(invalid_evidence()),
+                        None => {}
+                    },
+                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => {
+                        committed |= batch.is_some();
+                    }
+                    Err(error) => return Err(log_error(error)),
+                }
+            }
+        }
+        // A drop may have published the archive between the first lookup and the keeper read.
+        if let Some(kept) = self.kept_cut(position).await? {
+            return Ok(Some(kept));
+        }
+        if committed { return Ok(None); }
+        // A retained frame whose segment is gone has an archive entry before reclamation releases the key.
+        Err(Anomaly::new(AnomalyCategory::NotFound, CUT_UNSEALABLE, "The cut has no committed frame in this database's log")
+            .with_context("position", position.into()))
     }
 
     pub(super) async fn kept_cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
@@ -74,14 +101,16 @@ impl WriteView<'_> {
 
     /// The seal originally stored with the append. A re-sign can change the signed commit watermark.
     pub(super) async fn original_cut_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        match self.original_cut(position).await? {
-            Some((_, segment, seal)) => Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(seal) })),
-            None => Ok(self.kept_cut(position).await?.map(|(_, seal)| seal)),
+        let at = Lsn(position);
+        if let Some((log, segment)) = self.cut_segment(at).await?
+            && let Some(seal) = Self::original_batch_seal(log, &segment, at).await?
+        {
+            return Ok(Some(WriterSeal { genesis: segment.genesis, seal: Some(seal) }));
         }
+        Ok(self.kept_cut(position).await?.map(|(_, seal)| seal))
     }
 
-    async fn original_cut(&self, position: u64) -> Result<Option<(&DatabaseLog, SegmentRef, BatchSeal)>> {
-        let at = Lsn(position);
+    async fn cut_segment(&self, at: Lsn) -> Result<Option<(&DatabaseLog, SegmentRef)>> {
         if at > self.database.state().head {
             return Ok(None);
         }
@@ -91,9 +120,12 @@ impl WriteView<'_> {
             Some(segment) => Some(segment.clone()),
             None => seat.log.segment_holding(at).await.map_err(log_error)?,
         };
-        let Some(segment) = segment.filter(|segment| segment.genesis.db == seat.log.db) else { return Ok(None) };
-        match seat.log.reads.seal_holding(&segment, at).await {
-            Ok(seal) => Ok(Some((&seat.log, segment, seal))),
+        Ok(segment.filter(|segment| segment.genesis.db == seat.log.db).map(|segment| (&seat.log, segment)))
+    }
+
+    async fn original_batch_seal(log: &DatabaseLog, segment: &SegmentRef, at: Lsn) -> Result<Option<BatchSeal>> {
+        match log.reads.seal_holding(segment, at).await {
+            Ok(seal) => Ok(Some(seal)),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(error) => Err(log_error(error)),
         }

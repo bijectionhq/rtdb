@@ -405,6 +405,7 @@ pub(super) fn read_refusal(
         Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
         Reason::HistoryTruncated(cut) => cut,
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
+        Reason::CutUnsealable(unsealable) => unsealable.cut.as_ref().ok_or_else(invalid)?,
         _ => return Ok(()),
     };
     if !valid_read_cut(cut)

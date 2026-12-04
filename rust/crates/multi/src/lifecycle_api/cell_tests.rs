@@ -549,9 +549,9 @@ async fn an_unfinished_request_is_re_driven_with_its_planned_database() {
 }
 
 #[tokio::test]
-async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_rebind() {
+async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal() {
     let registers = registers();
-    let (api, local) = local(&registers);
+    let (api, local, storage) = local_with_storage(&registers);
     let backend = api.bind("alice");
     let created = backend.create(create("orders", 1)).await.unwrap();
     let db = db_of(&created.database_id);
@@ -560,7 +560,13 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_rebind()
 
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.drop_database(request.clone()).await, Err(Reason::Unavailable(Empty {})));
-    let record = registers.drops().dropped(&pool("p"), db).await.unwrap().unwrap();
+    let retry = RetryId::new("alice", &request.retry_key);
+    assert!(registers.retries().retry(&Cell::new("c"), &retry).await.unwrap().unwrap().value.outcome.is_none());
+    let pool = pool("p");
+    let runner = cell::runner_of(&registers, &storage, &pool, &local.node, "o");
+    cell::fire_disposals(&registers, &runner, &pool, db).await;
+    assert_eq!(*storage.disposed.lock(), vec![db]);
+    let record = registers.drops().dropped(&pool, db).await.unwrap().unwrap();
     assert_eq!(record.origin.caller_label.as_slice(), caller_label.as_ref());
     let replacement = backend.create(create("orders", 3)).await.unwrap();
     let replayed = backend.drop_database(request.clone()).await.unwrap();
@@ -569,7 +575,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_rebind()
     assert_eq!(replayed.caller_label, Some(caller_label));
     assert_ne!(replacement.database_id, replayed.database_id);
 
-    registers.drops().forget_drop(&pool("p"), db).await.unwrap();
+    registers.drops().forget_drop(&pool, db).await.unwrap();
     assert_eq!(backend.drop_database(request.clone()).await, Ok(replayed));
     assert_eq!(backend.drop_database(proto::DropRequest { caller_label: Bytes::new(), ..request }).await,
         Err(Reason::KeyConflict(Empty {})));

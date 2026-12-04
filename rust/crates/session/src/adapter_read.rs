@@ -87,15 +87,13 @@ pub struct AdapterRows {
 /// The bytes one adapter read may fetch before it refuses `Overloaded`.
 pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
-/// Reads `ranges` at the head, or at the applied position `at` within the history window.
-pub async fn read_adapter_ranges(
-    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[AdapterRange], at: Option<u64>,
-) -> Result<AdapterRows> {
+/// Resolves a read's position within the published history window.
+pub(crate) async fn adapter_read_cut(head: &HeadState, storage: &Arc<BufferPool>, at: Option<u64>) -> Result<Cut> {
     let current = head.cut();
-    let cut = match at {
+    Ok(match at {
         None => current,
         Some(position) if position == current.basis.position() => current,
-        Some(position) if position > current.basis.position() => {
+        Some(position) if position > current.basis.position().max(head.catalog.at().0) => {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
         Some(position) => {
@@ -105,7 +103,20 @@ pub async fn read_adapter_ranges(
             }
             Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
         }
-    };
+    })
+}
+
+/// Reads `ranges` at the head, or at the applied position `at` within the history window.
+pub async fn read_adapter_ranges(
+    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[AdapterRange], at: Option<u64>,
+) -> Result<AdapterRows> {
+    let cut = adapter_read_cut(head, storage, at).await?;
+    read_adapter_ranges_at(head, storage, ranges, cut).await
+}
+
+pub(crate) async fn read_adapter_ranges_at(
+    head: &HeadState, storage: &Arc<BufferPool>, ranges: &[AdapterRange], cut: Cut,
+) -> Result<AdapterRows> {
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
     let missing = head.unresident(&tables);
     let resident;
@@ -134,7 +145,7 @@ pub async fn read_adapter_ranges(
         let scan = rtdb_fold::persisted::range_work(head, &table, cut)?;
         work.insert(table, AdapterWork { scan, ordered: seek.work });
     }
-    let own = current.basis.database_id();
+    let own = cut.basis.database_id();
     let mut read = Vec::with_capacity(ranges.len());
     for (range, entries) in ranges.iter().zip(found) {
         let mut rows = Vec::new();

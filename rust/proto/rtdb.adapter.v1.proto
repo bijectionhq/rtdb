@@ -206,10 +206,12 @@ message Applied {
 //     dropped and its key destroyed.
 //   - The stored seal's commit watermark may be below its last position.
 //     The reply and the requested cut identify the committed position.
-//   - A read of a named, retained cut carries the committed frame's digest
-//     and Exact seal even after its segment is dropped. It returns CutRetired
-//     below the published history floor. A change page may return
-//     SealUnavailable if the requested frame has no available seal.
+//   - A read of a named, retained frame carries its digest and Exact seal
+//     even after its segment is dropped.
+//   - A read below the published history floor returns CutRetired.
+//   - A cut without a committed frame returns CutUnsealable when Exact
+//     evidence is requested.
+//   - SealUnavailable is retryable for a committed frame whose seal is pending.
 //   - No seal holds a segment: a segment is dropped on its own schedule,
 //     whatever a client still holds.
 //   - The keepers' fence certificate in a genesis predecessor shows only
@@ -321,7 +323,7 @@ message ReadRange {
 
 message ReadRequest {
   // Omit both fields to bootstrap at the current cut. Naming a position
-  // requires a database id and returns Exact cut evidence while the cut
+  // requires a database id and returns Exact frame evidence while the cut
   // is within the published history window or retained by a pin.
   // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
@@ -505,9 +507,9 @@ message ChangePage {
   // The inspected through position may stop earlier.
   uint64 admitted_through = 5;
   // With require_seal_evidence: the writer's seal of the kind asked for,
-  // covering or exact at through.position. A covering seal is absent when the
-  // serving node could not seal its tip; without an exact one the page is
-  // refused SealUnavailable.
+  // covering or exact at through.position.
+  // A covering seal is absent when the serving node could not seal its tip.
+  // An Exact request may receive SealUnavailable or CutUnsealable.
   SealEvidence sealed = 6;
 }
 
@@ -877,6 +879,8 @@ message CreateReply {
 
 // rtdb.adapter.v1.drop. Afterwards the name refuses Gone{DROPPED}.
 // An identical retry returns the first receipt for as long as its key is retained.
+// Recovery of a lost reply uses the persisted Drop record, including after
+// disposal collects the database's sealed evidence archive.
 message DropRequest {
   bytes database_id = 1;
   bytes retry_key = 2;
@@ -1371,13 +1375,22 @@ message Refusal {
     bytes successor_database_id = 1;
     Cut final = 2;
   }
-  // The cut has no available Exact batch seal, for example a synthetic
-  // position created by a cold restore. A fresh write never answers it.
+  // RETRYABLE: the cut names a committed frame whose Exact batch seal is
+  // pending. A fresh write never answers it.
   message SealUnavailable { Cut cut = 1; }
   // DEFINITE: the named cut is below the published history floor, after both
   // its history window and any protecting pin. No rows or evidence are
   // returned. Resolve a newer cut before reading again.
   message CutRetired { Cut cut = 1; }
+  // DEFINITE: the cut has no committed frame in this database's log and
+  // can never have an Exact batch seal. No rows or evidence are returned.
+  // Do not retry at this position.
+  // Read at the nearest retained committed cut instead. To read the state
+  // selected by a cold restore, use the cap in its ChangesRestored marker.
+  // For other cuts, probe earlier positions until a read returns Exact
+  // evidence or identifies a committed frame with SealUnavailable.
+  // If CutRetired is reached, choose a newer retained committed cut.
+  message CutUnsealable { Cut cut = 1; }
   // The database is suspended under scope.
   // Only erasure and database obligations may commit, and writer-scoped
   // operations are refused.
@@ -1455,6 +1468,7 @@ message Refusal {
     Empty terminal_unsealed_fence_only = 46;
     WriterEpochStale writer_epoch_stale = 47;
     CutRetired cut_retired = 48;
+    CutUnsealable cut_unsealable = 49;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

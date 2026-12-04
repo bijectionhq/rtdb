@@ -27,6 +27,7 @@ pub trait Adapter: AdapterReader {
     async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
 
     /// The exact seal of the batch holding `position`, from the writer, keepers or retained evidence.
+    /// A position without a committed frame is refused `CUT_UNSEALABLE`.
     async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.

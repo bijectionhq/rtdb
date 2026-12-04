@@ -126,6 +126,9 @@ pub const HISTORY_WINDOW: &str = "rtdb/history-window";
 /// An adapter point read named a position below the published history floor.
 pub const CUT_RETIRED: &str = "rtdb.adapter/cut-retired";
 
+/// An adapter cut has no committed frame in this database's log and cannot acquire an Exact seal.
+pub const CUT_UNSEALABLE: &str = "rtdb.adapter/cut-unsealable";
+
 /// A pin's expiry is absent or beyond the history window.
 pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 

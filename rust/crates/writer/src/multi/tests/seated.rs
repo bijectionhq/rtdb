@@ -231,6 +231,21 @@ async fn an_exact_cut_below_the_replay_tail_uses_the_retained_predecessor() {
     assert_eq!(successor.write_view().adapter_cut_evidence(at).await.unwrap(), Some(original));
 }
 
+#[tokio::test]
+async fn a_committed_adapter_cut_can_retry_while_its_seal_is_pending() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (_, cold) = born(&cell, &log).await;
+    let faults = Arc::new(FaultLog::new(log.handle(&cell, KEY)));
+    let handle = DatabaseLog::open(Arc::clone(&faults), log.world().identities(), None, &scope(), DATABASE);
+    let mut writer = wake(&cell, &handle, cold).await;
+    let committed = writer.writes().transact(&put(1, 1, "committed")).await.unwrap().basis.position();
+
+    faults.inject(LogCall::Read, WriteError::Definite(Refusal::NotFound));
+    assert_eq!(writer.write_view().adapter_cut_evidence(committed).await.unwrap(), None);
+    assert!(writer.write_view().adapter_cut_evidence(committed).await.unwrap().is_some());
+}
+
 /// A crash between the Cold seal and the parker's drop of the segment it sealed: the woken writer finds that segment
 /// from its genesis's checkpoint and drops it, at its next flush or park.
 #[tokio::test]

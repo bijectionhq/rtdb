@@ -983,6 +983,7 @@ impl AdapterReader for MultiServing {
     async fn adapter_read(
         &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: crate::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
+        use crate::{AdapterReadEvidence::{self, Digest, Exact}, adapter_read::{adapter_read_cut, read_adapter_ranges_at}};
         use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
         self.serve(async {
@@ -997,22 +998,20 @@ impl AdapterReader for MultiServing {
                 ).await?;
                 PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
                 IoRegion::reading(held, IoRegion::leased(Some(lease), async {
-                    let mut rows = crate::read_adapter_ranges(&head, &self.storage, &ranges, at).await?;
-                    let position = rows.cut.basis.position();
-                    if position > 0 {
-                        use crate::AdapterReadEvidence::{self, Digest, Exact};
+                    let cut = adapter_read_cut(&head, &self.storage, at).await?;
+                    let position = cut.basis.position();
+                    let (frame_digest, exact_seal) = if position == 0 {
+                        (None, None)
+                    } else {
                         match evidence {
-                            AdapterReadEvidence::None => {}
-                            Digest => rows.frame_digest = Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?),
-                            Exact => {
-                                if let Some((digest, seal)) = self.database.lock().await.write_view().adapter_cut_evidence(position).await? {
-                                    rows.frame_digest = Some(digest);
-                                    rows.exact_seal = Some(seal);
-                                }
-                            }
+                            AdapterReadEvidence::None => (None, None),
+                            Digest => (Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?), None),
+                            Exact => self.database.lock().await.write_view().adapter_cut_evidence(position).await?
+                                .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
                         }
-                    }
-                    Ok::<_, Anomaly>(rows)
+                    };
+                    let rows = read_adapter_ranges_at(&head, &self.storage, &ranges, cut).await?;
+                    Ok::<_, Anomaly>(crate::AdapterRows { frame_digest, exact_seal, ..rows })
                 })).await
             })).await.ok_or_else(interrupted)??;
             Ok((rows, view))
@@ -1069,8 +1068,12 @@ impl Adapter for MultiServing {
 
     async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>> {
         self.serve(async {
-            cancellation.run_until_cancelled(async { self.database.lock().await.write_view().exact_seal(position).await })
-                .await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(async {
+                let database = self.database.lock().await;
+                let view = database.write_view();
+                if let Some(seal) = view.exact_seal(position).await? { return Ok(Some(seal)); }
+                Ok(view.adapter_cut_evidence(position).await?.map(|(_, seal)| seal))
+            }).await.ok_or_else(interrupted)?
         }).await
     }
 
@@ -3281,6 +3284,33 @@ mod tests {
             if reverse { expected.reverse(); }
             assert_eq!(seen, expected, "the pages partition the range in order, reverse: {reverse}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_exact_adapter_read_refuses_a_cold_restore_marker() {
+        use crate::AdapterReadEvidence::Exact;
+
+        let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        let kept = writer.writes().transact(&note(1, 1, "kept")).await.unwrap();
+        writer.writes().transact(&note(2, 2, "undone")).await.unwrap();
+        let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+        let cold = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
+        let mut restorer = cell.storage().reader_database(id).await.unwrap();
+        let (restored, _) = restorer.forks().restore_cold(&log, kept.system_time, cold.version).await.unwrap();
+        let marker = restored.value.recorded().0;
+        assert!(marker > cold.value.recorded().0);
+
+        let reader = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+        let refused = reader.adapter_read(vec![], Some(marker), Exact, &cancel).await.err().unwrap();
+        assert_eq!(refused.code, rtdb_types::CUT_UNSEALABLE);
+        assert_eq!(reader.adapter_exact_seal(marker, &cancel).await.unwrap_err().code, rtdb_types::CUT_UNSEALABLE);
+        let (read, _) = reader.adapter_read(vec![], Some(kept.basis.position()), Exact, &cancel).await.unwrap();
+        assert!(read.exact_seal.is_some());
     }
 
     #[tokio::test]
