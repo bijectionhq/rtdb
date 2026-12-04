@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::read_value;
-use rtdb_index::Snapshot;
+use rtdb_index::{Snapshot, read::Read};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use rtdb_format::PlacedAttemptScope;
@@ -75,12 +75,12 @@ pub(super) enum ReceiptWrite {
 }
 
 impl ReceiptLookup {
-    pub(super) fn new(snapshot: &Snapshot, context: &ResolveContext, time: Timestamp, timezone: &str,
+    pub(super) fn new(read: &Read, context: &ResolveContext, time: Timestamp, timezone: &str,
         parent: Option<rtdb_observe::SpanContext>,
     ) -> Result<Self> {
         Ok(Self {
-            snapshot: snapshot.clone(),
-            context: context.query_context(snapshot.clone(), time, timezone, parent)?,
+            snapshot: read.snapshot().clone(),
+            context: context.query_context(read.clone(), time, timezone, parent)?,
         })
     }
 

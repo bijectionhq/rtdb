@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::transit::{self, TransitValue as T};
-use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
+use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer, read::{Read, with_own_writes}};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -74,8 +74,8 @@ pub struct ResolveContext {
 }
 
 impl ResolveContext {
-    fn query_context(&self, snapshot: Snapshot, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
-        let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), DatabaseSnapshot::unfiltered(vec![snapshot], Arc::clone(&self.storage)))]), true)?;
+    fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
+        let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), DatabaseSnapshot::from_read(read, Arc::clone(&self.storage)))]), true)?;
         Ok(QueryContext::new(catalog, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation)?
             .with_accelerators(Arc::clone(&self.scan_accelerators)).with_tracer(self.tracer.clone(), parent))
     }
@@ -113,20 +113,20 @@ impl SqlResolve {
 #[async_trait]
 impl Resolve for SqlResolve {
     async fn resolve(&self, request: ResolveRequest<'_>) -> std::result::Result<ResolveOutcome, SourceFailure> {
-        let ResolveRequest { snapshot, at, predecessor, input } = request;
+        let ResolveRequest { read, at, predecessor, input } = request;
         let resolving = Resolving { context: &self.context, plans: &self.plans, predecessor };
         let (resolved, receipt_time) = match input {
             ResolveInput::Source { position, log_time, request, writer } =>
-                resolving.build_source(snapshot, at, position, log_time, request, writer).await?,
+                resolving.build_source(read, at, position, log_time, request, writer).await?,
             ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced } =>
-                resolving.source_abort(snapshot, at, position, log_time, attempt, reason, fenced).await?,
+                resolving.source_abort(read, at, position, log_time, attempt, reason, fenced).await?,
             ResolveInput::External { position, now, system_time, token, writer } =>
-                resolving.external(snapshot, at, position, now, system_time, token, writer).await?,
+                resolving.external(read, at, position, now, system_time, token, writer).await?,
         };
         Ok(ResolveOutcome { resolved, receipt_time })
     }
 
-    async fn head_receipt_time(&self, applied: Snapshot, head: TransactionKey) -> Result<Option<Timestamp>> {
+    async fn head_receipt_time(&self, applied: Read, head: TransactionKey) -> Result<Option<Timestamp>> {
         let query = self.context.query_context(applied, head.system_time, &self.context.default_tz, None)?;
         installed_receipt_time(query, head).await
     }
@@ -144,7 +144,7 @@ impl Resolving<'_> {
     fn latest_receipt_time(&self) -> Option<Timestamp> { self.predecessor.latest_receipt_time() }
     fn smooth(&self, observed: Timestamp) -> Result<Timestamp> { self.predecessor.smooth(observed) }
 
-    async fn source_abort(&self, base: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<(ResolvedTx, Timestamp)> {
+    async fn source_abort(&self, base: Read, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<(ResolvedTx, Timestamp)> {
         let context = self.context;
         let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(0))]);
         context.check_cancelled()?;
@@ -168,7 +168,7 @@ impl Resolving<'_> {
 
     async fn build_source(
         &self,
-        base: Snapshot,
+        base: Read,
         at: Pos,
         position: SourcePosition,
         log_time: Timestamp,
@@ -419,7 +419,7 @@ impl Resolving<'_> {
 
     async fn external(
         &self,
-        base: Snapshot,
+        base: Read,
         at: Pos,
         position: SourcePosition,
         now: Timestamp,
@@ -496,6 +496,7 @@ impl Resolving<'_> {
 }
 
 struct OpenTransaction<'a> {
+    base: Read,
     buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext, trace_parent: Option<rtdb_observe::SpanContext>,
     attempt: footprint::Attempt,
     decision: Option<rtdb_tx::DecisionObservation>,
@@ -537,14 +538,14 @@ impl WriteQueryCursor for TransactionQueryCursor {
 }
 
 impl<'a> OpenTransaction<'a> {
-    fn new(base: Snapshot, key: TransactionKey, options: &'a SubmitOptions, context: &'a ResolveContext) -> Result<Self> {
-        let buffer = TransactionBuffer::new(base, key, Arc::clone(&context.memory))?;
-        Ok(Self::with_buffer(buffer, options, context))
+    fn new(base: Read, key: TransactionKey, options: &'a SubmitOptions, context: &'a ResolveContext) -> Result<Self> {
+        let buffer = TransactionBuffer::new(base.snapshot().clone(), key, Arc::clone(&context.memory))?;
+        Ok(Self::with_buffer(base, buffer, options, context))
     }
 
-    fn with_buffer(buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
+    fn with_buffer(base: Read, buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
-        Self { buffer, options, context, trace_parent: None, attempt: Default::default(), decision: None, terms_time, plans: None }
+        Self { base, buffer, options, context, trace_parent: None, attempt: Default::default(), decision: None, terms_time, plans: None }
     }
     pub fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
@@ -573,6 +574,7 @@ impl<'a> OpenTransaction<'a> {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot> { self.buffer.snapshot() }
+    fn read(&self) -> Result<Read> { with_own_writes(&self.base, &self.buffer) }
     pub fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> {
         self.context.check_cancelled()?;
         check_writer_table(&table)?;
@@ -628,7 +630,7 @@ impl<'a> OpenTransaction<'a> {
     pub fn declare_table(&mut self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<()> { check_table(&table)?; self.buffer.declare_table(table, columns) }
 
     pub async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context.query_context(self.snapshot()?, self.decision_time(), &self.options.default_tz, self.trace_parent)?;
+        let context = self.context.query_context(self.read()?, self.decision_time(), &self.options.default_tz, self.trace_parent)?;
         open_read_query(context, sql, arguments).await
     }
 
@@ -647,8 +649,8 @@ impl<'a> OpenTransaction<'a> {
         -> Result<(rtdb_sql::Mutation, Option<PreparedQuery>, Arc<QueryContext>, Arc<MemoryReservation>)> {
         self.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
-        let snapshot = if planned.as_ref().is_some_and(|planned| !planned.reads) { self.buffer.base_snapshot() } else { self.snapshot()? };
-        let context = self.context.query_context(snapshot, self.decision_time(), &self.options.default_tz, self.trace_parent)?;
+        let read = if planned.as_ref().is_some_and(|planned| !planned.reads) { self.base.clone() } else { self.read()? };
+        let context = self.context.query_context(read, self.decision_time(), &self.options.default_tz, self.trace_parent)?;
         let parameter_types = match arguments {
             Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
                 types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
@@ -1036,7 +1038,7 @@ impl<'a> OpenTransaction<'a> {
 
     async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.context.query_context(self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
+        let context = self.context.query_context(self.read()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),
             to: Expr::Literal(time_value(valid.upper())),
@@ -1059,9 +1061,9 @@ impl<'a> OpenTransaction<'a> {
     async fn scan_insert_intervals(&self, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
         use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 
-        let snapshot = self.snapshot()?;
-        if !snapshot.contains_table(table) { return Ok(None); }
-        let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?
+        let read = self.read()?;
+        if !read.contains_table(table) { return Ok(None); }
+        let context = self.context.query_context(read, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?
             .with_accelerators(Arc::from([]));
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
@@ -1128,11 +1130,11 @@ impl<'a> OpenTransaction<'a> {
                 }
             }
         }
-        let base = self.buffer.base_snapshot();
+        let base = &self.base;
         let context = self.context.query_context(
             base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
         )?;
-        crate::funded_control::check(&context, &base, operations, scope, self.attempt.clock_slot).await?;
+        crate::funded_control::check(&context, base.snapshot(), operations, scope, self.attempt.clock_slot).await?;
         for operation in operations {
             let Operation::Public(TxOp::CheckDurableRange { relation, basis, scope: observed, frontier, until, region }) = operation else { continue; };
             let unavailable = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/range-witness-unavailable",
@@ -1986,6 +1988,7 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_index::read::over_bare_snapshot;
     use super::*;
 
 
@@ -2074,7 +2077,7 @@ mod tests {
         };
 
         let mut resolver = TxResolver::new(None, SourcePosition(0), None, &memory, Arc::new(SqlResolve::new(context))).unwrap();
-        let outcome = resolver.resolve_external(state.snapshot(), resolver.next_position().unwrap(), Timestamp(100), None, None, &mut writer).await.unwrap();
+        let outcome = resolver.resolve_external(over_bare_snapshot(state.snapshot()), resolver.next_position().unwrap(), Timestamp(100), None, None, &mut writer).await.unwrap();
         assert!(outcome.result().committed());
         let tickets = || std::fs::read_dir(directory.path().join(".tmp/catalog-ledger")).map_or(0, |entries| entries
             .filter(|entry| entry.as_ref().is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with("reader-"))).count());
@@ -2086,7 +2089,7 @@ mod tests {
         drop(cursor);
 
         let request = SourceTransaction::new(Vec::new(), SubmitOptions::default(), &memory).unwrap();
-        resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request).await
+        resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request).await
             .expect("a catalog older than the latest retirement is resolved without a storage admission");
         assert_eq!(tickets(), 0);
     }
@@ -2111,7 +2114,7 @@ mod tests {
         let mut resolve_sql = async |resolver: &mut TxResolver, sql: &str, args: Option<Vec<Value>>| {
             let args = args.map(|args| rtdb_tx::SqlArguments::from_rows(vec![args], &memory).unwrap());
             let request = SourceTransaction::new(vec![rtdb_tx::TxOp::Sql { sql: sql.into(), args }], SubmitOptions::default(), &memory).unwrap();
-            let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
+            let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
             assert!(resolved.result().committed(), "{sql}: {:?}", resolved.result().error());
             state.apply(resolved.writes()).unwrap();
             resolver.take_head().unwrap();
@@ -2165,7 +2168,7 @@ mod tests {
             let request = SourceTransaction::new(operations, options, &memory).unwrap();
             let input = ResolveInput::Source { position: SourcePosition(0), log_time: Timestamp(1_000), request, writer: None };
             let predecessor = PredecessorHead { head: None, receipt_time: Some(None), staged: false, system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS };
-            let outcome = port.resolve(ResolveRequest { snapshot: state.snapshot(), at: Pos(0), predecessor, input }).await.unwrap();
+            let outcome = port.resolve(ResolveRequest { read: over_bare_snapshot(state.snapshot()), at: Pos(0), predecessor, input }).await.unwrap();
             assert!(outcome.resolved.result().committed(), "{:?}", outcome.resolved.result().error());
             let body = outcome.resolved.to_replica_body(&memory).unwrap();
             let rtdb_format::envelope::ReplicaBody::ResolvedTx(wire) = body.body() else { panic!("Expected a resolved transaction") };
@@ -2191,7 +2194,7 @@ mod tests {
         };
         let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let options = SubmitOptions::default();
-        let mut tx = OpenTransaction::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, &options, &resolve).unwrap();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, &options, &resolve).unwrap();
         let baseline = memory.used_bytes();
 
         let malformed = "DELETE FROM docs WHERE @";
@@ -2210,7 +2213,7 @@ mod tests {
         let source = format!("ASSERT TRUE /*{}*/", "x".repeat(4096));
         let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
         let probe = MemoryBudget::new(1 << 20);
-        let context = resolve.query_context(tx.snapshot().unwrap(), tx.tx_key().system_time, "UTC", None).unwrap();
+        let context = resolve.query_context(tx.read().unwrap(), tx.tx_key().system_time, "UTC", None).unwrap();
         let raw = rtdb_sql::prepare_tx_in(&source, &context.catalog, &Default::default(), &probe).unwrap();
         let rtdb_sql::Mutation::Assert { input, .. } = raw else { panic!("expected ASSERT relation"); };
         assert_eq!(probe.used_bytes(), 0);
@@ -2562,7 +2565,7 @@ mod tests {
             };
             let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
             let options = SubmitOptions::default();
-            let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+            let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
             let page = OwnedBatch::new(page.clone(), &memory)?;
             tx.stage_mutation_puts(&table, &page, key.system_time)?;
             let writes = tx.buffer.stage()?;
@@ -2706,7 +2709,7 @@ mod tests {
         let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let options = SubmitOptions::default();
-        let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         tx.execute_sql("INSERT INTO docs RECORDS {_id: 1, v: 1}, {_id: 'two', v: 2}", None).await?;
         tx.execute_sql("PATCH INTO docs RECORDS {_id: 1, w: 3}, {_id: 3, w: 4}", None).await?;
         tx.execute_sql("UPDATE docs SET v = 5 WHERE _id = 'two'", None).await?;
@@ -2905,7 +2908,7 @@ mod tests {
         ];
         let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let options = SubmitOptions::default();
-        let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         tx.buffer.put(items.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::new(Timestamp(10), Timestamp::MAX)?)?;
         for table in &tables { assert_eq!(tx.buffer.contains_table(table), tx.snapshot()?.contains_table(table), "{table:?}"); }
         assert!(tx.buffer.contains_table(&items) && !tx.buffer.contains_table(&receipts));
@@ -2937,7 +2940,7 @@ mod tests {
         let table = TableRef::new("public", "items");
         let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let options = SubmitOptions::default();
-        let mut tx = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         tx.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(EntityIdRef::Uuid([id; 16]))))?;
 
         let bad_page = (64u8..67).map(|id| {
@@ -2992,7 +2995,7 @@ mod tests {
         let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let options = SubmitOptions::default();
         let system_time = Timestamp(1_000_000);
-        let mut tx = OpenTransaction::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();
         let table = TableRef::new("public", "items");
         let instant = |micros: i64| Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let cells: [(Value, Value, Value, Value, Value); 5] = [
@@ -3014,7 +3017,7 @@ mod tests {
         ];
         let mut written = 0;
         for statement in statements {
-            let context = || resolve.query_context(tx.snapshot().unwrap(), system_time, "UTC", None).unwrap();
+            let context = || resolve.query_context(tx.read().unwrap(), system_time, "UTC", None).unwrap();
             let (input, kind) = match rtdb_sql::prepare_tx(statement, &context().catalog, &Default::default()).unwrap() {
                 rtdb_sql::Mutation::Put { input, .. } => (input, MutationKind::Put),
                 rtdb_sql::Mutation::Delete { input, .. } => (input, MutationKind::Delete),

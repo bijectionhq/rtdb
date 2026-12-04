@@ -1,7 +1,7 @@
-//! The writer's port to resolution: the one boundary at which a logged input and a snapshot become a decision.
+//! The writer's port to resolution: the one boundary at which a logged input and a read become a decision.
 
 use async_trait::async_trait;
-use rtdb_index::Snapshot;
+use rtdb_index::read::Read;
 use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, TxId, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 
@@ -18,13 +18,13 @@ use crate::source::SourceTransaction;
 pub trait Resolve: Send + Sync {
     async fn resolve(&self, request: ResolveRequest<'_>) -> std::result::Result<ResolveOutcome, SourceFailure>;
 
-    /// The receipt clock installed by `head`, read from `applied`, the snapshot whose basis is `head`.
-    async fn head_receipt_time(&self, applied: Snapshot, head: TransactionKey) -> Result<Option<Timestamp>>;
+    /// The receipt clock installed by `head`, read from `applied`, whose basis is `head`.
+    async fn head_receipt_time(&self, applied: Read, head: TransactionKey) -> Result<Option<Timestamp>>;
 }
 
 pub struct ResolveRequest<'a> {
-    /// The durable snapshot with every staged transaction ahead of this one, whose basis is the predecessor's head.
-    pub snapshot: Snapshot,
+    /// The durable state with every staged transaction ahead of this one, whose basis is the predecessor's head.
+    pub read: Read,
     /// The log position reserved for the transaction, which is its transaction id.
     pub at: Pos,
     pub predecessor: PredecessorHead,

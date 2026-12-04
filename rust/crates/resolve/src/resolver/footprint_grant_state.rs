@@ -708,6 +708,7 @@ impl OpenTransaction<'_> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_index::read::over_bare_snapshot;
     use super::*;
 
     #[test]
@@ -782,7 +783,7 @@ mod tests {
         seed.put(table.clone(), waiter.to_document(), valid)?;
         base.apply(&seed.stage()?)?;
 
-        let mut transaction = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+        let mut transaction = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         let rows = transaction.load_ss8_grants(Some(RetainFootprint::FirstWaiterExcept("released"))).await?;
         let selected = rows.iter().filter(|grant| grant.positioned_footprint.is_some())
             .map(|grant| grant.work_key.as_str()).collect::<Vec<_>>();
@@ -830,7 +831,7 @@ mod tests {
         for footprint_bytes in [compact_bytes, put_bytes + 1] {
             let memory = MemoryBudget::new(delete_bytes + put_bytes);
             let context = grant_test_context(&memory);
-            let mut transaction = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
+            let mut transaction = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
             let mut promoted = waiter.clone();
             promoted.positioned_footprint = Some(rtdb_columnar::retain_array(Arc::clone(&array), &memory.reserve(footprint_bytes)?)?);
             transaction.stage_ss8_rotation("released", Some(promoted))?;

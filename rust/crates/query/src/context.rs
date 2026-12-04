@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// One database as a query reads it.
-/// Only [`Read`]s, which the read law alone makes, build one, so no query scans an unfiltered snapshot.
+/// Each partition comes from a [`Read`].
 #[derive(Clone)]
 pub struct DatabaseSnapshot {
     /// The filtered snapshot of each read, which the scan machinery borrows as a slice.
@@ -34,10 +34,9 @@ impl DatabaseSnapshot {
         Self { partitions: reads.into_iter().map(Read::into_snapshot).collect(), storage }
     }
 
-    /// A database over snapshots no read made, which therefore skip the read law.
-    /// Only the classic engine uses it, over the bare snapshots it hands its resolver and its search hooks; IDEAL
-    /// deletes each use with that engine.
-    pub fn unfiltered(partitions: Vec<Snapshot>, storage: Arc<BufferPool>) -> Self { Self { partitions, storage } }
+    pub fn from_read(read: Read, storage: Arc<BufferPool>) -> Self {
+        Self { partitions: vec![read.into_snapshot()], storage }
+    }
 
     /// This database narrowed to `partition`, one of its own snapshots, so still under the reads that built it;
     /// `None` where `partition` is not one of them.

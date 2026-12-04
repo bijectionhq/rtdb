@@ -130,7 +130,7 @@
 -- A serving view holds a `Read`, which only `read` makes, and a query's database is built from `Read`s alone; the adapter's key reads and change pages, which read events from a head without one, check the floor and apply the same masks (`read::masks`).
 -- The SQL path reads each database through `read` at the head it captures, so its `SNAPSHOT_TIME` below the floor is refused too.
 -- The system-catalog definition reads of the search, vector, spatial and ordered indexes go through `read` too, so a definition naming an erased entity is not read: maintenance reads the partition under its installed root, whose erases are the head's, and a query-time accelerator reads through its query's database.
--- The writer's resolver builds its database from the snapshot of a `Read`, so its reads are filtered too.
+-- The writer's resolver builds its query database from a `Read` and derives reads of its own writes from that same base.
 --
 -- Date64 values retain their raw epoch milliseconds in source and data files.
 -- A same-type Date64 cast and a Date64 extremum preserve the selected raw milliseconds.

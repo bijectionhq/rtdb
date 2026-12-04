@@ -2,7 +2,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::PlacedAttempt;
-use rtdb_index::Snapshot;
+use rtdb_index::read::{Read, Suffix, read};
 use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{
@@ -88,7 +88,7 @@ impl TxResolver {
         }
     }
 
-    pub async fn initialize_receipt_clock(&mut self, applied: Snapshot) -> Result<()> {
+    pub async fn initialize_receipt_clock(&mut self, applied: Read) -> Result<()> {
         if let Some(head) = &mut self.resolved_head && head.receipt_time.is_none() {
             if applied.tx_basis() != Some(head.key) {
                 return Err(Anomaly::fault("rtdb.tx/receipt-predecessor", "The receipt clock requires the exact applied predecessor"));
@@ -118,37 +118,42 @@ impl TxResolver {
     /// Transfers the oldest staged value before the read-back caller validates and applies it.
     pub fn take_head(&mut self) -> Option<Arc<ResolvedTx>> { self.queue.pop_front() }
     pub fn discard_staged(&mut self) { self.queue.clear(); }
-    pub fn resolving_snapshot(&self, durable: Snapshot) -> Result<Snapshot> {
-        let writes = self.queue.iter().map(|tx| Arc::clone(tx.writes())).collect::<Vec<_>>();
-        let snapshot = durable.with_staged(&writes)?;
-        if snapshot.tx_basis() != self.resolved_head() { return Err(Anomaly::fault("rtdb.tx/resolved-basis", "Resolver head differs from durable and staged snapshots")); }
-        Ok(snapshot)
+    pub fn resolving_read(&self, durable: Read) -> Result<Read> {
+        let resolving = if self.queue.is_empty() {
+            durable
+        } else {
+            let writes = self.queue.iter().map(|tx| Arc::clone(tx.writes())).collect::<Vec<_>>();
+            let suffix = Suffix { writes: &writes, meta: durable.meta() };
+            read(durable.head(), Some(suffix), durable.cut())?
+        };
+        if resolving.tx_basis() != self.resolved_head() { return Err(Anomaly::fault("rtdb.tx/resolved-basis", "Resolver head differs from durable and staged snapshots")); }
+        Ok(resolving)
     }
 
     /// Stages the skipped transaction outcome after its source payload has been persisted for inspection.
-    pub async fn resolve_skipped(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_skipped(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>) -> Result<Arc<ResolvedTx>> {
         let reason = Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped");
         self.resolve_source_abort(durable, at, position, log_time, attempt, reason, false).await
     }
 
-    pub async fn resolve_placed_fence(&mut self, durable: Snapshot, at: Pos, attempt: PlacedAttempt, log_time: Timestamp) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_placed_fence(&mut self, durable: Read, at: Pos, attempt: PlacedAttempt, log_time: Timestamp) -> Result<Arc<ResolvedTx>> {
         let reason = Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
             "The receiver closed the original attempt before it could apply");
         self.resolve_source_abort(durable, at, attempt.position(), log_time, Some(attempt), reason, true).await
     }
 
-    pub async fn resolve_source_abort(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
-        let snapshot = self.resolving_snapshot(durable)?;
+    pub async fn resolve_source_abort(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
+        let read = self.resolving_read(durable)?;
         let input = ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced };
-        let outcome = self.resolve.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        let outcome = self.resolve.resolve(ResolveRequest { read, at, predecessor: self.predecessor(), input }).await?;
         self.stage_resolved(outcome.resolved, outcome.receipt_time)
     }
 
-    pub async fn resolve_source(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_source(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction) -> Result<Arc<ResolvedTx>> {
         rtdb_types::boxed_with(self, |this| this.resolve_source_for_writer(durable, at, position, log_time, request, None)).await
     }
 
-    pub async fn resolve_source_for_writer(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
+    pub async fn resolve_source_for_writer(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
         writer: Option<WriterPublication<'_>>,
     ) -> Result<Arc<ResolvedTx>> {
         rtdb_types::boxed_with(self, |this| this.resolve_source_at(durable, at, position, log_time, request, writer)).await
@@ -157,27 +162,27 @@ impl TxResolver {
 
     /// `at` is the log position reserved for the batch, which is its transaction id; `position` is where its request
     /// was read from the source log.
-    async fn resolve_source_at(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp,
+    async fn resolve_source_at(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp,
         request: SourceTransaction, writer: Option<WriterPublication<'_>>,
     ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
-        let snapshot = self.resolving_snapshot(durable)?;
+        let read = self.resolving_read(durable)?;
         let input = ResolveInput::Source { position, log_time, request, writer };
-        let outcome = self.resolve.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        let outcome = self.resolve.resolve(ResolveRequest { read, at, predecessor: self.predecessor(), input }).await?;
         self.stage_resolved(outcome.resolved, outcome.receipt_time).map_err(SourceFailure::from)
     }
 
     pub async fn resolve_external(
         &mut self,
-        durable: Snapshot,
+        durable: Read,
         at: Pos,
         now: Timestamp,
         system_time: Option<Timestamp>,
         token: Option<Vec<u8>>,
         writer: &mut dyn TransactionWriter,
     ) -> Result<Arc<ResolvedTx>> {
-        let snapshot = self.resolving_snapshot(durable)?;
+        let read = self.resolving_read(durable)?;
         let input = ResolveInput::External { position: self.source_position, now, system_time, token, writer };
-        let outcome = self.resolve.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
+        let outcome = self.resolve.resolve(ResolveRequest { read, at, predecessor: self.predecessor(), input }).await?;
         self.stage_resolved(outcome.resolved, outcome.receipt_time)
     }
 

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, keys::{ArtefactId, ArtefactOwner}, log::proto::ArtefactRecord};
-use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
+use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision, read::Read};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
@@ -79,12 +79,7 @@ impl SearchBuilder {
 
     /// The partition's head, read through the read law, so that a definition naming an erased entity is not read.
     fn read(&self, partition: &PartitionValue) -> Result<DatabaseSnapshot> {
-        Ok(DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&self.storage)))
-    }
-
-    /// A bare snapshot the classic engine's search hooks hand over, which no read made.
-    fn unread(&self, snapshot: &rtdb_index::Snapshot) -> DatabaseSnapshot {
-        DatabaseSnapshot::unfiltered(vec![snapshot.clone()], Arc::clone(&self.storage))
+        Ok(DatabaseSnapshot::from_read(partition.read(partition.snapshot())?, Arc::clone(&self.storage)))
     }
 }
 
@@ -96,11 +91,12 @@ impl ArtefactBuilder for SearchBuilder {
 
     fn logs_search_deltas(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
 
-    async fn prepare_search_delta(&self, snapshot: rtdb_index::Snapshot, write: Arc<rtdb_index::StagedWrite>,
+    async fn prepare_search_delta(&self, read: Read, write: Arc<rtdb_index::StagedWrite>,
         cancellation: &CancellationToken) -> Result<Option<rtdb_index::PreparedSearchDelta>> {
         if write.tables().values().all(|table| table.row_count() == 0) { return Ok(None); }
         let result = async {
-            let definitions = self.runtime.definitions(&self.database, &self.unread(&snapshot),
+            let database = DatabaseSnapshot::from_read(read, Arc::clone(&self.storage));
+            let definitions = self.runtime.definitions(&self.database, &database,
                 &self.memory, (self.clock)(), cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
@@ -112,9 +108,9 @@ impl ArtefactBuilder for SearchBuilder {
         }
     }
 
-    async fn install_search_delta(&self, snapshot: rtdb_index::Snapshot, write: &rtdb_index::StagedWrite,
+    async fn install_search_delta(&self, read: Read, write: &rtdb_index::StagedWrite,
         delta: Option<rtdb_index::SearchDelta>, cancellation: &CancellationToken) -> Result<Option<rtdb_index::ServingSearch>> {
-        if !self.logs_search_deltas() { return self.prepare_serving_search(snapshot, cancellation).await; }
+        if !self.logs_search_deltas() { return self.prepare_serving_search(read, cancellation).await; }
         let reservation = match &delta {
             Some(rtdb_index::SearchDelta::Prepared(delta)) => self.memory.reserve(delta.encoded.len()).ok(),
             Some(rtdb_index::SearchDelta::Replayed(bytes)) if bytes.len() <= crate::delta::MAX_BYTES => self.memory.reserve(bytes.len()).ok(),
@@ -126,7 +122,7 @@ impl ArtefactBuilder for SearchBuilder {
         let cancellation = cancellation.clone();
         tokio::task::spawn_blocking(move || {
             let _reservation = reservation;
-            runtime.install_delta(&snapshot, &write, delta, &cancellation).map(Some)
+            runtime.install_delta(read.snapshot(), &write, delta, &cancellation).map(Some)
         }).await.map_err(fault)?
     }
 
@@ -134,15 +130,15 @@ impl ArtefactBuilder for SearchBuilder {
         record.encoding().ends_with("f15") || record.encoding().ends_with("f16h") || record.encoding().ends_with("f16w")
     }
 
-    async fn prepare_serving_search(&self, snapshot: rtdb_index::Snapshot, cancellation: &CancellationToken)
+    async fn prepare_serving_search(&self, read: Read, cancellation: &CancellationToken)
         -> Result<Option<rtdb_index::ServingSearch>> {
         let result = async {
             let now = (self.clock)();
-            let read = self.unread(&snapshot);
-            let public = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
+            let database = DatabaseSnapshot::from_read(read.clone(), Arc::clone(&self.storage));
+            let public = self.runtime.definitions(&self.database, &database, &self.memory, now, cancellation).await?;
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
-            tokio::task::spawn_blocking(move || runtime.prepare_serving_search(&snapshot, &public, &cancellation).map(Some))
+            tokio::task::spawn_blocking(move || runtime.prepare_serving_search(read.snapshot(), &public, &cancellation).map(Some))
                 .await.map_err(fault)?
         }.await;
         match result {

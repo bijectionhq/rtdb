@@ -46,16 +46,16 @@ pub trait ArtefactBuilder: Send + Sync {
 
     fn prepares_serving_search(&self) -> bool { false }
 
-    async fn prepare_serving_search(&self, _snapshot: crate::Snapshot, _cancellation: &CancellationToken) -> Result<Option<crate::ServingSearch>> { Ok(None) }
+    async fn prepare_serving_search(&self, _read: crate::read::Read, _cancellation: &CancellationToken) -> Result<Option<crate::ServingSearch>> { Ok(None) }
 
     fn logs_search_deltas(&self) -> bool { false }
 
-    async fn prepare_search_delta(&self, _snapshot: crate::Snapshot, _write: std::sync::Arc<crate::StagedWrite>,
+    async fn prepare_search_delta(&self, _read: crate::read::Read, _write: std::sync::Arc<crate::StagedWrite>,
         _cancellation: &CancellationToken) -> Result<Option<crate::PreparedSearchDelta>> { Ok(None) }
 
-    async fn install_search_delta(&self, snapshot: crate::Snapshot, _write: &crate::StagedWrite, _delta: Option<crate::SearchDelta>,
+    async fn install_search_delta(&self, read: crate::read::Read, _write: &crate::StagedWrite, _delta: Option<crate::SearchDelta>,
         cancellation: &CancellationToken) -> Result<Option<crate::ServingSearch>> {
-        self.prepare_serving_search(snapshot, cancellation).await
+        self.prepare_serving_search(read, cancellation).await
     }
 
     fn retire_with_owner(&self, _record: &ArtefactRecord) -> bool { false }

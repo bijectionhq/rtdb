@@ -39,9 +39,8 @@ impl OpenTransaction<'_> {
         let previous = if let Some(time) = resolved_receipt_time {
             Some(time)
         } else {
-            let snapshot = self.buffer.base_snapshot();
-            if let Some(predecessor) = snapshot.tx_basis() {
-                let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
+            if let Some(predecessor) = self.base.tx_basis() {
+                let context = self.context.query_context(self.base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
                 installed_receipt_time(context, predecessor).await?
             } else {
                 None

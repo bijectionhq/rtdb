@@ -55,7 +55,7 @@ impl WriterBatch {
             return Err(Anomaly::unsupported("rtdb.multi/session-operation", "The operation is not served by a database's writer"));
         }
         let buffer = self.buffer.take().ok_or_else(failed)?;
-        let mut tx = OpenTransaction::with_buffer(buffer, &self.options, &self.resolve.context);
+        let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
         tx.apply(&Operation::Public(operation)).await?;
         self.buffer = Some(tx.buffer);
         Ok(())

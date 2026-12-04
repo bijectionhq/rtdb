@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{MemoryBudget, read_value};
-use rtdb_index::PartitionState;
+use rtdb_index::{PartitionState, read::over_bare_snapshot};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_resolve::{ResolveContext, SqlResolve, TransactionAuthorization, prepare_submission};
@@ -28,16 +28,16 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
             "INSERT INTO docs RECORDS {_id:4,foo:'records'} RETURNING missing,unknown_function(1),1/0,?",
         ].into_iter().map(|sql| TxOp::Sql { sql: sql.into(), args: None }).collect();
         let source = SourceTransaction::new(operations, SubmitOptions::default(), &memory).unwrap();
-        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
         let arguments = SqlArguments::from_rows(vec![vec![Value::Utf8("parameter".into()), Value::I64(4)]], &memory).unwrap();
         let source = SourceTransaction::new(vec![TxOp::Sql { sql: "UPDATE docs SET foo=? WHERE _id=? RETURNING $99,?,1/0".into(), args: Some(arguments) }], SubmitOptions::default(), &memory).unwrap();
-        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), source).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), source).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
 
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![rtdb_index::read::over_bare_snapshot(state.value().snapshot())], Arc::clone(&context.storage)))]), false).unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![over_bare_snapshot(state.value().snapshot())], Arc::clone(&context.storage)))]), false).unwrap();
         let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", QueryOptions::default(), &context.cancellation).unwrap();
         let plan = rtdb_sql::prepare("SELECT _id,foo FROM docs ORDER BY _id", &query_context.catalog, &Default::default()).unwrap();
         let prepared = PreparedQuery::from_prepared(plan, &memory).unwrap();
