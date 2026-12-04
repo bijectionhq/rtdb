@@ -852,7 +852,7 @@ impl MultiDatabase {
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
         state.require_retained_store_delivery(&self.stream, &self.buffers, turn.retained_from(), basis, ranges).await?;
-        turn.require_unexpired(self.upper())
+        turn.require_unexpired(self.keeper_time().await?.upper.0)
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
@@ -1161,12 +1161,12 @@ impl MultiDatabase {
         Ok(())
     }
 
-    fn upper(&self) -> i64 {
-        (self.clock)().0.saturating_add(self.options.drift_micros)
-    }
-
-    fn lower(&self) -> i64 {
-        (self.clock)().0.saturating_sub(self.options.drift_micros)
+    /// Keeper-witnessed time, asked after this call began: an after-T judgement needs `lower >= T`, a before-T one
+    /// `upper < T`.
+    async fn keeper_time(&self) -> Result<crate::SignedTime> {
+        let seat = self.stream.seat().ok_or_else(no_writer)?;
+        let keepers = crate::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_stream_log::log::DbId(self.stream.database));
+        crate::signed_time::fresh(&keepers).await
     }
 }
 

@@ -432,8 +432,6 @@ pub(super) struct Append {
 pub(super) struct Authority {
     store: Arc<dyn rtdb_storage::ObjectStore>,
     stream: Stream,
-    clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    drift_micros: i64,
     pub(super) tenure: Tenure,
     next: Lsn,
     budget: LogBudget,
@@ -447,10 +445,6 @@ pub(super) struct Appended {
 }
 
 impl Authority {
-    pub(super) fn upper(&self) -> Timestamp {
-        Timestamp((self.clock)().0.saturating_add(self.drift_micros))
-    }
-
     /// The newest keeper-witnessed lower bound on now: a before-T write is known late once it reaches T, with no clock
     /// of this node's read. `MIN` before anything was witnessed, which refuses nothing early.
     pub(super) fn witnessed_lower(&self) -> Timestamp {
@@ -1258,7 +1252,8 @@ impl MultiDatabase {
 
     /// Checks the appointment is current, and returns the reads that showed it, for the append's final check.
     pub(super) async fn check_managed_appointment(&self, epoch: Epoch, appointment: &workload::ManagedAppointment, at: Timestamp) -> Result<ReadSet> {
-        let now = self.append_authority(epoch)?.upper().max(self.durable_transactions().cut().system_time.next()?).max(at);
+        self.append_authority(epoch)?;
+        let now = self.keeper_time().await?.upper.max(self.durable_transactions().cut().system_time.next()?).max(at);
         Ok(self.durable_lookup(appointment.read_keys(&self.options.lineage_keys), |state, set| appointment.check_current(state, set, now)).await?.1)
     }
 
@@ -1431,7 +1426,8 @@ impl MultiDatabase {
             _ => self.tokens.verify_claims_in(std::iter::empty(), None).await,
         };
         let now = (self.clock)();
-        let upper = self.append_authority(tenure.epoch)?.upper();
+        self.append_authority(tenure.epoch)?;
+        let upper = self.keeper_time().await?.upper;
         let decision_time = now.max(self.durable_transactions().cut().system_time.next()?);
         request.check_expiry(upper.max(decision_time))?;
         let (prepared, _) = self.durable_lookup(request.read_keys(&self.options.lineage_keys), |state, set| request.prepare(state, set, decision_time)).await?;
@@ -1542,8 +1538,6 @@ impl MultiDatabase {
         Ok(Authority {
             store: self.store.clone(),
             stream: self.stream.clone(),
-            clock: Arc::clone(&self.clock),
-            drift_micros: self.options.drift_micros,
             tenure,
             next: next(writer.acknowledged)?,
             budget: self.log_budget(),

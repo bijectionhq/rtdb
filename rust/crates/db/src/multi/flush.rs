@@ -651,7 +651,7 @@ impl MultiDatabase {
         let Some(coverage) = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await? else {
             return Ok(());
         };
-        if self.trim_refusal(coverage.through)?.is_some() {
+        if self.trim_refusal(coverage.through).await?.is_some() {
             return Ok(());
         }
         self.require_authority(tenure)?;

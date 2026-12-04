@@ -1,4 +1,4 @@
-use rtdb_stream_log::{Lsn, log::TimeWitness};
+use rtdb_stream_log::{Lsn, log::{DbId, Log, TimeWitness}};
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 /// The time interval a timed or funded write is decided on; the decision clock and timed admission share the one
@@ -93,6 +93,33 @@ impl WitnessSource for WitnessedTime {
             "rtdb.clock/unwitnessed", "No keeper-witnessed interval is available to decide a timed or funded write"))?;
         Ok(SignedTime { challenge, lower: Timestamp(witness.lo), upper: Timestamp(witness.hi) })
     }
+}
+
+/// Keeper-witnessed time for one log, asked anew on every challenge (CONTRACT §2): `Log::witness` signed over the
+/// challenge by keepers in a quorum of zones, checked by `Witnessed::check`.
+pub struct KeeperWitness {
+    log: std::sync::Arc<dyn Log>,
+    db: DbId,
+}
+
+impl KeeperWitness {
+    pub fn new(log: std::sync::Arc<dyn Log>, db: DbId) -> Self {
+        Self { log, db }
+    }
+}
+
+#[async_trait::async_trait]
+impl WitnessSource for KeeperWitness {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+        let witnessed = self.log.witness(challenge).await.map_err(unwitnessed)?;
+        let time = witnessed.check(&self.log.db_ref(self.db).cell, &challenge, self.log.verifier()).map_err(unwitnessed)?;
+        Ok(SignedTime { challenge, lower: Timestamp(time.lo), upper: Timestamp(time.hi) })
+    }
+}
+
+fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
+    Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed",
+        format!("The keepers' time witness does not check ({error:?})"))
 }
 
 /// A witness over a freshly drawn challenge, so its interval was signed after this call began: a witness answering an

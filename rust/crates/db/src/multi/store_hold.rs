@@ -370,19 +370,20 @@ impl MultiDatabase {
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
-        let retained = self.state().store_holds().find(hold, reader, self.upper()).map_err(|_| watch_gap())?;
+        let time = self.keeper_time().await?;
+        let retained = self.state().store_holds().find(hold, reader, time.upper.0).map_err(|_| watch_gap())?;
         if change_history && (!retained.change_history || hold.basis.position() < self.state().retained_changes_after()?) {
             return Err(watch_gap());
         }
         let mut turn = self.admit_store_turn(point, Some(retained)).await?;
-        let lower = self.lower();
+        let lower = time.lower.0;
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
         self.state().store_holds().check_new(use_record, lower)?;
         self.append_control(tenure, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
-        turn.require_unexpired(self.upper())?;
+        turn.require_unexpired(self.keeper_time().await?.upper.0)?;
         turn.watch = Some((StoreVersionHoldKey { basis: hold.basis, id }, admission));
         Ok(turn)
     }
@@ -399,7 +400,7 @@ impl MultiDatabase {
         if self.state().transactions.pending_erasure().is_some() {
             return Err(erasure_pending());
         }
-        let lower = self.lower();
+        let lower = self.keeper_time().await?.lower.0;
         self.append_control(tenure, Record::StoreHold {
             change: StoreHoldChange::Release(hold), lower_bound_micros: lower,
         }).await
@@ -446,20 +447,24 @@ impl MultiDatabase {
         {
             return Err(watch_gap());
         }
-        let deadline = retained.map(|hold| -> Result<StoreWatchDeadline> {
-            // Time spent admitting and materializing the reply consumes
-            // this original writer-clock allowance.
-            let instant = Instant::now();
-            let wall = SystemTime::now();
-            let expires_at = Timestamp(hold.expires_at_micros);
-            let remaining = u64::try_from(expires_at.0.saturating_sub(self.upper())).map_err(|_| watch_gap())?;
-            if remaining == 0 {
-                return Err(watch_gap());
+        let deadline = match retained {
+            Some(hold) => {
+                let upper = self.keeper_time().await?.upper.0;
+                // Time spent admitting and materializing the reply consumes this allowance. The local samples only
+                // carry it to the transport: the keepers' `upper` decided it.
+                let instant = Instant::now();
+                let wall = SystemTime::now();
+                let expires_at = Timestamp(hold.expires_at_micros);
+                let remaining = u64::try_from(expires_at.0.saturating_sub(upper)).map_err(|_| watch_gap())?;
+                if remaining == 0 {
+                    return Err(watch_gap());
+                }
+                let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining))
+                    .ok_or_else(watch_gap)?;
+                Some(StoreWatchDeadline { expires_at, transport })
             }
-            let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining))
-                .ok_or_else(watch_gap)?;
-            Ok(StoreWatchDeadline { expires_at, transport })
-        }).transpose()?;
+            None => None,
+        };
         let turn = StoreReadTurn {
             basis,
             retained_from,
@@ -582,10 +587,10 @@ impl MultiDatabase {
         self.require_store_writer_prefix(writer, head).await
     }
 
-    pub(super) fn preserves_store_watch_history(&self, through: Lsn) -> Result<bool> {
+    pub(super) fn preserves_store_watch_history(&self, through: Lsn, lower: i64) -> Result<bool> {
         let state = self.state();
         let through = state.changes_lost_through(through)?;
-        Ok(!state.store_holds().retains_changes_before(through, self.lower())
+        Ok(!state.store_holds().retains_changes_before(through, lower)
             && !self.store_reads.retains_changes_before(through))
     }
 
@@ -605,8 +610,8 @@ impl MultiDatabase {
         let head = state.head;
 
         self.require_store_writer_prefix(tenure, head).await?;
-        let upper = self.upper();
-        let lower = self.lower();
+        let time = self.keeper_time().await?;
+        let (lower, upper) = (time.lower.0, time.upper.0);
 
         if matches!(request, StoreVersionHoldRequest::Retain { .. } | StoreVersionHoldRequest::Reopen(_)) {
             let state = self.state();
@@ -627,7 +632,8 @@ impl MultiDatabase {
         for change in changes {
             self.append_control(tenure, Record::StoreHold { change, lower_bound_micros: lower }).await?;
         }
-        if matches!(reply, StoreVersionHoldReply::Held(hold) if self.upper() >= hold.expires_at.0) {
+        let upper = self.keeper_time().await?.upper.0;
+        if matches!(reply, StoreVersionHoldReply::Held(hold) if upper >= hold.expires_at.0) {
             return Err(unavailable());
         }
         Ok(reply)

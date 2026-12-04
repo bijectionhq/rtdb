@@ -291,6 +291,23 @@ async fn a_held_position_stops_the_trim_at_the_hold() {
 }
 
 #[tokio::test]
+async fn a_skewed_node_clock_does_not_expire_a_hold_early() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "held")).await.unwrap();
+    writer.hold_log([7; 16], Lsn(1), Some(Timestamp(1_000))).await.unwrap();
+    let through = writer.state().head;
+
+    cell.time.store(1_000_000, Ordering::SeqCst);
+    assert_eq!(writer.trim_refusal(through).await.unwrap().map(|refusal| refusal.code), Some("rtdb/log-held".into()));
+    assert!(writer.hold_log([8; 16], Lsn(1), Some(Timestamp(2_000))).await.is_ok(), "the node's clock expires no new hold");
+
+    cell.logs.log().set_time(1_000_000);
+    assert_eq!(writer.trim_refusal(through).await.unwrap().map(|refusal| refusal.code), None);
+}
+
+#[tokio::test]
 async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

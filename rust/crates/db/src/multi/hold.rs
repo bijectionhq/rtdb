@@ -87,16 +87,17 @@ fn held() -> Anomaly {
 
 impl MultiDatabase {
     /// What forbids trimming the log through `through` under T2 and T3, if anything.
-    pub(super) fn trim_refusal(&self, through: Lsn) -> Result<Option<Anomaly>> {
-        if !self.preserves_store_watch_history(through)? {
+    pub(super) async fn trim_refusal(&self, through: Lsn) -> Result<Option<Anomaly>> {
+        let lower = self.keeper_time().await?.lower.0;
+        if !self.preserves_store_watch_history(through, lower)? {
             return Ok(Some(store_watch_trim_busy()));
         }
         let state = self.state();
         // Store hold records are not carried by the catalog root, so a live reader keeps its record retained.
-        if state.store_holds().has_live_readers(self.lower()) {
+        if state.store_holds().has_live_readers(lower) {
             return Ok(Some(store_watch_trim_busy()));
         }
-        Ok(state.holds.blocks(through.0, self.lower()).then(held))
+        Ok(state.holds.blocks(through.0, lower).then(held))
     }
 
     /// Appends a hold on the log positions from `from`, until `until` or its `Unhold`.
@@ -108,12 +109,16 @@ impl MultiDatabase {
     ) -> Result<()> {
         self.refresh().await?;
         let tenure = self.authority()?;
+        let lower = match until {
+            Some(_) => self.keeper_time().await?.lower.0,
+            None => i64::MIN,
+        };
         let state = self.state();
         if id == [0; 16]
             || state.holds.contains(id)
             || from < state.log_floor
             || from > next(state.head)?
-            || until.is_some_and(|until| until.0 <= self.lower())
+            || until.is_some_and(|until| until.0 <= lower)
         {
             return Err(Anomaly::incorrect(
                 "rtdb/log-hold",

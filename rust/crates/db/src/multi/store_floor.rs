@@ -51,7 +51,7 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                 "The purge basis precedes the effective Store floor"));
         }
-        let clock = StorePurgeClock { census_micros: retention_micros, lower_bound_micros: self.lower() };
+        let clock = StorePurgeClock { census_micros: retention_micros, lower_bound_micros: self.keeper_time().await?.lower.0 };
         if !clock.covers_census() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/purge-clock",
                 "The writer's lower clock bound has not certified the retention census"));
