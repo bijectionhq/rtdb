@@ -1,4 +1,5 @@
 pub mod arrow_reduction;
+pub mod grouped;
 mod reduction;
 
 pub use reduction::{

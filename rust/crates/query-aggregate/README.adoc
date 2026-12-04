@@ -2,3 +2,4 @@
 
 Aggregate result typing, scalar reducers and percentile ranks.
 Arrow reducers admit supported input layouts and build funded output columns.
+Grouped scalar reductions retain their group state and borrow batch work and a session timezone.

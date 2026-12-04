@@ -1,4 +1,7 @@
 use super::*;
+use rtdb_query_aggregate::{ScalarAccumulator, ScalarState, SumFactory};
+use rtdb_query_aggregate::arrow_reduction::admits_dense_temporal;
+use rtdb_query_aggregate::grouped::{AggregateScalars, square_column};
 use rtdb_plan::PageBuilder;
 use std::{collections::{BTreeMap,VecDeque},sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_columnar::MemoryBudget;
@@ -1326,11 +1329,11 @@ fn aggregate_input_inline_extrema_and_boolean_fit_in_reserved_group_state() {
                 argument: Some(field(0, input.clone()).expression()), distinct: false, filter: None, order_by: vec![],
             };
             let types = AggregateTypes::derive(&aggregate, input.clone(), false, EmissionMode::Execution).unwrap();
-            let mut states = ScalarGroups::new(&execution).unwrap();
+            let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
             states.ensure(3).unwrap();
             let pressure = memory.reserve(memory.available_bytes()).unwrap();
             states.aggregate(page, GroupMapping::Grouped(&[0, 1, 0, 1, 2]), |row| row != 4,
-                3, Some(0), &aggregate, &types, &scope, &execution).unwrap();
+                3, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone).unwrap();
             drop(pressure);
             assert_eq!(states.values[0].finish(&aggregate, types.output_type(), &scope).unwrap(), expected);
             for state in &states.values[1..] {
@@ -1391,11 +1394,11 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
         let extrema = aggregate(function, input.clone());
         let types = AggregateTypes::derive(&extrema, input.clone(), false, EmissionMode::Execution).unwrap();
         assert_eq!(types.output_type(), &wide);
-        let mut states = ScalarGroups::new(&execution).unwrap();
+        let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(3).unwrap();
         let pressure = memory.reserve(memory.available_bytes()).unwrap();
         states.aggregate(page, GroupMapping::Grouped(&[0, 0, 1, 2]), |_| true,
-            3, Some(0), &extrema, &types, &scope, &execution).unwrap();
+            3, Some(0), &extrema, &types, &scope, &execution.context, &execution.context.timezone).unwrap();
         drop(pressure);
         let (column, _charge) = fixed_scalar_results(&states.values, &extrema.function, &field(1, wide.clone()), &execution.context.memory, &|row| execution.context.check_cancelled_at(row))
             .unwrap().unwrap();
@@ -1406,9 +1409,9 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
 
     let maximum = aggregate(AggregateFunction::Max, narrow);
     let types = AggregateTypes::derive(&maximum, input, true, EmissionMode::Execution).unwrap();
-    let mut narrowed = ScalarGroups::new(&execution).unwrap();
+    let mut narrowed = ScalarGroups::new(&execution.context.memory).unwrap();
     let error = narrowed.aggregate(page, GroupMapping::Global(4), |_| true, 1,
-        Some(0), &maximum, &types, &scope, &execution).unwrap_err();
+        Some(0), &maximum, &types, &scope, &execution.context, &execution.context.timezone).unwrap_err();
     assert_eq!(error.code, "xtdb.expression/overflow-error");
     drop((narrowed, scope, batch));
     assert_eq!(memory.used_bytes(), baseline);
@@ -1418,7 +1421,7 @@ fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
 fn date64_extremum_keeps_the_first_tick_on_a_calendar_day() {
     let execution = execution(8);
     let output = field(0, LogicalType::Scalar(ScalarType::DateMilli).maybe());
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(2).unwrap();
     states.values[0].date_extremum(-1, true, true);
     states.values[0].scalar_extremum::<AggregateScalars>(&Value::DateMilli(-3), &output.data_type, true, &execution.context.timezone, &execution.context.memory, &execution.context.memory).unwrap();
@@ -1431,7 +1434,7 @@ fn date64_extremum_keeps_the_first_tick_on_a_calendar_day() {
 fn time32_extremum_checks_winning_ticks_at_publication() {
     let execution = execution(8);
     let output = field(0, LogicalType::Scalar(ScalarType::Time { unit: TimeUnit::Millisecond, bit_width: 32 }).maybe());
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     states.values[0].temporal_extremum(i64::from(i32::MAX) + 1, false).unwrap();
     let error = fixed_scalar_results(&states.values, &AggregateFunction::Max, &output, &execution.context.memory, &|row| execution.context.check_cancelled_at(row)).err().unwrap();
@@ -1454,14 +1457,14 @@ fn variance_and_average_read_nullable_numeric_runs() {
     let scope = execution.scope().unwrap();
     let column = NumericColumn::bind(&batch.columns[0], None).expect("A scalar run is admitted");
     assert!(column.get(2).unwrap().is_none());
-    assert_eq!(square_column(rows, Some(0), &input, &scope, &execution).unwrap(), vec![Some(25.0), Some(25.0), None, Some(4.0), Some(4.0)]);
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    assert_eq!(square_column(rows, Some(0), &input, &scope, &execution.context).unwrap(), vec![Some(25.0), Some(25.0), None, Some(4.0), Some(4.0)]);
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let mask = [true, true, true, false, true];
     let output = LogicalType::Scalar(ScalarType::F64);
     let factory = SumFactory::new(&input, &output).unwrap();
-    states.sum_page(rows, GroupMapping::Global(5), |row| mask[row], Some(0), &factory, &execution).unwrap();
-    states.count_page(rows, GroupMapping::Global(5), |row| mask[row], Some(0), &execution).unwrap();
+    states.sum_page(rows, GroupMapping::Global(5), |row| mask[row], Some(0), &factory, &execution.context).unwrap();
+    states.count_page(rows, GroupMapping::Global(5), |row| mask[row], Some(0), &execution.context).unwrap();
     assert_eq!(states.values[0].average_double(), Some(4.0));
 }
 
@@ -1493,7 +1496,7 @@ fn variance_and_count_read_active_numeric_union_cells() {
     let scope = execution.scope().unwrap();
     let scratch = len * size_of::<Option<f64>>() + 256;
     let pressure = memory.reserve(memory.available_bytes() - scratch).unwrap();
-    let squares = square_column(page, Some(0), &input, &scope, &execution).unwrap();
+    let squares = square_column(page, Some(0), &input, &scope, &execution.context).unwrap();
     assert_eq!(squares, [Some(16.0), Some(1.0), None, None]);
     let typed = page.arrow_column(Some(0)).filter(|column| accepts_masked_count(column));
     assert!(typed.is_some());
@@ -1503,14 +1506,14 @@ fn variance_and_count_read_active_numeric_union_cells() {
     }
     drop((squares, pressure, scope));
 
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let output = LogicalType::Scalar(ScalarType::F64);
     let factory = SumFactory::new(&input, &output).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
     let selected = |row| row != 0;
-    states.sum_page(page, GroupMapping::Global(len), selected, Some(0), &factory, &execution).unwrap();
-    states.count_page(page, GroupMapping::Global(len), selected, Some(0), &execution).unwrap();
+    states.sum_page(page, GroupMapping::Global(len), selected, Some(0), &factory, &execution.context).unwrap();
+    states.count_page(page, GroupMapping::Global(len), selected, Some(0), &execution.context).unwrap();
     assert_eq!(states.values[0].average_double(), Some(-1.0));
     drop((pressure, states, batch));
     assert_eq!(memory.used_bytes(), baseline);
@@ -1529,7 +1532,7 @@ fn byte_extremum_result_owns_the_winners_and_keeps_empty_groups_null() {
     ] {
         let field = field(0, winner.logical_type().maybe());
         let (column, charge) = {
-            let mut states = ScalarGroups::new(&execution).unwrap();
+            let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
             states.ensure(2).unwrap();
             states.values[1].accumulator = ScalarState::Retained(OwnedRow::new(vec![winner.clone()], &context.memory).unwrap());
             byte_scalar_results(&states.values, &AggregateFunction::Max, &field, &context.memory, &|row| context.check_cancelled_at(row)).unwrap().unwrap()
@@ -1552,7 +1555,7 @@ fn byte_extrema_without_winners_emit_nullable_arrow_null() {
     let baseline = memory.used_bytes();
     for (ty, len) in [(ScalarType::Utf8, 3), (ScalarType::Binary, 3), (ScalarType::Keyword, 3), (ScalarType::Keyword, 0)] {
         let field = field(0, LogicalType::Scalar(ty).maybe());
-        let mut states = ScalarGroups::new(&execution).unwrap();
+        let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(len).unwrap();
         let (expected, reference_charge) = rtdb_query_columnar::pack_evaluated_column(&vec![Value::Null; len], memory).unwrap();
         let Column::Arrow { field: expected_field, .. } = expected else { panic!("Expected nullable Arrow Null"); };
@@ -1597,11 +1600,11 @@ fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() 
         let page = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
         let scope = execution.scope().unwrap();
         for selected in [false, true] {
-            let mut states = ScalarGroups::new(&execution).unwrap();
+            let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
             states.ensure(1).unwrap();
             let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
             let result = states.aggregate(page, GroupMapping::Global(3), |row| row != 1 || selected, 1,
-                Some(0), &aggregate, &types, &scope, &execution);
+                Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone);
             drop(pressure);
             let state = &states.values[0];
             if selected {
@@ -1633,14 +1636,14 @@ fn decimal_average_reads_the_annotated_scale_before_rounding_to_double() {
     let batch = ColumnBatch::settled(vec![Column::Arrow { array, field: arrow_field, logical: Some(input.clone()) }],
         2, memory.reserve(4096).unwrap()).unwrap();
     let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let output = LogicalType::Scalar(ScalarType::F64);
     let factory = SumFactory::new(&input, &output).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
-    states.sum_page(rows, GroupMapping::Global(2), |_| true, Some(0), &factory, &execution).unwrap();
+    states.sum_page(rows, GroupMapping::Global(2), |_| true, Some(0), &factory, &execution.context).unwrap();
     drop(pressure);
-    states.count_page(rows, GroupMapping::Global(2), |_| true, Some(0), &execution).unwrap();
+    states.count_page(rows, GroupMapping::Global(2), |_| true, Some(0), &execution.context).unwrap();
     assert_eq!(states.values[0].average_double().unwrap().to_bits(), expected.to_bits());
 }
 
@@ -1667,12 +1670,12 @@ fn decimal_sum_to_f32_rounds_once_at_the_logical_scale() {
         let batch = ColumnBatch::settled(vec![Column::Arrow { array, field, logical: Some(input.clone()) }],
             values.len(), memory.reserve(4096).unwrap()).unwrap();
         let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
-        let mut states = ScalarGroups::new(&execution).unwrap();
+        let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(2).unwrap();
         let output = LogicalType::Scalar(ScalarType::F32);
         let factory = SumFactory::new(&input, &output).unwrap();
         let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
-        states.sum_page(rows, GroupMapping::Grouped(&[0, 0, 1]), |_| true, Some(0), &factory, &execution).unwrap();
+        states.sum_page(rows, GroupMapping::Grouped(&[0, 0, 1]), |_| true, Some(0), &factory, &execution.context).unwrap();
         drop(pressure);
         assert!(matches!(states.values[0].accumulator, ScalarState::F32(value) if value.to_bits() == expected.to_bits()));
         assert!(matches!(states.values[1].accumulator, ScalarState::Empty));
@@ -1725,12 +1728,12 @@ fn duration_average_skips_a_null_in_an_admitted_union() {
     let selected = SelectedColumn::new(sources, Arc::new(vec![(0, 0), (2, 0), (1, 0)]));
     let batch = ColumnBatch::settled(vec![Column::Selected(selected)], 3, memory.reserve(4096).unwrap()).unwrap();
     let rows = Rows::columns(&batch, &[0], false, &execution.context).unwrap();
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let factory = SumFactory::new(&input, &millis).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - 4096).unwrap();
-    states.sum_page(rows, GroupMapping::Global(3), |_| true, Some(0), &factory, &execution).unwrap();
-    states.count_page(rows, GroupMapping::Global(3), |_| true, Some(0), &execution).unwrap();
+    states.sum_page(rows, GroupMapping::Global(3), |_| true, Some(0), &factory, &execution.context).unwrap();
+    states.count_page(rows, GroupMapping::Global(3), |_| true, Some(0), &execution.context).unwrap();
     drop(pressure);
     assert!(matches!(states.values[0].accumulator, ScalarState::Duration(2009, TimeUnit::Millisecond)));
     assert_eq!(states.values[0].count, 2);
@@ -1904,12 +1907,12 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
             distinct: false, filter: None, order_by: vec![],
         };
         let types = AggregateTypes::derive(&aggregate, ty.clone(), false, EmissionMode::Execution).unwrap();
-        let mut states = ScalarGroups::new(&execution).unwrap();
+        let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(2).unwrap();
         let pressure = memory.reserve(memory.available_bytes()).unwrap();
         let refused = memory.reserve(1).err().unwrap().code;
         let groups = GroupMapping::Grouped(&[0, 0, 1, 0, 1, 0]);
-        assert_eq!(states.aggregate(page, groups, |_| true, 2, Some(0), &aggregate, &types, &scope, &execution)
+        assert_eq!(states.aggregate(page, groups, |_| true, 2, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone)
             .unwrap_err().code, refused);
         assert!(matches!(states.values[0].accumulator, ScalarState::Empty));
         drop(pressure);
@@ -1917,9 +1920,9 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
         let winner = Value::Keyword(rtdb_types::Keyword::from_name(winner));
         let winner_charge = winner.retained_bytes().unwrap() + 256;
         let pressure = memory.reserve(memory.available_bytes() - winner_charge).unwrap();
-        states.aggregate(page, groups, |row| row != 5, 2, Some(0), &aggregate, &types, &scope, &execution).unwrap();
+        states.aggregate(page, groups, |row| row != 5, 2, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone).unwrap();
         assert_eq!(memory.available_bytes(), 0);
-        assert_eq!(states.aggregate(page, groups, |row| row == 5, 2, Some(0), &aggregate, &types, &scope, &execution)
+        assert_eq!(states.aggregate(page, groups, |row| row == 5, 2, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone)
             .unwrap_err().code, refused);
         drop((pressure, batch));
 
@@ -2025,16 +2028,16 @@ fn uri_extrema_fund_replacements_and_borrow_losing_and_equal_spellings() {
             distinct: false, filter: None, order_by: vec![],
         };
         let types = AggregateTypes::derive(&aggregate, ty.clone(), false, EmissionMode::Execution).unwrap();
-        let mut states = ScalarGroups::new(&execution).unwrap();
+        let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
         states.ensure(1).unwrap();
         let winner = Value::Uri(winner.to_owned());
         let winner_charge = winner.retained_bytes().unwrap() + 256;
         let pressure = memory.reserve(memory.available_bytes() - winner_charge).unwrap();
         let groups = GroupMapping::Global(batch.len);
-        states.aggregate(page, groups, |row| row < 4, 1, Some(0), &aggregate, &types, &scope, &execution).unwrap();
+        states.aggregate(page, groups, |row| row < 4, 1, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone).unwrap();
         assert_eq!(memory.available_bytes(), 0);
         let refused = memory.reserve(1).err().unwrap().code;
-        assert_eq!(states.aggregate(page, groups, |row| row == 4, 1, Some(0), &aggregate, &types, &scope, &execution)
+        assert_eq!(states.aggregate(page, groups, |row| row == 4, 1, Some(0), &aggregate, &types, &scope, &execution.context, &execution.context.timezone)
             .unwrap_err().code, refused);
         drop((pressure, batch));
         assert_eq!(states.values[0].accumulator.retained(), Some(&winner));
@@ -2108,7 +2111,7 @@ async fn grouped_uri_extrema_publish_tagged_winners_and_nulls_together() {
 #[test]
 fn uri_extrema_validate_unchecked_winners_at_publication() {
     let execution = execution(8);
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(1).unwrap();
     let text = "bad uri";
     states.values[0].byte_extremum(text.as_bytes(), true, &states.state, || Value::Uri(text.into())).unwrap();
@@ -2180,7 +2183,7 @@ fn primitive_group_sums_wrap_within_the_reserved_state() {
     let execution = execution(32);
     let memory = &execution.context.memory;
     let baseline = memory.used_bytes();
-    let mut states = ScalarGroups::new(&execution).unwrap();
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
     states.ensure(32).unwrap();
     let pressure = memory.reserve(memory.available_bytes()).unwrap();
     let output = LogicalType::Scalar(ScalarType::I64);
@@ -2205,8 +2208,8 @@ fn decimal_and_duration_group_sums_fit_in_the_reserved_state() {
     let duration_sum = SumFactory::new(&duration, &duration).unwrap();
     let nine = Value::Decimal(decimal128_value(9, 1, 0).unwrap());
     let millis = Value::Duration { value: i64::MAX, unit: TimeUnit::Millisecond };
-    let mut decimals = ScalarGroups::new(&execution).unwrap();
-    let mut durations = ScalarGroups::new(&execution).unwrap();
+    let mut decimals = ScalarGroups::new(&execution.context.memory).unwrap();
+    let mut durations = ScalarGroups::new(&execution.context.memory).unwrap();
     decimals.ensure(1024).unwrap();
     durations.ensure(1024).unwrap();
     let _pressure = memory.reserve(memory.available_bytes()).unwrap();
@@ -2286,8 +2289,8 @@ fn failing_duration_average_sum_does_not_start_the_count_pass() {
     let mut page = PageBuilder::new(2,&execution.context.memory).unwrap();
     for value in [Value::Duration { value: 10,unit: TimeUnit::Millisecond },Value::Null] { page.push(OwnedRow::new(vec![value],&execution.context.memory).unwrap()).unwrap(); }
     let page = ColumnBatch::from_page(&page.finish(), &execution.context.memory).unwrap();let scope = execution.scope().unwrap();
-    let mut states = ScalarGroups::new(&execution).unwrap();
-    assert_eq!(states.aggregate(Rows { batch: &page, projected: false, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution).unwrap_err().code,"xtdb.error/unknown");
+    let mut states = ScalarGroups::new(&execution.context.memory).unwrap();
+    assert_eq!(states.aggregate(Rows { batch: &page, projected: false, memory: &execution.context.memory },GroupMapping::Global(2),|_| true,1,Some(0),&aggregate,&types,&scope,&execution.context, &execution.context.timezone).unwrap_err().code,"xtdb.error/unknown");
     assert_eq!(states.values[0].count,0);
     assert!(matches!(states.values[0].accumulator, ScalarState::Duration(10, TimeUnit::Millisecond)));
     drop(states);drop(scope);drop(page);
@@ -2325,7 +2328,7 @@ async fn variance_preserves_full_column_square_values_and_nullable_group_counts(
             ColumnBatch::from_page(&page.finish(), &execution.context.memory).unwrap()
         };
         let scope = execution.scope().unwrap();
-        assert_eq!(square_column(Rows { batch: &page, projected: false, memory: &execution.context.memory },Some(0),&ty,&scope,&execution).unwrap(),[Some(9.0),None,Some(16.0)]);
+        assert_eq!(square_column(Rows { batch: &page, projected: false, memory: &execution.context.memory },Some(0),&ty,&scope,&execution.context).unwrap(),[Some(9.0),None,Some(16.0)]);
         drop(scope);drop(page);
         assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
     }
