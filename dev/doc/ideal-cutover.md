@@ -282,6 +282,7 @@ The destination node updates a pool move's route after adopting the head and bin
 Operators retain route repair, tier changes, and coordination of cross-pool moves and declared loss.
 
 Each pool node expires the retry prefixes it ranks first for in its membership version.
+If the bounded candidate window has no eligible node, the next eligible node clockwise in that version owns the prefix.
 The runner expires ordinary receipts by conditional delete and fences expired fork receipts by compare-and-set after a Store time witness.
 These passes run independently of database traffic.
 

@@ -1409,6 +1409,7 @@ rule RankReadsBoundedRecords {
     -- A pool node executing a name bind creates or compares and replaces the route row.
     -- The destination node moves the route after adopting the head and binding the name.
     -- Every retry expiry prefix has its first-ranked eligible node as runner for a published membership version.
+    -- If the candidate window has no eligible member, background ownership passes to the next eligible node clockwise in that version.
     -- A racing runner conditionally deletes an ordinary receipt or compares and replaces an expired fork receipt before removing the timer.
     -- A reserved split confirms each hidden child against the receipt in its reservation pool.
     -- The elected node publishes membership by compare-and-set, and a live node can replace a snapshot that missed its refresh deadline.

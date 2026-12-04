@@ -61,10 +61,13 @@ impl PoolSnapshot {
     }
 
     pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
+        order(key, self.clockwise(key).take(K).cloned().collect(), now, format)
+    }
+
+    fn clockwise(&self, key: &str) -> impl Iterator<Item = &Candidate> {
         let from = ring_position(key);
         let start = self.nodes.partition_point(|candidate| candidate.key.ring < from);
-        let candidates = self.nodes[start..].iter().chain(&self.nodes[..start]).take(K).cloned().collect();
-        order(key, candidates, now, format)
+        self.nodes[start..].iter().chain(&self.nodes[..start])
     }
 
     pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(CacheId, SocketAddr)> {
@@ -84,7 +87,10 @@ impl PoolSnapshot {
     }
 
     pub fn ranks_first(&self, node: &NodeId, key: &str, now: Millis) -> bool {
-        self.rank(key, now, None).first().is_some_and(|candidate| candidate.key.node == *node)
+        let mut clockwise = self.clockwise(key);
+        let ranked = order(key, clockwise.by_ref().take(K).cloned().collect(), now, None);
+        ranked.first().or_else(|| clockwise.find(|candidate| candidate.record.is_candidate(now, None)))
+            .is_some_and(|candidate| candidate.key.node == *node)
     }
 }
 
@@ -223,6 +229,25 @@ mod tests {
         let candidates = snapshot.rank("database", 5, None);
         assert_eq!(candidates.len(), 1);
         assert_eq!(candidates[0].key.node, node);
+    }
+
+    #[test]
+    fn background_rank_skips_an_ineligible_candidate_window() {
+        let key = "due/p/retry-v3/00";
+        let from = ring_position(key);
+        let mut keys: Vec<_> = (0..=K).map(|index| crate::rank::uncached(&format!("node-{index}"))).collect();
+        keys.sort_by(|a, b| (a.ring < from, &a.ring).cmp(&(b.ring < from, &b.ring)));
+        let runner = keys.last().unwrap().node.clone();
+        let members = keys.into_iter().enumerate().map(|(index, key)| {
+            let record = MemberRecord { role: MemberRole::Node, zone: "a".into(), addr: "localhost:1".into(), key_digest: "aa".into(),
+                peer_cache: None, cache: None, reads_up_to: 2, draining: index < K && index % 2 == 0, utilization: 0.0,
+                expires_at: if index < K && index % 2 == 1 { 5 } else { 20 } };
+            (key, record)
+        }).collect();
+        let snapshot = PoolSnapshot::new(Tag("snapshot".into()), MembershipSnapshot { refresh_by: 10, members });
+        assert!(snapshot.rank(key, 5, None).is_empty());
+        assert!(snapshot.ranks_first(&runner, key, 5));
+        assert!(!snapshot.ranks_first(&runner, key, 20));
     }
 
     #[tokio::test]
