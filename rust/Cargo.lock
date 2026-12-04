@@ -5634,6 +5634,7 @@ dependencies = [
 name = "rtdb-index-catalog"
 version = "0.1.0"
 dependencies = [
+ "imbl",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-mask",
