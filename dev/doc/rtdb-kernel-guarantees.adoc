@@ -20,6 +20,9 @@ Each source-acknowledged submission is resolved exactly once, in source order.
 The source await coordinate maps to the replica position that resolved it.
 Recovery resumes each feed from the intake watermark in the installed fold.
 A source acknowledgement confirms intake, while a transaction acknowledgement confirms the resolved batch and its outcome.
+Default SQL waits for the source watermark and opens the unique transaction receipt at the recorded source position.
+That receipt supplies the replica transaction ID and distinguishes the two coordinates.
+The restart case needs to cover an unexpired receipt committed before the source-position field was recorded. link:https://github.com/bijectionhq/rtdb/commit/d81faa125abab33f3103bcf11383160431834bcd[Exact source receipt lookup]
 The built-in intake and each external source have separate trim floors.
 The shared log trim accepts a committed prefix under the installed writer, the original log identity and the reclamation ledger.
 A provider unable to settle that prefix returns `rtdb.storage/committed-trim-unsupported`. link:https://github.com/bijectionhq/rtdb/commit/02f40e6ec32dc683048baecb227c6b30868bbc52[Committed trim boundary]
