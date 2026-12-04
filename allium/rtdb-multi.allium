@@ -146,8 +146,9 @@ contract DomainCollection {
         -- The root commits to the page by its digest alone, so a reader installing it reaches its digest and reads no sketch there, and no patch replaces the page.
         -- That digest is of the page's sealed bytes as stored, so once the page is punctured the root confirms no guess at its registers.
         -- It records successor[page] = (patch, entry, issuer, tenure) in the file's keyring by compare-and-swap, on each page of the file's data object its footprint reached, or on the object's first page where it reached the object as a whole, the tenure recording which of the issuer's tenures the pass read when it began and fencing nothing.
-        -- In the same swap it punctures what it reached of every object of the file that no root outside the issuer's subtree reaches, whoever wrote it, leaf by leaf.
-        -- An object whose reached pages are at most 30% of its pages is punctured on those pages alone; above that, or reached as a whole, it is punctured on every page.
+        -- In the same swap it punctures, leaf by leaf, every object of the file that no root outside the issuer's subtree reaches, whoever wrote it.
+        -- It takes those objects from the file's own object table, never from a locator, so an object of the file that no locator reached is punctured all the same.
+        -- A data object whose reached pages are at most 30% of its pages is punctured on those pages alone; every other object of the file is punctured on every page.
         -- An ended ancestor of the issuer counts as inside the subtree, so an object of its that only the subtree reads, through a root a child pins, is punctured; a live database that reads one is outside in its own right.
         -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's tenure, so the swap never names a replacement collection has taken and then punctures its original.
         -- A pass and its audit read only the issuer's lineage tree, through its manifests and bounded by `MAX_FORK_DEPTH` and `MAX_FORK_FANOUT`, since no database outside it shares a file with the subtree; neither lists the domain.

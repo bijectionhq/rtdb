@@ -767,15 +767,14 @@ struct Stored {
 /// The data objects `db`'s root publishes for the table, as it published them, past any successor.
 async fn published_data(db: &MultiDatabase) -> Vec<Stored> {
     let catalog = db.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
-    let mut stored = Vec::new();
-    for descriptor in catalog.tries(&table()).await.unwrap().descriptors() {
-        let data = descriptor.data.as_ref().unwrap();
-        let sealed = data.sealed.as_ref().unwrap();
-        let name: rtdb_types::kernel::ObjectName = data.name.clone().unwrap().try_into().unwrap();
-        let key = rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap();
-        stored.push(Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() });
-    }
-    stored
+    catalog.tries(&table()).await.unwrap().descriptors().iter().map(|descriptor| stored(descriptor.data.as_ref().unwrap())).collect()
+}
+
+fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stored {
+    let sealed = object.sealed.as_ref().unwrap();
+    let name: rtdb_types::kernel::ObjectName = object.name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_store::ObjectKey::new(rtdb_format::keys::published_object_key(name).unwrap()).unwrap();
+    Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() }
 }
 
 /// Of each page of `object`, whether it still opens to a reader of the raw store.
@@ -829,6 +828,30 @@ async fn erasing_one_entity_punctures_only_its_pages_and_the_other_pages_still_r
     let reader = cell.reader(DATABASE).await;
     assert_eq!(visible_docs(&reader).await, 4095, "every other row is read, through the file's successor");
     assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn an_object_of_a_replaced_file_that_no_locator_reached_is_punctured_on_every_page() {
+    use rtdb_index::footprint::{ObjectReach, PageKind, Reach};
+    use rtdb_storage::sealing::keyrings::{Puncture, Successor};
+    let (cell, writer, data) = one_row_of_many_erased().await;
+    let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
+    let descriptor = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
+    let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
+    assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
+
+    let reached = [ObjectReach { kind: PageKind::Data, object: data.key.clone(), reach: Reach::Sparse([1].into()) }];
+    let successor = Successor { patch: "data/test/patches/unread".into(), page: 0, scope: *DATABASE.as_bytes(), tenure: 1 };
+    let edits = crate::domain::erasure::replaced_erasures(&descriptor, &successor, &reached, &BTreeSet::new()).unwrap();
+    assert!(edits.iter().any(|edit| edit.object == metadata.key && edit.puncture == Puncture::Whole), "{edits:?}");
+    for edit in &edits {
+        cell.keyrings.erase(edit.seal.ring(), std::slice::from_ref(edit)).await.unwrap();
+    }
+
+    let opens = opening_pages(&cell, &metadata).await;
+    assert!(opens.iter().all(|opens| !*opens), "the metadata object no locator reached is punctured on every page: {opens:?}");
+    let opens = opening_pages(&cell, &data).await;
+    assert!(!opens[1] && opens[2..].iter().all(|opens| *opens), "the data object reached sparsely keeps its other pages: {opens:?}");
 }
 
 #[tokio::test]

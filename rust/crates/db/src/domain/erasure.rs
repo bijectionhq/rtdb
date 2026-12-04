@@ -6,8 +6,9 @@
 //! A file's replacement is a patch object holding its new descriptor, named by a successor recorded on each page of the
 //! file's data object that the erase's footprint reached, scoped to the issuer: the issuer and its descendants read the
 //! replacement through [`LineageSuccessors`], every other database reads the file itself.
-//! What only the subtree reads is punctured per leaf: the pages reached where they are a sparse share of the object,
-//! and the whole object where they are dense ([`rtdb_index::footprint::DENSE_SHARE`]) or it was reached as a whole.
+//! What only the subtree reads is punctured per leaf: of the data object, the pages reached where they are a sparse share
+//! of it ([`rtdb_index::footprint::DENSE_SHARE`]); every other object of a replaced file, from the file's own object
+//! table, on every page, whether or not a locator reached it.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -93,6 +94,34 @@ fn sealed_objects(file: &publication::File) -> Result<Vec<(ObjectKey, ObjectName
         .filter_map(|(name, seal)| seal.map(|seal| (name, seal)))
         .map(|(name, seal)| Ok((ObjectKey::new(published_object_key(name)?)?, name, seal)))
         .collect()
+}
+
+/// The keyring edits that retire `old`, a file `successor` replaces: the successor on the pages of its data object the
+/// footprint `reached`, and a puncture of every object in `old`'s own object table that no root in `outside` reaches.
+/// The locators decide only where the successor goes and, for a data object reached sparsely, which of its pages are
+/// punctured; every other object of `old` is punctured on every page, whether or not a locator reached it.
+pub(crate) fn replaced_erasures(
+    old: &publication::File, successor: &Successor, reached: &[ObjectReach], outside: &BTreeSet<ObjectKey>,
+) -> Result<Vec<ObjectErasure>> {
+    let (data, _, _) = data_object(old)?.ok_or_else(|| corrupt("a replaced file without a sealed data object"))?;
+    let mut edits = Vec::new();
+    for (object, _, seal) in sealed_objects(old)? {
+        let reach = reached.iter().find(|found| found.object == object && found.reach.touched()).map(|found| &found.reach);
+        let successors = if object == data {
+            reach.map_or_else(|| [0].into(), Reach::successor_pages).into_iter().map(|page| (page, successor.clone())).collect()
+        } else {
+            Vec::new()
+        };
+        // Reachability decides, not who wrote the object: no root outside the subtree reaches it.
+        let puncture = match reach {
+            _ if outside.contains(&object) => Puncture::Keep,
+            Some(Reach::Sparse(pages)) if object == data => Puncture::Pages(pages.clone()),
+            _ => Puncture::Whole,
+        };
+        if successors.is_empty() && puncture == Puncture::Keep { continue; }
+        edits.push(ObjectErasure { object, seal, successors, puncture });
+    }
+    Ok(edits)
 }
 
 async fn read_patch(store: &dyn ObjectStore, successor: &Successor) -> Result<Option<publication::File>> {
@@ -883,25 +912,10 @@ impl DomainStorage {
             keys.publish().await?;
             for (old, entry, reached) in replaced {
                 let successor = Successor { patch: patch.as_str().to_owned(), page: entry, scope: *issuer.as_bytes(), tenure };
-                let (data, _, _) = data_object(&old)?.ok_or_else(|| corrupt("a replaced file without a sealed data object"))?;
-                for (object, _, seal) in sealed_objects(&old)? {
-                    let reach = reached.iter().find(|found| found.object == object).map(|found| &found.reach);
-                    let successors = if object == data {
-                        reach.map_or_else(|| [0].into(), Reach::successor_pages).into_iter().map(|page| (page, successor.clone())).collect()
-                    } else {
-                        Vec::new()
-                    };
-                    // Reachability decides, not who wrote the object: no root outside the subtree reaches it.
-                    let puncture = match reach {
-                        _ if outside.contains(&object) => Puncture::Keep,
-                        Some(Reach::Sparse(pages)) => Puncture::Pages(pages.clone()),
-                        Some(Reach::Whole { .. }) => Puncture::Whole,
-                        Some(Reach::Untouched) | None => Puncture::Keep,
-                    };
-                    outcome.punctured += usize::from(puncture != Puncture::Keep);
-                    outcome.sparse += usize::from(matches!(puncture, Puncture::Pages(_)));
-                    if successors.is_empty() && puncture == Puncture::Keep { continue; }
-                    edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors, puncture });
+                for edit in replaced_erasures(&old, &successor, &reached, &outside)? {
+                    outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
+                    outcome.sparse += usize::from(matches!(edit.puncture, Puncture::Pages(_)));
+                    edits.entry(edit.seal.ring()).or_default().push(edit);
                 }
                 outcome.replaced += 1;
             }
