@@ -127,7 +127,7 @@ struct Registry {
 }
 
 fn disposal_sealed(db_id: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("disposal-sealed/{}", db_id.simple()))?)
+    Ok(ObjectKey::new(format!("collection/disposal-sealed/{}", db_id.simple()))?)
 }
 
 fn registry(db_id: Uuid) -> Versioned {
@@ -698,7 +698,7 @@ impl DomainStorage {
             Err(rtdb_storage::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        Ok(match crate::ColdRoot::decode(&bytes)? {
+        Ok(match crate::multi::roots::RootObject::decode(&bytes)?.image()?.decode()? {
             crate::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
             crate::ColdRoot::Fork(_) | crate::ColdRoot::Empty { .. } => true,
         })
@@ -773,9 +773,9 @@ impl DomainStorage {
     /// roots reach and every object its log names beyond them. Written once, while its root objects remain, before
     /// its registry is deregistered.
     ///
-    /// `disposal-sealed/<db_id>` records that the record was written, and outlives it: settling the record deletes it and
-    /// the pages its roots reach, but the root objects stay until the sweep, so a repeat that recomputed the record from
-    /// them would fail on the deleted pages.
+    /// `collection/disposal-sealed/<db_id>` records that the record was written, and outlives it: settling the record
+    /// deletes it and the pages its roots reach, but the root objects stay until the sweep, so a repeat that recomputed
+    /// the record from them would fail on the deleted pages.
     pub(crate) async fn seal_disposal(&self, db_id: Uuid) -> Result<()> {
         let store = self.store.as_ref();
         let sealed = disposal_sealed(db_id)?;
