@@ -1,6 +1,7 @@
 use std::{borrow::Cow,collections::BTreeMap,sync::Arc};
 use rtdb_plan::{RegexForm as Form, RegexFormKind as FormKind, RegexFormView as FormView, RegexForms as Forms, RegexLiteralKind as LiteralKind};
-use rtdb_types::{Anomaly,Result,Value,java_text::{JavaString,JavaText}};
+use rtdb_types::{Anomaly,Result,Value};
+use rtdb_compat::java_text::{JavaString,JavaText};
 use crate::EvalContext;
 use crate::jvm_number::{Binary,Bit,Cast,Classification,Comparison,Dispatch,Error as NumberError,Extremum,ExtremumCall,Integral,Number,Predicate,Selected,Unary,bit_not,bit_test};
 

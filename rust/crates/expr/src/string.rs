@@ -11,14 +11,14 @@ pub(crate) mod render;
 /// The case rules of the process's default locale, which upstream's `UPPER` and `LOWER` get from `String.toUpperCase()`
 /// and `toLowerCase()`; read once, as the JVM fixes `Locale.getDefault()` at startup.
 /// Never fails: the `Result` is kept for the evaluator's callers.
-pub(crate) fn case_language() -> Result<rtdb_types::CaseLanguage> {
-    static LANGUAGE: std::sync::OnceLock<rtdb_types::CaseLanguage> = std::sync::OnceLock::new();
+pub(crate) fn case_language() -> Result<rtdb_compat::CaseLanguage> {
+    static LANGUAGE: std::sync::OnceLock<rtdb_compat::CaseLanguage> = std::sync::OnceLock::new();
     Ok(*LANGUAGE.get_or_init(|| language_or_root(rtdb_compat::process_language())))
 }
 
 /// A host locale the JVM cannot read leaves `Locale.getDefault()` at the root locale rather than refusing to start.
-fn language_or_root(language: Result<String>) -> rtdb_types::CaseLanguage {
-    language.map_or(rtdb_types::CaseLanguage::Root, |language| rtdb_types::CaseLanguage::of(&language))
+fn language_or_root(language: Result<String>) -> rtdb_compat::CaseLanguage {
+    language.map_or(rtdb_compat::CaseLanguage::Root, |language| rtdb_compat::CaseLanguage::of(&language))
 }
 
 /// Fixes the process defaults the evaluator reads at startup, as the JVM does.
@@ -361,7 +361,8 @@ pub(crate) fn float_text(value: f64, single: Option<f32>) -> String {
 #[cfg(test)]
 mod host_locale_tests {
     use super::language_or_root;
-    use rtdb_types::{Anomaly, CaseLanguage};
+    use rtdb_types::Anomaly;
+    use rtdb_compat::CaseLanguage;
 
     #[test]
     fn an_unreadable_host_locale_falls_back_to_the_root_locale() {

@@ -4942,6 +4942,7 @@ dependencies = [
  "rtdb-types",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -5998,6 +5999,7 @@ dependencies = [
  "chrono",
  "regex",
  "rtdb-columnar",
+ "rtdb-compat",
  "rtdb-format",
  "rtdb-index",
  "rtdb-plan",

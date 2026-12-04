@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-compat.workspace = true
 rtdb-types.workspace = true
 rtdb-plan.workspace = true
 rtdb-xtql.workspace = true

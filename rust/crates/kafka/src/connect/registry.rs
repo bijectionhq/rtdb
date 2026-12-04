@@ -1,7 +1,8 @@
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc, time::Instant};
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
-use rtdb_types::{Result, java_text::JavaText};
+use rtdb_types::Result;
+use rtdb_compat::java_text::JavaText;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use super::{ConnectData, ConversionContext, Converter, PluginSpec, error};

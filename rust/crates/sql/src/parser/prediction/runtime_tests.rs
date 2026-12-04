@@ -279,7 +279,7 @@ fn a_class_input_provider_error_keeps_its_identity_instead_of_selecting_a_policy
 #[test]
 fn captured_class_inputs_outlive_the_provider_and_text() {
     use std::cell::Cell;
-    use rtdb_types::java_text::JavaString;
+    use rtdb_compat::java_text::JavaString;
 
     struct Provider<'a>(&'a Cell<usize>);
     impl Drop for Provider<'_> { fn drop(&mut self) { self.0.set(self.0.get() + 1); } }

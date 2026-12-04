@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 libc = "0.2"
 rtdb-types.workspace = true
+unicode-normalization.workspace = true
 
 [build-dependencies]
 sha2.workspace = true

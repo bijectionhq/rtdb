@@ -4,7 +4,8 @@ use std::{
     mem::size_of,
     sync::{Arc, Mutex, Weak},
 };
-use rtdb_types::{MemoryReservation, Result, java_text::JavaText};
+use rtdb_types::{MemoryReservation, Result};
+use rtdb_compat::java_text::JavaText;
 use super::{ConversionContext, InternAuthority, Profile, SymbolName, poisoned_lock};
 
 #[derive(Clone)]

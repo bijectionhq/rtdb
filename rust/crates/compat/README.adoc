@@ -1,6 +1,7 @@
 = OpenJDK legacy Date
 
 `rtdb-compat` implements the captured locale, legacy calendar and `SimpleDateFormat` paths used by Kafka Connect.
+It also holds the Java text carriers (`java_text`: UTF-16 `JavaText` and `JavaString`) and Java's locale-sensitive case rules (`CaseLanguage`), which the SQL front end, the expression engine and Kafka Connect share.
 `DateEnvironment` keeps the process FORMAT locale, default timezone and calendar timezone separately.
 Callers can supply explicit settings and observation times, or capture the process defaults on Linux and macOS in their joined I/O region.
 `DatePattern` uses those inputs and keeps its own parsing and display caches within the caller's memory budget.

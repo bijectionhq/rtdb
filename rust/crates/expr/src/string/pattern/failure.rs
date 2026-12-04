@@ -1,5 +1,6 @@
 use std::sync::Arc;
-use rtdb_types::{Anomaly, MemoryReservation, Result, java_text::{JavaString, JavaText}};
+use rtdb_types::{Anomaly, MemoryReservation, Result};
+use rtdb_compat::java_text::{JavaString, JavaText};
 use crate::{EvalContext, numeric::overflow};
 
 #[derive(Debug)]

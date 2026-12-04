@@ -1,4 +1,5 @@
-use rtdb_types::{Result, java_text::JavaText};
+use rtdb_types::Result;
+use rtdb_compat::java_text::JavaText;
 use crate::{EvalContext, numeric::overflow};
 
 pub(super) struct PatternInput<'a> { pub original: JavaText<'a>, pub points: Vec<u32> }

@@ -5,7 +5,8 @@ use std::{
 };
 
 use rtdb_expr::JavaFullMatcher;
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result, java_text::JavaText};
+use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result};
+use rtdb_compat::java_text::JavaText;
 
 use super::{Values, add, allocation, invalid};
 

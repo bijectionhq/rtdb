@@ -1,5 +1,6 @@
 use rtdb_plan::{RegexFormKind as FormKind, RegexFormView as FormView, RegexLiteralKind as LiteralKind};
-use rtdb_types::{Result,Value,java_text::JavaText};
+use rtdb_types::{Result,Value};
+use rtdb_compat::java_text::JavaText;
 use crate::EvalContext;
 use crate::jvm_number::Number;
 use super::{Function,HostValue,arity,error,limit,literal_number,reserve_text,retain_units,str_value,text_bytes,unsupported};

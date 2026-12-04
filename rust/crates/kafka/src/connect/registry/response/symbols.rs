@@ -1,5 +1,6 @@
 use std::{alloc::Layout, mem::size_of, sync::{Arc, Mutex, atomic::AtomicUsize}};
-use rtdb_types::{Anomaly, MemoryReservation, java_text::JavaString};
+use rtdb_types::{Anomaly, MemoryReservation};
+use rtdb_compat::java_text::JavaString;
 use super::ConversionContext;
 pub(in crate::connect) use super::Profile;
 

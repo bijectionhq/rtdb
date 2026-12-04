@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
-use rtdb_types::java_text::JavaString;
+use rtdb_compat::java_text::JavaString;
 
 const PROFILES: [Profile; 2] = [Profile::Jackson216, Profile::Jackson221];
 fn run(inspect: impl FnOnce(&mut ConversionContext)) {

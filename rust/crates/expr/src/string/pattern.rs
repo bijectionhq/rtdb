@@ -1,7 +1,7 @@
 use crate::{EvalContext, EvaluationScope, numeric::overflow};
 use fancy_regex::{Expr, Regex, RegexBuilder};
 use rtdb_types::{Anomaly, MemoryBudget, Result, Value};
-use rtdb_types::java_text::JavaText;
+use rtdb_compat::java_text::JavaText;
 use std::sync::Arc;
 use super::{illegal, java_unicode, text};
 mod source;

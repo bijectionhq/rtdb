@@ -51,7 +51,7 @@ impl InputBuffers for TokenRecycler {
 }
 
 pub(super) struct StringInput<'a> {
-    source: rtdb_types::java_text::Utf16Units<'a>,
+    source: rtdb_compat::java_text::Utf16Units<'a>,
     buffer: TokenBuffer,
     direct: bool,
     pointer: usize,

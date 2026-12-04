@@ -1,5 +1,5 @@
 use rtdb_types::{AllocationScope, MemoryBudget};
-use rtdb_types::java_text::{JavaString, JavaText};
+use rtdb_compat::java_text::{JavaString, JavaText};
 
 #[test]
 fn utf8_and_utf16_backings_preserve_equal_units_and_java_hashes() {
