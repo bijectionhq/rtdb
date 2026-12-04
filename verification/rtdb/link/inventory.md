@@ -44,6 +44,26 @@ For projected maps, prove the relevant lookup and update commutation before link
 For each differential-only surface, compare the owner's Lean `Exec` twin against Rust using regenerated seeded fixtures.
 Passing a projected link establishes the stated equivalence for that projection.
 
+## Fold design names
+
+The design names in D.4 refer to the following registered projections and differential checks.
+The [fold area notes](areas/fold/README.md) describe the ordering and encoding checks in more detail.
+
+| Design name | Maintained check |
+| --- | --- |
+| `link_decide` | `link_decision_code` relates the cursor decisions to their Lean counterparts. |
+| `link_step` | The fold differential compares the cursor decision and the installed result of replaying native deliveries with the Lean oracle. |
+| `link_admit` | `link_announced_in_evidence` links the publication-evidence predicate. The fold differential compares install refusal classes. |
+| `link_rank` | `Recovery.Select.rank_sound_greatest` and the native rank tests check ordering on each side. The cross-language ordering equivalence remains open. |
+| `link_bases` | `link_eligible_position` links membership. `Recovery.Select.bases_sorted` and the native bases tests check ordering on each side. The equivalence for the whole ordered list remains open. |
+| `link_readiness` | `link_readiness_code` relates the readiness verdicts. |
+| `link_may_acknowledge` | `link_may_acknowledge` relates the durable and applied cuts and the read-back verdict. |
+| `link_cover_edges` | `link_first_suffix_position` links the first position of the covered suffix. The full edge projection remains open. |
+| `link_intake_admit` | `link_advances_coordinate_order` relates admission against a prior source coordinate. |
+| `link_resume_point` | `link_next_ordinal` relates the successor ordinal, including the native bound. |
+| `link_changes` | `link_changes` under `retained_change_history` relates change-range admission. |
+| `link_sigma_cat` | The fold differential compares the native pre-hash encoding to `Recovery.Oracle.sigmaBytes`. |
+
 ## Registered theorem names
 
 These names come from the current area manifests and their matching equivalence files.
