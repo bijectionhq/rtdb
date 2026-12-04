@@ -1600,7 +1600,7 @@ impl BatchApplyPlan {
                     page.validate_readable(context)?;
                     if !many && (pages.len() != before || page.len > 1) { return Err(crate::cardinality_violation()); }
                     pages.end_after(page.len)?;
-                    let doc = page.apply_document(&positions, &schema, memory, crate::cursor::column_batch)?;
+                    let doc = page.apply_document(&positions, &schema, memory, rtdb_query_columnar::result::column_batch)?;
                     pages.push(row, Some(doc))?;
                 }
                 if let Some((key, cache)) = cached {

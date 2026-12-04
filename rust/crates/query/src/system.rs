@@ -681,7 +681,7 @@ mod tests {
             .unwrap().value_data().as_ptr();
         let Column::Arrow { array, .. } = &page.columns[0] else { panic!("expected Arrow column") };
         let address = bytes(array);
-        let output = crate::cursor::column_batch(&schema, &context.memory, page).unwrap();
+        let output = rtdb_query_columnar::result::column_batch(&schema, &context.memory, page).unwrap();
         assert_eq!(bytes(output.batch().column(0)), address);
         assert_eq!(output.batch().column(1).logical_null_count(), 2);
         let text = Arc::clone(output.batch().column(0));

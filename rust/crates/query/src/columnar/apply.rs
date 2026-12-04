@@ -22,7 +22,7 @@ mod tests {
             id: rtdb_plan::ColumnId(0), name: "values".into(), data_type: logical,
             qualifier: None, qualified_only: false, unnamed: false,
         }]).unwrap();
-        let document = source.apply_document(&[0], &schema, &memory, crate::cursor::column_batch).unwrap();
+        let document = source.apply_document(&[0], &schema, &memory, rtdb_query_columnar::result::column_batch).unwrap();
         drop(source);
         let [Column::Arrow { array, .. }] = document.columns.as_slice() else { panic!("Expected a document array"); };
         let lists = array.as_struct().column(0).as_list::<i32>();
@@ -61,7 +61,7 @@ mod tests {
                 qualifier: None, qualified_only: false, unnamed: false,
             }).collect()).unwrap();
 
-        let document = source.apply_document(&[1, 0], &schema, &memory, crate::cursor::column_batch).unwrap();
+        let document = source.apply_document(&[1, 0], &schema, &memory, rtdb_query_columnar::result::column_batch).unwrap();
         drop(source);
         let [Column::Arrow { array, .. }] = document.columns.as_slice() else { panic!("Expected a document array"); };
         let record = array.as_struct();
@@ -124,7 +124,7 @@ mod tests {
             id: rtdb_plan::ColumnId(0), name: "value".into(), data_type: logical,
             qualifier: None, qualified_only: false, unnamed: false,
         }]).unwrap();
-        let document = source.apply_document(&[0], &schema, &memory, crate::cursor::column_batch).unwrap();
+        let document = source.apply_document(&[0], &schema, &memory, rtdb_query_columnar::result::column_batch).unwrap();
         drop(source);
         let [Column::Arrow { array, .. }] = document.columns.as_slice() else { panic!("Expected a document array"); };
         let array = array.as_any().downcast_ref::<StructArray>().unwrap();

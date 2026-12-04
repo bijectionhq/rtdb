@@ -161,6 +161,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Batches and selections are passive values that share their charges with retained views.
   Batch operators receive budget and cancellation checks from the caller.
   Borrowed scalar and ordered Arrow keys serve both sorting and equality indexes.
+  Funded result schemas publish batches that retain the reservations of borrowed Arrow columns.
 - `rtdb-query-functions` owns typed vector expression binding, funded parameter bindings, calendar and period kernels, and evaluation.
   Bound kernels and comparable cells are passive values.
   Parameter bindings are passive, and a monitor protects each lazily decoded Arrow cell.
