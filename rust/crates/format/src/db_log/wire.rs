@@ -8,7 +8,7 @@ use crate::log::proto;
 #[derive(Message)]
 pub(super) struct Record {
     // 2 was Checkpoint, 12 RankedCatalog and 13 Recovered: their tags stay unused.
-    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29")]
+    #[prost(oneof = "Kind", tags = "1, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
     kind: Option<Kind>,
 }
 

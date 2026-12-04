@@ -73,7 +73,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
     ];
     // Fields 2, 6, 9, 12, 13 and 27 belonged to removed records and stay unused.
-    let fields = [1u32, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 34, 35, 35, 37, 38, 39];
+    let fields = [1u32, 3, 4, 5, 7, 8, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();
