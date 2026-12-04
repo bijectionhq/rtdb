@@ -31,7 +31,7 @@ const LOCAL_PROCESS_PROTOCOL: u32 = 1;
 
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
-    let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
     };
@@ -66,7 +66,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         use rtdb_metrics::logging::{LogConfig, LogOutput, install, process_environment};
         install(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
     }
-    let clock = rtdb_node::process_clock();
+    let clock = rtdb_host::process_runtime::process_clock();
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
         "node" => node(&arguments, clock).await,

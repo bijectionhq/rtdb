@@ -6,7 +6,7 @@ use tokio::net::TcpStream;
 async fn open(config: NodeConfiguration) -> Result<(ServerHandle, ServerDriver)> {
     let limit = 128 * 1024 * 1024;
     let memory = rtdb_columnar::MemoryBudget::new(config.node_options(limit)?.execution_memory_bytes);
-    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_node::process_clock()).await
+    ServerDriver::open_placed_application(config, limit, memory, PlacedOptions::default(), rtdb_host::process_runtime::process_clock()).await
 }
 
 #[test]

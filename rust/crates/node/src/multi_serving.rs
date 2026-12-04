@@ -3486,7 +3486,7 @@ mod tests {
 
     #[tokio::test]
     async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
-        let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), crate::process_clock());
+        let services = crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
         let (node, driver) = crate::Node::open(crate::NodeOptions::default(), services)
             .await.unwrap();
         tokio::spawn(driver.run());

@@ -285,7 +285,7 @@ impl Mount {
             ..NodeServices::local(
                 authenticator.clone(),
                 authenticator.clone(),
-                Arc::new(Metrics), rtdb_node::process_clock(),
+                Arc::new(Metrics), &rtdb_metrics::ProcessClock,
             )
         };
         let options = NodeOptions {

@@ -33,7 +33,7 @@ impl CatalogUsers for CatalogFixtures {
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 
 fn local() -> NodeServices {
-    NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), crate::process_clock())
+    NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock)
 }
 
 #[tokio::test]

@@ -119,7 +119,7 @@ fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, 
     let storage = Arc::new(FakeStorage::default());
     let log = SharedLog::default().as_writer(key(1));
     let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0), seal_fault: AtomicU8::new(SealFault::None as u8) });
-    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_node::process_clock()), local, storage)
+    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), local, storage)
 }
 
 fn retry_key(n: u8) -> Bytes { Bytes::from(vec![n; 16]) }
@@ -321,7 +321,7 @@ fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<Fake
     let x = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let y = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(2)))], "y", key(2));
     let routed = Arc::new(Routed { nodes: [x, y], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
-    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), rtdb_node::process_clock()), routed, storage)
+    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), routed, storage)
 }
 
 /// `orders`, created through `x` and awake there, so `x` writes it.
@@ -589,7 +589,7 @@ async fn bound(registers: &Registers, db: Db) {
 }
 
 fn scripted(registers: &Registers, outcome: Answered) -> Arc<LifecycleApi> {
-    LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), rtdb_node::process_clock())
+    LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), crate::process_runtime::process_clock())
 }
 
 fn drop_request(db: Db, key: u8) -> proto::DropRequest {
@@ -702,7 +702,7 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
     let x = node(registers, storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let o = node(registers, storage, vec![(pool("p"), shared.as_writer(key(3)))], "o", key(3));
     let local = Local::on(o, fault);
-    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), rtdb_node::process_clock());
+    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock());
     (shared, x, local, api)
 }
 
@@ -944,7 +944,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let decision = TerminalDecision { successor, expected: TerminalCut { position: 7, time_micros: Some(700) }, capture_digest: [9; 32] };
     let api_answering = |answer: Option<wire::TerminalAnswer>| {
         let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
-        (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_node::process_clock()), acts)
+        (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), acts)
     };
     let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
 
@@ -988,7 +988,7 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     bound(&registers, db).await;
     let decision = TerminalDecision { successor, expected: TerminalCut { position: 0, time_micros: None }, capture_digest: [9; 32] };
     let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed(decision)), acts: Default::default() });
-    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), rtdb_node::process_clock());
+    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock());
     let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
     let order = proto::SealTerminalRequest {
         expected_head: Some(untimed.clone()), ..seal_terminal_request(db, successor, proto::LifecycleMode::Order)

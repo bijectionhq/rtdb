@@ -1194,7 +1194,7 @@ mod tests {
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
             Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_metrics::ProcessClock))));
         let long = long.transport_deadline().unwrap();
-        let selected = routed_answer_deadline(Some(long), true, rtdb_node::process_clock()).unwrap();
+        let selected = routed_answer_deadline(Some(long), true, &rtdb_metrics::ProcessClock).unwrap();
         assert!(long.covers(selected));
         assert!(!selected.covers(long));
         assert!(DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock).covers(selected));
@@ -1202,9 +1202,9 @@ mod tests {
         let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
             Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_metrics::ProcessClock))));
         let short = short.transport_deadline().unwrap();
-        let selected = routed_answer_deadline(Some(short), true, rtdb_node::process_clock()).unwrap();
+        let selected = routed_answer_deadline(Some(short), true, &rtdb_metrics::ProcessClock).unwrap();
         assert!(short.covers(selected) && selected.covers(short));
-        assert!(routed_answer_deadline(Some(long), false, rtdb_node::process_clock()).unwrap().covers(long));
+        assert!(routed_answer_deadline(Some(long), false, &rtdb_metrics::ProcessClock).unwrap().covers(long));
     }
 }
 

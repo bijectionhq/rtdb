@@ -126,7 +126,7 @@ mod tests {
     async fn configured_cloudwatch_requires_its_compiled_backend() {
         let memory = MemoryBudget::new(1 << 22);
         let registry = rtdb_metrics::Registry::new("fixture", Arc::clone(&memory)).unwrap();
-        let result = MetricsExporter::open(&[ModuleSettings::CloudWatch { namespace: "fixture".into() }], registry, memory, rtdb_node::process_clock()).await;
+        let result = MetricsExporter::open(&[ModuleSettings::CloudWatch { namespace: "fixture".into() }], registry, memory, crate::process_runtime::process_clock()).await;
         assert!(matches!(result, Err(error) if error.code == "rtdb.metrics/cloudwatch-not-compiled"));
     }
     #[tokio::test]
@@ -136,7 +136,7 @@ mod tests {
         registry.record_error(ExecutionError::Transaction);
         let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        let exporter = MetricsExporter { clock: rtdb_node::process_clock(), handle: handle.clone(), metrics: registry.clone(), publishers: vec![Publisher { value: sink.clone(), next: Instant::now() + Duration::from_secs(60), busy: false, last_published_step: i64::MAX }], _reservation: memory.reserve(4096).unwrap() };
+        let exporter = MetricsExporter { clock: crate::process_runtime::process_clock(), handle: handle.clone(), metrics: registry.clone(), publishers: vec![Publisher { value: sink.clone(), next: Instant::now() + Duration::from_secs(60), busy: false, last_published_step: i64::MAX }], _reservation: memory.reserve(4096).unwrap() };
         handle.close(); exporter.run().await;
         assert_eq!(*sink.samples.lock().unwrap(), vec![1.0]);
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "tx.error" && *count == 1.0)));
@@ -154,7 +154,7 @@ mod tests {
         let metrics: Arc<dyn CatalogMetrics> = Arc::new(StepFixture { step: AtomicUsize::new(1), memory: Arc::clone(&memory) });
         let sink = Arc::new(Sink { samples: std::sync::Mutex::new(Vec::new()) });
         let handle = MetricExportHandle { stop: CancellationToken::new() };
-        let mut exporter = MetricsExporter { clock: rtdb_node::process_clock(), handle, metrics: Arc::clone(&metrics), publishers: vec![Publisher { value: sink.clone(), next: Instant::now(), busy: true, last_published_step: 0 }], _reservation: memory.reserve(4096).unwrap() };
+        let mut exporter = MetricsExporter { clock: crate::process_runtime::process_clock(), handle, metrics: Arc::clone(&metrics), publishers: vec![Publisher { value: sink.clone(), next: Instant::now(), busy: true, last_published_step: 0 }], _reservation: memory.reserve(4096).unwrap() };
         let mut pending = Publications::new(); pending.push(publish(0, sink.clone(), metrics));
         exporter.close_exports(&mut pending, Some(1)).await;
         assert_eq!(*sink.samples.lock().unwrap(), vec![1.0, 2.0]);

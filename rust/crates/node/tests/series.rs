@@ -41,7 +41,7 @@ impl Fixture {
     /// A node whose clock, and so its system time, starts at `now`.
     async fn open_at(now: i64) -> Self {
         let clock = TestClock::starting_at(now);
-        let local = NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), crate::process_clock());
+        let local = NodeServices::local(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), &rtdb_metrics::ProcessClock);
         let placed = Placed::start_with(Placed::options(), Placed::services(clock.clone(), local), clock).await;
         let session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
         Self { placed, session }

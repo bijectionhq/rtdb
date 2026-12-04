@@ -124,7 +124,7 @@ mod tests {
         tokio::spawn(rtdb_cell::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
-        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers, rtdb_node::process_clock()).unwrap());
+        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers, crate::process_runtime::process_clock()).unwrap());
         hook.handed_off(HandedOff { database: DatabaseId(*database.as_bytes()), version: 7, last_writer: [1; 32] }).await;
         cancellation.cancel();
 

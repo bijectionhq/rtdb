@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(query-aggregate): own window batch execution` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib window` and `cargo test --locked -p rtdb-sql --test window_order_projection`.
+- `refactor(host): own launcher runtime defaults` (codex-consolidate): built: no. Deferred: cargo check --locked -p rtdb-multi -p rtdb-ffi --all-features; cargo test --locked -p rtdb-host --test runtime.
 
 - `tidy(vector): remove the unreachable ranked IVF adapter` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-vector --lib nearest` and `cargo check --locked -p rtdb-node --features search`.
 - `refactor(fold): own the composed index` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-fold --lib, cargo test --locked -p rtdb-fold --test deps --test catalogs --test live_index.

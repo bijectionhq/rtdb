@@ -2074,7 +2074,7 @@ mod tests {
             MemoryBudget::new(1 << 20), Arc::new(rtdb_session::auth::SystemClock), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
-        let services = rtdb_node::NodeServices::local(auth.clone(), auth, fixtures, rtdb_node::process_clock());
+        let services = rtdb_node::NodeServices::local(auth.clone(), auth, fixtures, &rtdb_metrics::ProcessClock);
         let (node, driver) = rtdb_node::Node::open(rtdb_node::NodeOptions::default(), services).await.unwrap();
         let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_session::auth::SystemClock.now()));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);

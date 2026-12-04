@@ -8,7 +8,7 @@ async fn embedded_startup_keeps_the_supplied_execution_budget() {
     let total = 128 * 1024 * 1024;
     let memory = MemoryBudget::new(config.node_options(total).unwrap().execution_memory_bytes);
     let retained_config = memory.reserve(65_536).unwrap();
-    let (handle, driver) = ServerDriver::open_placed_application(config, total, Arc::clone(&memory), PlacedOptions::default(), rtdb_node::process_clock()).await.unwrap();
+    let (handle, driver) = ServerDriver::open_placed_application(config, total, Arc::clone(&memory), PlacedOptions::default(), rtdb_host::process_runtime::process_clock()).await.unwrap();
     assert!(Arc::ptr_eq(handle.node().memory(), &memory));
     handle.shutdown();
     driver.run().await.unwrap();
@@ -19,6 +19,6 @@ async fn embedded_startup_keeps_the_supplied_execution_budget() {
 #[tokio::test]
 async fn supplied_execution_budget_must_match_the_process_cache_split() {
     let config = NodeConfiguration::from_yaml("server: null\nflightSql: null\n", std::time::UNIX_EPOCH).unwrap();
-    let result = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, MemoryBudget::new(128 * 1024 * 1024), PlacedOptions::default(), rtdb_node::process_clock()).await;
+    let result = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, MemoryBudget::new(128 * 1024 * 1024), PlacedOptions::default(), rtdb_host::process_runtime::process_clock()).await;
     assert!(matches!(result, Err(error) if error.code == "rtdb.server/invalid-memory-budget"));
 }

@@ -30,10 +30,10 @@ impl EmbeddedRegion {
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
         let object_sort = rtdb_host::config::object_sort_properties(properties, &MemoryBudget::new(memory_bytes))?;
         let arguments = node_arguments(arguments, memory_bytes)?;
-        let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
+        let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::fault("rtdb.ffi/runtime", error.to_string()))?;
         let name = name.to_owned();
         let node = Self::run_on(&runtime, move || async move {
-            let clock = rtdb_node::process_clock();
+            let clock = rtdb_host::process_runtime::process_clock();
             let mut configuration = command::configuration(&arguments, "peer", clock)?;
             configuration.object_sort = object_sort;
             EmbeddedNode::open(&arguments, configuration, &name, clock).await
@@ -57,7 +57,7 @@ impl EmbeddedRegion {
         if self.admission.closing.load(Ordering::Acquire) { return Err(super::closed()); }
         Ok(guard)
     }
-    /// Runs an async operation on a Tokio worker thread (`rtdb_node::WORKER_STACK_BYTES`
+    /// Runs an async operation on a Tokio worker thread (`rtdb_host::process_runtime::WORKER_STACK_BYTES`
     /// stack) so large debug futures and deep planner/query recursion never overflow a
     /// host thread's smaller stack or run JNI/FFM callbacks on a switched `stacker` stack.
     pub fn run<F, Fut, T>(&self, work: F) -> Result<T>

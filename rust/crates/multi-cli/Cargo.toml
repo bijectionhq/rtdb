@@ -22,7 +22,6 @@ rtdb-cell.workspace = true
 rtdb-store.workspace = true
 rtdb-edge.workspace = true
 rtdb-metrics.workspace = true
-rtdb-node.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true

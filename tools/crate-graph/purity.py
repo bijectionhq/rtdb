@@ -45,7 +45,7 @@ INJECTED = {
 CLOCK_CHECKED = set(KERNEL) | INJECTED | {'rtdb-adapter'}
 INJECTED_DIRS = {name.removeprefix('rtdb-') for name in INJECTED} - {'host'} | {'multi-cli'}
 CLOCK_COMPOSITION = {
-    'rust/crates/node/src/runtime_clock.rs': 'process_clock',
+    'rust/crates/multi/src/process_runtime.rs': 'process_clock',
     'rust/crates/multi-cli/src/main.rs': 'run',
 }
 TEST_ITEM = re.compile(r'#\s*\[\s*(?:tokio\s*::\s*)?test(?:\([^\]]*\))?\s*\]')

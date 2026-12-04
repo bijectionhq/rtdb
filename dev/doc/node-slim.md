@@ -13,10 +13,10 @@ The surviving feeds are the row change feed, the ordered Store changes and watch
 
 | Module | Classification and destination | Role and state |
 | --- | --- | --- |
-| `lib.rs` | Wiring stays | Passive process façade and worker stack setting |
+| `lib.rs` | Wiring stays | Passive wiring façade |
 | `config.rs` | Wiring stays | Passive process options, defaults and environment inputs |
 | `date_platform.rs` | Wiring stays | Passive process adapters for environment, timezone, locale and clock |
-| `runtime_clock.rs` | Wiring stays | Passive selection of the process clock |
+| `runtime_clock.rs` | Wiring moves to `rtdb-host::process_runtime` | Passive selection of the shared process clock and worker stack |
 | `arrow_flow.rs` | Wiring stays | Passive stderr observer with a sampling counter and process environment configuration |
 | `kafka_connect.rs` | Wiring stays for backend registration, logic moves to `rtdb-kafka-connect` | Passive source factory and credential translation, Active driver where it chooses between connection work and shutdown |
 | `postgres.rs` | Wiring stays for backend registration, logic moves to `rtdb-pg-source` | Passive source factory and credential translation |

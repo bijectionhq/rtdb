@@ -307,7 +307,7 @@ mod timed_store_configuration_tests {
         ).unwrap();
         assert_eq!(config.flight_sql.as_ref().unwrap().kernel_timed_store_principal.as_deref(), Some("xtdb"));
         let memory = MemoryBudget::new(config.node_options(128 * 1024 * 1024).unwrap().execution_memory_bytes);
-        let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default(), rtdb_node::process_clock()).await.err().unwrap();
+        let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default(), crate::process_runtime::process_clock()).await.err().unwrap();
         assert_eq!(error.category, rtdb_types::AnomalyCategory::Unavailable);
         assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
     }

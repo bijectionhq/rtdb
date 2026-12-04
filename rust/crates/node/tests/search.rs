@@ -34,7 +34,7 @@ impl CatalogUsers for CatalogFixtures {
 }
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 fn services() -> NodeServices {
-    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged, crate::process_clock())
+    NodeServices::local_with_search_format(Arc::new(Authority), Arc::new(CatalogFixtures), Arc::new(CatalogFixtures), rtdb_node::SearchFileFormat::Paged, &rtdb_metrics::ProcessClock)
 }
 fn options() -> NodeOptions { Placed::options() }
 /// A placed node with `xtdb` attached, opened with `options` and `services`, whose writer builds the artefacts of
@@ -754,7 +754,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
 fn a_ranked_snapshot_combines_a_tree_and_an_older_search_format() {
     std::thread::Builder::new()
         .name("mixed-format search fixture".into())
-        .stack_size(rtdb_node::WORKER_STACK_BYTES)
+        .stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES)
         .spawn(|| {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -1388,7 +1388,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
 
 #[test]
 fn a_missing_logical_run_becomes_gap_work_while_healthy_runs_keep_ranking() {
-    std::thread::Builder::new().stack_size(rtdb_node::WORKER_STACK_BYTES).spawn(|| {
+    std::thread::Builder::new().stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).spawn(|| {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
