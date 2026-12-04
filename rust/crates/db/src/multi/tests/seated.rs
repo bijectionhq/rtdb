@@ -883,7 +883,7 @@ async fn a_before_t_write_whose_writer_dies_before_its_terminal_is_absent_then_v
     let mut first = wake(&cell, &handle, cold).await;
     log.set_time(1_000);
     // The original commits; the keepers stop answering before its terminal, whose header would fold the witness.
-    log.limit_appends(KEY, 2);
+    log.limit_appends(KEY, 1);
     assert!(first.transact(&before(1, 1, 1_500)).await.is_err());
     assert_eq!(super::visible_docs(&first).await, 0, "between the write and its witness the effect is pending, so absent");
 
