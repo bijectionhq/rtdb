@@ -18,9 +18,9 @@ It does not know what a search index is.
 | A record per search file carries kind `search`, the index definition's id and version, opaque statistics, and the scope.
   A shared file is recorded on every member.
 
-| `ArtefactsAdded` and `ArtefactsRemoved` source and replica messages (`replication`)
-| The index lane publishes a built search file; the leader accepts it while its trie is live and every node records it.
-  The lane publishes removal of the retired file's records, and every node removes them.
+| The writer's derived publication (`db`, `index`)
+| The index lane publishes a built search file through the database's writer as a derived publication, stamped with the erase-ledger mark its build was planned under; the writer accepts it while its trie is live, and the catalog records it.
+  The lane retires a file the same way, by a derived publication that removes its record.
 
 | Artefact deletion in trie GC (`maintenance`)
 | GC deletes a trie's artefacts before its data and meta files.
@@ -28,7 +28,7 @@ It does not know what a search index is.
 
 | The artefact lane (`maintenance`)
 | A deterministic job per eligible live trie or partition group lacking a file, run like compaction jobs.
-  Once a definition leaves force, the lane retires its artefacts: it publishes `ArtefactsRemoved` for their records, then deletes their objects, unrecorded ones included.
+  Once a definition leaves force, the lane retires its artefacts: it publishes a derived publication removing their records, and collection deletes their objects once no retained root names them; the lane itself deletes only unrecorded strays.
 
 | The scan accelerator (`query`)
 | Before a scan opens, an accelerator may narrow `Scan.iids` to a candidate superset; the scan's resolution and `PageFilter` decide the result.
