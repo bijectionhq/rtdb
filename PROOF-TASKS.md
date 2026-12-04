@@ -309,7 +309,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: the area's existing controls; a binding that accepts a frame claiming the retired control record (re-adding `has_control` as `true` at the caller) must fail `a_chained_frame_carrying_the_retired_database_control_record_is_refused`.
 
 ## P29 Head evidence: the seal chain's continuity and its equivocation evidence
-- status: claimed: codex-rtdb 2026-12-04T16:33:48+01:00
+- status: todo (seal reply proof fb99058310; signed predecessor and path open)
 - question: The pinned Logkeeper `9646818f07878dd3661e6adc3778ae069a04d858`, `contract/src/segment.rs:283–325`, has no signed `previous` coordinate yet.
   Once the pin carries it, clause (2)'s same-path statement also needs clarification because `BatchEnd::reaches` accepts a reseal at the same end and chain with any `previous`.
   A writer can sign `base → A@1`, `A → B@2`, then re-sign `B@2` with `previous = base`. `reaches` accepts all three, and `equivocates_with` flags the first and third because their `previous` is equal and their chain differs.
