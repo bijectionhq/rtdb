@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{Agent, AgentOptions, AgentParts, Residences};
+use crate::agent::{Agent, AgentOptions, AgentParts};
 use crate::front::{Front, Listeners};
 use crate::ingress::{Ingress, IngressOptions};
 use crate::relay::NodeHandler;
@@ -219,6 +219,8 @@ pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
     }
 }
 
+fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string()) }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +234,3 @@ mod tests {
         assert_eq!(advertised(bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
     }
 }
-
-fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/listener", error.to_string()) }

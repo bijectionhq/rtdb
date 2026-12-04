@@ -28,7 +28,7 @@ use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, 
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
-use rtdb_node::{ApplicationPlacement, Database, MultiServing, Node};
+use rtdb_node::{ApplicationPlacement, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
@@ -121,7 +121,6 @@ pub trait Residences: Send + Sync {
 struct Tenancy {
     version: u64,
     serving: Arc<MultiServing>,
-    database: Weak<Database>,
     last_used: Instant,
     /// Open splices and calls; a database in use is never idle.
     in_use: usize,
@@ -154,7 +153,6 @@ impl Drop for InUse {
 
 pub struct Agent {
     me: Weak<Agent>,
-    identity: NodeIdentity,
     /// This node's id as its certificate names it.
     node_id: String,
     pool: Pool,
@@ -219,7 +217,7 @@ impl Agent {
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
         let admission = Admission::new(options.admission);
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), identity, node_id, pool, member, registers, dialer, residences, jobs, node,
+            me: me.clone(), node_id, pool, member, registers, dialer, residences, jobs, node,
             fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission,
             draining: AtomicBool::new(false), exit: CancellationToken::new(),
@@ -482,10 +480,10 @@ impl Agent {
         }
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
         let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0 };
-        let attached = self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
+        self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(db_id, &serving).await;
         self.holdings.lock().insert(db_id, Tenancy {
-            version: version.0, serving: Arc::clone(&serving), database: Arc::downgrade(&attached), last_used: Instant::now(), in_use: 0,
+            version: version.0, serving: Arc::clone(&serving), last_used: Instant::now(), in_use: 0,
         });
         Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
     }

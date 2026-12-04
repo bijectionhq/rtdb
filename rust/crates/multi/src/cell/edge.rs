@@ -51,8 +51,11 @@ pub struct Edge {
     ttl: Duration,
     format: Option<FormatVersion>,
     routes: Mutex<HashMap<String, Cached<Pool>>>,
-    rings: Mutex<HashMap<(Pool, Db), Cached<Vec<Candidate>>>>,
+    rings: Mutex<Rings>,
 }
+
+/// Each database's ring of candidate writers, as last read.
+type Rings = HashMap<(Pool, Db), Cached<Vec<Candidate>>>;
 
 impl Edge {
     pub fn new(registers: Registers, cell: Cell, ttl: Duration, format: Option<FormatVersion>) -> Self {

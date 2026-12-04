@@ -351,9 +351,12 @@ type Forge = Arc<dyn Fn(Head) -> Head + Send + Sync>;
 /// never inspects the value it installs.
 struct Hooked {
     inner: Arc<dyn Log>,
-    before_seal: Mutex<Option<Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>>>,
+    before_seal: Mutex<Option<BeforeSeal>>,
     forge: Mutex<Option<Forge>>,
 }
+
+/// What a [`Hooked`] log runs before its next seal.
+type BeforeSeal = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
 
 impl Hooked {
     fn new(inner: Arc<dyn Log>) -> Arc<Self> { Arc::new(Self {

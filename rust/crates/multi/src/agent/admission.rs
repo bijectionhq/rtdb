@@ -93,9 +93,9 @@ pub fn decide(activation: Activation, budgets: &Budgets) -> Decision {
     {
         return Decision::Refuse(OverloadCause::AwakeState);
     }
-    let short = if budgets.max_writes_in_flight.is_some_and(|max| budgets.writes_in_flight >= max) {
-        Some(Short::Activations)
-    } else if budgets.activations >= budgets.max_activations.max(1) {
+    let short = if budgets.max_writes_in_flight.is_some_and(|max| budgets.writes_in_flight >= max)
+        || budgets.activations >= budgets.max_activations.max(1)
+    {
         Some(Short::Activations)
     } else if activation == Activation::Wake
         && budgets.activations >= budgets.max_activations.max(1).saturating_sub(budgets.failover_reserved)

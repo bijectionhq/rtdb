@@ -118,8 +118,11 @@ pub struct MemberWorkers {
     registers: Registers,
     pool: Pool,
     /// Every worker record of the pool, draining or expired included, and when they were read.
-    cache: parking_lot::Mutex<Option<(std::time::Instant, Vec<(rtdb_directory::MemberKey, MemberRecord)>)>>,
+    cache: parking_lot::Mutex<Option<WorkersRead>>,
 }
+
+/// The pool's worker records and when they were read.
+type WorkersRead = (std::time::Instant, Vec<(rtdb_directory::MemberKey, MemberRecord)>);
 
 impl MemberWorkers {
     pub fn new(registers: Registers, pool: Pool) -> Arc<Self> {

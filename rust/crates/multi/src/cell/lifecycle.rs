@@ -17,9 +17,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
-use rtdb_logkeeper::log::{DbId, 
-    CellId, DbRef, Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey, db_ref,
-};
+use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::seam::{ChildWindow, ForkAt, ForkPoint, RestoreMark, RestorePoints, Storage, Writer};
@@ -166,13 +164,6 @@ impl CellLifecycle {
             Err(LogError::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
-    }
-
-    /// Where `db` lives in this cell and pool, as a fork child's basis names its parent.
-    fn db_ref(&self, db: Db) -> Result<DbRef> {
-        let cell = CellId::new(self.options.cell.as_str())
-            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", format!("{} is not a cell name", self.options.cell)))?;
-        Ok(db_ref(cell, pool_id(&self.options.pool)?, db_id(db)))
     }
 
     /// What `name` binds in this pool.
