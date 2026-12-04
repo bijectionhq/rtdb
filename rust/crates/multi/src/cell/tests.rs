@@ -62,6 +62,8 @@ struct FakeWriter {
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
     /// Each database's newest flushed checkpoint, shared with the storage double.
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
+    /// The storage double's object store.
+    objects: Arc<rtdb_storage::MemoryStore>,
 }
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
@@ -85,11 +87,20 @@ fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
 
 /// A fork child's root: its resolved window, recorded as its birth window.
 /// Its basis is `Fork` over `parent`, the checkpoint the inherited root carries, capped at its `through`.
-fn born_child(born: &Mutex<HashMap<Db, Duration>>, child: Db, parent: Duration, window: ChildWindow, from: Checkpoint) -> Result<ForkPoint> {
-    let resolved = birth_window(window.of(parent))?;
+async fn born_child(
+    objects: &rtdb_storage::MemoryStore, born: &Mutex<HashMap<Db, Duration>>, parent: Db, child: Db, parent_window: Duration,
+    window: ChildWindow, from: Checkpoint,
+) -> Result<ForkPoint> {
+    let resolved = birth_window(window.of(parent_window))?;
     born.lock().insert(child, resolved);
     let cap = from.through;
-    Ok(ForkPoint { fork_root: Bytes::from_static(b"fork"), basis: RootBasis::Fork { parent: Box::new(from), cap } })
+    let basis = RootBasis::Fork { parent: Box::new(from), cap };
+    let root = rtdb_db::ColdRoot::Fork(rtdb_db::ForkRoot {
+        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_db::ForkCut::Head, depth: 1, window: resolved,
+    });
+    let cold = rtdb_db::ColdImage::of(&root, basis.clone())?;
+    rtdb_db::put_birth_root(objects, child.0, &cold).await?;
+    Ok(ForkPoint { fork_root: cold.root, basis })
 }
 
 /// The keeper witness of a writer's newest append, waiting for an append to fold it (storage's `witnessed`).
@@ -165,7 +176,7 @@ impl Writer for FakeWriter {
             };
             birth_window(window.of(parent))?;
             let from = self.flush().await?;
-            born_child(&self.born, child, parent, window, from)
+            born_child(&self.objects, &self.born, Db(self.db.0), child, parent, window, from).await
         })
     }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
@@ -217,6 +228,9 @@ struct FakeStorage {
     successors: Mutex<Vec<Db>>,
     /// Each database's newest flushed checkpoint, which its writers cut.
     flushed: Arc<Mutex<HashMap<Db, Flushed>>>,
+    /// Where birth roots, birth records and lineage manifests live, written through storage's own functions: what a
+    /// never-flushed database's loss reads and writes.
+    objects: Arc<rtdb_storage::MemoryStore>,
 }
 
 const LOSS: &str = "loss:";
@@ -227,7 +241,7 @@ impl FakeStorage {
         Arc::new(FakeWriter {
             log, db: db_id(db), version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
-            withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed),
+            withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
         })
     }
 
@@ -266,7 +280,11 @@ impl Storage for FakeStorage {
     fn empty_root(&self, db: Db, window: Duration) -> Fut<'_, Bytes> {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
-        Box::pin(async move { window.map(|_| Bytes::from_static(b"empty")) })
+        Box::pin(async move {
+            let cold = rtdb_db::ColdImage::empty(window?)?;
+            rtdb_db::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
+            Ok(cold.root)
+        })
     }
 
     fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, _previous: Head) -> Fut<'_, Arc<dyn Writer>> {
@@ -280,11 +298,15 @@ impl Storage for FakeStorage {
         })
     }
 
-    /// The root's loss parent stands for the fold's `lost_parent()`; the successor serves once the parent's checked
-    /// lost `End` names it.
+    /// The root's loss parent stands for the fold's `lost_parent()`, read as the node's storage reads it: a fork root cut
+    /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
+    /// serves once that parent's checked lost `End` names it.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let parent = std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
-            .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db);
+        let parent = match rtdb_db::ColdRoot::decode(root) {
+            Ok(rtdb_db::ColdRoot::Fork(fork)) if fork.cut == rtdb_db::ForkCut::DeclaredLoss => Some(Db(fork.parent)),
+            _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
+                .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
+        };
         let heads = self.heads.lock().clone();
         Box::pin(async move {
             let Some(parent) = parent else { return Ok(true) };
@@ -309,21 +331,32 @@ impl Storage for FakeStorage {
             let Some(from) = self.newest(parent).await? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
             };
-            born_child(&self.born, child, parent_window, window, from.checkpoint)
+            born_child(&self.objects, &self.born, parent, child, parent_window, window, from.checkpoint).await
         })
     }
 
+    /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>> {
         Box::pin(async move {
-            Ok(self.newest(db).await?.map(|flushed| Durable { point: DurablePoint::Checkpoint(Box::new(flushed.checkpoint)), root: flushed.root }))
+            if let Some(flushed) = self.newest(db).await? {
+                return Ok(Some(Durable { point: DurablePoint::Checkpoint(Box::new(flushed.checkpoint)), root: flushed.root }));
+            }
+            Ok(rtdb_db::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
         })
     }
 
+    /// Over a checkpoint, a `loss:` root on `Fork { durable, cap }`; over a birth basis, storage's own
+    /// `put_unflushed_loss_successor`.
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         self.successors.lock().push(successor);
-        let DurablePoint::Checkpoint(durable) = durable else { panic!("the fake flushes every database it loses") };
-        let cap = durable.through;
-        ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } })
+        Box::pin(async move {
+            if let DurablePoint::Checkpoint(durable) = durable {
+                let cap = durable.through;
+                return Ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } });
+            }
+            let (cold, basis) = rtdb_db::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
+            Ok(ForkPoint { fork_root: cold.root, basis })
+        })
     }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
@@ -1200,6 +1233,111 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     assert_eq!(o.lifecycle.wake(db, false).await.expect("the lost head reads back"), Outcome::Gone);
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED, "the End names another successor");
+}
+
+/// The newest revision of `db`'s lineage manifest in the storage double's objects, as storage frames it: one format
+/// byte, then JSON.
+async fn manifest(objects: &rtdb_storage::MemoryStore, db: Db) -> serde_json::Value {
+    use rtdb_storage::ObjectStore;
+    let prefix = rtdb_storage::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
+    let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
+        .expect("a manifest");
+    serde_json::from_slice(&objects.get_fresh(&newest).await.unwrap()[1..]).expect("a manifest body")
+}
+
+/// `db`, awake on `x` and never flushed, whose segment's keepers the operator terminated: declared lost from `o`.
+async fn lose_unflushed(shared: &MemoryLog, x: &Node, o: &Node, name: &str, db: Db) -> Db {
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let Head::Hot { genesis, .. } = head(&o.log, db).await.head else { panic!("awake") };
+    assert!(matches!(genesis.predecessor, Predecessor::Empty | Predecessor::Root { .. }), "woken from its birth, never flushed");
+    shared.silence(key(1));
+    shared.lose_quorum(genesis.id());
+    let evidence = LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
+    let Outcome::Created { db: successor } = o.lifecycle.declare_lost(name, &evidence).await.expect("declare") else { panic!("no successor") };
+    successor
+}
+
+/// A database created and lost before any flush: what survives is its birth, `Empty`. The keepers record the loss as
+/// `Lost{durable: Empty}` from `End{durable: None}`, the successor is created empty in the lost database's family, and
+/// the name binds it, which serves.
+#[tokio::test]
+async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+    let db = created(&x, "n").await;
+    let successor = lose_unflushed(&shared, &x, &o, "n", db).await;
+
+    let ended = head(&o.log, db).await.head;
+    assert!(matches!(&ended, Head::End { basis: RootBasis::Lost { durable: DurablePoint::Empty, .. }, end: Lsn(0), lost: true,
+        successor: Some((_, named)), .. } if *named == db_id(successor)), "lost on its empty birth, naming the successor: {ended:?}");
+    assert!(matches!(head(&o.log, successor).await.head, Head::Cold { basis: RootBasis::Empty, through: Lsn(0), .. }), "created empty");
+    assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
+    assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
+}
+
+/// A fork child lost before any flush of its own: what survives is its birth, `Fork{parent, cap}`. The keepers record
+/// `Lost{durable: Fork}`; the successor adopts that same basis, the fork edge to it is in the parent's manifest, and it
+/// joins the parent's family; the name binds it.
+#[tokio::test]
+async fn a_never_flushed_fork_childs_loss_adopts_its_fork_basis_with_the_parents_edge() {
+    let (registers, storage, o, parent, child, born, successor) = lost_fork_child().await;
+    let p = pool("p");
+    let ended = head(&o.log, child).await.head;
+    let Head::End { basis: RootBasis::Lost { durable: DurablePoint::Fork { parent: from, cap }, .. }, lost: true, successor: Some((_, named)), .. } = &ended
+    else { panic!("lost on its fork birth: {ended:?}") };
+    assert_eq!(RootBasis::Fork { parent: from.clone(), cap: *cap }, born, "the durable point is the child's birth basis");
+    assert_eq!(*named, db_id(successor));
+    let Head::Cold { basis, .. } = head(&o.log, successor).await.head else { panic!("the successor is born parked") };
+    assert_eq!(basis, born, "the successor adopts the lost child's fork basis");
+    assert_eq!(registers.name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
+    // Storage names this edge by the successor's hyphenated id; see the ignored test below for the name it must take.
+    assert!(manifest(&storage.objects, parent).await["edges"].get(successor.0.to_string()).is_some(),
+        "the fork edge to the successor is in the parent's manifest");
+    assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
+}
+
+/// The successor of a never-flushed fork child serves once the child's lost `End` names it.
+#[tokio::test]
+#[ignore = "waits on db: the successor's root is the lost child's fork root recut `DeclaredLoss`, whose `parent` is the fork \
+            parent, so `may_serve` (and the fold's `lost_parent`) checks the fork parent's head, never the lost child's, and \
+            refuses rtdb.multi/loss-undeclared for good"]
+async fn a_never_flushed_fork_childs_loss_successor_serves() {
+    let (_, _, o, _, _, _, successor) = lost_fork_child().await;
+    assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
+}
+
+/// The fork edge to a never-flushed fork child's successor is named as every other fork edge is, by the child's
+/// `Db` name, so `Storage::close_fork_edge(parent, successor)` (its `fork_edge` timer) closes it.
+#[tokio::test]
+#[ignore = "waits on db: put_unflushed_loss_successor (and fork_lost) name the edge by the hyphenated Uuid, while fork_root, \
+            cold_fork_point and close_fork_edge name it by `Db`'s simple form, so the successor's edge is never closed and \
+            pins the parent's roots"]
+async fn a_never_flushed_fork_childs_loss_successor_edge_is_named_as_close_fork_edge_closes_it() {
+    let (_, storage, _, parent, _, _, successor) = lost_fork_child().await;
+    assert!(manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some());
+}
+
+/// A parent parked on a root of its own, its fork child `c`, and that child lost before any flush of its own: the
+/// registers, the storage double, the declaring node, the parent, the child, the child's birth basis and the successor.
+async fn lost_fork_child() -> (Registers, Arc<FakeStorage>, Node, Db, Db, RootBasis, Db) {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let o = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+    let parent = created(&x, "n").await;
+    parked_checkpoint(&x, parent).await;
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW })
+        .await.expect("fork") else { panic!("no child") };
+    let Head::Cold { basis: born, .. } = head(&x.log, child).await.head else { panic!("a fork child is born parked") };
+    let successor = lose_unflushed(&shared, &x, &o, "c", child).await;
+    (registers, storage, o, parent, child, born, successor)
 }
 
 /// A declaration whose keepers' quorum still answers: the writer died, but the keepers did not. Logkeeper refuses the
