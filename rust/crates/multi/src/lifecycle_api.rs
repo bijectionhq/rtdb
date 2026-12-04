@@ -505,11 +505,13 @@ impl LifecycleApi {
         let dropped = || Done::Dropped(proto::Dropped { database_id: request.database_id.clone() });
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
-            // An earlier attempt may have dropped it before its outcome was recorded.
-            Err(Reason::Gone(Gone { cause, .. })) if again && cause == GoneCause::Dropped as i32 => {
+            // Dropped, by an earlier attempt that may have stopped before deleting the kept fork decision or recording
+            // its outcome, or by another request.
+            Err(Reason::Gone(Gone { cause, rescope })) if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 => {
                 let db = Db(uuid::Uuid::from_slice(&request.database_id).map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
                 forget_fork_decision(self.registers(), self.cell(), db).await?;
-                return Ok(Ok(dropped()));
+                if again && cause == GoneCause::Dropped as i32 { return Ok(Ok(dropped())); }
+                return Ok(Err(Reason::Gone(Gone { cause, rescope })));
             }
             Err(reason) => return Ok(Err(reason)),
         };
@@ -770,6 +772,17 @@ pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Poo
         }
     }
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
+}
+
+/// The admin drop of `name` in `pool`: the act, then the kept fork decision of the database the name bound, which a
+/// name already `Dropped{db}` (a drop that stopped before deleting it) still names.
+pub(crate) async fn drop_named(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str) -> Result<Outcome> {
+    let state = registers.name(pool, name).await?.map(|observed| observed.value);
+    let outcome = acts.act(pool, state.as_ref().and_then(NameRecord::serving), &Act::Drop { name: name.to_owned() }).await?.outcome.outcome()?;
+    if let (Outcome::Done | Outcome::Gone, Some(NameRecord::Bound { db, .. } | NameRecord::Dropped { db })) = (&outcome, state) {
+        forget_fork_decision(registers, cell, db).await?;
+    }
+    Ok(outcome)
 }
 
 /// Deletes the kept fork decision of `db`, once dropped: a fork's decision lives as long as its child. A failure is

@@ -172,12 +172,8 @@ impl ControlPlane {
             }
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
-                let db = self.bound(&pool, &name).await?;
-                match self.act(&pool, db, &Act::Drop { name }).await?.outcome.outcome()? {
-                    Outcome::Done | Outcome::Gone => {
-                        if let Some(db) = db { lifecycle_api::forget_fork_decision(self.registers(), &self.control.cell, db).await?; }
-                        Ok(Reply::Done)
-                    }
+                match lifecycle_api::drop_named(self.registers(), &self.control.cell, self, &pool, &name).await? {
+                    Outcome::Done | Outcome::Gone => Ok(Reply::Done),
                     other => Err(unexpected(&other)),
                 }
             }

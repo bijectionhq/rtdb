@@ -569,3 +569,47 @@ async fn a_lost_fork_childs_decision_moves_to_its_successor_once_and_goes_at_its
     assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "the successor's drop deletes the decision");
     assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Err(Reason::NoDecision(Empty {})));
 }
+
+/// A child forked through the API, from a parent flushed so the fork has a root, and the id of its kept decision.
+async fn forked_child(api: &Arc<LifecycleApi>, local: &Local) -> (Db, RetryId) {
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    let fork = proto::ForkRequest {
+        database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "copy".into(), at: 7,
+        mode: proto::LifecycleMode::Order.into(),
+    };
+    let forked = api.bind("alice").fork(fork).await.expect("fork");
+    (db_of(&forked.database_id), RetryId::new("alice", &retry_key(2)))
+}
+
+#[tokio::test]
+async fn a_drop_that_finds_its_child_already_dropped_still_deletes_the_kept_decision() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let (child, id) = forked_child(&api, &local).await;
+    // A drop that ended the child and stopped before deleting the decision.
+    local.node.lifecycle.drop_name("copy").await.expect("drop");
+    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_some());
+
+    assert_eq!(api.bind("alice").drop_database(drop_request(child, 3)).await,
+        Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), rescope: None })), "another request finds it dropped");
+    assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none(), "and deletes the decision all the same");
+}
+
+#[tokio::test]
+async fn an_admin_drop_deletes_the_kept_decision_even_after_a_drop_that_stopped_short() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let cell = Cell::new("c");
+    let (_, id) = forked_child(&api, &local).await;
+    assert_eq!(lifecycle_api::drop_named(&registers, &cell, local.as_ref(), &pool("p"), "copy").await.expect("drop"),
+        crate::cell::lifecycle::Outcome::Done);
+    assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "the admin drop deletes the child's decision");
+
+    let registers = super::registers();
+    let (api, local) = self::local(&registers);
+    let (_, id) = forked_child(&api, &local).await;
+    local.node.lifecycle.drop_name("copy").await.expect("a drop that stopped before deleting the decision");
+    lifecycle_api::drop_named(&registers, &cell, local.as_ref(), &pool("p"), "copy").await.expect("retried");
+    assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "a name already Dropped{{db}} still names the decision");
+}
