@@ -669,9 +669,7 @@ pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
             && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
         let mut shards = BTreeSet::new();
         for cursor in &position.head_shards {
-            require(cursor.shard.len() >= 2 && cursor.shard.len() <= 2 + rtdb_log::feed_key::MAX_FEED_KEY * 9
-                && cursor.shard.as_bytes()[..2].iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-                && cursor.shard.as_bytes()[2..].iter().all(|byte| matches!(byte, b'0' | b'1'))
+            require(rtdb_log::head_feed::valid_cursor(&cursor.shard)
                 && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str()), "invalid adapter pool watch shard cursor")?;
         }
         let mut keepers = BTreeSet::new();

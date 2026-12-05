@@ -2003,3 +2003,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(fork): resolve predicates before disposing unborn forks` (eg-s8/unborn-pred). Built: no. From `rust/`, run `cargo test --locked -p rtdb-erasure --lib an_unborn_fork_records_its_empty_resolution_before_disposal` and `cargo test --locked -p rtdb-store --lib an_unborn_end_requires_the_expected_retirement_receipt`.
 
 - `fix(verification): enforce exact replica delivery checks` (eg-s8/delivery-control). Built: no. Run `bash dev/lint-vocabulary.sh` for the shell rules and mutation controls.
+- `feat(adapter): stream pool feeds on watch sessions` (audit-4 B1) — built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-server watch_session`, `cargo test --locked -p rtdb-adapter-server pool_feed`, `cargo test --locked -p rtdb-adapter-server pool_watch`, and `cargo test --locked -p rtdb-format format_165_predates_pool_feed_registrations`.

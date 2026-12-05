@@ -28,7 +28,8 @@ use tonic::Status;
 use crate::protocol::{
     APPEND_ENVELOPE, FeedHoldRequest,
     feed::{poll_changes, refusal},
-    proto, validate,
+    proto::{self, watch_session_reply::Outcome as WatchReply},
+    validate,
 };
 
 static SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| {
@@ -337,6 +338,7 @@ pub enum SuspensionRead {
 }
 
 pub type Subscription = BoxStream<'static, rtdb_value::error::Result<proto::SubscriptionEvent>>;
+pub type PoolFeedSubscription = BoxStream<'static, Outcome<proto::PoolWatchPage>>;
 
 /// The batched head read, served with no database route: each database is authorized and answered on its own, and none
 /// is woken.
@@ -350,6 +352,11 @@ pub trait HeadsBackend: Send + Sync + 'static {
         Err(rtdb_value::error::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
+    async fn subscribe_feed(
+        &self, _selection: proto::PoolWatchRequest, _memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Outcome<PoolFeedSubscription> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
     async fn fork_filter_opening(&self, _request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
@@ -368,6 +375,11 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
         (**self).subscribe(request, memory).await
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
+    async fn subscribe_feed(
+        &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Outcome<PoolFeedSubscription> {
+        (**self).subscribe_feed(selection, memory).await
+    }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
     async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Outcome<proto::ForkFilterOpening> {
@@ -568,15 +580,46 @@ pub fn exchange(
 const WATCH_SESSION_BYTES: usize = 64 * 1024 * 1024;
 const WATCH_FRAME_BYTES: usize = 80 * 1024;
 
+pub(crate) enum WatchRequest {
+    Database(proto::SubscribeRequest),
+    PoolFeed { selection: proto::PoolWatchRequest, capability_chain: Bytes },
+}
+
+impl WatchRequest {
+    pub(crate) fn capability_chain(&self) -> &[u8] {
+        match self {
+            Self::Database(request) => &request.capability_chain,
+            Self::PoolFeed { capability_chain, .. } => capability_chain,
+        }
+    }
+}
+
+pub(crate) enum WatchSubscription {
+    Database { database_id: Bytes, events: Subscription },
+    PoolFeed(PoolFeedSubscription),
+}
+
+impl WatchSubscription {
+    fn replies(self) -> BoxStream<'static, Result<WatchReply, Status>> {
+        match self {
+            Self::Database { database_id, events } => events.map(move |event| match event {
+                Ok(event) if event.database_id == database_id && event.event.is_some() => Ok(WatchReply::Event(event)),
+                Ok(_) => Err(Status::internal("The subscription returned an invalid event")),
+                Err(error) => Ok(WatchReply::Refusal(refusal(watch_subscription_refusal(&error)))),
+            }).boxed(),
+            Self::PoolFeed(events) => events.map(|page| Ok(WatchReply::PoolFeed(pool_watch_reply(page)))).boxed(),
+        }
+    }
+}
+
 struct WatchRegistration {
     id: u64,
-    database: Bytes,
-    events: futures::future::Abortable<Subscription>,
+    events: futures::future::Abortable<BoxStream<'static, Result<WatchReply, Status>>>,
     _memory: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 impl WatchRegistration {
-    async fn next(mut self) -> (Self, Option<rtdb_value::error::Result<proto::SubscriptionEvent>>) {
+    async fn next(mut self) -> (Self, Option<Result<WatchReply, Status>>) {
         let event = self.events.next().await;
         (self, event)
     }
@@ -599,11 +642,11 @@ pub(crate) fn watch_session_exchange<F, Admit>(
     mut subscribe: Admit,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status>
 where
-    F: Future<Output = Outcome<Subscription>> + Send,
-    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
+    F: Future<Output = Outcome<WatchSubscription>> + Send,
+    Admit: FnMut(WatchRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
 {
     use futures::{future::AbortHandle, stream::FuturesUnordered};
-    use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
+    use proto::watch_session_request::Command;
 
     if Verb::from_frame(&first)? != Verb::WatchSession {
         return Err(Status::invalid_argument("Expected the watch_session command"));
@@ -620,43 +663,59 @@ where
             let (id, reply) = tokio::select! {
                 frame = requests.next() => {
                     let Some(frame) = frame.transpose()? else { break };
-                    if frame.encoded_len() > WATCH_FRAME_BYTES {
+                    let frame_bytes = frame.encoded_len();
+                    if frame_bytes > WATCH_SESSION_BYTES / 4 {
                         Err(Status::invalid_argument("Watch-session command exceeds its byte limit"))?;
                     }
                     let request: proto::WatchSessionRequest = decode_control(frame)?;
                     let id = request.subscription_id;
-                    let reply = match request.command {
+                    if !matches!(request.command, Some(Command::PoolFeed(_))) && frame_bytes > WATCH_FRAME_BYTES {
+                        Err(Status::invalid_argument("Watch-session command exceeds its byte limit"))?;
+                    }
+                    let request = match request.command {
                         Some(Command::Subscribe(request)) if id > high => {
-                            high = id;
                             if request.database_id.len() != 16
                                 || request.from.as_ref().is_none_or(|cut| cut.database_id != request.database_id)
                                 || request.resume_cursor.len() > 64 << 10
-                                || request.capability_chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES
                             {
-                                Err(Status::invalid_argument("Subscribe requires a starting cut for its database and bounded credentials and cursor"))?;
+                                Err(Status::invalid_argument("Subscribe requires a starting cut for its database and a bounded cursor"))?;
                             }
-                            let database = request.database_id.clone();
-                            match memory.try_reserve(4096 + 4 * request.encoded_len()) {
-                                Some(reservation) => match subscribe(request, Arc::clone(&memory)).await {
-                                    Ok(subscription) => {
-                                        let (abort, registration) = AbortHandle::new_pair();
-                                        subscriptions.insert(id, abort);
-                                        let registration = WatchRegistration {
-                                            id, database, events: futures::future::Abortable::new(subscription, registration), _memory: reservation,
-                                        };
-                                        events.push(registration.next());
-                                        Reply::Subscribed(proto::Empty {})
-                                    }
-                                    Err(reason) => Reply::Refusal(refusal(reason)),
-                                },
-                                None => Reply::Refusal(refusal(watch_bytes_refusal())),
-                            }
+                            Some(WatchRequest::Database(request))
+                        }
+                        Some(Command::PoolFeed(request)) if id > high => {
+                            let selection = request.selection.filter(|selection| selection.position.is_some())
+                                .ok_or_else(|| Status::invalid_argument("Pool feed requires a selection with a starting position"))?;
+                            validate::pool_watch(&selection)?;
+                            Some(WatchRequest::PoolFeed { selection, capability_chain: request.capability_chain })
                         }
                         Some(Command::Unsubscribe(_)) if id != 0 && id <= high => {
                             if let Some(abort) = subscriptions.remove(&id) { abort.abort(); }
-                            Reply::Unsubscribed(proto::Empty {})
+                            None
                         }
                         _ => Err(Status::invalid_argument("Invalid watch-session subscription ID or command"))?,
+                    };
+                    let reply = if let Some(request) = request {
+                        high = id;
+                        if request.capability_chain().len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+                            Err(Status::invalid_argument("Watch-session credentials exceed their byte limit"))?;
+                        }
+                        match memory.try_reserve(4096 + 4 * frame_bytes) {
+                            Some(reservation) => match subscribe(request, Arc::clone(&memory)).await {
+                                Ok(subscription) => {
+                                    let (abort, registration) = AbortHandle::new_pair();
+                                    subscriptions.insert(id, abort);
+                                    let registration = WatchRegistration {
+                                        id, events: futures::future::Abortable::new(subscription.replies(), registration), _memory: reservation,
+                                    };
+                                    events.push(registration.next());
+                                    WatchReply::Subscribed(proto::Empty {})
+                                }
+                                Err(reason) => WatchReply::Refusal(refusal(reason)),
+                            },
+                            None => WatchReply::Refusal(refusal(watch_bytes_refusal())),
+                        }
+                    } else {
+                        WatchReply::Unsubscribed(proto::Empty {})
                     };
                     (id, reply)
                 }
@@ -665,16 +724,16 @@ where
                     let id = registration.id;
                     if !subscriptions.contains_key(&id) { continue; }
                     match next {
-                        Some(Ok(event)) => {
-                            if event.database_id != registration.database || event.event.is_none() {
-                                Err(Status::internal("The subscription returned an invalid event"))?;
+                        Some(reply) => {
+                            let reply = reply?;
+                            if matches!(reply, WatchReply::Refusal(_) | WatchReply::PoolFeed(proto::PoolWatchReply {
+                                outcome: Some(proto::pool_watch_reply::Outcome::Refusal(_)),
+                            })) {
+                                subscriptions.remove(&id);
+                            } else {
+                                events.push(registration.next());
                             }
-                            events.push(registration.next());
-                            (id, Reply::Event(event))
-                        }
-                        Some(Err(error)) => {
-                            subscriptions.remove(&id);
-                            (id, Reply::Refusal(refusal(watch_subscription_refusal(&error))))
+                            (id, reply)
                         }
                         None => {
                             subscriptions.remove(&id);
@@ -1248,14 +1307,18 @@ async fn pool_watch(
     frame: FlightData,
     options: &IpcWriteOptions,
 ) -> Result<FlightData, Status> {
-    use proto::pool_watch_reply::Outcome;
     let request: proto::PoolWatchRequest = decode_control(frame)?;
     validate::pool_watch(&request)?;
-    let outcome = match backend.pool_watch(request).await {
+    encode_frame(pool_watch_reply(backend.pool_watch(request).await), Rows::empty(), options)
+}
+
+fn pool_watch_reply(result: Outcome<proto::PoolWatchPage>) -> proto::PoolWatchReply {
+    use proto::pool_watch_reply::Outcome;
+    let outcome = match result {
         Ok(page) => Outcome::Page(page),
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
-    encode_frame(proto::PoolWatchReply { outcome: Some(outcome) }, Rows::empty(), options)
+    proto::PoolWatchReply { outcome: Some(outcome) }
 }
 
 async fn lifecycle(

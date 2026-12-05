@@ -1,6 +1,6 @@
 # Pool watch
 
-`rtdb.adapter.v1.pool_watch` is a unary exchange on a pool node.
+`rtdb.adapter.v1.pool_watch` is a unary exchange that reads one page and returns at the available tail or page limit.
 It reads ordered feed-key intervals and returns one entry per changed database.
 It can run with every database detached. An idle database requires no name, head, archive or segment reads.
 
@@ -59,15 +59,11 @@ The page budgets 4 MiB each for consumed evidence and encoded database changes.
 The first change beyond that budget stays at its source position for the next page.
 An empty page can advance source positions when it crosses filtered entries.
 Record its position even when it contains no changes.
-Set `wait_millis` to hold the exchange for a matching change or a published Due event, up to 30 seconds.
 Head publication signals the changed database once the head entry is visible.
-The published range summary then signals held range watches for its affected shards.
+The published range summary then signals pool-feed subscriptions for its affected shards.
 Acknowledged log appends signal the database and matching range watches directly.
 The pool membership ring locates the shard's relays.
 Each node opens one shared notification stream for a shard while it has watchers there.
-A held range watch reads again on a matching notification or on its five-second liveness recheck.
-The wait holds its source position in memory and leaves databases eligible to park.
-A zero wait reads immediately.
 
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
 
@@ -119,17 +115,34 @@ The opening is available while the original birth record is retained and its per
 After puncture or segment retirement, the exchange returns the definite `CutUnsealable` refusal.
 The retained evidence still verifies the birth and keeps the filter digest hiding.
 
-## Per-database subscriptions
+## Watch sessions
 
 Open one bidirectional `rtdb.adapter.v1.watch_session` exchange per process and pool, with `x-rtdb-watch-session: 1` and the client's TLS certificate.
-Keep the request side open and send Subscribe and Unsubscribe commands on that exchange.
-Each Subscribe command names a new, increasing subscription ID, the database ID, and its exclusive starting cut.
-A Subscribe command can supply a certificate-bound capability chain scoped to that database.
+Keep the request side open and send Subscribe, PoolFeed and Unsubscribe commands on that exchange.
+Each new registration uses an increasing subscription ID.
+A registration can supply a certificate-bound capability chain scoped to its database or feed intervals.
 An empty chain uses the feed grant supplied when the session opened.
 Each reply carries its subscription ID.
 Unsubscribe releases that registration while other subscriptions continue on the exchange.
 The session uses its own 64 MiB ceiling within the node's shared 256 MiB watch budget and consumes no unary call permit.
 A subscription the memory budget cannot admit receives a definite Overloaded refusal for that subscription ID.
+
+### Pool feed
+
+Send a `pool_feed` command with a `PoolWatchRequest` selection, its starting `position` and any held database cursors.
+Group owned intervals into selections of at most `MAX_FEED_INTERVALS` intervals each.
+A registration returns `subscribed` and streams `PoolWatchReply` messages in the session's `pool_feed` reply arm.
+The registration drains available pages and then waits for a range notification or a five-second liveness recheck.
+The server advances the position and keeps the latest database cursors in session memory.
+An empty page can carry an advanced position.
+Save each processed page's position and database cursors for reconnection.
+A refusal ends that registration.
+Handle `CursorExpired` with the same interval recovery as for a unary pool watch, then register again with a fresh subscription ID.
+Waiting for range changes leaves databases eligible to park.
+
+### Per-database subscriptions
+
+Each Subscribe command names the database ID and its exclusive starting cut.
 The subscription reuses the pool feed and requires a version 8 feed grant that covers the database's birth key.
 The node registers each subscription in memory against the database's notifier shard.
 Publication wakes subscriptions for the changed database.

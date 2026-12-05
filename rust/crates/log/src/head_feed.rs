@@ -145,6 +145,10 @@ pub fn valid_shard(shard: &str) -> bool {
     }) && shard.as_bytes()[2..].iter().all(|byte| matches!(byte, b'0' | b'1'))
 }
 
+pub fn valid_cursor(shard: &str) -> bool {
+    valid_shard(shard) || valid_summary_cursor(shard)
+}
+
 fn upper_bound(shard: &str) -> Option<String> {
     if let Some(bit) = shard.as_bytes()[2..].iter().rposition(|bit| *bit == b'0') {
         return Some(format!("{}1", &shard[..2 + bit]));
@@ -527,7 +531,7 @@ impl HeadFeed {
     pub async fn pages(
         &self, scope: &Scope, intervals: &[FeedInterval], cursors: &BTreeMap<String, u64>, limit: usize,
     ) -> Result<Vec<HeadFeedPage>, HeadFeedError> {
-        if cursors.keys().any(|shard| !valid_shard(shard) && !valid_summary_cursor(shard)) {
+        if cursors.keys().any(|shard| !valid_cursor(shard)) {
             return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
         }
         let summary = self.summary(&scope.pool).await.map_err(refused)?;

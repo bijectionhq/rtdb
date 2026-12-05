@@ -1,4 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
@@ -7,6 +7,7 @@ use logkeeper_contract::{
 use prost::Message;
 
 use crate::protocol::seal_evidence::decode;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, PoolKeeperId, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
 use rtdb_cell::grant_roots::GrantSource;
@@ -33,7 +34,25 @@ struct EncodedChange {
     field_bytes: usize,
 }
 
+struct HeldCursor {
+    cursor: proto::PoolWatchDatabaseCursor,
+    _memory: Option<Arc<MemoryReservation>>,
+}
+
+type DatabaseCursors = HashMap<Bytes, HeldCursor>;
+
+fn database_cursors(cursors: Vec<proto::PoolWatchDatabaseCursor>) -> DatabaseCursors {
+    cursors.into_iter().map(|cursor| {
+        (cursor.database_id.clone(), HeldCursor { cursor, _memory: None })
+    }).collect()
+}
+
 impl PageChanges {
+    fn cursor<'a>(&'a self, prior: &'a DatabaseCursors, id: &[u8]) -> Option<&'a proto::PoolWatchDatabaseCursor> {
+        self.by_database.get(id).and_then(|change| change.value.cursor.as_ref())
+            .or_else(|| prior.get(id).map(|held| &held.cursor))
+    }
+
     fn push(&mut self, mut value: proto::PoolWatchChange, limit: usize) -> Reply<Applied> {
         let previous = self.by_database.get(&value.database_id);
         let lifecycle_bytes = value.encoded_len();
@@ -131,32 +150,14 @@ impl PoolWatch {
             .into_iter().map(|keeper| keeper.0).collect())
     }
 
-    pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
-        if request.wait_millis == 0 {
-            return self.poll_interval(node, principal, request, None).await.map(|read| read.page);
-        }
-        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
-        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-        let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
-        let ranges = Arc::<[FeedInterval]>::from(ranges);
-        let mut feed = node.access.feed_signal(&self.pool, Arc::clone(&ranges)).ok_or(Reason::Unavailable(Empty {}))?;
-        let page = page::wait_for_change(
-            async || feed.changed().await, request.wait_millis, request.position.clone(),
-            |position| {
-                let request = proto::PoolWatchRequest { position, ..request.clone() };
-                self.poll_interval(node, principal, request, None)
-            },
-            |read| read.full || !read.page.changes.is_empty() || !read.page.pool_lifecycle.is_empty(),
-            |read| read.page.position.clone(),
-        ).await?.ok_or(Reason::Unavailable(Empty {}))?;
-        let now = (&self.clock).now();
-        grant.admit_feed(node.access.cell(), self.pool.as_str(), &ranges, now).map_err(|error| refusal(&error))?;
-        capability.check(now).map_err(|error| refusal(&error))?;
-        Ok(page.page)
+    pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, mut request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
+        let cursors = database_cursors(std::mem::take(&mut request.databases));
+        self.poll_interval(node, principal, request, None, &cursors).await.map(|read| read.page)
     }
 
     fn poll_interval<'a>(
-        &'a self, node: &'a NodeHeads, principal: &'a Principal, request: proto::PoolWatchRequest, database: Option<uuid::Uuid>,
+        &'a self, node: &'a NodeHeads, principal: &'a Principal, request: proto::PoolWatchRequest,
+        database: Option<uuid::Uuid>, cursors: &'a DatabaseCursors,
     ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
             let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
@@ -177,16 +178,15 @@ impl PoolWatch {
                 None => proto::PoolWatchPosition::default(),
             };
             let prior_root_version = position.root_set_version;
-            let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
             let mut changes = PageChanges::default();
             let mut read_any = false;
             let mut full = false;
             loop {
-                let selection = database.map(|db| (db, states.get(db.as_bytes().as_slice())));
+                let selection = database.map(|db| (db, changes.cursor(cursors, db.as_bytes())));
                 let mut sources = self.sources(node, &log, &ranges, &position, selection).await?;
-                let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, &mut states, &mut changes);
+                let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, cursors, &mut changes);
                 let drain = page::drain(&mut sources, position.next_source, &mut context, |context, entry| Box::pin(async move {
-                    let (watch, node, log, grant, capability, ranges, database, states, changes) = context;
+                    let (watch, node, log, grant, capability, ranges, database, cursors, changes) = context;
                     let bytes = entry.encoded_bytes();
                     if changes.consumed_bytes > 0 && bytes > CHANGE_BYTES.saturating_sub(changes.consumed_bytes) {
                         return Ok(Applied::PageFull);
@@ -194,7 +194,7 @@ impl PoolWatch {
                     let applied = if database.is_some_and(|db| db != rtdb_log::log_address::database(entry.address())) {
                         Applied::Consumed
                     } else {
-                        watch.apply(node, log, grant, capability, ranges, entry, states, changes).await?
+                        watch.apply(node, log, grant, capability, ranges, entry, cursors, changes).await?
                     };
                     if matches!(applied, Applied::Consumed) {
                         changes.consumed_bytes += bytes;
@@ -308,14 +308,15 @@ impl PoolWatch {
     async fn apply(
         &self, node: &NodeHeads, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, capability: &CapabilityAdmission,
         ranges: &[FeedInterval], entry: &Entry,
-        states: &mut BTreeMap<Bytes, proto::PoolWatchDatabaseCursor>, changes: &mut PageChanges,
+        cursors: &DatabaseCursors, changes: &mut PageChanges,
     ) -> Reply<Applied> {
         if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(Applied::Consumed); }
         let now = (&self.clock).now();
         grant.admit_feed_change(entry.key(), now).map_err(|_| Reason::Forbidden(Empty {}))?;
         capability.check(now).map_err(|error| refusal(&error))?;
         let id = Bytes::copy_from_slice(&entry.address().db.0.to_be_bytes());
-        let mut state = states.get(&id).cloned().unwrap_or_else(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
+        let mut state = changes.cursor(cursors, &id).cloned()
+            .unwrap_or_else(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
         let mut life = None;
         let mut scope = state.head.as_ref().and_then(|head| head.scope.clone());
         match entry {
@@ -388,14 +389,10 @@ impl PoolWatch {
                 state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
             }
         }
-        let applied = changes.push(proto::PoolWatchChange {
-            database_id: id.clone(), feed_key: entry.key().clone(), scope,
-            committed: state.committed.clone(), cursor: Some(state.clone()), lifecycle: life.into_iter().collect(),
-        }, CHANGE_BYTES)?;
-        if matches!(applied, Applied::Consumed) {
-            states.insert(id, state);
-        }
-        Ok(applied)
+        changes.push(proto::PoolWatchChange {
+            database_id: id, feed_key: entry.key().clone(), scope,
+            committed: state.committed.clone(), cursor: Some(state), lifecycle: life.into_iter().collect(),
+        }, CHANGE_BYTES)
     }
 
     fn lifecycle(&self, log: &PoolWatchLog, change: &HeadChange, id: &Bytes) -> Reply<(proto::PoolWatchLifecycle, Option<proto::PoolWatchHead>)> {
@@ -654,6 +651,7 @@ fn keeper_expired(id: &Bytes, interval: &FeedInterval, floor: &KeeperWatchCursor
 
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
+mod pool_feed;
 mod subscription;
 
 

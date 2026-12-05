@@ -635,6 +635,7 @@ The register of formats:
 | 163 | Source watch format 3 indexes each wait by database before publishing it to the stream. Readers refuse format 162 stores and format 2 checkpoints. With nodes stopped, re-encode checkpoints and stream indexes and build the database index from outstanding waits before opening the cell. |
 | 164 | Placed reclaim format 2 authenticates a folded prefix, completed key puncture and applied erase settlement in the database's existing register. Readers refuse format 163 stores and format 1 placed reclaim registers. |
 | 165 | Route format 3 identifies each route generation and the original claimant when a node created it. Name format 3 records the database in moved rows and holds a retiring name while control deletes its route generation. Before opening the cell, rewrite the retained name and route rows and build the database's binding index, including former pools. Readers refuse format 164 stores and format 2 routes and names. |
+| 166 | Adapter watch sessions carry pool-feed registrations and replies. Unary pool watch reads one page and reserves its former wait field. Upgrade pool-watch clients and nodes together. Readers refuse format 165 stores. |
 
 For the source-watch cutover, stop the old nodes and retain the saved upstream offsets, including offsets already acknowledged to PostgreSQL.
 Rewrite each `source-watch/<pool>/observed/<source>` value as a format 2 checkpoint with its original `observed` offset, `generation` and `revision` zero, and `demand` set to `Vacant`.

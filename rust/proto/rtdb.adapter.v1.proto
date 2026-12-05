@@ -917,15 +917,13 @@ message FeedPositionReply {
 
 // rtdb.adapter.v1.pool_watch. Unary, with no rows. Served by a node of pool.
 message PoolWatchRequest {
-  reserved 2, 3, 12;
-  reserved "after_name", "cursors", "deadline_shards";
+  reserved 2, 3, 7, 12;
+  reserved "after_name", "cursors", "wait_millis", "deadline_shards";
   string pool = 1;
   PoolWatchPosition position = 4;
   // Echo the last database cursor returned for each relevant database.
   repeated PoolWatchDatabaseCursor databases = 5;
   repeated FeedKeyInterval intervals = 6;
-  // Zero reads immediately. A positive wait is capped at 30,000 milliseconds.
-  uint32 wait_millis = 7;
 }
 
 message FeedKeyInterval {
@@ -1683,6 +1681,7 @@ message WatchSessionRequest {
   oneof command {
     SubscribeRequest subscribe = 2;
     Empty unsubscribe = 3;
+    PoolFeedRequest pool_feed = 4;
   }
 }
 
@@ -1693,7 +1692,14 @@ message WatchSessionReply {
     Empty unsubscribed = 3;
     SubscriptionEvent event = 4;
     Refusal refusal = 5;
+    PoolWatchReply pool_feed = 6;
   }
+}
+
+message PoolFeedRequest {
+  // The selection includes its starting position and any held database cursors.
+  PoolWatchRequest selection = 1;
+  bytes capability_chain = 2;
 }
 
 message SubscribeRequest {

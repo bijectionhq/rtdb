@@ -1,4 +1,3 @@
-use rtdb_auth::GrantKind;
 //! The adapter's batched head read (`rtdb.adapter.v1.heads`) on a node, for databases of any pool of its cell.
 //!
 //! Each authorized database is answered from one head register observation. Parked evidence
@@ -11,7 +10,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, GrantKind, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, ServingEpoch, keeper_refusal};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_value::error::{Anomaly, Result};
@@ -174,6 +173,16 @@ impl HeadsBackend for BoundHeads {
         }
         let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
         watch.poll(&self.heads, &self.principal, request).await
+    }
+
+    async fn subscribe_feed(
+        &self, selection: proto::PoolWatchRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Reply<crate::protocol::PoolFeedSubscription> {
+        if self.writer_epoch.is_some() {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        watch.subscribe_feed(Arc::clone(&self.heads), Arc::clone(&self.principal), selection, memory).await
     }
 
     async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {

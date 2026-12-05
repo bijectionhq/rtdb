@@ -10,7 +10,7 @@ use futures::StreamExt;
 use prost::Message;
 use crate::protocol::{
     ChangePoll, ChangeResponse, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
-    SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
+    SubmitBackend, SubmitResult, Verb, WatchRequest, WatchSubscription, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes, submit_exchange,
@@ -1302,14 +1302,25 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             let route = Arc::clone(&route);
             let credentials = Arc::clone(&credentials);
             async move {
-                let principal = if request.capability_chain.is_empty() {
+                let chain = request.capability_chain();
+                let principal = if chain.is_empty() {
                     Arc::clone(credentials.principal())
                 } else {
-                    credentials.authenticate_subscription(&request.capability_chain)
+                    credentials.authenticate_subscription(chain)
                         .map_err(|error| watch_subscription_refusal(&error))?
                 };
-                route.bind(principal, None).subscribe(request, memory).await
-                    .map_err(|error| watch_subscription_refusal(&error))
+                let backend = route.bind(principal, None);
+                match request {
+                    WatchRequest::Database(request) => {
+                        let database_id = request.database_id.clone();
+                        let events = backend.subscribe(request, memory).await
+                            .map_err(|error| watch_subscription_refusal(&error))?;
+                        Ok(WatchSubscription::Database { database_id, events })
+                    }
+                    WatchRequest::PoolFeed { selection, .. } => {
+                        backend.subscribe_feed(selection, memory).await.map(WatchSubscription::PoolFeed)
+                    }
+                }
             }
         }).map_err(|error| call.error(error))?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {

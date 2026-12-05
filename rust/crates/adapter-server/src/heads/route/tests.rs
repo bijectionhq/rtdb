@@ -136,6 +136,7 @@ struct Fixture {
     logs: Arc<dyn PoolLogs>,
     log: Arc<Log>,
     changing: Arc<ChangingRegisters>,
+    feed: Arc<rtdb_log::head_feed::HeadFeed>,
     registers: Registers,
     heads: Arc<NodeHeads>,
     roots: Arc<WatchRoots>,
@@ -177,7 +178,7 @@ impl Fixture {
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
         let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities() });
         let heads = NodeHeads::new(HeadAccess::new(
-            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), feed)), None, Cell::new("cell"),
+            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), None, Cell::new("cell"),
         ));
         let due_keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
@@ -185,7 +186,7 @@ impl Fixture {
         ).unwrap();
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"), due_keys);
         heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, source);
-        Self { memory, keepers, head_registers, logs, log, changing, registers, heads, roots }
+        Self { memory, keepers, head_registers, logs, log, changing, feed, registers, heads, roots }
     }
 
     async fn bind(&self, name: &str, n: u128) -> Db {
@@ -689,14 +690,65 @@ async fn pool_watch_refuses_a_database_reader_before_any_log_reads() {
     fixture.take();
     let principal = reader(&["idle"]).await;
 
-    let answer = HeadsRoute(fixture.heads.clone()).bind(principal, None)
-        .pool_watch(proto::PoolWatchRequest {
-            pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
-            ..Default::default()
-        }).await;
-
+    let backend = HeadsRoute(fixture.heads.clone()).bind(principal, None);
+    let selection = proto::PoolWatchRequest {
+        pool: "pool".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
+        ..Default::default()
+    };
+    let answer = backend.pool_watch(selection.clone()).await;
     assert_eq!(answer, Err(Reason::Forbidden(Empty {})));
+    assert!(matches!(backend.subscribe_feed(selection, MemoryBudget::new(32 << 20)).await, Err(Reason::Forbidden(_))));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_identity::{NodeKey, capability::{Algorithm, DueSigner, PublicKey, RootDefinition, RootRule, Scope, Signature}};
+
+    let store = Arc::new(MemoryStore::default());
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let roots = GrantRoots::new(store);
+    let pool = Pool::new("pool");
+    let key = NodeKey::generate().unwrap();
+    let range = Scope::FeedKey { start: b"a".to_vec(), end: b"b".to_vec() };
+    let definition = RootDefinition {
+        maximum_scope: range.clone(),
+        rule: RootRule::Single { key: PublicKey {
+            algorithm: Algorithm::EcdsaP256Sha256,
+            public_key: key.spki()[key.spki().len() - 65..].to_vec(),
+        }},
+    };
+    roots.replace(&pool, 1, [("range-reader".into(), definition)].into()).await.unwrap();
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    let now = (&watch.clock).now();
+    let due = DueSigner::new(2, &[1; 32]);
+    let mut chain = due.issue("cell", "pool", [1; 16], [7; 32], now).unwrap();
+    chain.root_id = "range-reader".into();
+    chain.root_version = 1;
+    chain.links[0].scope = range;
+    let signature = key.signer().sign(&chain.signing_bytes(0).unwrap()).unwrap();
+    chain.links[0].signatures = vec![Signature { key_id: None, signature }];
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
+    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let intervals = vec![proto::FeedKeyInterval { start: Bytes::from_static(b"a"), end: Some(Bytes::from_static(b"b")) }];
+    let position = backend.feed_position(proto::FeedPositionRequest { pool: "pool".into(), intervals: intervals.clone() }).await.unwrap();
+    let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
+        pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
+    }, MemoryBudget::new(32 << 20)).await.unwrap();
+    let next = subscription.next();
+    tokio::pin!(next);
+    assert!(futures::poll!(&mut next).is_pending());
+
+    roots.replace_due(&pool, due.root()).await.unwrap();
+    watch.roots.for_version(2).await.unwrap();
+    fixture.feed.notifier().wake_ranges(&pool_id(), b'a');
+    let std::task::Poll::Ready(Some(Ok(page))) = futures::poll!(&mut next) else { panic!("expected a page after the range signal") };
+    assert_eq!(page.position.unwrap().root_set_version, 2);
+    assert!(matches!(page.pool_lifecycle[0].detail, Some(proto::pool_watch_lifecycle::Detail::RootsRotated(_))));
 }
 
 #[tokio::test]
