@@ -7,17 +7,13 @@ use logkeeper_contract::{
 use prost::Message;
 
 use crate::protocol::seal_evidence::decode;
-use rtdb_cell::pool_watch::{
-    ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
-    PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
-    page::{self, Applied, Drain, Entry, PageSource, Position},
-};
+use rtdb_cell::pool_watch::{ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, PoolKeeperId, PoolWatchLog, SealStep, WatchTime, page::{self, Applied, Drain, Entry, PageSource, Position}};
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
 use rtdb_cell::grant_roots::GrantSource;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
-use rtdb_types::{capability::Target, feed_key::FeedInterval};
+use {rtdb_identity::capability::Target, rtdb_log::feed_key::FeedInterval};
 
-use rtdb_types::writer_seal::{VerifiedSeal, WriterSeal};
+use rtdb_log::writer_seal::{VerifiedSeal, WriterSeal};
 
 use super::*;
 
@@ -72,13 +68,13 @@ struct ReadPage {
 
 pub(super) struct PoolWatch {
     pub(super) pool: String,
-    pub(super) clock: &'static dyn rtdb_types::HostClock,
+    pub(super) clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub(super) roots: RootFollower<GrantSource>,
 }
 
 impl NodeHeads {
     pub fn attach_pool_watch(
-        &self, pool: String, clock: &'static dyn rtdb_types::HostClock,
+        &self, pool: String, clock: &'static dyn rtdb_budget::runtime::HostClock,
         source: GrantSource,
     ) {
         let roots = RootFollower::new(clock, source);
@@ -195,7 +191,7 @@ impl PoolWatch {
                     if changes.consumed_bytes > 0 && bytes > CHANGE_BYTES.saturating_sub(changes.consumed_bytes) {
                         return Ok(Applied::PageFull);
                     }
-                    let applied = if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
+                    let applied = if database.is_some_and(|db| db != rtdb_log::log_address::database(entry.address())) {
                         Applied::Consumed
                     } else {
                         watch.apply(node, log, grant, capability, ranges, entry, states, changes).await?
@@ -261,7 +257,7 @@ impl PoolWatch {
         let watch = node.access.keeper_watch();
         let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
             let mut keepers = BTreeSet::new();
-            let address = rtdb_types::log_address::db_ref(log.scope(), db);
+            let address = rtdb_log::log_address::db_ref(log.scope(), db);
             if let Some(cursor) = cursor && let Some(Head::Hot { genesis, .. }) = cursor_head(log, &address, cursor)? {
                 keepers.extend(genesis.members.iter().map(|member| member.keeper.0));
             }
@@ -413,7 +409,7 @@ impl PoolWatch {
         let cell = change.db.cell.as_str();
         let detail = match change.kind {
             ChangeKind::Forked => {
-                let birth = rtdb_types::sealed_frame::SealedBirth::decode(&change.detail).map_err(|_| incomplete())?;
+                let birth = rtdb_log::sealed_frame::SealedBirth::decode(&change.detail).map_err(|_| incomplete())?;
                 if birth.witness.genesis.db != change.db || birth.witness.genesis.feed_key.as_bytes() != change.feed_key.as_ref() {
                     return Err(incomplete());
                 }

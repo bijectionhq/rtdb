@@ -22,12 +22,12 @@ use arrow_schema::{DataType, SchemaRef};
 use bytes::Bytes;
 use rtdb_value::calendar::CivilDate;
 use rtdb_columnar::{OwnedBatch, from_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_value::{error::{AnomalyKind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -561,7 +561,7 @@ impl SegmentCompactor {
         self.publish_outputs(job, &entry, outputs, snapshot.snapshot().stats_seed(), cancellation).await
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_types::object_keys::TableSlug, spill: &Arc<SpillRegion>,
+    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_columnar::object_keys::TableSlug, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
@@ -1165,37 +1165,37 @@ mod tests {
     #[async_trait]
     impl rtdb_store::ObjectStore for WholeInput {
 
-        async fn head(&self, key: &ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> {
             Ok(rtdb_store::StoredObject { key: key.clone(), size: self.0.len() as u64 })
         }
 
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> {
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> {
             let ObjectRead::FreshExact(length) = read else { unreachable!() };
             rtdb_store::read_fresh_exact(self, key, length).await
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             let _ = key;
             unreachable!()
         }
-        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { unreachable!() }
-        async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_types::store::Result<()> { unreachable!() }
-        async fn list(&self, _: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
-        async fn delete(&self, _: &ObjectKey) -> rtdb_types::store::Result<()> { unreachable!() }
+        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { unreachable!() }
+        async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::error::Result<()> { unreachable!() }
+        async fn list(&self, _: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
+        async fn delete(&self, _: &ObjectKey) -> rtdb_store::error::Result<()> { unreachable!() }
     }
 
     #[async_trait]
     impl ObjectStore for WholeInput {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]
     impl ReservedReads for WholeInput {
         fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
-        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_types::store::Result<rtdb_unit_store::ObjectReadAllocation> {
+        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_store::error::Result<rtdb_unit_store::ObjectReadAllocation> {
             Ok(rtdb_unit_store::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
         }
-        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_types::store::Result<rtdb_unit_store::RetainedBytes> {
+        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_store::error::Result<rtdb_unit_store::RetainedBytes> {
             assert!(reservation.covers(&self.whole_object_allocation(key, self.0.len())?));
             reservation.finish(self.0.clone())
         }

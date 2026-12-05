@@ -1,10 +1,10 @@
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 
 use rtdb_store::ObjectStore as _;
 use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::data::StoredOperation;
 use rtdb_fold_persisted::{PartitionState};
 use rtdb_testkit::snapshot::over_bare_snapshot;
@@ -13,12 +13,12 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve, prepare_submission};
 use rtdb_tx::*;
-use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions, UserMetadata};
+use rtdb_tx::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions, UserMetadata};
 use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::{SourceGuard, SourceTransaction};
 use rtdb_tx::resolved_tx::ResolvedTx;
 use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
-use {rtdb_value::{error::{Anomaly, Result}, time::Interval, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_types::SourcePosition};
+use {rtdb_value::{error::{Anomaly, Result}, time::Interval, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::position::SourcePosition};
 use tokio_util::sync::CancellationToken;
 
 struct Denied;
@@ -916,7 +916,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
     use arrow_schema::{DataType, Field, UnionFields};
     use rtdb_columnar::OwnedBatch;
     use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, SourceMessage};
-    use rtdb_types::{Term, TermSequence};
+    use rtdb_format::term::{Term, TermSequence};
 
     let context = context();
     for bounded in [false, true] {
@@ -1019,7 +1019,7 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
         let metadata = if bounded {
             StructFields::from([(
-                rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY.into(),
+                rtdb_tx::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY.into(),
                 Value::Struct(StructFields::from([
                     (
                         "nonce".into(),
@@ -1526,7 +1526,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
 #[tokio::test]
 async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_format() {
     use rtdb_format::envelope::{ReplicaBody, decode_replica_outcome_attempt};
-    use {rtdb_value::id::EntityId, rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE};
+    use {rtdb_value::id::EntityId, rtdb_format::transaction_metadata::PLACED_ATTEMPT_OUTCOME_TABLE};
     use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -1548,7 +1548,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
         let attempt = decode_replica_outcome_attempt(tx.placed_attempt.as_deref().unwrap()).unwrap();
         assert!(decode_replica_outcome_attempt(&attempt.encode()).is_err());
         if position < 2 {
-            old.push(rtdb_testkit::keys::lineage_keys().table(&TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE)).of(&EntityId::String(attempt.outcome_key())));
+            old.push(rtdb_testkit::keys::lineage_keys().table(&TableRef::new("xt", rtdb_format::transaction_metadata::PLACED_ATTEMPT_OUTCOME_TABLE)).of(&EntityId::String(attempt.outcome_key())));
         } else {
             future = Some(attempt);
         }
@@ -1820,7 +1820,7 @@ fn written_iids(resolved: &ResolvedTx, table: &TableRef) -> Vec<rtdb_value::id::
 #[tokio::test]
 async fn a_later_snapshot_reads_back_the_iid_the_resolver_wrote() {
     let context = context();
-    let key = rtdb_types::LineageKeys::derive(&[3; 32]).unwrap();
+    let key = rtdb_keys::lineage::LineageKeys::derive(&[3; 32]).unwrap();
     let state = PartitionState::empty(Default::default(), key.clone()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let inserted = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100),
@@ -1846,7 +1846,7 @@ async fn databases_under_different_lineage_keys_store_different_iids_for_one_ent
     let context = context();
     let mut stored = Vec::new();
     for secret in [[1; 32], [2; 32]] {
-        let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::derive(&secret).unwrap()).unwrap();
+        let state = PartitionState::empty(Default::default(), rtdb_keys::lineage::LineageKeys::derive(&secret).unwrap()).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
         let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100),
             request(vec![put(&context, 7, 0, i64::MAX)], &context)).await.unwrap();

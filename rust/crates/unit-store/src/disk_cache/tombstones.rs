@@ -2,7 +2,7 @@
 
 use std::{collections::HashMap, fs::{File, OpenOptions}, io::Write, path::{Path, PathBuf}};
 
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 
 const MAXIMUM_KEY: usize = 4096;
 

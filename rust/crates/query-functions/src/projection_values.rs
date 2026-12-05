@@ -8,7 +8,7 @@ use arrow_array::{
     },
 };
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::Expr;
 use rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, plain_scalar, size_error};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};

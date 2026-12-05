@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_types::kernel::ForkEdge};
+use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_budget::kernel::ForkEdge};
 
 use super::{Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
@@ -134,7 +134,10 @@ pub fn fork_depth_overflow() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{Cut as KernelCut, DatabaseId, LineageId}};
+    use {
+        rtdb_value::{id::{EntityId, TableRef}, time::Interval, timestamp::Timestamp, position::Pos},
+        rtdb_budget::kernel::{Cut as KernelCut, DatabaseId, LineageId},
+    };
 
     use super::*;
     use crate::meta::fold_meta::ForkCap;
@@ -179,9 +182,9 @@ mod tests {
 
     #[test]
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
-        let binding = rtdb_types::source::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
-            credential: rtdb_types::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
-        let cursor = rtdb_types::source::SourceCursor::Partitions([(0, 7)].into_iter().collect());
+        let binding = rtdb_format::source::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
+            credential: rtdb_format::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
+        let cursor = rtdb_format::source::SourceCursor::Partitions([(0, 7)].into_iter().collect());
         let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
         assert!(parent.running_source().is_some());
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
@@ -214,7 +217,7 @@ mod tests {
         assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
         assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
-        assert_eq!(child.lineage().ancestors(), [rtdb_types::lineage::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
         let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
         assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),
@@ -279,7 +282,7 @@ mod tests {
         assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
         assert_eq!(child.lineage().inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Pos(4)), None, "a file the child admits is its own");
-        assert_eq!(child.lineage().ancestors(), [rtdb_types::lineage::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().ancestors(), [rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 }]);
         assert_eq!(child.retention().history_window(), parent.retention().history_window());
         assert_eq!(child.materialized_through(3).lineage().fork_caps(), []);
         Ok(())
@@ -355,8 +358,8 @@ mod tests {
         assert_eq!(grandchild.lineage().inherited_cap(Pos(6)), None);
         assert_eq!(grandchild.lineage().id(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
         assert_eq!(grandchild.lineage().ancestors(), [
-            rtdb_types::lineage::Ancestor { database_id: CHILD, forked_at: 5 },
-            rtdb_types::lineage::Ancestor { database_id: PARENT, forked_at: 3 },
+            rtdb_fold_core::ancestry::Ancestor { database_id: CHILD, forked_at: 5 },
+            rtdb_fold_core::ancestry::Ancestor { database_id: PARENT, forked_at: 3 },
         ]);
         Ok(())
     }

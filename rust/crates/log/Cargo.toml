@@ -7,22 +7,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde.workspace = true
+serde_json.workspace = true
 rtdb-value.workspace = true
-logkeeper-net = { workspace = true, features = ["tls"] }
 logkeeper = { workspace = true, features = ["stream"] }
-rtdb-identity.workspace = true
 sha2.workspace = true
 futures.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 logkeeper-contract.workspace = true
-rtdb-types = { path = "../types", default-features = false }
 ring = "0.17"
 tokio = { workspace = true, features = ["rt", "sync"] }
 uuid.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
+logkeeper-net = { workspace = true, features = ["tls"] }
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

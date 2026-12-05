@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use super::*;
 use std::sync::Arc;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::value::Value;
 use serde_json::json;
 fn plan(text: &str) -> Arc<AvroDatumPlan> { Arc::new(AvroDatumPlan::parse(text, &[], &BTreeMap::new()).unwrap()) }

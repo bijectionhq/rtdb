@@ -4,7 +4,7 @@ mod material;
 use material::Material;
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 use zeroize::Zeroizing;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::Result;
 use super::{Reserve, error};
 const MAXIMUM_STORE_FILE: usize = 4 * 1024 * 1024;
@@ -58,12 +58,12 @@ mod tests {
     use super::*;
 
     struct ConversionContext {
-        memory: Arc<rtdb_types::MemoryBudget>,
+        memory: Arc<rtdb_budget::memory::MemoryBudget>,
         retained: Vec<Arc<MemoryReservation>>,
     }
 
     impl ConversionContext {
-        fn new(memory: Arc<rtdb_types::MemoryBudget>) -> Self {
+        fn new(memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Self {
             Self { memory, retained: Vec::new() }
         }
 
@@ -88,7 +88,7 @@ mod tests {
     }
     #[test]
     fn registry_trust_manager_names_preserve_jca_aliases_and_raw_strings() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 26);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
         for algorithm in ["PKIX", "SunPKIX", "X509", "X.509", "SunX509", "sunx509", ""] {
             let mut context = ConversionContext::new(Arc::clone(&memory));
             let options = BTreeMap::from([("schema.registry.ssl.trustmanager.algorithm".into(), algorithm.into())]);
@@ -104,7 +104,7 @@ mod tests {
     }
     #[test]
     fn registry_sunjsse_provider_and_empty_default_preserve_raw_provider_names() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 26);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
         for provider in ["SunJSSE", ""] {
             let mut context = ConversionContext::new(Arc::clone(&memory));
             let options = BTreeMap::from([("schema.registry.ssl.provider".into(), provider.into())]);
@@ -120,7 +120,7 @@ mod tests {
     }
     #[test]
     fn registry_default_roots_remain_charged_until_the_client_closes() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 26);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let (client, charge) = client(&BTreeMap::new(), &mut |bytes| context.reserve(bytes), true).unwrap();
         drop(context); drop(charge);
@@ -130,7 +130,7 @@ mod tests {
     }
     #[test]
     fn registry_http_option_failure_releases_native_tls_owners() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 26);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
         for (name, value) in [("http.connect.timeout.ms", "-1"), ("http.read.timeout.ms", "2147483648"), ("proxy.port", "invalid")] {
             let mut context = ConversionContext::new(Arc::clone(&memory));
             let options = BTreeMap::from([(format!("schema.registry.{name}"), value.into())]);
@@ -141,7 +141,7 @@ mod tests {
     }
     #[test]
     fn registry_tls_preflight_preserves_memory_admission_failures() {
-        let memory = rtdb_types::MemoryBudget::new(0);
+        let memory = rtdb_budget::memory::MemoryBudget::new(0);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let options = BTreeMap::from([("schema.registry.ssl.truststore.location".into(), "absent-store".into())]);
         assert_eq!(client(&options, &mut |bytes| context.reserve(bytes), true).err().unwrap().code, "rtdb/memory-budget-exceeded");
@@ -155,7 +155,7 @@ mod tests {
             ("schema.registry.ssl.truststore.location".into(), path),
             ("schema.registry.ssl.truststore.password".into(), "12345678".into()),
         ]);
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let (client, charge) = client(&options, &mut |bytes| context.reserve(bytes), true).unwrap();
         assert!(charge.bytes() < crate::tls::trust::allocation_bound().unwrap());
@@ -170,7 +170,7 @@ mod tests {
             options.insert(format!("schema.registry.ssl.{store}.location"), path.clone());
             options.insert(format!("schema.registry.ssl.{store}.password"), "12345678".into());
         }
-        let memory = rtdb_types::MemoryBudget::new(1 << 26);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
         let mut context = ConversionContext::new(Arc::clone(&memory));
         let (client, charge) = client(&options, &mut |bytes| context.reserve(bytes), true).unwrap();
         drop(context); drop(charge);
@@ -180,7 +180,7 @@ mod tests {
     }
     #[test]
     fn registry_tls_rejects_ambiguous_or_unimplemented_keystores() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 24); let mut context = ConversionContext::new(memory);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24); let mut context = ConversionContext::new(memory);
         assert!(client(&BTreeMap::from([("schema.registry.ssl.keystore.key".into(), "secret".into())]), &mut |bytes| context.reserve(bytes), true).is_err());
         assert!(client(&BTreeMap::from([("schema.registry.ssl.truststore.type".into(), "PEM".into()), ("schema.registry.ssl.truststore.certificates".into(), "invalid".into())]), &mut |bytes| context.reserve(bytes), true).is_err());
         assert!(client(&BTreeMap::from([("schema.registry.ssl.provider".into(), "java-only".into())]), &mut |bytes| context.reserve(bytes), true).is_err());
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn registry_new_sunx509_defers_java_key_password_errors_after_loading_metadata() {
         let path = format!("{}/../tls/tests/fixtures/distinct-passwords.jks", env!("CARGO_MANIFEST_DIR"));
-        let memory = rtdb_types::MemoryBudget::new(32 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(32 << 20);
         for (algorithm, succeeds) in [("SunX509", false), ("NewSunX509", true), ("PKIX", true)] {
             let options = BTreeMap::from([
                 ("schema.registry.ssl.keystore.location".into(), path.clone()),

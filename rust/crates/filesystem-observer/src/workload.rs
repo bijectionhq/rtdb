@@ -1,4 +1,4 @@
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::ControlStatement;
 use rtdb_sql::{PrepareOptions,StatementKind};
 use serde::Deserialize;

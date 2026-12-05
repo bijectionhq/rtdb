@@ -7,11 +7,11 @@ use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use crate::versioned::{framed, unframed};
 use keyhome::LineageSecrets as KeyHomeSecrets;
-use rtdb_types::store::Error as StorageError;
+use rtdb_store::error::Error as StorageError;
 use crate::sealing::Passthrough;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use crate::ObjectStore;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{LineageSecret, LineageSecrets, lru::Lru}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
 
@@ -144,7 +144,7 @@ impl crate::crypt::CustodyKeys for FamilyCustody {
             let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
             match self.families.keys.create_custody(lineage, origin.into_bytes(), group).await {
                 Ok(()) => Ok(()),
-                Err(keyhome::Error::Punctured) => Err(rtdb_types::custody_release::erased_under_view()),
+                Err(keyhome::Error::Punctured) => Err(rtdb_keys::plaintext_delivery::erased_under_view()),
                 Err(error) => Err(custody_error(error)),
             }
         })
@@ -222,7 +222,7 @@ impl LineageSecret for DatabaseSecret {
 mod tests {
     use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms};
     use crate::memory_store::MemoryStore;
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::LineageKeys};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::lineage::LineageKeys};
 
     use super::*;
 

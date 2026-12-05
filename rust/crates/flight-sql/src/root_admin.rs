@@ -93,7 +93,7 @@ mod tests {
     use super::*;
     use prost::Message as _;
     use rtdb_native_api::admin::v1 as proto;
-    use rtdb_types::capability::{DueSigner, RootEdit, RootSet, Scope};
+    use rtdb_identity::capability::{DueSigner, RootEdit, RootSet, Scope};
 
     #[derive(Default)]
     struct Grants(std::sync::Mutex<RootSet>);

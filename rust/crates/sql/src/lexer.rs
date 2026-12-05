@@ -5,7 +5,7 @@ mod vocabulary;
 mod tests;
 
 use std::{fmt::Write, sync::Arc};
-use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
 pub(crate) use vocabulary::{Keyword, Punctuation, keyword};
 #[cfg(test)]
 pub(crate) use vocabulary::spellings;

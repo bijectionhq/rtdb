@@ -48,8 +48,8 @@ fn arguments(value: T) -> [Object;2] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EvaluationScope;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::allocation::AllocationScope as EvaluationScope;
+    use rtdb_budget::memory::MemoryBudget;
 
     fn tag(name: &str,representation: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(representation) } }
     fn info(message: T,data: T) -> T { tag("xtdb/exception-info",T::Array(vec![message,data])) }

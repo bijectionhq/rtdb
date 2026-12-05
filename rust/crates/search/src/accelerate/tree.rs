@@ -1,6 +1,6 @@
 
 use async_lock::OnceCell;
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_value::error::AnomalyKind;
 use rtdb_format::{log::proto::{SearchRun, TermDirectoryRoot}, term_directory};
 use rtdb_plan::ColumnId;
@@ -260,7 +260,7 @@ pub(super) struct PartitionRankSource<'a> {
     points: Option<rtdb_query_scan::IidScope<'a>>,
     checked: BTreeSet<Iid>,
     nominated: usize,
-    reservation: Arc<rtdb_types::MemoryReservation>,
+    reservation: Arc<rtdb_budget::memory::MemoryReservation>,
     pub(super) work: NarrowingWork,
 }
 

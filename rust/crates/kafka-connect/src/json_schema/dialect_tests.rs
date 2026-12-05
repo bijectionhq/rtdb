@@ -151,7 +151,7 @@ fn named_resources_without_a_dialect_inherit_the_registry_root_numeric_policy() 
         let references = BTreeMap::from([("value.json".into(), r#"{"type":"number","enum":[1.0]}"#.into())]);
         let options = BTreeMap::from([("json.fail.invalid.schema".into(), "true".into())]);
         let plan = JsonPlan::parse(&root, &references, &options).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(br#"{"x":1.00}"#, &mut context).is_ok(), *modern, "{dialect}");
     }
 }

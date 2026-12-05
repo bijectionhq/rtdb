@@ -6,7 +6,10 @@ use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::{named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
 use crate::registers::{name::NameRecord};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal}};
+use {
+    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_log::{applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
+};
 
 use crate::seal_history::SealHistory;
 
@@ -199,7 +202,7 @@ pub async fn binding(
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
     if let Some(provisioned) = &named.provisioned {
-        if matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Hidden) {
+        if matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Hidden) {
             return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
         }
         if !provisioned.access.admits(user) {

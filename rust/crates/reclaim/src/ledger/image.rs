@@ -1,12 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use crate::{
-    AllocationRecord, AllocationStatus, Cuts, Digest, EdgeSet, Epoch,
-    DatabaseId, Name, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State,
-    StateImage, Target,
+use {
+    crate::{AllocationRecord, AllocationStatus, Cuts, EdgeSet, Epoch, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, State, StateImage, Target},
+    rtdb_budget::kernel::{Digest, DatabaseId, Name, Src},
 };
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{Coord, Cut, Edge, Intake, KeyName, ObjectName}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{Coord, Cut, Edge, Intake, KeyName, ObjectName}};
 use serde::{Deserialize, Serialize};
 
 pub(super) type KeySettlements = BTreeMap<KeyName, u64>;

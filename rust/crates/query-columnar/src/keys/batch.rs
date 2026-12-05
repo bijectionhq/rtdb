@@ -4,7 +4,10 @@ use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{D
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use {rtdb_types::{AllocationScope, MemoryBudget, MemoryReservation}, rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, value::Value}};
+use {
+    rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}},
+    rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, value::Value},
+};
 
 use crate::{Column, ColumnBatch, FloatVector, ScalarColumn, ScalarKey, nonnull, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
@@ -1260,7 +1263,7 @@ mod tests {
     use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, Int32Array, Int64Array, RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
     use rtdb_columnar::OwnedBatch;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
     use crate::{PredicateSelection, SelectedColumn};
@@ -1375,7 +1378,7 @@ mod tests {
                 Some(f64::from_bits(0x7ff8_0000_0000_0123)), None])), vec![Some("key"); 5], &context),
         ];
         let projection = [1, 0];
-        let scope = rtdb_expr::EvaluationScope::new(&context.memory).unwrap();
+        let scope = rtdb_budget::allocation::AllocationScope::new(&context.memory).unwrap();
         for left in &pages {
             let typed_left = KeyColumns::projection(left, &projection).bind_typed(&context).unwrap().unwrap();
             let mut left_hashes = vec![0; left.len];

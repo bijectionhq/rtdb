@@ -49,7 +49,7 @@ mod store_apply;
 #[path = "../../../rust/crates/store-api/src/append/append_decode.rs"]
 mod append_decode;
 
-#[path = "../../../rust/crates/types/src/store/scope/prefix.rs"]
+#[path = "../../../rust/crates/store/src/scope/prefix.rs"]
 mod prefix;
 
 #[path = "../../../rust/crates/fold-core/src/writer_fence.rs"]
@@ -58,7 +58,7 @@ mod writer_fence;
 #[path = "../../../rust/crates/fold-persisted/src/store/stamp.rs"]
 mod stamp;
 
-#[path = "../../../rust/crates/types/src/store/read/range.rs"]
+#[path = "../../../rust/crates/store/src/read/range.rs"]
 mod range;
 
 mod laws;

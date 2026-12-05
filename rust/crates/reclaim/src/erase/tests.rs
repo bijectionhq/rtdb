@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::id::{Iid, TableRef};
-use {rtdb_types::kernel::{Edge, ErasureProfile, Op, Receipt, Settled}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Edge, ErasureProfile, Op, Receipt, Settled}, rtdb_value::position::Pos};
 use super::inherited_bound;
 use super::state::{Erase, EraseRestoreError, ErasureIdentity, ErasureState, Scope, key_name};
 use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, LedgerArm, LedgerArmRefusal, admit_erase_recorded, arm, arm_in_ledger, committed_batch_erase, confirm_arm};
@@ -9,7 +9,7 @@ use super::clip::{ClipOp, ClipRoot, EraseClip, EraseProgressError, ForkRetarget,
 use super::receipt::{CommittedReceipt, ErasePhase, EraseStatus, erasure_progress, receipt, record_receipt, settlement_versions, status};
 use super::disposal::{DisposalRecord, TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_completion, disposal_inventory, disposal_receipt, dispose_plan, plan_disposal_in_ledger};
 use super::inherit::{AppendRefusal, ChangedInheritedErase, InheritedErase, TimedErase, admit_append, fork_domain, fork_domain_in_ledger, inherited_for, pull_inherited, withheld};
-use rtdb_types::kernel::DatabaseId as HistoryDatabaseId;
+use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
 
 const IDENTITY: ErasureIdentity = HistoryDatabaseId([1; 32]);
 
@@ -32,7 +32,7 @@ fn scope() -> Scope {
 
 #[test]
 fn erase_readback_unions_resolved_entities_at_one_bound() {
-    use rtdb_types::kernel::{Batch, EraseScope};
+    use rtdb_budget::kernel::{Batch, EraseScope};
 
     let people = TableRef::new("public", "people");
     let books = TableRef::new("public", "books");
@@ -100,7 +100,7 @@ fn erase_arm_reserves_the_next_key_in_the_same_ledger_proposal() {
         bound: ERASE.position,
     };
     let policy = ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap();
-    use rtdb_types::transaction_api::settlement::Erasure;
+    use crate::erase::settlement::Erasure;
     let recorded = admit_erase_recorded(
         IDENTITY, ERASE.position, ERASE.position, ERASE.position, Some((ERASE.position, Some(Erasure::Pending))),
     ).unwrap();
@@ -328,10 +328,9 @@ fn erase_rotation_rejects_tainted_publications_and_covers_the_live_inventory() {
 fn erase_receipt_requires_clip_settlement_and_matching_history() {
     use std::ops::RangeInclusive;
 
-    use crate::{
-        Cuts, EdgeSet, Edges, Name, Owner, RecoveryEdges, RootId,
-        SourcePosition, SourceWatermarks, Src, State, Target, advance_head, create, grant,
-        install, retain, retain_recovery, settle,
+    use {
+        crate::{Cuts, EdgeSet, Edges, Owner, RecoveryEdges, RootId, SourcePosition, SourceWatermarks, State, Target, advance_head, create, grant, install, retain, retain_recovery, settle},
+        rtdb_budget::kernel::{Name, Src},
     };
 
     struct Edgeless(BTreeMap<Src, SourcePosition>);
@@ -372,7 +371,7 @@ fn erase_receipt_requires_clip_settlement_and_matching_history() {
     let old = key_name(database, 5);
     let next_key = key_name(database, 6);
     let checkpoint_manifest = Edge {
-        name: Name::Obj(rtdb_types::kernel::ObjectName {
+        name: Name::Obj(rtdb_budget::kernel::ObjectName {
             database_id: producer,
             seq: 1,
         }),
@@ -724,7 +723,7 @@ fn erase_disposal_arms_from_terminal_readback_and_preserves_fork_roots() {
         Some(vec![ClipOp::EndDisposed(1)])
     );
 
-    use crate::{AllocationStatus, EdgeSet, Edges, SourcePosition, SourceWatermarks, Src, State, install};
+    use {crate::{AllocationStatus, EdgeSet, Edges, SourcePosition, SourceWatermarks, State, install}, rtdb_budget::kernel::Src};
     use std::{collections::BTreeMap, ops::RangeInclusive};
 
     struct Intake {
@@ -1142,7 +1141,7 @@ fn erase_differential() {
 #[test]
 fn placed_arm_accepts_only_the_pending_receipts_record() {
     use super::arm::{LedgerEntry, RecordEraseRefusal, admit_erase_recorded, ledger_entry};
-    use rtdb_types::transaction_api::settlement::Erasure;
+    use crate::erase::settlement::Erasure;
 
     let pending = Some((9, Some(Erasure::Pending)));
     assert_eq!(admit_erase_recorded(IDENTITY, 8, 8, 8, pending), Err(RecordEraseRefusal::WrongPosition));
@@ -1159,7 +1158,7 @@ fn placed_arm_accepts_only_the_pending_receipts_record() {
 #[test]
 fn placed_receipt_keeps_pending_until_its_own_record_is_armed() {
     use super::receipt::settle_pending;
-    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::transaction_api::settlement::{EraseBy, Erasure}};
+    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::EraseBy, crate::erase::settlement::Erasure};
 
     let basis = Basis::new([1; 16], 9);
     assert_eq!(settle_pending(Some(Erasure::Pending), basis, Some(basis), |_| unreachable!()), Some(Erasure::Pending));

@@ -4,7 +4,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Expr, Scan};
-use {rtdb_value::{id::{EntityId, Iid}, value::Value}, rtdb_types::TableIids};
+use {rtdb_value::{id::{EntityId, Iid}, value::Value}, rtdb_keys::lineage::TableIids};
 
 /// A scan's borrowed parameter cells for narrowing an identity lookup.
 pub trait IdentityParameters {

@@ -11,9 +11,9 @@ use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::TxOp;
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]

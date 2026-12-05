@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
@@ -23,8 +23,8 @@ use rtdb_erasure::ByReachability;
 use rtdb_fold_persisted::meta::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_store_fs::LocalStore;
 use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
-use rtdb_types::store::ObjectKey;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::LineageSecrets};
+use rtdb_store::key::ObjectKey;
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_keys::lineage::LineageSecrets};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -52,7 +52,7 @@ pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 /// are sealed by Logkeeper's client under each segment's own key `K_S`.
 pub async fn domain_storage(
     configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
-    cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_types::HostClock,
+    cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
 ) -> Result<DomainStorage> {
     let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
         Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
@@ -137,7 +137,7 @@ async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<Io
 }
 
 pub struct NodeSettings {
-    pub runtime_clock: &'static dyn rtdb_types::HostClock,
+    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
     pub registers: rtdb_cell::registers::Registers,
@@ -383,7 +383,7 @@ impl RunningNode {
 }
 
 pub struct IngressSettings {
-    pub clock: &'static dyn rtdb_types::HostClock,
+    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub cell: rtdb_store::directory::Cell,
     pub registers: rtdb_cell::registers::Registers,
     pub membership_client: MembershipClient,
@@ -418,7 +418,7 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavaila
 
 /// What one process brings to its zone's peer cache.
 pub struct PeerCache<'a> {
-    pub clock: &'static dyn rtdb_types::HostClock,
+    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub identity: &'a NodeIdentity,
     pub registers: Registers,
     pub membership: Option<Arc<rtdb_cell::membership::Membership>>,

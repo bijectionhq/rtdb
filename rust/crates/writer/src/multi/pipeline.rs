@@ -3,9 +3,9 @@ mod serial;
 
 use serial::TransactionOrder;
 
-use rtdb_types::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
-use rtdb_types::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
-use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
+use rtdb_tx::transaction_api::{PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use rtdb_tx::transaction_api::workload::{Authority as WorkloadAuthority, Family as WorkloadFamily, denied as workload_denied};
+use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},
@@ -22,23 +22,26 @@ use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_log::segment_log::Epoch;
 use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::Record};
-use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
-};
-use rtdb_types::transaction_api::settlement::Erasure;
+use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload};
+use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactSource};
-use rtdb_types::store::read::KeyRange;
+use rtdb_store::read::KeyRange;
 use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
-use rtdb_types::source::{SourceBinding, SourceCursor};
-use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
+use rtdb_format::source::{SourceBinding, SourceCursor};
+use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{MemoryReservation, rtdb_v1::{At, ClaimVerifier}, kernel::LabelScope}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_budget::{memory::MemoryReservation, kernel::LabelScope},
+    rtdb_log::selection::At,
+    rtdb_keys::claims::ClaimVerifier,
+};
 use tokio::{
     sync::{mpsc, oneshot, watch},
 };
@@ -62,11 +65,11 @@ use super::{
 
 const CAPACITY: usize = 64;
 const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
-    rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS];
+    rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS];
 const CUSTODY_FEATURES: &[&str] = &[
     LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE,
     COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility",
-    rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
+    rtdb_tx::transaction_api::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
 ];
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub(super) const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
@@ -125,10 +128,10 @@ enum Command {
     AdapterSubmit {
         epoch: u64,
         principal: [u8; 32],
-        submit: Box<rtdb_types::adapter::Submit>,
-        seal: rtdb_types::adapter::SubmitSeal,
+        submit: Box<rtdb_tx::adapter_request::Submit>,
+        seal: rtdb_tx::adapter_request::SubmitSeal,
         grant_expiry: Option<Timestamp>,
-        reply: Reply<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)>,
+        reply: Reply<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)>,
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     BindSource {
@@ -304,8 +307,8 @@ impl WritePipeline {
     /// An applied submit ends its own batch and keeps its original seal before replying.
     /// An Exact request returns the kept seal.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, seal: rtdb_types::adapter::SubmitSeal, grant_expiry: Option<Timestamp>,
-    ) -> Result<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal, grant_expiry: Option<Timestamp>,
+    ) -> Result<(Receipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
         self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), seal, grant_expiry, reply }).await
     }
 
@@ -875,13 +878,13 @@ async fn run(
                         None => database.writes().adapter_submit(epoch, principal, *submit).await?,
                     };
                     let seal = match seal {
-                        rtdb_types::adapter::SubmitSeal::ReceiptOnly => None,
-                        rtdb_types::adapter::SubmitSeal::Exact => database.write_view().adapter_exact_seal(&receipt).await?,
+                        rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly => None,
+                        rtdb_tx::adapter_request::SubmitSeal::Exact => database.write_view().adapter_exact_seal(&receipt).await?,
                     };
                     Ok((receipt, seal))
                 }).await;
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
-                    !receipt.replayed && matches!(receipt.adapter, Some(rtdb_types::adapter::Evidence::Applied { .. }))
+                    !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter_request::Evidence::Applied { .. }))
                 });
                 status.publish(&database);
                 let _ = reply.send(result);
@@ -1319,7 +1322,7 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
         "log_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
         "replayed": receipt.replayed,
         "refusal_code": match &receipt.outcome {
-            rtdb_types::transaction_api::settlement::Outcome::Refused { error } => Some(error.code.as_str()),
+            rtdb_tx::transaction_api::settlement::Outcome::Refused { error } => Some(error.code.as_str()),
             _ => None,
         },
         "system_time_micros": receipt.system_time.0,
@@ -2462,10 +2465,10 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.
 async fn project_scoped_receipt(
-    head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
-    labels: &rtdb_types::kernel::LabelScope,
+    head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>, mut receipt: Receipt,
+    labels: &rtdb_budget::kernel::LabelScope,
 ) -> Result<Receipt> {
-    let cut = rtdb_types::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let cut = rtdb_log::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };
     let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_value::position::WireBasis::new(receipt.basis.database_id(), position);
     Ok(receipt)
@@ -2473,7 +2476,7 @@ async fn project_scoped_receipt(
 
 #[cfg(test)]
 mod waiting_tests {
-    use {rtdb_types::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::position::Pos};
 
     use super::*;
 

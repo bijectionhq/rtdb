@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, StoredObject};
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{ObjectStore, valid_object_version};
 use rtdb_unit_store::ReservedReads;
 use rtdb_value::{position::PhysicalObjectVersion, error::Result};
@@ -39,12 +39,12 @@ impl VersionedInventory {
 }
 
 impl PinnedReads {
-    fn selected(&self, key: &ObjectKey) -> rtdb_types::store::Result<&PhysicalObjectVersion> {
+    fn selected(&self, key: &ObjectKey) -> rtdb_store::error::Result<&PhysicalObjectVersion> {
         let path = self.inventory.object_path(key)?;
         self.versions.get(path.as_ref()).ok_or_else(|| Error::MissingObject(key.to_string()))
     }
 
-    async fn read(&self, key: &ObjectKey, expected: Option<usize>) -> rtdb_types::store::Result<ObjectObservation<Bytes>> {
+    async fn read(&self, key: &ObjectKey, expected: Option<usize>) -> rtdb_store::error::Result<ObjectObservation<Bytes>> {
         let selected = self.selected(key)?.clone();
         let value = self.inventory.inspect((selected.key.clone(), selected.version.clone()), move |owner, (path, version)| async move {
             let mut result = owner.client.get_object().bucket(&owner.namespace.bucket).key(path).version_id(&version)
@@ -75,11 +75,11 @@ impl PinnedReads {
 
 #[async_trait::async_trait]
 impl rtdb_store::ObjectStore for PinnedReads {
-    async fn head(&self, key: &ObjectKey) -> rtdb_types::store::Result<StoredObject> {
+    async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<StoredObject> {
         Ok(self.observe_head(key).await?.value)
     }
 
-    async fn observe_head(&self, key: &ObjectKey) -> rtdb_types::store::Result<ObjectObservation<StoredObject>> {
+    async fn observe_head(&self, key: &ObjectKey) -> rtdb_store::error::Result<ObjectObservation<StoredObject>> {
         let selected = self.selected(key)?.clone();
         let size = self.inventory.inspect((selected.key.clone(), selected.version.clone()), |owner, (path, version)| async move {
             let result = owner.client.head_object().bucket(&owner.namespace.bucket).key(path).version_id(&version)
@@ -96,7 +96,7 @@ impl rtdb_store::ObjectStore for PinnedReads {
 
     /// The selected versions are read as stored, and their catalog digest is checked by the sealing layer above; a
     /// pinned version has no cache to bypass.
-    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<Bytes> {
+    async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<Bytes> {
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(self.read(key, None).await?.value),
             ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
@@ -105,7 +105,7 @@ impl rtdb_store::ObjectStore for PinnedReads {
         }
     }
 
-    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_types::store::Result<ObjectObservation<Bytes>> {
+    async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> rtdb_store::error::Result<ObjectObservation<Bytes>> {
         let range = match read {
             ObservedRead::Exact(length) => return self.read(key, Some(length)).await,
             ObservedRead::Range(range) => range,
@@ -123,21 +123,21 @@ impl rtdb_store::ObjectStore for PinnedReads {
         Ok(ObjectObservation { value, version: Some(version.clone()) })
     }
 
-    async fn get_tagged(&self, _: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+    async fn get_tagged(&self, _: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
         Err(read_only())
     }
-    async fn put_if(&self, _: &ObjectKey, _: Bytes, _: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { Err(read_only()) }
-    async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_types::store::Result<()> { Err(read_only()) }
-    async fn delete(&self, _: &ObjectKey) -> rtdb_types::store::Result<()> { Err(read_only()) }
-    async fn list(&self, _: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> {
+    async fn put_if(&self, _: &ObjectKey, _: Bytes, _: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { Err(read_only()) }
+    async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_store::error::Result<()> { Err(read_only()) }
+    async fn delete(&self, _: &ObjectKey) -> rtdb_store::error::Result<()> { Err(read_only()) }
+    async fn list(&self, _: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<StoredObject>> {
         Err(Error::Closed("The pinned S3 view only reads explicitly selected objects".into()))
     }
 }
 
 #[async_trait::async_trait]
 impl ObjectStore for PinnedReads {
-    async fn put_unit(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { Err(read_only()) }
-    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { Err(read_only()) }
+    async fn put_unit(&self, _: &rtdb_unit_store::unit_name::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { Err(read_only()) }
+    async fn put_unit_file(&self, _: &rtdb_unit_store::unit_name::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { Err(read_only()) }
 }
 
 impl ReservedReads for PinnedReads {}

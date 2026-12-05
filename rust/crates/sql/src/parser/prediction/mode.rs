@@ -1,4 +1,4 @@
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use super::{Alternative, AlternativeSet, ConfigChange, ConfigKey, ConfigSetKey, Configurations, ContextKey, PredictionContexts, PredictionError, Result, Semantic, SetMode, reserve, vector};
 use super::context::{finish_hash, update_hash};
 use super::storage::StoreMemory;

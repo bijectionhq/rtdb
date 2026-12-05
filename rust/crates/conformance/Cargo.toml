@@ -8,10 +8,8 @@ publish.workspace = true
 
 [dependencies]
 rtdb-host.workspace = true
-rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
-rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
@@ -21,6 +19,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-cell.workspace = true
 rtdb-auth.workspace = true

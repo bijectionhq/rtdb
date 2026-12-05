@@ -5,8 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use rtdb_types::store::ObjectKey;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_types::kernel::{ObjectName, ObjectRef}};
+use rtdb_store::key::ObjectKey;
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, TopPage, WireRef, corrupt, decode, encode, page_key};
@@ -238,14 +238,14 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }
             Ok((SketchImage::Held { page, bytes }, hlls))
         }
-        Err(rtdb_types::store::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
+        Err(rtdb_store::error::Error::KeyPunctured { .. }) => Ok((SketchImage::Punctured(page), BTreeMap::new())),
         Err(error) => Err(error.into()),
     }
 }
 
 impl crate::sketch::SketchCatalog for BoundedCatalog {
     fn reached_sketch(
-        &self, table: &TableRef, issuer: rtdb_types::kernel::DatabaseId, position: rtdb_value::position::Pos, t_e: Timestamp,
+        &self, table: &TableRef, issuer: rtdb_budget::kernel::DatabaseId, position: rtdb_value::position::Pos, t_e: Timestamp,
     ) -> Result<Option<ObjectKey>> {
         let Some(oid) = self.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(None); };
         let undropped = if self.database_id() != issuer {
@@ -274,11 +274,11 @@ impl BoundedCatalog {
 
     /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
     /// and those whose sketch page this replica cannot read, which it could not encode the next change of.
-    pub fn sketch_drops(&self, erased: &rtdb_fold_core::erase_mask::LineageErasures) -> Vec<rtdb_types::catalog::DroppedSketches> {
+    pub fn sketch_drops(&self, erased: &rtdb_fold_core::erase_mask::LineageErasures) -> Vec<rtdb_format::catalog::entry::DroppedSketches> {
         let mut drops = self.schema.sketch_drops(|table| erased.inherited_t_e(table));
         for oid in self.sketches.unreadable() {
             if drops.iter().any(|drop| drop.oid == oid) { continue; }
-            drops.push(rtdb_types::catalog::DroppedSketches { oid, through: 0 });
+            drops.push(rtdb_format::catalog::entry::DroppedSketches { oid, through: 0 });
         }
         drops.sort_by_key(|drop| drop.oid);
         drops

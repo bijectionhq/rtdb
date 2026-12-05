@@ -1,7 +1,7 @@
 use super::*;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::java_text::JavaString;
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 
 fn raw(pattern: &[u16]) -> Pattern {
     compile_text(JavaText::from_utf16(pattern), JavaText::from_utf8(""), None).unwrap()

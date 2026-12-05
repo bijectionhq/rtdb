@@ -8,7 +8,7 @@ use crate::interleave::{Padding, undefined_cells};
 use crate::read_allocation::null_copy_bytes;
 use crate::values::pack_runs as pack_run_values;
 use crate::{copy_nullable_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_null_copy_cell_bytes, from_field, leg_name, to_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 pub(super) fn additional_bytes(data: &ArrayData, source: &Field, target: &Field, event: bool) -> Result<usize> {
     let null_bytes = |target: &Field, cell_bytes: usize| {

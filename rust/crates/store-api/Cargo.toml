@@ -7,11 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-store.workspace = true
+rtdb-budget.workspace = true
 rtdb-value.workspace = true
 bytes.workspace = true
 prost.workspace = true
 rtdb-native-api.workspace = true
-rtdb-types.workspace = true
 store.workspace = true
 tonic = "=0.14.5"
 

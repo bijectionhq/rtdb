@@ -9,7 +9,7 @@ use arrow_buffer::{Buffer, bit_util::round_upto_multiple_of_64};
 use arrow_ipc::{FieldNode, MetadataVersion};
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
 use flatbuffers::FlatBufferBuilder;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{

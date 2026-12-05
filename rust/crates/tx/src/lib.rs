@@ -6,6 +6,7 @@ pub mod session_write;
 pub mod transact;
 pub mod log_entry;
 pub mod replay;
+pub mod restore_proof;
 pub mod store_delivery;
 pub mod adapter;
 pub use decision_clock::{DecisionClock, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock, funding_unsupported};
@@ -38,3 +39,9 @@ pub use tx_resolver::TxResolver;
 pub use idempotency_window::{RECEIPT_WINDOW_MICROS, expiration as idempotency_expiration};
 
 pub fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }
+
+pub mod adapter_request;
+
+pub mod adapter_erase;
+
+pub mod transaction_api;

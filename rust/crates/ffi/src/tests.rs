@@ -3,7 +3,7 @@ use std::sync::{Arc, Barrier};
 use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
 fn ok(status: i32, error: u64) {

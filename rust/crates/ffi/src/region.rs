@@ -1,6 +1,6 @@
 use std::{future::Future, sync::{Arc, atomic::{AtomicBool, Ordering}}};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_host::{command::{self, Arguments}, embedded::EmbeddedNode};
 use rtdb_host::ServerHandle;
 use rtdb_value::error::{Anomaly, Result};

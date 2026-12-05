@@ -26,13 +26,13 @@ mod tests {
     use super::*;
     use rtdb_format::transit::encode_msgpack;
 
-    fn decoded(tag: &str, representation: T,allocation: &crate::EvaluationScope) -> Object {
+    fn decoded(tag: &str, representation: T,allocation: &rtdb_budget::allocation::AllocationScope) -> Object {
         super::super::Decoded::read(&encode_msgpack(&tagged(tag, representation)).unwrap(),allocation).unwrap().value
     }
 
     #[test]
     fn aliases_compare_before_nullable_representations_are_dereferenced() {
-        let allocation = crate::EvaluationScope::new(&rtdb_types::MemoryBudget::new(1 << 20)).unwrap();
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let value = decoded("unknown", T::Null,&allocation);
         let alias = value.clone();
         let distinct = decoded("unknown", T::Null,&allocation);
@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn distinct_tagged_values_keep_java_numeric_classes_and_content_hashes() {
-        let allocation = crate::EvaluationScope::new(&rtdb_types::MemoryBudget::new(1 << 20)).unwrap();
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let byte = decoded("x", tagged("i8", T::Integer(1)),&allocation);
         let long = decoded("x", T::Integer(1),&allocation);
         let same = decoded("x", T::Integer(1),&allocation);

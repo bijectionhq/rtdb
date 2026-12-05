@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_columnar::{BufferIdentity, arrow_flow};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{inventory::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}}};
@@ -16,7 +16,7 @@ use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventHeader, EventOp, Interval, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, CandidateScores, Head, LiveSearchTerms, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
     RangePageRead, RangeReadBatch, SCAN_LOOK_AHEAD_TASKS, ScanPage, ScanSource, ScanTask, ScanTaskPlan,
@@ -906,7 +906,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         if current.remaining == 0 { batch = None; }
                         Some(wire)
                     }
-                    Some(Err(rtdb_types::store::Error::MemoryLimit { .. })) => {
+                    Some(Err(rtdb_store::error::Error::MemoryLimit { .. })) => {
                         batch = None;
                         None
                     }

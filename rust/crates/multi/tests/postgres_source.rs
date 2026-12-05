@@ -3,9 +3,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use prost::Message;
-use rtdb_types::MemoryBudget;
-use rtdb_types::source::CredentialRef;
-use rtdb_types::source::SourceBinding;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_format::source::CredentialRef;
+use rtdb_format::source::SourceBinding;
 use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_pg_source::PostgresCredential;
@@ -17,8 +17,8 @@ struct Credentials(BTreeMap<String, SourceSecret>);
 
 #[async_trait::async_trait]
 impl SourceCredentials for Credentials {
-    async fn dereference(&self, credential: &CredentialRef) -> Result<SourceSecret> {
-        self.0.get(credential.key_home_name()).map(|secret| SourceSecret::new(secret.expose().to_vec()))
+    async fn dereference(&self, credential: &str) -> Result<SourceSecret> {
+        self.0.get(credential).map(|secret| SourceSecret::new(secret.expose().to_vec()))
             .ok_or_else(|| Anomaly::incorrect("rtdb/source-credential", "The credential names no key-home entry"))
     }
 }

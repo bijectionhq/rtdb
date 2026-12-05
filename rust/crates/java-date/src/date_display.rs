@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, fmt::Write, sync::Arc};
 
-use {rtdb_types::MemoryBudget, rtdb_value::error::Result};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 use crate::java_date::DateFields;
 use rtdb_value::calendar::MILLIS_PER_DAY;
 use crate::LegacyTimeZone;

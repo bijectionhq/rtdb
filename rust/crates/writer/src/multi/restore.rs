@@ -9,9 +9,9 @@ use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::Restorab
 use rtdb_format::log_record::{KeptFork, Record};
 use rtdb_fold_persisted::meta::{FoldMetaEffect, FoldMetaView, PinnedRoot, Restore};
 use rtdb_unit_store::receipt_seals;
-use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_types::sealed_frame::SealedBirth;
-use rtdb_types::writer_seal::WriterSeal;
+use {rtdb_log::applied_cut::DeclaredLossBasis, rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
+use rtdb_log::sealed_frame::SealedBirth;
+use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
 use rtdb_value::lineage::Digest;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
@@ -317,7 +317,7 @@ impl Forks<'_> {
         let range = archive_range(&segment, at);
         let pack = if !archive.contains(range).await? {
             let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
-            let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening])?;
+            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening])?;
             Some(archive.keep(publication.store.as_ref(), range, pack).await?)
         } else {
             None
@@ -440,7 +440,7 @@ impl RecordedRestore {
         let recorded: Self = ciborium::from_reader(body).map_err(|_| invalid_restore())?;
         let scope = recorded.restore.scope_change.as_ref().ok_or_else(invalid_restore)?;
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
-        let database = rtdb_types::log_address::database(db);
+        let database = rtdb_log::log_address::database(db);
         Self::decode(bytes, database, scope.retry_digest)?;
         if seal.genesis.db != *db || scope.cell != db.cell.as_str() || scope.pool != db.pool.as_str()
             || scope.successor_epoch != epoch || recorded.marker.frame_digest != frame_digest
@@ -459,8 +459,8 @@ impl RecordedRestore {
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let at = Lsn(recorded.restore.at);
         if !input.is_empty() || scope.database != database.into_bytes() || scope.retry_digest != retry
-            || !scope.proof.as_ref().is_some_and(|proof| proof.authenticates(scope.database, recorded.restore.position, scope.cut_time_micros))
-            || rtdb_types::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
+            || !scope.proof.as_ref().is_some_and(|proof| rtdb_tx::restore_proof::authenticates_restore(proof, scope.database, recorded.restore.position, scope.cut_time_micros))
+            || rtdb_log::log_address::database(&seal.genesis.db) != database || seal.genesis.base != at
             || !seal.seal.is_some_and(|batch| batch.last == at && batch.span_valid(at) && batch.verifies_batch(&seal.genesis.header()))
         {
             return Err(invalid_restore());
@@ -481,7 +481,7 @@ fn invalid_restore() -> Anomaly {
     Anomaly::fault("rtdb/restore-evidence", "The restore's head, record or receipt disagrees with its scope")
 }
 
-fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_types::writer_seal::WriterSeal)) -> Result<RestoredCutSeal> {
+fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_log::writer_seal::WriterSeal)) -> Result<RestoredCutSeal> {
     let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb/restore-cut-seal", "The surviving cut's Exact seal is missing"))?;
     Ok(RestoredCutSeal { frame_digest, sealed })
 }
@@ -519,7 +519,9 @@ impl ForkHistory<'_> {
         let meta = &self.database.state().transactions.head().meta;
         if let Some(predecessor) = meta.succeeds_loss() {
             let (floor, loss) = self.loss_floor(log, observed, predecessor).await?;
-            return Ok((floor, Some(RestoreCutProof::DeclaredLoss(loss))));
+            return Ok((floor, Some(RestoreCutProof::DeclaredLoss(rtdb_format::log_record::restore::DeclaredLossBasis {
+                predecessor: loss.predecessor, basis: loss.basis,
+            }))));
         }
         let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
 

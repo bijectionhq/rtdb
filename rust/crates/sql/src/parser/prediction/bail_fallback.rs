@@ -1,4 +1,4 @@
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use crate::lexer::{IndexedLexeme, Kind};
 use crate::parser::grammar::TokenType;
 use super::{

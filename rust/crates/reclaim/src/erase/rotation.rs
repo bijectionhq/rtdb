@@ -182,8 +182,8 @@ pub struct RotationReadback {
     pub database_id: HistoryDatabaseId,
     pub through: u64,
     pub generation: u64,
-    pub manifest: crate::Name,
-    pub manifest_digest: crate::Digest,
+    pub manifest: rtdb_budget::kernel::Name,
+    pub manifest_digest: rtdb_budget::kernel::Digest,
 }
 
 pub fn record_applied_rotation<'a>(
@@ -191,11 +191,11 @@ pub fn record_applied_rotation<'a>(
     ledger: &crate::State,
     edges: &dyn crate::Edges,
     readback: RotationReadback,
-    manifest: &'a BTreeMap<crate::Name, ManifestEntry<'_>>,
-    plan: &'a RotationPlan<crate::Name>,
-    replacements: &'a BTreeMap<crate::Name, BTreeSet<crate::Name>>,
-) -> Result<ErasureState, PublishRefusal<'a, crate::Name>> {
-    use crate::{Cuts, Name, Owner};
+    manifest: &'a BTreeMap<rtdb_budget::kernel::Name, ManifestEntry<'_>>,
+    plan: &'a RotationPlan<rtdb_budget::kernel::Name>,
+    replacements: &'a BTreeMap<rtdb_budget::kernel::Name, BTreeSet<rtdb_budget::kernel::Name>>,
+) -> Result<ErasureState, PublishRefusal<'a, rtdb_budget::kernel::Name>> {
+    use {crate::{Cuts, Owner}, rtdb_budget::kernel::Name};
 
     if state.identity != ledger.database()
         || state.identity != readback.database_id
@@ -226,8 +226,8 @@ pub fn record_applied_rotation<'a>(
     record_rotation(state, readback.through, manifest, plan, replacements)
 }
 
-pub fn retirement_deadline(deadline: rtdb_types::transaction_api::settlement::EraseBy) -> Option<rtdb_value::timestamp::Timestamp> {
-    use {rtdb_value::timestamp::Timestamp, rtdb_types::transaction_api::settlement::EraseBy};
+pub fn retirement_deadline(deadline: rtdb_budget::kernel::EraseBy) -> Option<rtdb_value::timestamp::Timestamp> {
+    use {rtdb_value::timestamp::Timestamp, rtdb_budget::kernel::EraseBy};
 
     match deadline {
         EraseBy::Passed => Some(Timestamp::MIN),

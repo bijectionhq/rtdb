@@ -70,8 +70,8 @@ fn same_width_float_cast_retains_only_a_proportionate_funded_slice() {
     use arrow_array::{RecordBatch, cast::AsArray, types::Float32Type};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{ArrowCell, OwnedBatch};
-    use rtdb_types::{MemoryBudget, MemoryReservation};
-    use rtdb_expr::{EvaluationScope, ParameterLookup, Parameters};
+    use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+    use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_expr::{ParameterLookup, Parameters}};
 
     struct Bound(OwnedBatch);
     impl ParameterLookup for Bound {
@@ -227,8 +227,8 @@ async fn list_cursor_emits_packed_cast_pages_before_later_element_errors() {
         target: CastTarget::List(Box::new(CastTarget::Fixed(L::Scalar(S::DateDay)))),
     };
     let schema = Schema::default();
-    let memory = rtdb_types::MemoryBudget::new(8 << 20);
-    let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
+    let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let context = EvalContext { allocation: Some(&scope), ..Default::default() };
     let invocation = rtdb_expr::ExpressionInvocation::prepare(&expr, &schema, &context).unwrap();
     let mut pages = invocation.open_list(&[], &context, 2).await.unwrap();

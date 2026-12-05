@@ -2,7 +2,7 @@
 #[path = "look_tests.rs"]
 mod tests;
 
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use super::{ExpectedSymbol, Grammar, GrammarError, IssueKind, Result, RuleId, State, StateId, StateKind, TokenSet, TokenType, Transition, issue, vector};
 
 const INITIAL_CAPACITY: usize = 16;

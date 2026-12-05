@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use rtdb_auth::{AddressBlock, AuthConfig, GrantedAccess, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
 use rtdb_format::config::{Yaml, YamlFields, scalar_string};
-use rtdb_types::transaction_api::workload::Point;
+use rtdb_tx::transaction_api::workload::Point;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use super::invalid;
 

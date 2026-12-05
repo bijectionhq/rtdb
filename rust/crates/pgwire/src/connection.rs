@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method};
 use rtdb_observe::storage_trace::{PgwirePoint, trace};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{connection::{NativeSessionBackend, NativeSessionHost}};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;

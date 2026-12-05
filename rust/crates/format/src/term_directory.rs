@@ -2,10 +2,10 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 use crate::{cow_page::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, TermDirectoryRoot}};
-use rtdb_types::object_keys::TableSlug;
+use rtdb_columnar::object_keys::TableSlug;
 use rtdb_value::error::{Anomaly, Result};
 
-use rtdb_types::object_keys::TERM_DIRECTORY_PAGE_OWNER;
+use rtdb_columnar::object_keys::TERM_DIRECTORY_PAGE_OWNER;
 
 pub fn page_prefix(slug: &TableSlug) -> String { format!("{}/{TERM_DIRECTORY_PAGE_OWNER}", slug.table_prefix()) }
 

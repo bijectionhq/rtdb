@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
-use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES};
-use rtdb_types::applied_cut::RestoreMark;
+use rtdb_store::read::{KeyRange, MAX_PAGE_ENTRIES};
+use rtdb_log::applied_cut::RestoreMark;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
 
 const MAX_RANGES: usize = 256;

@@ -15,7 +15,6 @@ pub mod masking_mark;
 pub mod placed_reclaim;
 pub mod named;
 pub mod deadline;
-pub mod grant_roots;
 pub mod source_watch;
 pub mod terminal;
 pub mod suspension;
@@ -29,7 +28,7 @@ pub const FORMAT: u32 = 1;
 const PROVISIONING_FORMAT: u32 = 2;
 const SEAL_REGISTER_FORMAT: u32 = 2;
 
-/// A database id: one history, never reused. The RTDB id `rtdb_types::log_address::db_ref` addresses Logkeeper by, as text in keys.
+/// A database id: one history, never reused. The RTDB id `rtdb_log::log_address::db_ref` addresses Logkeeper by, as text in keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Db(pub uuid::Uuid);
@@ -134,10 +133,6 @@ impl Registers {
 
     pub fn source_watches(&self) -> source_watch::SourceWatchRegisters<'_> {
         source_watch::SourceWatchRegisters { store: &self.store }
-    }
-
-    pub fn grant_roots(&self) -> grant_roots::GrantRootRegisters<'_> {
-        grant_roots::GrantRootRegisters { store: &self.store }
     }
 
     pub fn deadlines(&self) -> deadline::DeadlineRegisters<'_> {

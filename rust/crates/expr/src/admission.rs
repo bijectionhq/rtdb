@@ -1,4 +1,4 @@
-use crate::EvaluationScope;
+use rtdb_budget::allocation::AllocationScope as EvaluationScope;
 use rtdb_value::error::Result;
 
 #[derive(Clone, Copy)]

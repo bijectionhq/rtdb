@@ -20,7 +20,7 @@ fn owned_row_event_position(batch: &arrow_array::RecordBatch, row: usize) -> Res
 }
 
 /// The iids of a table, under the key of the default database it lives in.
-fn evidence_iids(context: &QueryContext, table: &TableRef) -> Result<rtdb_types::TableIids> {
+fn evidence_iids(context: &QueryContext, table: &TableRef) -> Result<rtdb_keys::lineage::TableIids> {
     context.catalog.database(context.catalog.default_database())?.iids(table)
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn evidence_row_revision(
     batch: &arrow_array::RecordBatch,
     row: usize,
     expected_id: &rtdb_value::id::EntityId,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Timestamp> {
     owned_row_revision_for(batch, row, EntityIdRef::from(expected_id), memory)
 }
@@ -84,14 +84,14 @@ pub(crate) fn evidence_row_revision(
 #[doc(hidden)]
 fn owned_row_revision_for(
     batch: &arrow_array::RecordBatch, row: usize, expected_id: EntityIdRef<'_>,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Timestamp> {
     owned_row_revision_with_identity(batch, row, expected_id, memory)
 }
 
 fn owned_row_revision_with_identity(
     batch: &arrow_array::RecordBatch, row: usize, expected_id: EntityIdRef<'_>,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Timestamp> {
     let schema = batch.schema_ref();
     let cell = rtdb_columnar::ArrowCell::named(batch, "_id", row)
@@ -127,7 +127,7 @@ pub fn definition_ordinal(context: &QueryContext, key: &rtdb_fold_persisted::tab
 }
 
 pub async fn open_native_spatial_builds(context: Arc<QueryContext>, id: Option<&str>) -> Result<Option<QueryCursor>> {
-    let catalog = TableRef::new("xt", rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG);
+    let catalog = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SPATIAL_BUILD_CATALOG);
     open_private_catalog(context, catalog, &[
         "_id", "index_name", "schema_name", "table_name", "columns", "version", "geometry_encoding",
     ], id.map(|id| EntityId::String(id.into()))).await
@@ -156,12 +156,12 @@ pub struct OwnedChangeEntry {
     pub publication: TransactionKey,
     pub through_events: i64,
     pub value: Value,
-    pub retained: Arc<rtdb_types::MemoryReservation>,
+    pub retained: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 pub async fn read_owned_fixed_range_rule(
     context: Arc<QueryContext>, owner: &str, relation: &RangeRelation,
-) -> Result<Option<rtdb_types::range_evidence::FixedRangeRule>> {
+) -> Result<Option<rtdb_fold_persisted::range_evidence::FixedRangeRule>> {
     let id = EntityId::String("rule".into());
     let memory = Arc::clone(&context.memory);
     let Some(mut cursor) = open_evidence_point(
@@ -179,7 +179,7 @@ pub async fn read_owned_fixed_range_rule(
             let _scratch = memory.reserve(bytes.checked_mul(2).and_then(|n| n.checked_add(1024))
                 .ok_or_else(rtdb_fold_core::change_feed_uncovered)?)?;
             evidence_row_revision(batch, row, &id, &memory)?;
-            rule = Some(rtdb_types::range_evidence::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
+            rule = Some(rtdb_fold_persisted::range_evidence::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
         }
     }
     Ok(rule)

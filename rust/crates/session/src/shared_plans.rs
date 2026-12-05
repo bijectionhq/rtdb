@@ -1,10 +1,10 @@
 use std::{collections::BTreeMap, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use parking_lot::Mutex;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{CatalogLookups, SqlNotice};
 use rtdb_sql::{CachedReadSyntax, ParsedStatement};
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_budget::memory::MemoryBudget};
 
 use rtdb_query::{CatalogSnapshot, PreparedQuery};
 use crate::shared_plan_entries::{admit, evict_oldest, find, touch};

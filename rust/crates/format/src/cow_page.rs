@@ -20,7 +20,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 
-use rtdb_types::object_keys::PhysicalObjectName;
+use rtdb_columnar::object_keys::PhysicalObjectName;
 
 pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;

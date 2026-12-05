@@ -4,7 +4,7 @@ use crate::{
     term_types::{Term, TermSequence},
 };
 #[cfg(not(verus_keep_ghost))]
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{Term, TermSequence}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_format::term::{Term, TermSequence}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -229,7 +229,7 @@ fn classify_sequence(expected: i64, observed: i64) -> Verdict {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BarrierIdentity {
     pub term: Term,
-    pub stored_frame: crate::digest::Digest,
+    pub stored_frame: rtdb_budget::kernel::Digest,
 }
 
 #[cfg(not(verus_keep_ghost))]

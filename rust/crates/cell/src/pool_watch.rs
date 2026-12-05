@@ -6,7 +6,7 @@ use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, Roo
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
-use {rtdb_value::error::Result, rtdb_types::{feed_key::FeedInterval, writer_seal::VerifiedSeal}};
+use {rtdb_value::error::Result, rtdb_log::{feed_key::FeedInterval, writer_seal::VerifiedSeal}};
 
 #[async_trait::async_trait]
 pub trait KeeperWatch: Send + Sync {
@@ -49,7 +49,7 @@ impl PoolWatchLog {
     }
 
     pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> bool {
-        let db = rtdb_types::log_address::database(address);
+        let db = rtdb_log::log_address::database(address);
         let log = self.log.database(db);
         &log.db == address && log.check_head(&observed.head.value).is_ok()
             && match &observed.head.value {
@@ -140,11 +140,11 @@ impl PoolWatchLog {
     }
 
     pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
-        let log = self.log.database(rtdb_types::log_address::database(address));
+        let log = self.log.database(rtdb_log::log_address::database(address));
         log.observe_head().await.map_err(rtdb_log::log_error)
     }
 
-    pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_types::writer_seal::WriterSeal> {
+    pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_log::writer_seal::WriterSeal> {
         let invalid = || rtdb_value::error::Anomaly::fault("rtdb/restore-evidence", "A restore feed entry lacks its parked cut");
         let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Err(invalid()) };
         let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
@@ -152,7 +152,7 @@ impl PoolWatchLog {
     }
 
     pub async fn time_at(&self, genesis: &SegmentGenesis, before: Lsn, at: Lsn) -> Result<WatchTime> {
-        let log = self.log.database(rtdb_types::log_address::database(&genesis.db));
+        let log = self.log.database(rtdb_log::log_address::database(&genesis.db));
         let segment = SegmentRef::new(genesis.clone());
         let floor = before.max(genesis.predecessor_end());
         let mut through = at;

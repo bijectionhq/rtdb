@@ -35,10 +35,13 @@ use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
 use rtdb_fold_persisted::persisted::ReadKey;
-use rtdb_types::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
+use rtdb_tx::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Op, Transact, Window};
-use rtdb_types::transaction_api::settlement::Outcome;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::ErasePredicate};
+use rtdb_tx::transaction_api::settlement::Outcome;
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_fold_persisted::erase_predicate::ErasePredicate,
+};
 
 use crate::erasure_writer::{EraseSite, MultiDatabase, PREDICATE_READ_BYTES};
 
@@ -254,7 +257,7 @@ impl AdapterErase<'_> {
         let store = self.site.store.as_ref();
         let (domain, database) = (&self.site.domain, self.site.database);
         if let Some(kept) = super::erase_progress::seal(store, domain, database, key).await? {
-            return rtdb_types::writer_seal::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+            return rtdb_log::writer_seal::WriterSeal::decode(&kept).map(EraseSeal::Exact)
                 .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"));
         }
         let Some(bytes) = self.db.write_view().exact_seal(position).await?.and_then(|seal| seal.bytes()) else {
@@ -265,7 +268,7 @@ impl AdapterErase<'_> {
         publication.keys.publish().await?;
         let kept = super::erase_progress::seal(store, domain, database, key).await?
             .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not read back"))?;
-        rtdb_types::writer_seal::WriterSeal::decode(&kept).map(EraseSeal::Exact)
+        rtdb_log::writer_seal::WriterSeal::decode(&kept).map(EraseSeal::Exact)
             .ok_or_else(|| Anomaly::fault("rtdb/erase-seal", "An erase's kept seal does not decode"))
     }
 }
@@ -410,7 +413,7 @@ fn named_ids(key: &EraseKey) -> Vec<EntityId> {
 }
 
 /// The keyed iid `key` is recorded by where it names nothing: a key's as the binary id it spells.
-fn key_iid(iids: &rtdb_types::TableIids, key: &EraseKey) -> Iid {
+fn key_iid(iids: &rtdb_keys::lineage::TableIids, key: &EraseKey) -> Iid {
     match key {
         EraseKey::Bytes(bytes) => iids.of(&EntityId::Binary(bytes.clone())),
         EraseKey::Id(id) => iids.of(id),

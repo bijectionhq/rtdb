@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow_array::{Array, FixedSizeListArray, LargeListArray, ListArray, MapArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::{estimate_read_cell_bytes, from_field, leg_name, read_value};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{OwnedStream, schema_translation_bound};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}, list_value::ListValue, value::Value};
 
@@ -151,7 +151,7 @@ mod tests {
     use super::*;
     use rtdb_format::envelope::{SourceBody, SourceMessage};
     use crate::{Documents, TxOp, source::SourceTransaction};
-    use rtdb_types::transaction_api::submission::SubmitOptions;
+    use crate::transaction_api::submission::SubmitOptions;
 
     #[test]
     fn log_tables_test_tx_ops_decoded_retains_custom_union_tags_and_omits_null_struct_fields() {

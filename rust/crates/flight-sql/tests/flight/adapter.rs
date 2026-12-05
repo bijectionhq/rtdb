@@ -15,7 +15,7 @@ use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::SessionIdentity;
-use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
+use rtdb_budget::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
 
 use super::{Client, Running};
@@ -199,7 +199,7 @@ impl AdapterRoute<Database> for HeldRead {
             (tokio::time::Instant::now() + std::time::Duration::from_secs(30)).into_std(),
             &rtdb_testkit::TestHostClock,
         ));
-        let delivery = PlaintextView::new(rtdb_types::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
+        let delivery = PlaintextView::new(rtdb_budget::memory::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
         delivery
             .reading(async {
                 PlaintextView::track_protected_cut(held, lease).unwrap();
@@ -944,7 +944,7 @@ mod erase {
     use rtdb_session::cut::{QuerySource, Reads};
     use rtdb_testkit::placed::TestCell;
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
-    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::rtdb_v1::At};
+    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_log::selection::At};
     use tokio_util::sync::CancellationToken;
     use uuid::Uuid;
 

@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_types::CatalogCut;
+use rtdb_budget::position::CatalogCut;
 
 #[async_trait]
 pub trait CatalogAuthority: Send + Sync {
@@ -9,7 +9,7 @@ pub trait CatalogAuthority: Send + Sync {
 
 pub fn catalog_cut_is_well_formed(cut: CatalogCut) -> bool {
     cut.through.after_offset(cut.replica_epoch) >= 0
-        || rtdb_types::ReplicaPosition::from_epoch_offset(cut.replica_epoch, -1).ok() == Some(cut.through)
+        || rtdb_budget::position::ReplicaPosition::from_epoch_offset(cut.replica_epoch, -1).ok() == Some(cut.through)
 }
 
 pub fn same_catalog_storage(left: CatalogCut, right: CatalogCut) -> bool {

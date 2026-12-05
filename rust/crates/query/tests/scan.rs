@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_columnar::read_value;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
 use rtdb_fold_persisted::{PartitionState, PartitionValue};
 use rtdb_fold_persisted::live::TransactionBuffer;
@@ -15,7 +15,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
@@ -363,8 +363,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for PausedStore {
-        async fn head(&self, key: &ObjectKey) -> rtdb_types::store::Result<StoredObject> { self.inner.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<StoredObject> { self.inner.head(key).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> {
             match read {
                 ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
                 ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
@@ -383,24 +383,24 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
                 read => self.inner.read_object(key, read).await,
             }
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             self.inner.get_tagged(key).await
         }
-        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
-        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, source).await }
-        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> { self.inner.list(directory).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
+        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
+        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_store::error::Result<()> { self.inner.put_file(key, source).await }
+        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<StoredObject>> { self.inner.list(directory).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_store::error::Result<()> { self.inner.delete(key).await }
     }
 
     #[async_trait::async_trait]
     impl ObjectStore for PausedStore {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]
     impl ReservedReads for PausedStore {
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_store::error::Result<()> { self.inner.prefetch_sealed(key, expected).await }
 }
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -806,7 +806,7 @@ async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::meta::FoldMeta;
-    use rtdb_types::kernel::DatabaseId;
+    use rtdb_budget::kernel::DatabaseId;
 
     let frozen = state.freeze().unwrap();
     let hi = frozen.hi();

@@ -12,7 +12,7 @@ pub(crate) mod properties;
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
 use rtdb_format::{config::{Yaml, YamlFields, default_database_config, decode_database_value, decode_log, decode_storage, parse_yaml, resolve_env_vars, scalar_string}, database::proto::DatabaseConfig};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::SourcePosition};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::SourcePosition};
 
 pub use remotes::RemoteConfig;
 mod custody_provider;
@@ -141,7 +141,7 @@ pub struct NodeConfiguration {
     /// Overrides the per-query spill limit: `query.spillLimitBytes`, else `RTDB_QUERY_SPILL_LIMIT_BYTES`.
     pub query_spill_limit_bytes: Option<u64>,
     pub generate_series_end_exclusive: bool,
-    pub object_sort: rtdb_types::ObjectSort,
+    pub object_sort: rtdb_query_aggregate::object_sort::ObjectSort,
     pub apple_sync: rtdb_unit_store::AppleSync,
     #[cfg(feature = "multi")]
     pub domain_storage: Option<DomainStorageSettings>,
@@ -466,7 +466,7 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
     let optimistic_conflict_limit = fields.integer("optimisticConflictLimit")?
         .map(|limit| u8::try_from(limit).ok().and_then(std::num::NonZeroU8::new)
             .ok_or_else(|| invalid("indexer.optimisticConflictLimit must be between 1 and 255"))).transpose()?
-        .unwrap_or(rtdb_types::transaction_api::FootprintGrantOptions::DEFAULT_OPTIMISTIC_CONFLICT_LIMIT);
+        .unwrap_or(rtdb_tx::transaction_api::FootprintGrantOptions::DEFAULT_OPTIMISTIC_CONFLICT_LIMIT);
     fields.finish()?;
     Ok(IndexerSettings { log_limit, page_limit, flush_duration, skip_transactions, enabled, optimistic_conflict_limit })
 }

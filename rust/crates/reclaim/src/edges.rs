@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use rtdb_types::kernel::Edge;
-use crate::{DatabaseId, Name, Position, SourcePosition, Src};
+use rtdb_budget::kernel::Edge;
+use {rtdb_budget::kernel::{DatabaseId, Name, Src}, crate::{Position, SourcePosition}};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Scope {

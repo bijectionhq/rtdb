@@ -3,12 +3,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
 use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
-use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
+use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis, TxId}, timestamp::Timestamp, value::Value};
 use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus}};
@@ -768,7 +768,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let timezone = rtdb_expr::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
         let operations = operations.into_iter().map(W::Operation::from).collect();
-        rtdb_types::boxed_with(self, |this| this.submit_to(database, operations,
+        rtdb_budget::future::boxed_with(self, |this| this.submit_to(database, operations,
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, Submission::Ordinary, None)).await
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
@@ -778,7 +778,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         }
     }
     pub async fn execute_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<TransactionResult> {
-        match rtdb_types::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await? {
+        match rtdb_budget::future::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await? {
             CommitResult::Executed(result) => Ok(result),
             _ => Err(Anomaly::fault("rtdb.node/execute-result", "Synchronous execution returned no transaction result")),
         }
@@ -870,15 +870,15 @@ fn idempotency_key(metadata: &Value) -> Option<&str> {
 /// The legacy SQL parameter for keying each transaction by its position within a command.
 pub const IDEMPOTENCY_KEY_PARAMETER: &str = "rtdb_idempotency_key";
 
-fn with_idempotency_key(metadata: Option<rtdb_types::transaction_api::submission::UserMetadata>, key: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_types::transaction_api::submission::UserMetadata> {
+fn with_idempotency_key(metadata: Option<rtdb_tx::transaction_api::submission::UserMetadata>, key: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_tx::transaction_api::submission::UserMetadata> {
     let mut fields = match metadata.as_ref().map(|metadata| metadata.value()) {
         Some(value) if idempotency_key(value).is_some()
-            || matches!(value, Value::Struct(fields) if fields.contains_key(rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY)) => return Ok(metadata.expect("present")),
+            || matches!(value, Value::Struct(fields) if fields.contains_key(rtdb_tx::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY)) => return Ok(metadata.expect("present")),
         Some(Value::Struct(fields)) => fields.clone(),
         _ => rtdb_value::ordered::StructFields::new(),
     };
     fields.insert("idempotency_key".into(), Value::Utf8(key.to_owned()));
-    rtdb_types::transaction_api::submission::UserMetadata::new(Value::Struct(fields), memory)
+    rtdb_tx::transaction_api::submission::UserMetadata::new(Value::Struct(fields), memory)
 }
 
 pub fn snapshot_unretained() -> Anomaly {

@@ -38,7 +38,6 @@ mod ready;
 #[cfg(test)]
 #[allow(unexpected_cfgs)]
 mod select;
-pub mod store_writer;
 pub mod temporal;
 mod writer_fence;
 
@@ -46,3 +45,5 @@ pub use cursor::{Cursor, Decision, decide};
 pub use history::{Delivery, Folded, Kind, Machine, StepError, Stepped, kind, step};
 pub use install::{VerifiedCut, capture, install, verify_cut};
 pub use owned_changes::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS, change_feed_uncovered};
+
+pub mod ancestry;

@@ -1,14 +1,14 @@
 use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache};
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::table_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -32,7 +32,7 @@ struct Catalogs { catalog: Mutex<Arc<BoundedCatalog>>, calls: AtomicUsize }
 impl Catalogs {
     fn new() -> Arc<Self> {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+        let catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([TableRef::new("public", "foo")]).unwrap(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
         Arc::new(Self { catalog: Mutex::new(Arc::new(catalog)), calls: AtomicUsize::new(0) })
     }
 
@@ -101,7 +101,7 @@ struct NamingExecutor(AtomicUsize);
 impl CompactionExecutor for NamingExecutor {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         let seq = 1000 + self.0.fetch_add(1, Ordering::SeqCst) as u64;
-        let publication = Publication { table_oid: rtdb_types::catalog::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
+        let publication = Publication { table_oid: rtdb_format::catalog::entry::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None };
         Ok(record(publication, vec![descriptor(seq, job.output())]))
     }

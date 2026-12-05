@@ -1,5 +1,5 @@
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, expression_type};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, expression_type}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 

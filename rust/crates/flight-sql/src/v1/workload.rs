@@ -5,9 +5,7 @@ use prost::Message;
 use rtdb_auth::Verb;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::WorkloadReply;
-use rtdb_types::transaction_api::workload::{
-    Applied, Authority, Evidence, Family, Fence, Placement, Predecessor, PredecessorEvidence, Previous, Writer, denied as workload_denied,
-};
+use rtdb_tx::transaction_api::workload::{Applied, Authority, Evidence, Family, Fence, Placement, Predecessor, PredecessorEvidence, Previous, Writer, denied as workload_denied};
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
@@ -121,7 +119,7 @@ fn decode_authority(
             },
             Some(required(value.transaction)?),
         ),
-        Wire::ProvisionBranch(_) => return Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
+        Wire::ProvisionBranch(_) => return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired())),
         Wire::CloseWriter(value) => {
             let fence = fence(required(value.fence)?)?;
             let writer = applied(required(value.writer)?)?;
@@ -235,7 +233,7 @@ fn family(value: i32) -> Result<Family, Status> {
         Ok(proto::WorkloadFamily::CloseWriter) => Ok(Family::CloseWriter),
         Ok(proto::WorkloadFamily::CustodyWrite) => Ok(Family::CustodyWrite),
         Ok(proto::WorkloadFamily::CloseEmptyAssignment) => Ok(Family::CloseEmptyAssignment),
-        Ok(proto::WorkloadFamily::ProvisionBranch) => Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
+        Ok(proto::WorkloadFamily::ProvisionBranch) => Err(error::anomaly(rtdb_tx::transaction_api::branches_retired())),
         _ => Err(error::incorrect(
             "Invalid managed workload operation family",
         )),

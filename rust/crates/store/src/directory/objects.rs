@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::store::{Error, ObjectKey}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, crate::{error::Error, key::ObjectKey}};
 
 use crate::{Condition, ObjectStore, PutOutcome, Tag, TaggedRead};
 

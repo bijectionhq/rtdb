@@ -14,7 +14,7 @@ use arrow_data::{
 };
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, StatsSeed}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use crate::{
@@ -523,7 +523,7 @@ fn fold_sketches(sketches: &BTreeMap<String, Vec<u8>>, page: BTreeMap<String, Ve
     let mut folded = sketches.clone();
     for (name, sketch) in page {
         let joined = match folded.get(&name) {
-            Some(previous) => rtdb_types::catalog::combine_hll_registers(previous, &sketch)?,
+            Some(previous) => crate::catalog::entry::combine_hll_registers(previous, &sketch)?,
             None => sketch,
         };
         folded.insert(name, joined);

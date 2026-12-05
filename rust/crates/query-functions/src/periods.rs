@@ -4,12 +4,15 @@ use arrow_array::{Array, FixedSizeListArray, Float64Array, ListArray, StructArra
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer};
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_expr::kernels::{RangeBins, validate_period_bounds};
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, crate::calendar::{BinStride, CalendarCell, CalendarOperand, CalendarProjection}, crate::CalendarType, rtdb_query_columnar::size_error};
+use {
+    rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, size_error},
+    crate::{calendar::{BinStride, CalendarCell, CalendarOperand, CalendarProjection}, CalendarType},
+};
 use crate::parameters::BoundParameters;
 use rtdb_query_columnar::nonnull;
 

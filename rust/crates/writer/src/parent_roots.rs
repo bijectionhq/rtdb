@@ -23,10 +23,10 @@ use std::{
     time::Duration,
 };
 
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, HeadReads, RootFetch, root_digest};
-use {rtdb_value::error::Result, rtdb_types::lru::Lru};
+use {rtdb_value::error::Result, rtdb_budget::lru::Lru};
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, RootObject};
 use tokio::runtime::RuntimeFlavor;
@@ -160,7 +160,7 @@ async fn stored(store: &dyn ObjectStore, db: &DbRef, digest: &Digest32) -> Resul
         let image = match store.read_object(&key, ObjectRead::Whole).await {
             Ok(bytes) => RootObject::decode(&bytes)?.image()?,
             // Collected since the listing.
-            Err(rtdb_types::store::Error::MissingObject(_)) => continue,
+            Err(rtdb_store::error::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         if root_digest(&image.root) == *digest {
@@ -191,7 +191,7 @@ mod tests {
     }
 
     fn parent() -> DbRef {
-        rtdb_types::log_address::db_ref(&scope(), Uuid::from_u128(7))
+        rtdb_log::log_address::db_ref(&scope(), Uuid::from_u128(7))
     }
 
     /// A handle on a fresh register, and the verifier of its keepers' identities.
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!((fetched.bytes, fetched.db, fetched.through, fetched.chain, fetched.basis),
             (image.root.clone(), parent(), image.through, image.chain(), RootBasis::Empty));
         assert!(roots.fetch_root(&parent(), &root_digest(b"other")).is_none(), "no root object has that digest");
-        assert!(roots.fetch_root(&rtdb_types::log_address::db_ref(&scope(), Uuid::from_u128(8)), &root_digest(&image.root)).is_none(),
+        assert!(roots.fetch_root(&rtdb_log::log_address::db_ref(&scope(), Uuid::from_u128(8)), &root_digest(&image.root)).is_none(),
             "another database's root objects are its own");
     }
 

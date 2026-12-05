@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_types::store::{Error, ObjectKey, Result};
+use crate::{error::Error, key::ObjectKey, error::Result};
 
 use crate::{Condition, ObjectRead, ObjectStore, PutOutcome, StoredObject, Tag};
 

@@ -35,7 +35,7 @@ fn unmatched_units_are_rejected_without_a_replacement_projection() {
 
 #[test]
 fn projection_admission_precedes_the_string_copy() {
-    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_budget::memory::MemoryBudget::new(usize::MAX);
     let units = [65, 0xd800, 0xdc00, 66];
     let bytes = length(JavaText::from_utf16(&units)).unwrap();
     let bound = bytes.checked_mul(16).unwrap().checked_add(256).unwrap();
@@ -47,7 +47,7 @@ fn projection_admission_precedes_the_string_copy() {
 
 #[test]
 fn projected_input_owner_keeps_payload_and_control_charges_after_the_context() {
-    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_budget::memory::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let root = text(r#"{"type":"record","name":"R","fields":[],"doc":"A😀"}"#, &mut context);
     let reference = text(r#"{"type":"fixed","name":"F","size":1}"#, &mut context);
@@ -117,7 +117,7 @@ fn utf16_projection_counts_native_bytes_and_matches_existing_source_node_relatio
 
 #[test]
 fn borrowed_java_text_datum_entry_retains_source_after_input_and_creation_context_drop() {
-    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_budget::memory::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let input = text(r#"{"type":"record","name":"R","doc":"A😀","fields":[{"name":"x","type":"int"}]}"#, &mut context);
     let datum = Arc::new(crate::avro::AvroDatumPlan::parse_admitted_java_text(input.view(), &[], &BTreeMap::new(), policy(), &mut context).unwrap());

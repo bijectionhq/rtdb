@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, Uni
     builder::{ArrayBuilder, Float32Builder, Float64Builder}};
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, UnionFields};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use crate::size_error;

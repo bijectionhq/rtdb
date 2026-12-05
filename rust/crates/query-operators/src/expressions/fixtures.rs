@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_query_columnar::BatchWork;
 use rtdb_value::{instant_text::Instant, error::Result};
 use tokio_util::sync::CancellationToken;

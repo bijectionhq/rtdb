@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/terminal_memo.rs",
+        "rust/crates/log/src/terminal_memo.rs",
         "rust/crates/log/src/terminal.rs"
       ],
       "require": {

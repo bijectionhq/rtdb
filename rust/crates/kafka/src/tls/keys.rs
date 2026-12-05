@@ -1,7 +1,7 @@
 use std::{cmp::Ordering, ptr, sync::Arc};
 use foreign_types::ForeignTypeRef;
 use openssl::{asn1::Asn1TimeRef, pkey::Id, x509::X509Ref};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_tls::{CertificateExtendedKeyUsage, CertificateKeyUsage, Identity};
 use rtdb_value::error::Result;
 use super::invalid;

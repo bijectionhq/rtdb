@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, Versioned};
-use rtdb_types::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
+use crate::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
 use uuid::Uuid;
 
 use crate::head_feed::{ChangeKind, HeadFeed};
@@ -260,14 +260,14 @@ impl ScopedHeadRegisters {
         }
     }
 
-    pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<rtdb_types::sealed_frame::SealedBirth>> {
+    pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
         decode_birth(db, birth.fork)
     }
 
-    pub async fn publish_fork_birth(&self, birth: &rtdb_types::sealed_frame::SealedBirth) -> ReadResult<()> {
+    pub async fn publish_fork_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
         let evidence = birth.encode().map_err(|_| Refusal::Corrupted)?;
         let db = &birth.witness.genesis.db;
         let key = head_key(db);
@@ -529,7 +529,7 @@ fn decode_loss(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<(RestorableFloor, 
     let time_micros = take_option(&mut bytes, i64::from_be_bytes).ok_or(Refusal::Corrupted)?;
     let (predecessor, basis) = bytes.split_first_chunk::<16>().ok_or(Refusal::Corrupted)?;
     let proof = DeclaredLossBasis { predecessor: *predecessor, basis: basis.to_vec() };
-    if *predecessor == rtdb_types::log_address::database(db).into_bytes()
+    if *predecessor == crate::log_address::database(db).into_bytes()
         || position == 0 && time_micros.is_some() || !proof.covers(position)
     {
         return Err(Refusal::Corrupted);

@@ -1,5 +1,5 @@
 use rtdb_format::data::StoredEvent;
-use {rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result}, rtdb_types::TableIids};
+use {rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result}, rtdb_keys::lineage::TableIids};
 
 mod effect_key;
 

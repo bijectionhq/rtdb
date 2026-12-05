@@ -1,9 +1,9 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_format::log_record::Record;
-use rtdb_keys::record_payload::{RecordKeys, RecordPayload};
+use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::frame_header::{ForkBirthRecord, FrameKind, FrameOpening}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_log::frame_header::{ForkBirthRecord, FrameKind, FrameOpening}};
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
@@ -35,7 +35,7 @@ impl RecordProtection for LogRecordProtection {
                 let sealed = self.keys.seal(at.0, &payload).await?;
                 (payload, sealed)
             }
-            _ => return Err(rtdb_types::seal_pack::malformed()),
+            _ => return Err(rtdb_log::seal_pack::malformed()),
         };
         let opening = payload.opening(recorded_micros, kind, birth)?;
         Ok((opening, sealed))
@@ -52,7 +52,7 @@ impl RecordProtection for LogRecordProtection {
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) {
         use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineRecord, QuarantineStatus}};
-        let db = Db(rtdb_types::log_address::database(&segment.genesis.db));
+        let db = Db(rtdb_log::log_address::database(&segment.genesis.db));
         rtdb_maintenance::gc::writer_incidents::record_writer_equivocated();
         tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = rtdb_log::WRITER_EQUIVOCATED,
             "A committed log record does not open its writer's plaintext commitment");

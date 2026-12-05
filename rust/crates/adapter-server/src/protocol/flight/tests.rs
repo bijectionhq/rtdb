@@ -226,7 +226,7 @@ impl Backend for TestBackend {
 
 #[async_trait::async_trait]
 impl ChangesBackend for TestBackend {
-    fn clock(&self) -> &dyn rtdb_types::HostClock { &crate::protocol::TestClock }
+    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { &crate::protocol::TestClock }
 
     async fn changes(
         &self,
@@ -2327,7 +2327,7 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
     let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
     assert!(validate::erase_recorded(&receipt(exact.clone()), &DATABASE).is_ok());
     let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
-    assert!(rtdb_types::writer_seal::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
+    assert!(rtdb_log::writer_seal::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
     let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
     assert!(validate::erase_recorded(&receipt(covering), &DATABASE).is_err(), "a custody receipt never carries a covering seal");
     let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
@@ -2358,7 +2358,7 @@ async fn one_watch_session_routes_two_subscriptions_and_unsubscribes_one() {
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_types::MemoryBudget::new(1 << 20),
+        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(1 << 20),
         |request, _| async move {
             let from = request.from.unwrap();
             let event = proto::SubscriptionEvent {
@@ -2399,7 +2399,7 @@ async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
 
     let (input, requests) = futures::channel::mpsc::unbounded();
     let mut output = watch_session_exchange(
-        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_types::MemoryBudget::new(4096),
+        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_budget::memory::MemoryBudget::new(4096),
         |_, _| async { panic!("the subscription had no memory reservation") },
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();

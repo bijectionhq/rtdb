@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use {rtdb_value::error::Result, rtdb_types::tenant_access::TenantAccess};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::retry::RetryId;
@@ -152,7 +152,7 @@ impl NamedRegisters<'_> {
         if record.feed_key.is_empty() {
             record.feed_key = db.0.as_bytes().to_vec();
         }
-        if record.feed_key.len() > rtdb_types::feed_key::MAX_FEED_KEY {
+        if record.feed_key.len() > rtdb_log::feed_key::MAX_FEED_KEY {
             return Err(rtdb_value::error::Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
         }
         if let Some(expected) = observed {
@@ -217,5 +217,34 @@ mod tests {
         let lost = NamedRecord { loss: Some(loss), ..observed.value.clone() };
         registers.named_records().replace_named(&cell, db(1), &observed.tag, &lost).await.unwrap().applied().unwrap();
         assert_eq!(registers.named_records().named(&cell, db(1)).await.unwrap().unwrap().value, lost);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TenantAccess {
+    Hidden,
+    Granted { principals: BTreeSet<String> },
+}
+
+impl TenantAccess {
+    pub fn admits(&self, principal: Option<&str>) -> bool {
+        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provisioned_tenant_access_preserves_the_directory_representation() {
+        let wire = r#"{"state":"granted","principals":["ada"]}"#;
+        let access = serde_json::from_str::<TenantAccess>(wire).unwrap();
+        assert!(access.admits(Some("ada")));
+        assert!(!access.admits(Some("bea")));
+        assert!(!access.admits(None));
+        assert_eq!(serde_json::to_string(&access).unwrap(), wire);
+        assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
     }
 }

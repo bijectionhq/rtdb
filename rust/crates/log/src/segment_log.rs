@@ -156,7 +156,7 @@ pub struct SegmentLog {
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
-    fork_birth: Option<(rtdb_types::frame_header::ForkBirthCut, Option<Bytes>)>,
+    fork_birth: Option<(crate::frame_header::ForkBirthCut, Option<Bytes>)>,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -276,11 +276,11 @@ impl SegmentLog {
         Self { protection: Some(protection), ..self }
     }
 
-    pub fn set_fork_birth(&mut self, cut: rtdb_types::frame_header::ForkBirthCut, sealed_filter: Option<Bytes>) {
+    pub fn set_fork_birth(&mut self, cut: crate::frame_header::ForkBirthCut, sealed_filter: Option<Bytes>) {
         self.fork_birth = Some((cut, sealed_filter));
     }
 
-    pub fn fork_birth(&self) -> Option<rtdb_types::frame_header::ForkBirthCut> {
+    pub fn fork_birth(&self) -> Option<crate::frame_header::ForkBirthCut> {
         self.fork_birth.as_ref().map(|(cut, _)| *cut)
     }
 
@@ -526,7 +526,7 @@ impl SegmentLog {
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
     pub async fn frame(
         &self, lsn: Lsn, epoch: Epoch, record: &[u8], fold_witness: bool, masking: bool,
-        time: i64, kind: rtdb_types::frame_header::FrameKind, birth: Option<rtdb_types::frame_header::ForkBirthRecord<'_>>,
+        time: i64, kind: crate::frame_header::FrameKind, birth: Option<crate::frame_header::ForkBirthRecord<'_>>,
     ) -> Result<PreparedFrame> {
         let record = pack_record(record)?;
         let witnessed = match &self.seat {

@@ -1,7 +1,7 @@
 
 use rtdb_value::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_fold_persisted::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxId}, timestamp::Timestamp, value::Value};
@@ -49,7 +49,7 @@ impl SqlSnapshotView {
         Ok(TimeBasis { databases })
     }
 
-    pub fn portable_catalog_cut(&self) -> Result<Option<rtdb_types::CatalogCut>> {
+    pub fn portable_catalog_cut(&self) -> Result<Option<rtdb_budget::position::CatalogCut>> {
         Ok(self.catalog.database(self.database())?.partitions().first().and_then(|snapshot| snapshot.catalog_cut()))
     }
 
@@ -459,7 +459,7 @@ mod tests {
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_value::{time::Interval, ordered::StructFields, id::TableRef}, rtdb_types::MemoryBudget};
+    use {rtdb_value::{time::Interval, ordered::StructFields, id::TableRef}, rtdb_budget::memory::MemoryBudget};
 
     #[test]
     fn settings_that_keep_every_partition_cap_share_the_captured_catalog() {
@@ -499,7 +499,7 @@ mod tests {
         let database = crate::DatabaseSnapshot::from_read(partition("before"), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-        let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let before = context.catalog.relation_oid(Some("public"), "before", &scope).unwrap();
         assert!(before.is_some());
 

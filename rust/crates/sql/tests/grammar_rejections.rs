@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 use rtdb_plan::*;
 use rtdb_sql::{PrepareOptions, parse, prepare, prepare_in, prepare_static};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType}}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType}}, rtdb_budget::memory::MemoryBudget};
 
 struct Fixture;
 

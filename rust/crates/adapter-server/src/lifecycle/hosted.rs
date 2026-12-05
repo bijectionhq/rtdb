@@ -4,12 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_cell::lifecycle_directory::{
-    Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut,
-    TerminalDecision, TerminalEvidence,
-    serve::{Birth, Command, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, RestoreRefusal, Scope, Served,
-        ServingResult, SourceBinding},
-};
+use rtdb_cell::lifecycle_directory::{Caller, Cell, CellLifecycle, Db, DeadlineEdit, LifecycleRefusal, Pool, ScopeRef, TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence, serve::{Birth, Command, Order, Outcome, ParentCut, ReceiptFormat, Request as CellRequest, RestoreRefusal, Scope, Served, ServingResult, SourceBinding}};
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
@@ -37,7 +32,7 @@ impl LifecycleApi {
     #[cfg(test)]
     fn for_test(
         registers: rtdb_cell::registers::Registers, cell: Cell, acts: Arc<dyn rtdb_cell::control::Acts>,
-        options: rtdb_cell::lifecycle_directory::LifecycleOptions, clock: &'static dyn rtdb_types::HostClock,
+        options: rtdb_cell::lifecycle_directory::LifecycleOptions, clock: &'static dyn rtdb_budget::runtime::HostClock,
     ) -> Arc<Self> {
         Self::new(Arc::new(CellLifecycle::new(registers, cell, acts, options, clock)))
     }
@@ -198,7 +193,7 @@ impl WireReplies<'_> {
             }),
             Outcome::Forked { scope, birth } => {
                 let Self::Adapter(Request::Fork(request)) = self else {
-                    return Err(rtdb_types::seal_pack::malformed());
+                    return Err(rtdb_log::seal_pack::malformed());
                 };
                 let birth = crate::protocol::seal_evidence::fork_birth(birth)?;
                 Done::Forked(proto::Forked {
@@ -426,13 +421,13 @@ fn declaration(spec: &proto::SourceSpec) -> Result<SourceDeclaration> {
     if spec.kind.is_empty() {
         return Err(Anomaly::incorrect("rtdb.multi/source-spec", "A source names its kind"));
     }
-    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_types::source::CredentialRef::new(spec.credential.clone())? })
+    Ok(SourceDeclaration { kind: spec.kind.clone(), settings: spec.settings.to_vec(), credential: rtdb_format::source::CredentialRef::new(spec.credential.clone())? })
 }
 
 /// An explicit `SourceCursor` as the fold holds it.
-fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_types::source::SourceCursor> {
+fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_format::source::SourceCursor> {
     use proto::source_cursor::Position;
-    use rtdb_types::source::{PgPosition, SourceCursor};
+    use rtdb_format::source::{PgPosition, SourceCursor};
     Ok(match cursor.position.as_ref().ok_or_else(|| Anomaly::incorrect("rtdb.multi/source-cursor", "An explicit cursor names a position"))? {
         Position::PgSnapshot(at) => SourceCursor::Pg(PgPosition::Snapshot { lsn: at.lsn, batch_seq: at.batch_seq }),
         Position::PgStream(at) => SourceCursor::Pg(PgPosition::Stream { lsn: at.lsn }),
@@ -440,8 +435,8 @@ fn source_cursor(cursor: &proto::SourceCursor) -> Result<rtdb_types::source::Sou
     })
 }
 
-fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_types::applied_cut::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
-    use rtdb_types::{applied_cut::RestoreCutProof, sealed_frame::SealedBirth};
+fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_format::log_record::restore::RestoreCutProof) -> Result<proto::restore_cut_evidence::Proof> {
+    use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth};
     use proto::restore_cut_evidence::Proof;
     Ok(match proof {
         RestoreCutProof::Genesis => Proof::Exact(proto::ReadCutEvidence {
@@ -453,7 +448,7 @@ fn restore_cut_proof(position: u64, time_micros: Option<i64>, proof: &rtdb_types
     })
 }
 
-fn restore_cut_anchor(exact: &rtdb_types::applied_cut::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
+fn restore_cut_anchor(exact: &rtdb_format::log_record::restore::RestoredCutSeal) -> Result<proto::ReadCutEvidence> {
     use proto::read_cut_evidence::{Anchor, Record};
     Ok(proto::ReadCutEvidence {
         anchor: Some(Anchor::Record(Record { frame_digest: Bytes::copy_from_slice(&exact.frame_digest) })),

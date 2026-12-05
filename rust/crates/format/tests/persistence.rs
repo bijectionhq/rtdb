@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow_array::Array;
 use prost::Message;
 use rtdb_format::{basis, columns, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, envelope::SourceMessage, ipc};
-use rtdb_types::object_keys::*;
+use rtdb_columnar::object_keys::*;
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_value::{position::{Pos, TxBasis, TxId}, time::{EventOp, Interval}, id::Iid, logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, ordered_hex::lex_hex, timestamp::Timestamp, value::Value};
 
@@ -317,7 +317,7 @@ fn operation_legs(batch: &arrow_array::RecordBatch) -> Vec<String> {
 
 #[test]
 fn live_pages_carry_the_put_leg_last_and_only_once_a_document_is_written() {
-    let memory = rtdb_types::MemoryBudget::new(1 << 24);
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
     let fields = || Some(StructFields::from([("price".into(), LogicalType::Scalar(ScalarType::I64))]));
     let live = rtdb_format::data::owned_event_batch(&events(), fields(), false, &memory).unwrap();
     assert_eq!(operation_legs(live.batch()), ["delete", "erase", "put"]);

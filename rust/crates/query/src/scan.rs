@@ -1,7 +1,6 @@
 use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 
-use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
-    IidProbe, PageSource, projects_archive_history};
+use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy, IidProbe, PageSource, projects_archive_history};
 
 pub(crate) mod admission;
 pub(crate) mod open;
@@ -31,10 +30,10 @@ use futures::StreamExt;
 #[cfg(test)]
 use futures::future::BoxFuture;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::arrow_flow;
 use rtdb_format::metadata::MetadataNode;
-use rtdb_types::object_keys::{TableSlug, TrieKey};
+use rtdb_columnar::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
@@ -50,7 +49,7 @@ use rtdb_fold_persisted::persisted::{PageReader, arrow_footer_length, read_point
 use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool};
 #[cfg(test)]
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
@@ -164,8 +163,8 @@ pub(crate) fn catalog_id_selection(scan: &Scan, context: &QueryContext, paramete
     id_selection(scan, &ScanParameters(parameters), &table_iids)
 }
 
-pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Vec<rtdb_types::rtdb_v1::ClaimRegion> {
-    use rtdb_types::rtdb_v1::{ClaimRegion, MAX_REGIONS_PER_TABLE};
+pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtdb_expr::Parameters<'_>) -> Vec<rtdb_keys::claims::ClaimRegion> {
+    use rtdb_keys::claims::{ClaimRegion, MAX_REGIONS_PER_TABLE};
 
     let table = &scan.table.name.table;
     let inferred = scan.access.points().is_none().then(|| catalog_id_selection(scan, context, parameters)).flatten();
@@ -580,7 +579,7 @@ impl ScanBasis for Execution {
             expression: &rtdb_plan::Expr,
             fallback: rtdb_value::instant_text::Instant,
             execution: &Execution,
-            scope: &rtdb_expr::EvaluationScope,
+            scope: &rtdb_budget::allocation::AllocationScope,
         ) -> Result<Timestamp> {
             let value = execution
                 .evaluate(scope, expression, &Schema::default(), &[])
@@ -725,14 +724,14 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
-    use rtdb_types::object_keys::TrieKey;
+    use rtdb_columnar::object_keys::TrieKey;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::{ObjectRead, StoredObject};
-    use rtdb_types::store::Result as StorageResult;
+    use rtdb_store::error::Result as StorageResult;
     use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
     use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, position::{TransactionKey, TxId, Pos}};
@@ -1548,7 +1547,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     #[tokio::test]
     async fn a_published_trie_is_read_under_its_descriptor_object_names() {
         use rtdb_format::log::proto::publication;
-        use rtdb_types::object_keys::PhysicalObjectName;
+        use rtdb_columnar::object_keys::PhysicalObjectName;
 
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = state.value().snapshot();
@@ -1860,8 +1859,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[async_trait]
     impl ObjectStore for ScanStore {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {
@@ -2053,8 +2052,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn a_point_read_resolves_a_trie_without_table_history_from_its_selected_page() {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let snapshot = absorbed_fixture_snapshot(&state);
-        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
-            &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_none()));
+        assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
+            &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION).is_none()));
         let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
         let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));

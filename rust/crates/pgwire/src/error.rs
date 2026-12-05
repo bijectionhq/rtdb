@@ -49,7 +49,7 @@ mod tests {
 
     #[test]
     fn resource_exhaustion_reports_upstreams_uncaught_state_by_its_kind_not_its_code() {
-        let budget = rtdb_types::MemoryBudget::new(16);
+        let budget = rtdb_budget::memory::MemoryBudget::new(16);
         let exhausted = budget.reserve(17).err().expect("the budget refuses the reservation");
         assert_eq!(classify(&exhausted), ("XX000", true));
         assert_eq!(classify(&Anomaly::new(AnomalyCategory::Busy, "test/cache-full", "cache full").with_kind(AnomalyKind::ResourceExhausted)), ("XX000", true));

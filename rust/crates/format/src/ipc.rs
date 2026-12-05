@@ -14,7 +14,7 @@ use arrow_ipc::writer::{
 use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, OwnedBatch, RetainedArray};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
 mod decoded_schema;
@@ -2924,7 +2924,10 @@ fn projected_ranges_omit_unselected_buffers() {
 #[test]
 fn narrow_event_run_preserves_page_and_event_ordinals() {
     use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
-    use {rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN};
+    use {
+        rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+        crate::protected_row::WRITTEN_BASIS_COLUMN,
+    };
 
     let fields = StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),

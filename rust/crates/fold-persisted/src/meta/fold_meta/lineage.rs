@@ -1,8 +1,8 @@
 //! Where a database stands in its fork family: the lineage that seals its keyrings, the fork that made it, its
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
-use rtdb_types::applied_cut::RestoreMark;
-use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{ForkEdge as KernelEdge, LineageId}};
+use rtdb_log::applied_cut::RestoreMark;
+use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{ForkEdge as KernelEdge, LineageId}};
 
 use super::{Ancestor, ForkCap, ForkEdge, Map, Restore};
 

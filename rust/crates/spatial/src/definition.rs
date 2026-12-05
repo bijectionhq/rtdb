@@ -1,14 +1,14 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::object_keys::spatial_posting_id;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::object_keys::spatial_posting_id;
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
 use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialGeometryEncoding, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use rtdb_types::object_keys::SPATIAL_ARTEFACT_KIND as KIND;
+pub(crate) use rtdb_columnar::object_keys::SPATIAL_ARTEFACT_KIND as KIND;
 
 pub(crate) struct Definition {
     pub(crate) name: String,
@@ -23,7 +23,7 @@ pub(crate) struct Definition {
 }
 
 impl Definition {
-    pub(crate) fn artefact_id(&self) -> rtdb_types::object_keys::ArtefactId {
+    pub(crate) fn artefact_id(&self) -> rtdb_columnar::object_keys::ArtefactId {
         spatial_posting_id(self.ordinal)
     }
 
@@ -48,7 +48,7 @@ pub(crate) async fn definitions(
     now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<Vec<Definition>> {
-    let native = TableRef::new("xt", rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG);
+    let native = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SPATIAL_BUILD_CATALOG);
     if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&native)) {
         return Ok(Vec::new());
     }
@@ -75,7 +75,7 @@ pub(crate) async fn committed_native_definition(
     context: Arc<QueryContext>, table: &TableRef, name: &str,
 ) -> Result<Option<Definition>> {
     let _id = context.memory.reserve(table.schema.len() + table.table.len() + name.len() + 64)?;
-    let id = rtdb_types::rtdb_v1::ranked_build_id(table, name);
+    let id = rtdb_fold_persisted::ranked_build::ranked_build_id(table, name);
     let Some(cursor) = rtdb_query::open_native_spatial_builds(Arc::clone(&context), Some(&id)).await? else { return Ok(None); };
     let (definition, duplicate) = select(&context, cursor, &context.memory).await?;
     Ok(definition.filter(|definition| !duplicate && &definition.table == table
@@ -134,7 +134,7 @@ async fn visit(
             let base = 2 * size_of::<Definition>() + 256 + 2 * (schema.len() + table.len() + name.len() + suffix.len());
             let mut reservation = memory.reserve(base)?;
             let table = TableRef::new(schema, table);
-            if text("_id")? != rtdb_types::rtdb_v1::ranked_build_id(&table, name)
+            if text("_id")? != rtdb_fold_persisted::ranked_build::ranked_build_id(&table, name)
             {
                 return Err(malformed());
             }

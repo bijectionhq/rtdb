@@ -1,5 +1,5 @@
 use rtdb_sql::{parse, parse_statement_batch};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 #[test]
 fn fetch_requires_direction_row_keyword_and_completion() {

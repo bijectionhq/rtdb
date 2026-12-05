@@ -1,9 +1,9 @@
 //! An external source ingested by the database's writer: each batch's rows and cursor commit in one record.
 
 use rtdb_fold_persisted::meta::FoldMetaView;
-use rtdb_types::source::CredentialRef;
-use rtdb_types::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_format::source::CredentialRef;
+use rtdb_format::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_tx::transaction_api::settlement::Outcome;
 
 use super::*;
 use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};

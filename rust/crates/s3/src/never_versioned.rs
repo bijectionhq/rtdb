@@ -5,10 +5,13 @@ use aws_sdk_s3::{error::ProvideErrorMetadata, primitives::ByteStream};
 use bytes::Bytes;
 use object_store::path::Path;
 use rtdb_store::strong_entity_tag;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::remote::PublicationResult;
 use crate::versioning::S3_RETIREMENT_ATTRIBUTE;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TerminalObjectPublication}, rtdb_types::{S3TombstoneCondition, S3TombstoneTarget}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TerminalObjectPublication},
+    crate::tombstone_target::{S3TombstoneCondition, S3TombstoneTarget},
+};
 use uuid::Uuid;
 
 use super::VersionedInventory;

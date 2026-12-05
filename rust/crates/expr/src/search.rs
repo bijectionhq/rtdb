@@ -3,7 +3,7 @@ use crate::EvalContext;
 use crate::compare::nullish;
 use rtdb_value::numeric::integer;
 use rtdb_text::{Analyzer, Corpus, Query, Scorer, stored_length};
-use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_types::text_pair_fingerprint};
+use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_text::text_fingerprint::text_pair_fingerprint};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SearchFunction {
@@ -230,8 +230,8 @@ mod tests {
             ("search_score", Value::F64(Scorer::new(Query::parse(query), None).bm25_arrow(&tokens))),
         ] {
             let args = if name == "search_length" { &args[..1] } else { &args[..] };
-            let memory = rtdb_types::MemoryBudget::new(charge);
-            let allocation = crate::EvaluationScope::new(&memory).unwrap();
+            let memory = rtdb_budget::memory::MemoryBudget::new(charge);
+            let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
             let context = EvalContext { allocation: Some(&allocation), ..EvalContext::default() };
             assert_eq!(call(name, args, &context).unwrap().unwrap(), expected);
             assert_eq!(memory.used_bytes(), charge);

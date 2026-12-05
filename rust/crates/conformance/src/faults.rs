@@ -5,7 +5,7 @@ use rtdb_unit_store::ReservedReads;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_store::{ExpectedObject, StoredObject};
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use rtdb_unit_store::{ObjectStore, object_store::{ReadReservation, RetainedBytes}};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -371,10 +371,10 @@ impl rtdb_store::ObjectStore for FaultStore {
 
 #[async_trait]
 impl ObjectStore for FaultStore {
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_unit_store::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_unit_store::StoredUnit> {
         self.owner.around(Operation::Put, Some(name.key()), self.inner.put_unit(name, form, bytes)).await
     }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> Result<rtdb_unit_store::StoredUnit> {
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> Result<rtdb_unit_store::StoredUnit> {
         self.owner.around(Operation::PutFile, Some(name.key()), self.inner.put_unit_file(name, form, source)).await
     }
 }

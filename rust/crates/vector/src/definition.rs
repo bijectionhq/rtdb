@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use arrow_array::{Float32Array, Float64Array, RecordBatch};
 use rtdb_columnar::{ArrowCell, estimate_read_value_bytes, read_execution_value};
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::object_keys::ArtefactId;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::object_keys::ArtefactId;
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, id::TableRef, value::Value};
@@ -162,7 +162,7 @@ pub(crate) async fn committed_native_definition(
 ) -> Result<Option<CatalogDefinition>> {
     let memory = Arc::clone(&context.memory);
     let _id = memory.reserve(table.schema.len() + table.table.len() + name.len() + 64)?;
-    let id = rtdb_types::rtdb_v1::ranked_build_id(table, name);
+    let id = rtdb_fold_persisted::ranked_build::ranked_build_id(table, name);
     let Some(cursor) = open_native_definitions(Arc::clone(&context), Some(id)).await? else { return Ok(None); };
     let mut found = None;
     let mut count = 0;
@@ -179,7 +179,7 @@ pub(crate) async fn committed_native_definition(
 }
 
 async fn open_native_definitions(context: Arc<QueryContext>, id: Option<String>) -> Result<Option<QueryCursor>> {
-    let table = TableRef::new("xt", rtdb_types::rtdb_v1::VECTOR_BUILD_CATALOG);
+    let table = TableRef::new("xt", rtdb_fold_persisted::ranked_build::VECTOR_BUILD_CATALOG);
     if !context.catalog.database(context.catalog.default_database())?.partitions().iter()
         .any(|snapshot| snapshot.contains_table(&table))
     {
@@ -308,7 +308,7 @@ fn sql_row<'a>(
         approximate: Approximate::new(Method::parse(&catalog_text(cell(6)?)?)?, recall)?,
         generation: catalog_integer(cell(8)?)?,
         row_id: catalog_text(cell(9)?)?,
-        ordinal: rtdb_types::object_keys::BUILT_IN_ARTEFACT_ORDINAL,
+        ordinal: rtdb_columnar::object_keys::BUILT_IN_ARTEFACT_ORDINAL,
     })
 }
 

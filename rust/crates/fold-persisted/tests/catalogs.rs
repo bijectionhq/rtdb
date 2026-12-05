@@ -1,11 +1,11 @@
 use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_types::catalog::TableEntry;
-use rtdb_types::object_keys::TableSlug;
+use rtdb_format::catalog::entry::TableEntry;
+use rtdb_columnar::object_keys::TableSlug;
 use rtdb_fold_persisted::inventory::{CatalogTrie, Shard, TrieCatalog, TrieState};
 use rtdb_fold_persisted::table_catalog::{TableCatalog, TableMeta};
-use rtdb_types::merge_column_types;
+use rtdb_format::relation_types::merge_column_types;
 use rtdb_value::{position::Pos, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }
@@ -132,15 +132,15 @@ fn a_trie_keeps_the_first_artefact_per_definition_version_and_unknown_tries_take
     let tries = recorded.all_tries(&table());
     let [trie] = tries.as_slice() else { panic!("one trie expected, got {tries:?}") };
     assert_eq!(trie.artefacts, vec![artefact(BODY, 1, 1), artefact(BODY, 2, 3)]);
-    assert_eq!(trie.artefact("search", &rtdb_types::object_keys::ArtefactId::new(BODY, "f16"), 2), Some(&artefact(BODY, 2, 3)));
-    assert!(trie.artefact("search", &rtdb_types::object_keys::ArtefactId::new(BODY + 1, "f16"), 1).is_none(),
+    assert_eq!(trie.artefact("search", &rtdb_columnar::object_keys::ArtefactId::new(BODY, "f16"), 2), Some(&artefact(BODY, 2, 3)));
+    assert!(trie.artefact("search", &rtdb_columnar::object_keys::ArtefactId::new(BODY + 1, "f16"), 1).is_none(),
         "an index recreated under a fresh ordinal does not read the dropped one's files, whatever its version");
     assert!(recorded.with_artefacts(&TableRef::new("public", "other"), [("l01-rc-b00".parse().unwrap(), artefact(BODY, 1, 1))]).all_tries(&TableRef::new("public", "other")).is_empty());
 }
 
 #[test]
 fn removing_an_artefact_drops_its_record_whatever_its_stats_and_leaves_the_rest() {
-    let key: rtdb_types::object_keys::TrieKey = "l01-rc-b00".parse().unwrap();
+    let key: rtdb_columnar::object_keys::TrieKey = "l01-rc-b00".parse().unwrap();
     let recorded = apply(&[("l01-rc-b00", 30)]).with_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 1)), (key.clone(), artefact(BODY, 2, 2))]);
     let removed = recorded.without_artefacts(&table(), [(key.clone(), artefact(BODY, 1, 7)), (key.clone(), artefact(BODY + 1, 1, 1)), ("l01-rc-b07".parse().unwrap(), artefact(BODY, 2, 2))]);
     assert_eq!(removed.all_tries(&table())[0].artefacts, vec![artefact(BODY, 2, 2)]);
@@ -151,7 +151,7 @@ fn removing_an_artefact_drops_its_record_whatever_its_stats_and_leaves_the_rest(
 #[test]
 fn a_partition_groups_members_are_looked_up_by_key_whatever_their_state() {
     let complete = apply(&[("l01-rc-b00", 2), ("l02-rc-p0-b00", 10), ("l02-rc-p1-b00", 10), ("l02-rc-p2-b00", 10), ("l02-rc-p3-b00", 10)]);
-    let member: rtdb_types::object_keys::TrieKey = "l02-rc-p2-b00".parse().unwrap();
+    let member: rtdb_columnar::object_keys::TrieKey = "l02-rc-p2-b00".parse().unwrap();
     let group = member.part_group().unwrap();
     let members = complete.group_members(&table(), &group);
     assert_eq!(members.iter().map(|trie| trie.key.to_string()).collect::<Vec<_>>(), ["l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00", "l02-rc-p3-b00"]);

@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell::databases::JobService;
 
 pub struct WorkerSettings {
-    pub clock: &'static dyn rtdb_types::HostClock,
+    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub jobs: std::sync::Arc<dyn JobService>,

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::transaction_api::settlement::EraseBy};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_budget::kernel::EraseBy};
 
 use super::{Cut, FoldMeta, Map};
 
@@ -80,7 +80,7 @@ mod tests {
     use rtdb_value::position::WireBasis as Basis;
 
     use super::*;
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
 
     const INC: [u8; 16] = [3; 16];
 

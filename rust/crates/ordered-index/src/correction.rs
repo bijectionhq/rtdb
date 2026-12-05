@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::Int64Array;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::{id::Iid, time::Interval, error::Result, timestamp::Timestamp};
 
 use super::{
@@ -174,7 +174,7 @@ fn invalid() -> rtdb_value::error::Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
     use crate::{

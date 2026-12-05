@@ -1,6 +1,10 @@
 use prost::{bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
-use {rtdb_value::{error::{Anomaly, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}, timestamp::Timestamp}, rtdb_types::{SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}, timestamp::Timestamp},
+    rtdb_budget::position::{SourcePosition, StorageEpoch, StorageVersion},
+    crate::term::{Term, TermSequence},
+};
 use crate::PlacedAttempt;
 
 use crate::stage_binding::{InvalidStageBinding, stage_coordinates};
@@ -386,7 +390,7 @@ impl ReplicaEnvelope {
                 format!("Oversized payload belongs to version {} epoch {}, reader is version {} epoch {}", message_version.0, message_epoch.0, version.0, epoch.0),
             ));
         }
-        let key = rtdb_types::object_keys::oversized_key(message.payload_id.as_deref().unwrap_or_default())?;
+        let key = rtdb_columnar::object_keys::oversized_key(message.payload_id.as_deref().unwrap_or_default())?;
         Ok(Some(key))
     }
 

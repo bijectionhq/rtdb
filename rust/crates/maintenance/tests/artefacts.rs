@@ -11,15 +11,15 @@ use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_fold_persisted::table_catalog::TableCatalog;
 use rtdb_format::PublishRecord;
-use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
+use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, SnapshotSource};
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{StorageEpoch, StorageVersion, kernel::DatabaseId}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::{position::{StorageEpoch, StorageVersion}, kernel::DatabaseId}};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -57,7 +57,7 @@ fn settled_live_tries_lacking_an_artefact_become_jobs_current_side_and_higher_le
 /// A partition over `value` with a catalog root installed, as the lane plans derived publications against one.
 fn headed(value: PartitionValue) -> Arc<PartitionState> {
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-    let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+    let catalog = BoundedCatalog::empty(DatabaseId([0; 32]), value.table_catalog().as_ref().clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     let trie_catalog = Arc::clone(value.trie_catalog());
     let state = Arc::new(PartitionState::new(value));
     state.install_head(Arc::new(catalog), Arc::new(FoldMeta::new([0; 16])), trie_catalog);
@@ -101,7 +101,7 @@ async fn building_all_records_every_available_artefact_once() {
 
 #[tokio::test]
 async fn a_stored_artefact_build_registers_no_catalog() {
-    use rtdb_types::{CatalogCut, ReplicaPosition};
+    use rtdb_budget::position::{CatalogCut, ReplicaPosition};
     use tokio::sync::Notify;
 
     #[derive(Default)]
@@ -126,7 +126,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     let state = headed(PartitionValue::loaded(catalog, tables, None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
     let selected = CatalogCut { storage_version: StorageVersion(7), storage_epoch: StorageEpoch(0),
         replica_epoch: StorageEpoch(0), through: ReplicaPosition(1) };
-    state.publish_catalog_cut(selected, rtdb_types::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
+    state.publish_catalog_cut(selected, rtdb_budget::position::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
 
     let directory = tempfile::tempdir().unwrap();
     let open = || Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
@@ -170,7 +170,7 @@ fn a_stray_is_an_unrecorded_object_of_a_settled_definition_no_longer_in_force_un
 
 #[test]
 fn a_retired_record_is_one_of_the_kind_on_a_live_trie_whose_settled_definition_left_force() {
-    let live: rtdb_types::object_keys::TrieKey = "l02-rc-p0-b00".parse().unwrap();
+    let live: rtdb_columnar::object_keys::TrieKey = "l02-rc-p0-b00".parse().unwrap();
     let with = |id: &str, version: i64| ArtefactRecord { definition_version: Some(version), ..record(id) };
     let other = ArtefactRecord { kind: Some("other".into()), ..record("gone") };
     let catalog = catalog().with_artefacts(&table(), [(live.clone(), with("body", 1)), (live.clone(), with("title", 5)), (live.clone(), with("title", 9)), (live.clone(), other),
@@ -255,7 +255,7 @@ async fn build_all_deciding(decision: Decision) -> Result<()> {
 
 #[tokio::test]
 async fn a_superseded_input_or_a_repeated_publication_is_an_outcome_and_any_other_refusal_fails_the_job() {
-    let superseded = rtdb_types::kernel::ObjectName { database_id: DatabaseId([0; 32]), seq: 1 };
+    let superseded = rtdb_budget::kernel::ObjectName { database_id: DatabaseId([0; 32]), seq: 1 };
     build_all_deciding(Decision::InputNotLive(superseded)).await.unwrap();
     build_all_deciding(Decision::AlreadyApplied).await.unwrap();
     assert!(build_all_deciding(Decision::TailMismatch).await.is_err());

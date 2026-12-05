@@ -1,6 +1,6 @@
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::{Documents, SqlArguments};
-use rtdb_types::transaction_api::submission::UserMetadata;
+use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_value::{error::AnomalyCategory, ordered::StructFields, value::Value};
 use rtdb_value::calendar::{CivilDate, DateUnit};
 

@@ -46,7 +46,7 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect};
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
 
     fn pinned(child: u8, at: u64) -> FoldMetaEffect {
         FoldMetaEffect::ForkPinned { child: [child; 16], pin: PinnedRoot { at, root: [child; 32] } }

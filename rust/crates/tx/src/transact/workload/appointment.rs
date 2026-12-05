@@ -26,7 +26,7 @@ impl ManagedAppointment {
     }
 
     /// The keys [`Self::check_current`] reads: the point row and the fence and writer receipts.
-    pub fn read_keys(&self, lineage_keys: &rtdb_types::LineageKeys) -> BTreeSet<ReadKey> {
+    pub fn read_keys(&self, lineage_keys: &rtdb_keys::lineage::LineageKeys) -> BTreeSet<ReadKey> {
         let mut keys = BTreeSet::from([db_writer::point(lineage_keys, &self.point.table, &self.point.id)]);
         for applied in [&self.scope.fence.applied, &self.scope.writer] {
             keys.insert(db_writer::ReceiptRow::read_key(Some(applied.namespace), &applied.key));

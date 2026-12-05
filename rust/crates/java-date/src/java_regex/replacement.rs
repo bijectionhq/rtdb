@@ -1,7 +1,7 @@
 use std::alloc::Layout;
 use rtdb_value::error::{Anomaly, Result};
 use crate::java_text::{JavaString, JavaText};
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use super::{overflow, reserve};
 use super::{Pattern, compile_text, regex_error, source::work_bytes, failure::{CompileFailure, RetainedAnomaly, retain_text, retain_units}};
 use super::illegal;

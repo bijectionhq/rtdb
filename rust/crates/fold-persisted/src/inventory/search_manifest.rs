@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{log::proto::{RetiredSearchRun, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, term_directory};
-use rtdb_types::object_keys::ArtefactId;
-use {rtdb_types::ReplicaPosition, rtdb_value::timestamp::Timestamp};
+use rtdb_columnar::object_keys::ArtefactId;
+use {rtdb_budget::position::ReplicaPosition, rtdb_value::timestamp::Timestamp};
 #[cfg(test)]
 use rtdb_value::error::{Anomaly, Result};
 

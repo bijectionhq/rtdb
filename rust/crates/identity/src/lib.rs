@@ -39,3 +39,5 @@ pub use renewal::{Clock, InstallHook, Policy, Renewal, Standing, SystemClock};
 pub use sign::{SignatureAlgorithm, Signer, VerifyingKey, verify};
 pub use subject::{CONTROL_POOL, Certified, KEEPERS_POOL, KeyDigest, NodeId, Scope, Subject, valid_name};
 pub use trust::{Trust, Usage};
+
+pub mod capability;

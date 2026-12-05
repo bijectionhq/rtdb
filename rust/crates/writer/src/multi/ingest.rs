@@ -8,11 +8,14 @@ use rtdb_log::no_writer;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::meta::{FoldMetaView, EraseRef, Reinstated, SourcePhase, source_rebound};
-use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
+use rtdb_format::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime};
-use rtdb_types::transaction_api::settlement::Outcome;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp}, rtdb_types::ErasePredicate};
+use rtdb_tx::transaction_api::settlement::Outcome;
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp},
+    rtdb_fold_persisted::erase_predicate::ErasePredicate,
+};
 use uuid::Uuid;
 
 use super::{MultiDatabase, Role};

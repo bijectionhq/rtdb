@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn a_pin_expires_by_the_witnessed_lower_bound_and_never_by_the_folded_batch_time() -> Result<()> {
         let held = FoldMeta::new([1; 16]).apply(pin("nightly", 0, 10))?;
-        let stamped = held.advance(rtdb_types::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([1; 16], 1), system_time: Timestamp(50) })?;
+        let stamped = held.advance(rtdb_log::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([1; 16], 1), system_time: Timestamp(50) })?;
         assert!(stamped.pin("nightly").is_some(), "a writer's batch time past the expiry does not expire the pin");
         assert!(stamped.apply(witnessed(9))?.pin("nightly").is_some());
         let later = stamped.apply(witnessed(10))?;

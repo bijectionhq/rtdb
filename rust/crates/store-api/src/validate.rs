@@ -1,5 +1,5 @@
-use rtdb_types::store::scope::StoreScope;
-use rtdb_types::store::read::KeyRange;
+use rtdb_store::scope::StoreScope;
+use rtdb_store::read::KeyRange;
 use rtdb_native_api::error;
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use tonic::Status;

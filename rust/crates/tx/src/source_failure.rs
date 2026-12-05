@@ -64,7 +64,7 @@ pub fn failed_operation(buffer: &TransactionBuffer<Snapshot>, operation: &Operat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::{error::AnomalyCategory, id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 
     #[test]

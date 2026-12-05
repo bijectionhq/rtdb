@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::Arc;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::{ConversionContext, registry::response::{self, Profile}};
 
 fn with_schema(bytes: &[u8], mut inspect: impl FnMut(RuleSchema<'_>, &mut ConversionContext)) {

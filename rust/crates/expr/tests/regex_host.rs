@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_array::RecordBatch;
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{CompiledExpr,EvalContext,EvaluationScope,ExpressionInvocation,evaluate_batch};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{CompiledExpr, EvalContext, ExpressionInvocation, evaluate_batch}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{Expr,RegexForm as F,RegexReplacement,Schema};
 use rtdb_value::value::Value as V;
 

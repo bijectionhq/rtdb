@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 pub(super) fn context()->ConversionContext {ConversionContext::new(MemoryBudget::new(usize::MAX))}
 pub(super) fn text(value:&str,context:&mut ConversionContext)->Text {Text::copy(JavaText::from_utf8(value),context).unwrap()}

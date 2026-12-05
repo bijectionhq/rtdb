@@ -12,8 +12,8 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::{LogLimits, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
-use rtdb_types::applied_cut::DeclaredLossBasis;
-use rtdb_types::log_address;
+use crate::applied_cut::DeclaredLossBasis;
+use crate::log_address;
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
@@ -56,7 +56,7 @@ impl PoolLog {
     }
 
     /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
-    pub async fn lost_end(&self, db: Uuid) -> Result<Option<rtdb_types::lost_end::LostEnd>> {
+    pub async fn lost_end(&self, db: Uuid) -> Result<Option<crate::lost_end::LostEnd>> {
         let log = self.database(db);
         let head = match log.head().await {
             Ok(versioned) => versioned.value,
@@ -64,7 +64,7 @@ impl PoolLog {
             Err(error) => return Err(crate::log_error(error)),
         };
         crate::checked_head(&log, &head)?;
-        Ok(rtdb_types::lost_end::LostEnd::checked(db, &head).ok())
+        Ok(crate::lost_end::LostEnd::checked(db, &head).ok())
     }
 
     /// The log of the pool's database `db`: where a database's address is built.

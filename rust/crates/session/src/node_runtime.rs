@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
-use rtdb_types::transaction_api::TransactionAuthorization;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::rtdb_v1::At};
+use rtdb_tx::transaction_api::TransactionAuthorization;
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_log::selection::At};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -33,7 +33,7 @@ use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 
 #[derive(Clone)]
 pub struct NodeServices {
-    pub runtime_clock: &'static dyn rtdb_types::HostClock,
+    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn Clock>,
     pub decision_clock: Option<Arc<dyn rtdb_tx::decision_clock::DecisionObserver>>,
@@ -52,7 +52,7 @@ pub struct NodeServices {
 /// Process-supplied initialization and ordered index capabilities for this runtime.
 pub struct RuntimeAssembly {
     pub write_resolver: fn(WriteResolverContext) -> Arc<dyn rtdb_tx::session_write::WriteResolver>,
-    pub initialize: fn(&'static dyn rtdb_types::HostClock),
+    pub initialize: fn(&'static dyn rtdb_budget::runtime::HostClock),
     pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
     pub ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
 }
@@ -93,7 +93,7 @@ impl NodeRun {
 
 #[derive(Clone)]
 pub struct Node {
-    runtime_clock: &'static dyn rtdb_types::HostClock,
+    runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     factory: Arc<DatabaseFactory>,
     placement: Arc<LocalPlacement<Database, PlacedServingAttachment>>,
     run: Arc<NodeRun>,
@@ -163,7 +163,7 @@ impl Node {
 
     pub fn now(&self) -> Timestamp { self.factory.clock.now() }
     pub fn clock(&self) -> &Arc<dyn Clock> { &self.factory.clock }
-    pub fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.runtime_clock }
+    pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.runtime_clock }
     pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
     pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.query_instant() }
@@ -321,7 +321,7 @@ impl crate::connection::NativeSessionHost for Node {
     fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
     fn query_memory(&self) -> Arc<MemoryBudget> { Node::query_memory(self) }
     fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
-    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { Node::runtime_clock(self) }
+    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { Node::runtime_clock(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
 }
 
@@ -336,7 +336,7 @@ impl PlacedSessionHost for Node {
     fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
     fn default_timezone(&self) -> &str { &self.factory.options.default_timezone }
     fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
-    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { Node::runtime_clock(self) }
+    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { Node::runtime_clock(self) }
     fn now(&self) -> Timestamp { Node::now(self) }
     fn query_instant(&self) -> rtdb_value::instant_text::Instant { Node::query_instant(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
@@ -401,7 +401,7 @@ impl rtdb_cell::agent::residency::LocalAttachments for Node {
 
     async fn attach(
         &self, name: String, handle: Arc<rtdb_cell::database_handle::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
-        access: Option<rtdb_types::tenant_access::TenantAccess>, pool: String, feed_key: Vec<u8>,
+        access: Option<rtdb_store::directory::registers::named::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)

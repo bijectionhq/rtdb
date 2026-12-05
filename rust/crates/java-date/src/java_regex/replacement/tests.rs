@@ -1,6 +1,6 @@
 use super::*;
-use {rtdb_value::error::AnomalyCategory, rtdb_types::MemoryBudget};
-use rtdb_types::AllocationScope;
+use {rtdb_value::error::AnomalyCategory, rtdb_budget::memory::MemoryBudget};
+use rtdb_budget::allocation::AllocationScope;
 
 fn units(value: &str) -> Vec<u16> { value.encode_utf16().collect() }
 fn raw(pattern: &str, replacement: &[u16]) -> CompiledReplacement {

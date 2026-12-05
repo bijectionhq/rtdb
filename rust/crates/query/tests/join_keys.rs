@@ -2,7 +2,7 @@
 use rtdb_store::ObjectStore as _;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;

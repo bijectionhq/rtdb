@@ -15,10 +15,10 @@ use std::{fmt, net::SocketAddr, ops::Range, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use tokio::sync::Semaphore;
 
-use rtdb_types::store::{ObjectKey, Result};
+use rtdb_store::{key::ObjectKey, error::Result};
 
 pub use wire::{MAX_PEER_RANGE_BYTES, PeerConnector, PeerStream, StreamTransport, serve_peer_connection};
 

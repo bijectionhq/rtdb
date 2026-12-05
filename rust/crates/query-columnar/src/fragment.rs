@@ -7,7 +7,7 @@ use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSch
 use bytes::Bytes;
 use futures::io::{AsyncRead, AsyncReadExt};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 

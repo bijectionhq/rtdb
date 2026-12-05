@@ -4,7 +4,7 @@ The [erasure boundary](../kernel/6-erasure.md) and the [unified design](../kerne
 Default sealed frames and objects carry generation references, and manifest edges make those keys reachable from admitted roots.
 Default obtains key destruction from `KeyService` for a ledger-granted generation.
 Multi seals units under publication keyrings and keeps lineage and keeper epoch keys in the domain's key home.
-The Multi gate needs end-to-end evidence for puncture, cache expiry and restoration under the configured provider. [Key-home decision](../kernel/6-erasure.md) · [Keyring implementation](../../rust/crates/keys/src/keyrings.rs) · [Domain wiring](../../rust/crates/multi/src/process.rs)
+The Multi gate needs end-to-end evidence for puncture, cache expiry and restoration under the configured provider. [Key-home decision](../kernel/6-erasure.md) · [Keyring implementation](../../rust/crates/unit-store/src/keyrings.rs) · [Domain wiring](../../rust/crates/multi/src/process.rs)
 The design below records the earlier per-unit custody approach.
 
 ## Contract
@@ -94,7 +94,7 @@ The regional retirement owner closes admission, confirms the exact abort and wit
 An ambiguous upload reopens the exact selected body or retains the unresolved duty.
 Other hosted packs and unpublished packed or local attempts still require a complete publication census.
 
-[Current cipher](../../rust/crates/keys/src/cipher.rs) · [Key service](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/keys.rs) · [Fork references](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/reference.rs) · [R7](R7-eraser.md)
+[Current cipher](../../rust/crates/unit-store/src/cipher.rs) · [Key service](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/keys.rs) · [Fork references](https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/rust/crates/multi/src/reference.rs) · [R7](R7-eraser.md)
 
 Hosted retirement authenticates each selected pack member under its serving slot.
 The lineage grant binds the resulting withdrawal plan by digest.

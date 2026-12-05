@@ -30,10 +30,10 @@ use crate::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
-use rtdb_types::writer_seal::WriterSeal;
-use rtdb_types::fence_backed::FenceBacked;
+use rtdb_log::writer_seal::WriterSeal;
+use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use {rtdb_value::lineage::LineageDbId, rtdb_types::log_address};
+use {rtdb_value::lineage::LineageDbId, rtdb_log::log_address};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
@@ -139,7 +139,7 @@ pub struct DueTimers {
 
 /// The lifecycle of one node of one pool.
 pub struct CellLifecycle {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     registers: Registers,
     logs: LifecycleLogs,
     own: PoolLog,
@@ -151,7 +151,7 @@ pub struct CellLifecycle {
 
 impl CellLifecycle {
     pub fn new(
-        registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options, clock: &'static dyn rtdb_types::HostClock,
+        registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options, clock: &'static dyn rtdb_budget::runtime::HostClock,
     ) -> Result<Arc<Self>> {
         let own = logs.pools.of(&options.pool)?;
         Ok(Self::with_pool_log(registers, logs, storage, options, clock, own))
@@ -159,7 +159,7 @@ impl CellLifecycle {
 
     pub(super) fn with_pool_log(
         registers: Registers, logs: LifecycleLogs, storage: LifecycleStorage, options: Options,
-        clock: &'static dyn rtdb_types::HostClock, own: PoolLog,
+        clock: &'static dyn rtdb_budget::runtime::HostClock, own: PoolLog,
     ) -> Arc<Self> {
         Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() })
     }
@@ -665,11 +665,11 @@ impl CellLifecycle {
     /// own, with the genesis its parker kept or the keepers still hold, or, where the parked segment held no batch, the
     /// one an earlier park kept for that same end and chain. `None` for an awake head, a checkpoint whose evidence is the
     /// keepers' fence certificate, a cut that batch does not hold, or a segment whose genesis is gone with no seal kept.
-    pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+    pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
         if let Some(ParkedSeal::Exact { sealed, .. }) = self.registers.shared().parked_seals().parked_seal(&self.options.cell, db).await? {
-            let kept = rtdb_types::writer_seal::WriterSeal::decode(&sealed)
+            let kept = rtdb_log::writer_seal::WriterSeal::decode(&sealed)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
             if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
                 return Ok(Some(kept));
@@ -679,7 +679,7 @@ impl CellLifecycle {
             return Ok(None);
         }
         match self.db_log(db).segments.genesis(header.id(), &header.members).await {
-            Ok(segment) => Ok(Some(rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
+            Ok(segment) => Ok(Some(rtdb_log::writer_seal::WriterSeal { genesis: segment.genesis, seal: Some(*batch_seal) })),
             Err(Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. }) => Ok(None),
             Err(refusal) => Err(log_error(refusal)),
         }
@@ -696,7 +696,7 @@ impl CellLifecycle {
         let coverage = parked.value.checkpoint()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
         // Idempotent: an unknown outcome is the park's refusal, and the next writer drops the segment again.
-        let log = self.own.database(rtdb_types::log_address::database(segment.db()));
+        let log = self.own.database(rtdb_log::log_address::database(segment.db()));
         self.storage.parked.puncture_parked_records(&log, segment, coverage).await?;
         self.own.maintenance.drop_segment(segment, coverage).await.map_err(write_error)
     }
@@ -733,7 +733,7 @@ impl CellLifecycle {
     /// database: the binding is the writer's own logged `BindSource`, under `retry_key`. Answers the position of the
     /// record that bound it.
     pub async fn bind_source(
-        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_types::source::SourceCursor>,
+        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_format::source::SourceCursor>,
     ) -> Result<(Outcome, Option<u64>)> {
         let writer = match self.on_writer(name).await? {
             Ok(writer) => writer,
@@ -1064,10 +1064,10 @@ fn name_taken(name: &str) -> Anomaly {
 /// segment's genesis, which the park then drops. `None` when the checkpoint's evidence is the keepers' fence
 /// certificate, or the segment held no batch, whose empty beacon holds no position: an earlier park's seal of the same
 /// end stays kept.
-fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_types::writer_seal::WriterSeal> {
+fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_log::writer_seal::WriterSeal> {
     match &parked.checkpoint()?.evidence {
         CheckpointEvidence::Committed { genesis, batch_seal } if genesis.id() == segment.id && batch_seal.previous_last < batch_seal.last => {
-            Some(rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
+            Some(rtdb_log::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
         }
         CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
     }

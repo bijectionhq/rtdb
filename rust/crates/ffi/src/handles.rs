@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, LazyLock, atomic::{AtomicU64, Ordering}}};
 use parking_lot::Mutex;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::transaction_result::{RetainedAnomaly, RetainedBytes};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;

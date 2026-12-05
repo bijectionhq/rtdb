@@ -8,9 +8,9 @@ use logkeeper_contract::{
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::seal_evidence::decode;
-use rtdb_types::writer_seal::VerifiedSeal;
+use rtdb_log::writer_seal::VerifiedSeal;
 use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_store::directory::registers::{named::NamedRecord};
 use rtdb_cell::registers::{name::NameRecord, route::{RouteRecord, Tier}};
 use rtdb_cell::PoolLogs;
@@ -19,7 +19,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
-use rtdb_types::writer_seal::WriterSeal;
+use rtdb_log::writer_seal::WriterSeal;
 use uuid::Uuid;
 
 use super::*;
@@ -30,7 +30,7 @@ fn cell_id() -> CellId { CellId::new("cell").unwrap() }
 
 fn pool_id() -> PoolId { PoolId::new("pool").unwrap() }
 
-fn address(db: Db) -> DbRef { rtdb_types::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
+fn address(db: Db) -> DbRef { rtdb_log::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
 
 struct OneLog {
     log: Arc<Log>,
@@ -88,8 +88,8 @@ fn evidence_record(bytes: &[u8]) -> Record {
     evidence_record_with_birth(bytes, None)
 }
 
-fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_types::frame_header::ForkBirth>) -> Record {
-    use rtdb_types::frame_header::{FrameHeader, FrameKind, FrameOpening, hiding_digest, record_leaf};
+fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_log::frame_header::ForkBirth>) -> Record {
+    use rtdb_log::frame_header::{FrameHeader, FrameKind, FrameOpening, hiding_digest, record_leaf};
     let (kind, recorded_micros) = <[u8; 8]>::try_from(bytes).ok().map_or((FrameKind::Control, 0), |bytes| {
         (FrameKind::Batch, i64::from_be_bytes(bytes))
     });
@@ -229,7 +229,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
     use rtdb_testkit::placed::TestCell;
-    use {rtdb_types::applied_cut::Cut, rtdb_value::{lineage::ForkFilter, timestamp::Timestamp}};
+    use {rtdb_log::applied_cut::Cut, rtdb_value::{lineage::ForkFilter, timestamp::Timestamp}};
 
     let cell = TestCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
@@ -252,11 +252,11 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
     }).await.unwrap();
     let epoch = database.writes().adapter_writer().await.unwrap().epoch;
-    let submitted = database.writes().adapter_submit(epoch, [1; 32], rtdb_types::adapter::Submit {
-        database_id: rtdb_types::adapter::log_database_id(parent).0,
+    let submitted = database.writes().adapter_submit(epoch, [1; 32], rtdb_tx::adapter_request::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(parent).0,
         retry_key: vec![1; 16], requested: Timestamp(100), guards: Vec::new(),
-        ops: vec![rtdb_types::adapter::Op::Put {
-            key: rtdb_types::adapter::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+        ops: vec![rtdb_tx::adapter_request::Op::Put {
+            key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(b"value"),
         }],
         alternative: None,
@@ -284,8 +284,8 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
 
     let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
-    let keys = rtdb_keys::record_payload::RecordKeys::new(
-        storage.units().keys().clone(), rtdb_types::kernel::LineageId(parent.into_bytes()), child,
+    let keys = rtdb_unit_store::record_payload::RecordKeys::new(
+        storage.units().keys().clone(), rtdb_budget::kernel::LineageId(parent.into_bytes()), child,
     );
     keys.puncture(signed.witness.genesis.base.0, &ciphertext).await.unwrap();
     assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
@@ -297,7 +297,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
     use rtdb_cell::pool_watch::HeadObservation;
-    use {rtdb_types::frame_header::fork_filter_digest, rtdb_value::lineage::ForkFilter};
+    use {rtdb_log::frame_header::fork_filter_digest, rtdb_value::lineage::ForkFilter};
     use super::pool_watch::wire_head;
 
     let parent = address(Db(Uuid::from_u128(1)));
@@ -324,7 +324,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_auth::Clock as _;
-    use rtdb_types::capability::{DUE_ROOT_ID, DueSigner, RootRule, Scope};
+    use rtdb_identity::capability::{DUE_ROOT_ID, DueSigner, RootRule, Scope};
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -377,7 +377,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_store::directory::registers::terminal::TerminalCut;
     use rtdb_testkit::placed::TestCell;
-    use rtdb_types::applied_cut::RestoreScopeChange;
+    use rtdb_format::log_record::restore::RestoreScopeChange;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[derive(Default)]
@@ -430,11 +430,11 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
     }).await.unwrap();
     let scope_epoch = database.writes().adapter_writer().await.unwrap().epoch;
-    database.writes().adapter_submit(scope_epoch, [1; 32], rtdb_types::adapter::Submit {
-        database_id: rtdb_types::adapter::log_database_id(db).0,
+    database.writes().adapter_submit(scope_epoch, [1; 32], rtdb_tx::adapter_request::Submit {
+        database_id: rtdb_budget::kernel::log_database_id(db).0,
         retry_key: vec![1; 16], requested: rtdb_value::timestamp::Timestamp(100), guards: Vec::new(),
-        ops: vec![rtdb_types::adapter::Op::Put {
-            key: rtdb_types::adapter::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+        ops: vec![rtdb_tx::adapter_request::Op::Put {
+            key: rtdb_tx::adapter_request::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(b"undone"),
         }],
         alternative: None,
@@ -567,7 +567,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
         let record = evidence_record(&at.to_be_bytes());
         rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
     }).collect::<Vec<_>>();
-    let packed = rtdb_types::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
+    let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
     assert!(!packed.windows(32).any(|window| window == [6; 32]));
     assert!(!packed.windows(b"fixture ciphertext".len()).any(|window| window == b"fixture ciphertext"));
     let packed = archive.keep(store.as_ref(), SegmentRange { first: 1, last: 2, segment: first.id.0 }, packed).await.unwrap();
@@ -648,7 +648,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
     use std::sync::atomic::Ordering;
     use rtdb_auth::Clock as _;
-    use rtdb_types::capability::DueSigner;
+    use rtdb_identity::capability::DueSigner;
 
     let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
@@ -884,7 +884,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     use crate::protocol::seal_evidence::verify_fork_birth;
     use proto::restorable_floor::Evidence;
     use rtdb_log::restorable_floor::RestorableFloor;
-    use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut}, sealed_frame::SealedBirth};
+    use rtdb_log::{frame_header::ForkBirth, frame_header::ForkBirthCut, sealed_frame::SealedBirth};
 
     let fixture = Fixture::new();
     let parent = fixture.create("parent", 1).await;
@@ -1021,7 +1021,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let record = evidence_record(&bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
-    let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
+    let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
     let archive = Archive::new(store.as_ref(), "domain", db.0);
     let pack = archive.keep(store.as_ref(), SegmentRange { first: 1, last: 1, segment: segment.id.0 }, pack).await.unwrap();
     archive.publish(pack).await.unwrap();

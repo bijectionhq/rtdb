@@ -211,14 +211,14 @@ Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the 
 
 ## 3. Shared types
 
-### 3.1 Errors (`rust/crates/types`)
+### 3.1 Errors (`rust/crates/store`)
 
 ```rust
 pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }   // re-exported by rtdb-fold-core::catalog::pressure
 impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_cause(&self) -> Option<OverloadCause>; }
 ```
 
-### 3.2 Kernel (`rust/crates/types/src/kernel.rs`)
+### 3.2 Kernel (`rust/crates/budget/src/kernel.rs`)
 
 * `Entry::Removed(Removed { names: Vec<ObjectName> })`, a non-batch entry folded only by the catalog.
 * `RootPublish` gains `t_through: Time`.
@@ -252,15 +252,15 @@ Every lane uses these paths; the catalog lane creates them.
 
 | Today | After |
 | --- | --- |
-| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_types::applied_cut::Cut { basis, system_time }` |
-| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold_core::store_writer` for writer claims and handoffs |
+| [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_log::applied_cut::Cut { basis, system_time }` |
+| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold_persisted::store_writer` for writer claims and handoffs |
 | custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_fold_persisted::meta::*`, same names, held by `FoldMeta` |
 | `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_fold_persisted::meta::visible_version` and its private projection |
 | `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |
 | `BranchIndex`, `BranchView`, `BranchData`, `BranchEffect`, `Branch`, `MAIN_BRANCH`, `At`, `Layer`, `VisibleHistory` | deleted |
 | `BranchEffect::{Write, Erase, Declare}` | `TransactionBuffer::{put, delete, erase, declare_table}` |
 | other `BranchEffect` variants | `FoldMetaEffect` in `rtdb_index_meta`, applied by `FoldMeta::apply` |
-| `rtdb_types::rtdb_v1::{Basis, MAIN_BRANCH}` | `Basis` stays; `MAIN_BRANCH` is deleted |
+| `the former v1 basis and main-branch exports` | `Basis` stays; `MAIN_BRANCH` is deleted |
 
 ## 6. Entry points for park and wake
 
@@ -645,7 +645,7 @@ Rewrite `named/` records with envelope format 4, preserving feed keys and declar
 For each previously attached fork, write its deployed name and exact grants under its original reservation pool, then restore its birth name to its database id and its reservation access to `Hidden`.
 Retain the existing route and pool-name rows.
 
-The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
+The unit envelope's own format (`rtdb_unit_store::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
 ### 11.5 Pending edges and unrooted publications (SPEC r4 Q12, Q13)
 

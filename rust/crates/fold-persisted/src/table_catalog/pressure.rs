@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use rtdb_value::error::OverloadCause;
 

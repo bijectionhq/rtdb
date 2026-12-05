@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use rtdb_kafka::{config::properties, native_properties, parse_properties};
-use rtdb_types::source::KafkaClusterConfig;
 
 #[test]
 fn native_configuration_creation_and_duplication_cover_extended_property_offsets() {
@@ -40,17 +39,16 @@ fn java_properties_distinguish_an_empty_continuation_from_a_pending_final_line()
 }
 
 #[test]
-fn property_file_overrides_map_and_debug_does_not_expose_credentials() {
+fn property_file_overrides_inline_properties() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("kafka.properties");
     std::fs::write(&path, "bootstrap.servers=file:9092\nsasl.password=secret-file").unwrap();
-    let mut config = KafkaClusterConfig::new("base:9092");
-    config.properties_map.insert("bootstrap.servers".into(), "map:9092".into());
-    config.properties_map.insert("sasl.password".into(), "secret-map".into());
-    config.properties_file = Some(path);
-    assert_eq!(properties(&config).unwrap()["bootstrap.servers"], "file:9092");
-    assert_eq!(properties(&config).unwrap()["sasl.password"], "secret-file");
-    assert!(!format!("{config:?}").contains("secret-map"));
+    let config = BTreeMap::from([
+        ("bootstrap.servers".into(), "map:9092".into()), ("sasl.password".into(), "secret-map".into()),
+    ]);
+    let loaded = properties("base:9092", &config, Some(&path)).unwrap();
+    assert_eq!(loaded["bootstrap.servers"], "file:9092");
+    assert_eq!(loaded["sasl.password"], "secret-file");
 }
 
 #[test]

@@ -18,8 +18,11 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::kernel::LabelScope};
+use rtdb_tx::adapter_request::{COUNTER_CELL, VALUE_CELL};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_budget::kernel::LabelScope,
+};
 
 use super::adapter_read::ADAPTER_READ_BYTES;
 

@@ -4,9 +4,9 @@ use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 use bytes::Bytes;
 use imbl::OrdMap;
 use parking_lot::Mutex;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_store::ObjectStore;
-use {rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, kernel::ObjectRef, lru::Lru}, rtdb_value::error::Result};
+use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::ObjectRef, lru::Lru}, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
     corrupt, decode, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};

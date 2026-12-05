@@ -11,12 +11,12 @@ default = ["connect-ingest"]
 connect-ingest = ["dep:rtdb-unit-store", "dep:rtdb-tx", "dep:uuid"]
 
 [dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-unit-store = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
-rtdb-types.workspace = true
 rtdb-java-date = { workspace = true, features = ["legacy-date", "java-regex"] }
 rtdb-format.workspace = true
 rtdb-tx = { workspace = true, optional = true }

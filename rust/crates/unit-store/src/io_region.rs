@@ -1,4 +1,4 @@
-use rtdb_types::store::{Error, Result};
+use rtdb_store::error::{Error, Result};
 use crate::{IoClass, IoLane, ReadLease};
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -432,7 +432,7 @@ mod tests {
         let region = IoRegion::new();
         let owner = Arc::new(String::from("root"));
         let ownership = Arc::downgrade(&owner);
-        let key = rtdb_types::store::ObjectKey::new("blocks/b00.binpb").unwrap();
+        let key = rtdb_store::key::ObjectKey::new("blocks/b00.binpb").unwrap();
         let (entered, started) = tokio::sync::oneshot::channel();
         let (finish, finished) = std::sync::mpsc::channel();
         let read = {

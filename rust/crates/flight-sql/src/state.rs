@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_auth::Principal;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::connection::NativeSessionService;
 use rtdb_session::connection::NativeSession;

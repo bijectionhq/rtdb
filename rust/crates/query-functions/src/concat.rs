@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, NullArray, StringArray, builder::StringBuilde
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 

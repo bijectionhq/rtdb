@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_value::error::Result;
@@ -118,7 +118,7 @@ mod tests {
         let budget = CacheBudget::new(1 << 20, &rtdb_testkit::TestHostClock);
         let registration = register_memory_cache(&registry, &budget).unwrap();
         let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-        let key = rtdb_types::store::ObjectKey::new("object").unwrap();
+        let key = rtdb_store::key::ObjectKey::new("object").unwrap();
         rtdb_store::ObjectStore::put(store.as_ref(), &key, bytes::Bytes::from_static(b"bytes")).await.unwrap();
         let pool = rtdb_unit_store::cache::BufferPool::with_budget(store, Arc::clone(&budget));
         drop(pool.get(&key).await.unwrap());

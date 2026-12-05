@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::mem::size_of;
 use std::sync::Arc;
-use {rtdb_types::MemoryBudget, rtdb_value::murmur3::murmur3_32};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::murmur3::murmur3_32};
 use super::*;
 use super::super::with_prediction_contexts;
 use super::super::storage::Slot;

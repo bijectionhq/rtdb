@@ -1,10 +1,10 @@
 use std::{ops::Range, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}};
 
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_types::store::{Error, Result};
+use rtdb_store::error::{Error, Result};
 use crate::{ReadPriority, RetainedBytes};
 
 pub(super) struct Fetch {
@@ -141,11 +141,11 @@ impl Drop for Subscription {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use tokio_util::sync::CancellationToken;
 
     use super::Fetch;
-    use rtdb_types::store::Error;
+    use rtdb_store::error::Error;
     use crate::ReadPriority;
 
     #[tokio::test]

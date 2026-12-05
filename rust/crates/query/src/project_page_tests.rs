@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_query_operators::expression_execution::OuterRows;

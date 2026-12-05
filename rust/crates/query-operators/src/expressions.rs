@@ -21,13 +21,8 @@ use arrow_buffer::BooleanBufferBuilder;
 #[cfg(test)]
 use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_query_columnar::{
-    BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, PredicateSelection,
-    SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform,
-    finish_expression_page, owned_projection_bytes, pack_evaluated_column, poll_nested_batch,
-    projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result,
-    observed_scalar_column, size_error, };
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, PredicateSelection, SelectedColumn, SelectedRows, UnnestRows, arrow_cell_is_null, conform, finish_expression_page, owned_projection_bytes, pack_evaluated_column, poll_nested_batch, projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result, observed_scalar_column, size_error};
 
 use rtdb_observe::CursorPull;
 use rtdb_plan::{Expr, NamedExpr, Schema};
@@ -35,7 +30,7 @@ use rtdb_plan::{Expr, NamedExpr, Schema};
 use rtdb_plan::Field;
 #[cfg(test)]
 use rtdb_query_columnar::single_batch;
-use {rtdb_types::HostClock, rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value}};
+use {rtdb_budget::runtime::HostClock, rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value}};
 
 use crate::invalid;
 use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods, projection, search};
@@ -295,7 +290,7 @@ impl rtdb_expr::RowInput for BatchRow<'_> {
         Some(column.funded_arrow_cell(self.row, self.batch.column_reservation(index))??.owner)
     }
 
-    fn value(&self, index: usize, allocation: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
+    fn value(&self, index: usize, allocation: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
         self.batch.columns.get(index)
             .map(|column| rtdb_query_functions::expression_value(column, self.row, self.admit_dates, allocation)).transpose()
     }
@@ -2646,7 +2641,7 @@ mod tests {
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
-        let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         for (index, expression) in expressions.iter().enumerate() {
@@ -2709,7 +2704,7 @@ mod tests {
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
-        let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         for (index, expression) in expressions.iter().enumerate() {
@@ -3642,7 +3637,7 @@ mod tests {
     }
 
     fn row_path_projection(expression: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Vec<Result<Value>> {
-        let scope = rtdb_expr::EvaluationScope::new(memory).unwrap();
+        let scope = rtdb_budget::allocation::AllocationScope::new(memory).unwrap();
         let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         (0..batch.len).map(|row| {
@@ -4507,7 +4502,7 @@ mod tests {
         for _ in 0..600 {
             let batch = batch(&mut random, 64, &memory);
             let expression = arithmetic(&mut random, &schema, 3);
-            let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
@@ -4578,7 +4573,7 @@ mod tests {
                 _ => Expr::Call { name: "===".into(), args: vec![column(&mut random), constant(&mut random)], return_type: LogicalType::Scalar(ScalarType::Bool) },
             };
             let truth = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
-            let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             for (row, expected) in truth.iter().enumerate() {
@@ -4600,7 +4595,7 @@ mod tests {
             let predicate = predicate(&mut random, &schema, 3);
             let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
             evaluated += 1;
-            let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             for (row, expected) in truth.iter().enumerate() {
@@ -4726,7 +4721,7 @@ mod tests {
             let (mut predicates, mut projections, mut conformed) = (0, 0, 0);
             for round in 0..3000 {
                 let batch = batch(&mut random, 32, &memory);
-                let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+                let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
                 let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                     outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
                 let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
@@ -4850,7 +4845,7 @@ async fn read_clock(expressions: &Arc<[rtdb_plan::Expr]>, execution: &Expression
 #[async_trait::async_trait]
 impl BatchCursor for BatchExpressions {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_types::runtime::consume_budget().await;
+        rtdb_budget::runtime::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         self.execution.context.check_cancelled()?;
         let mut validated = self.validate_input;
@@ -5141,7 +5136,7 @@ fn grow_projection_row(lease: &mut MemoryReservation, bytes: usize) -> Result<()
 
 async fn evaluate_score_column(
     batch: &ColumnBatch, execution: &ExpressionExecution, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-    scope: &rtdb_expr::EvaluationScope, lease: &mut MemoryReservation, bound: usize,
+    scope: &rtdb_budget::allocation::AllocationScope, lease: &mut MemoryReservation, bound: usize,
 ) -> Result<Option<Column>> {
     let retained = lease.bytes();
     match lease.grow_to(retained.checked_add(bound).ok_or_else(size_error)?) {
@@ -5277,7 +5272,7 @@ struct RetainedBatchState { input: BoxBatchCursor, _reservation: Arc<MemoryReser
 #[async_trait::async_trait]
 impl BatchCursor for RetainedBatchState {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_types::runtime::consume_budget().await;
+        rtdb_budget::runtime::consume_budget().await;
         self.input.next_batch().await
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
@@ -5313,7 +5308,7 @@ pub fn project_group_keys(
 
 pub fn aggregate_selection(
     execution: &ExpressionExecution, batch: &ColumnBatch, filter: &Expr, schema: &rtdb_plan::Schema,
-    scope: &rtdb_expr::EvaluationScope,
+    scope: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<PredicateSelection>> {
     let Some(predicate) = rtdb_query_functions::Predicate::bind(filter, schema) else { return Ok(None); };
     predicate.selection_in(batch, execution.parameters.evaluator(), execution.context.function_session(),

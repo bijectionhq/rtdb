@@ -2,10 +2,10 @@ use super::*;
 use rtdb_query_aggregate::sort::{BatchSort, sort_ordinals};
 use rtdb_value::value::Value;
 use std::collections::BTreeMap;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_types::ObjectSort};
+use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_query_aggregate::object_sort::ObjectSort};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
 
@@ -152,7 +152,11 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
     use rtdb_plan::{ColumnId, Field};
     use rtdb_value::logical::ScalarType;
     use std::collections::VecDeque;
-    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, rtdb_query_operators::expression_execution::OuterRows, rtdb_query_functions::parameters::BoundParameters};
+    use {
+        rtdb_query_columnar::{BatchCursor, Column, ColumnBatch},
+        rtdb_query_operators::expression_execution::OuterRows,
+        rtdb_query_functions::parameters::BoundParameters,
+    };
 
     struct Batches(VecDeque<ColumnBatch>);
     #[async_trait]
@@ -217,7 +221,11 @@ use rtdb_value::value::Value;
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_value::logical::ScalarType;
-    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, rtdb_query_operators::expression_execution::OuterRows, rtdb_query_functions::parameters::BoundParameters};
+    use {
+        rtdb_query_columnar::{BatchCursor, Column, ColumnBatch},
+        rtdb_query_operators::expression_execution::OuterRows,
+        rtdb_query_functions::parameters::BoundParameters,
+    };
 
     struct Batches(VecDeque<ColumnBatch>);
     #[async_trait]

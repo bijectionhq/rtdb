@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_tx::values::{ArrowDocuments, SqlArguments, TxOp};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, id::TableRef, value::Value};
 

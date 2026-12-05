@@ -1,6 +1,6 @@
 use super::*;
 use crate::EvalContext;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::transit::{encode_json, encode_msgpack};
 
 fn tag(name: &str, value: T) -> T { tagged(name, value) }

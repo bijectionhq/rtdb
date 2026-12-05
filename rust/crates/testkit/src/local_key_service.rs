@@ -6,11 +6,11 @@ macro_rules! local_key_service_fixture {
 
         use async_trait::async_trait;
         use parking_lot::Mutex;
-        use rtdb_unit_store::crypt::{
-            DataKey, Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceGeneration, key_state,
-            random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+        use {
+            rtdb_unit_store::crypt::{DataKey, Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, key_state, random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size},
+            rtdb_budget::kernel::KeyName as ServiceGeneration,
         };
-        use {rtdb_value::error::Result, rtdb_types::kernel::RetirementGrant};
+        use {rtdb_value::error::Result, rtdb_budget::kernel::RetirementGrant};
 
         enum Slot {
             Live(DataKey),

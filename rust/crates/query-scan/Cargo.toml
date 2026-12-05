@@ -7,6 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-store.workspace = true
+rtdb-budget.workspace = true
+rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 arrow-data.workspace = true
 event-listener = "5.4"
@@ -28,7 +31,6 @@ rtdb-unit-store.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-text.workspace = true
-rtdb-types.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true

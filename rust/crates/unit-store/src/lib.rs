@@ -62,3 +62,14 @@ mod memory_store {
 
 pub mod disposal;
 pub mod root_registry;
+
+pub mod cipher;
+pub mod keyrings;
+pub mod record_payload;
+pub mod unit;
+pub mod unit_name;
+
+#[cfg(test)]
+mod test_keyrings {
+    rtdb_testkit::keyring_fixtures!(crate::keyrings);
+}

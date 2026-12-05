@@ -5,11 +5,15 @@ use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use rtdb_query_columnar::{JoinPositions, ProbeRuns};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
-use {crate::expressions::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
+use {
+    crate::expressions::ArrowPredicate,
+    rtdb_query_functions::periods,
+    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch},
+};
 use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
@@ -58,7 +62,7 @@ struct PreparedResidual<'a> {
     comparison: rtdb_expr::ExpressionInvocation<'a>,
     sides: &'a [(bool, usize)],
     period_point: Option<(usize, usize)>,
-    _metadata: rtdb_expr::EvaluationScope,
+    _metadata: rtdb_budget::allocation::AllocationScope,
 }
 
 struct PeriodProbe {
@@ -145,7 +149,7 @@ impl rtdb_expr::RowInput for JoinRow<'_> {
         column.expression_cell(row)
     }
 
-    fn value(&self, index: usize, allocation: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
+    fn value(&self, index: usize, allocation: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
         self.column(index).map(|(column, row, admit_dates)| rtdb_query_functions::expression_value(column, row, admit_dates, allocation)).transpose()
     }
 }
@@ -793,7 +797,7 @@ impl Spec {
 
     #[allow(clippy::too_many_arguments)]
     async fn matching_build_rows(
-        &self, table: &Table, probe: &ColumnBatch, candidates: ProbeCandidates<'_>, row: usize, equality: &rtdb_expr::EvaluationScope,
+        &self, table: &Table, probe: &ColumnBatch, candidates: ProbeCandidates<'_>, row: usize, equality: &rtdb_budget::allocation::AllocationScope,
         residual: Option<&PreparedResidual<'_>>,
         mut accept: impl FnMut(usize, (usize, usize)) -> Result<ControlFlow<()>>,
     ) -> Result<bool> {
@@ -841,7 +845,7 @@ impl Spec {
 
     #[allow(clippy::too_many_arguments)]
     async fn matches_residual(&self, residual: &PreparedResidual<'_>, build: &ColumnBatch, build_row: usize,
-        probe: &ColumnBatch, probe_row: usize, probe_key: Option<&Key<'_>>, scratch: &rtdb_expr::EvaluationScope) -> Result<bool> {
+        probe: &ColumnBatch, probe_row: usize, probe_key: Option<&Key<'_>>, scratch: &rtdb_budget::allocation::AllocationScope) -> Result<bool> {
         let Some(keys) = self.residual_keys(build, build_row, probe, probe_row, probe_key, scratch)? else { return Ok(false); };
         let input = JoinRow { build, build_row, probe, probe_row, sides: residual.sides, admit_dates: self.projected };
         if let Some((period, point)) = residual.period_point
@@ -858,7 +862,7 @@ impl Spec {
 
     /// The equality keys of a residual join's pair: `None` when a key is unequal, `Some(false)` when one is unknown.
     fn residual_keys(&self, build: &ColumnBatch, build_row: usize, probe: &ColumnBatch, probe_row: usize,
-        probe_key: Option<&Key<'_>>, equality: &rtdb_expr::EvaluationScope)
+        probe_key: Option<&Key<'_>>, equality: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         let memory = self.work.memory();
         let mut unknown = false;
@@ -1002,7 +1006,7 @@ impl Spec {
         if self.preserves_probe() { NullEquality::Equal } else { NullEquality::Unknown }
     }
 
-    fn equal_keys(&self, build: &Key<'_>, probe: &Key<'_>, equality: Option<&rtdb_expr::EvaluationScope>) -> Result<bool> {
+    fn equal_keys(&self, build: &Key<'_>, probe: &Key<'_>, equality: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<bool> {
         let mut unknown = false;
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };

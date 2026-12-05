@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
 
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::SourcePosition};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::SourcePosition};
 
 const SCOPE_BYTES: usize = 40;
 const SEED_BYTES: usize = SCOPE_BYTES + 16;

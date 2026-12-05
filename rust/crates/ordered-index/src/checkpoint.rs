@@ -7,7 +7,7 @@ use arrow_array::{
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::retain_buffer_with_owner;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -294,7 +294,7 @@ mod tests {
     use arrow_array::StringArray;
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::store::ObjectKey;
+    use rtdb_store::key::ObjectKey;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{id::Iid, time::Interval, timestamp::Timestamp};

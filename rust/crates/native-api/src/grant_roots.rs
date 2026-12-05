@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_types::capability::{RootDefinition, RootEdit};
+use rtdb_identity::capability::{RootDefinition, RootEdit};
 use tonic::Status;
 
 use crate::{admin::v1 as proto, deployment::decode_admin_body, error};

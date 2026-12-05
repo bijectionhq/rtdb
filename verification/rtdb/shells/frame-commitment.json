@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/types/src/frame_header.rs"
+        "rust/crates/log/src/frame_header.rs"
       ],
       "require": {
         "digest and leaf hash the salt and plaintext in separate domains": "pub\\s+fn\\s+record_leaf\\(salt:\\s+\\&\\[u8;\\s+32\\],\\s+plaintext:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hash\\(b\"logkeeper/plain\\-record/v1\\\\0\",\\s+\\&\\[salt,\\s+plaintext\\]\\)\\s+\\}\\s+pub\\s+fn\\s+hiding_digest\\(salt:\\s+\\&\\[u8;\\s+32\\],\\s+plaintext:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hash\\(b\"rtdb/frame\\-digest/v1\\\\0\",\\s+\\&\\[salt,\\s+plaintext\\]\\)\\s+\\}",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/record_payload.rs"
+        "rust/crates/unit-store/src/record_payload.rs"
       ],
       "require": {
         "the writer prefixes plaintext with a fresh salt": "let\\s+mut\\s+salt\\s*=\\s*Zeroizing::new\\(\\[0;\\s*32\\]\\);\\s*SystemRandom::new\\(\\)\\.fill\\(&mut \\*salt\\)\\s*\\.map_err\\(\\|_\\|\\s*Anomaly::fault\\(\"rtdb\\.crypt/randomness\",\\s*\"System randomness unavailable\"\\)\\)\\?;\\s*Ok\\(Self::with_salt\\(\\&salt,\\ plaintext\\)\\)\\s*\\}\\s*\\s*fn\\ with_salt\\(salt:\\ \\&\\[u8;\\ 32\\],\\ plaintext:\\ \\&\\[u8\\]\\)\\ \\->\\ Self\\ \\{\\s*let\\ mut\\ bytes\\ =\\ Zeroizing::new\\(Vec::with_capacity\\(salt\\.len\\(\\)\\ \\+\\ plaintext\\.len\\(\\)\\)\\);\\s*bytes\\.extend_from_slice\\(salt\\);\\s*bytes\\.extend_from_slice\\(plaintext\\);\\s*Self\\(bytes\\)\\s*\\}",
@@ -33,7 +33,7 @@
         "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
-        "the write adapter seals a new payload once": "let\\ \\(payload,\\ sealed\\)\\ =\\ match\\ \\(birth\\.as_ref\\(\\)\\.and_then\\(\\|birth\\|\\ birth\\.filter\\),\\ staged_filter\\)\\ \\{\\s*\\(Some\\(filter\\),\\ Some\\(staged\\)\\)\\ =>\\ self\\.keys\\.seal_fork_birth\\(at\\.0,\\ filter,\\ staged,\\ plain\\)\\.await\\?,\\s*\\(None,\\ None\\)\\ =>\\ \\{\\s*let\\ payload\\ =\\ RecordPayload::new\\(plain\\)\\?;\\s*let\\ sealed\\ =\\ self\\.keys\\.seal\\(at\\.0,\\ \\&payload\\)\\.await\\?;\\s*\\(payload,\\ sealed\\)\\s*\\}\\s*_\\ =>\\ return\\ Err\\(rtdb_types::seal_pack::malformed\\(\\)\\),\\s*\\};\\s*let\\ opening\\ =\\ payload\\.opening\\(recorded_micros,\\ kind,\\ birth\\)\\?;\\s*Ok\\(\\(opening,\\ sealed\\)\\)",
+        "the write adapter seals a new payload once": "let\\ \\(payload,\\ sealed\\)\\ =\\ match\\ \\(birth\\.as_ref\\(\\)\\.and_then\\(\\|birth\\|\\ birth\\.filter\\),\\ staged_filter\\)\\ \\{\\s*\\(Some\\(filter\\),\\ Some\\(staged\\)\\)\\ =>\\ self\\.keys\\.seal_fork_birth\\(at\\.0,\\ filter,\\ staged,\\ plain\\)\\.await\\?,\\s*\\(None,\\ None\\)\\ =>\\ \\{\\s*let\\ payload\\ =\\ RecordPayload::new\\(plain\\)\\?;\\s*let\\ sealed\\ =\\ self\\.keys\\.seal\\(at\\.0,\\ \\&payload\\)\\.await\\?;\\s*\\(payload,\\ sealed\\)\\s*\\}\\s*_\\ =>\\ return\\ Err\\(rtdb_log::seal_pack::malformed\\(\\)\\),\\s*\\};\\s*let\\ opening\\ =\\ payload\\.opening\\(recorded_micros,\\ kind,\\ birth\\)\\?;\\s*Ok\\(\\(opening,\\ sealed\\)\\)",
         "the read adapter releases only plaintext that agrees with the header": "let Some\\(payload\\) = self\\.keys\\.open\\(at\\.0, &opening\\.header, commit, sealed\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s+let record = rtdb_tx::log_entry::payload_record\\(payload\\.plaintext\\(\\)\\)\\?;\\s+if !rtdb_tx::log_entry::agrees_with_header\\(self\\.keys\\.database\\(\\), &record, &opening\\.header, \\|filter\\| payload\\.fork_filter_digest\\(filter\\)\\)\\? \\{\\s+return Err\\(Anomaly::fault\\(\"rtdb\\.log/plain-commitment\", \"The recorded metadata disagrees with the decrypted frame\"\\)\\);\\s+\\}\\s+Ok\\(Some\\(\\(payload, record\\)\\)\\)[\\s\\S]*?Ok\\(self\\.open_payload\\(at, opening, commit, sealed\\)\\.await\\?\\s+\\.map\\(\\|\\(payload, _\\)\\| Bytes::copy_from_slice\\(payload\\.plaintext\\(\\)\\)\\)\\)",
         "puncture uses the same record position": "async\\s+fn\\s+puncture\\(\\&self,\\s+at:\\s+Lsn,\\s+sealed:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.keys\\.puncture\\(at\\.0,\\s+sealed\\)\\.await\\s+\\}"
       }
@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/keyrings.rs"
+        "rust/crates/unit-store/src/keyrings.rs"
       ],
       "require": {
         "record puncture updates the home before evicting its lease": "self\\.keyrings\\.update\\(home\\(seal\\.lineage\\),\\s+\\&keyring_name\\(seal\\.keyring\\),\\s+\\|keyring\\|\\s+keyring\\.puncture_object\\(u32::from\\(seal\\.object\\)\\)\\)\\s+\\.await\\.map_err\\(\\|error\\|\\s+key_error\\(object,\\s+error\\)\\)\\?;\\s+self\\.leases\\.lock\\(\\)\\.remove\\(\\&\\(seal\\.lineage,\\s+seal\\.keyring\\)\\);"
@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/unit.rs"
+        "rust/crates/unit-store/src/unit.rs"
       ],
       "require": {
         "the unit open requires the original objects page key": "let\\s+page_key\\s+=\\s+self\\.keyring\\.page_key\\(Leaf\\s+\\{\\s+object:\\s+u32::from\\(self\\.header\\.seal\\.object\\),\\s+page:\\s+entry\\.page\\s+\\}\\)\\s+\\.map_err\\(\\|error\\|\\s+key_error\\(self\\.object,\\s+error\\)\\)\\?;"
@@ -88,7 +88,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.segments\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+let stored = StoredFrame::decode\\(\\&record\\.bytes\\)\\?;\\s+let name = rtdb_keys::record_payload::record_object\\(database, at\\.0\\)\\?;\\s+let seal = rtdb_keys::unit::UnitHeader::parse\\(\\&name, stored\\.ciphertext\\)\\?\\.seal;\\s+if !clip\\.permits_puncture\\(at\\.0, seal, stored\\.opening\\.header\\.digest\\) \\{ return Err\\(uncertified\\(\\)\\); \\}\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\)\\)\\.await\\?;\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;"
+        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.segments\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+let stored = StoredFrame::decode\\(\\&record\\.bytes\\)\\?;\\s+let name = rtdb_unit_store::record_payload::record_object\\(database, at\\.0\\)\\?;\\s+let seal = rtdb_unit_store::unit::UnitHeader::parse\\(\\&name, stored\\.ciphertext\\)\\?\\.seal;\\s+if !clip\\.permits_puncture\\(at\\.0, seal, stored\\.opening\\.header\\.digest\\) \\{ return Err\\(uncertified\\(\\)\\); \\}\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\)\\)\\.await\\?;\\s+next\\s+=\\s+rtdb_log::segment_log::next\\(at\\)\\?;"
       }
     },
     {

@@ -1,4 +1,4 @@
-//! Writes to the plaintext families of [`rtdb_keys::KeyFamily`].
+//! Writes to the plaintext families of [`crate::unit_name::KeyFamily`].
 //! A [`Passthrough`] is built only by a constructor that fixes its family's root, so a plaintext write can name neither a
 //! sealed family nor a key in no family. Every plaintext object is a publication: a write repeats over identical bytes and
 //! conflicts over any other.
@@ -7,7 +7,7 @@ use bytes::Bytes;
 use uuid::Uuid;
 
 use rtdb_store::Condition;
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::ObjectStore;
 
 /// The roots whose objects are revisions of a replaceable value.
@@ -100,7 +100,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use crate::memory_store::MemoryStore;
-    use rtdb_keys::KeyFamily;
+    use crate::unit_name::KeyFamily;
 
     #[test]
     fn each_passthrough_names_its_plaintext_family() {

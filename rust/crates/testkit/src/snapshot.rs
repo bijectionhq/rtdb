@@ -13,8 +13,8 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     use rtdb_unit_store::{ObjectStore};
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let catalog = BoundedCatalog::empty(
-        rtdb_types::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store.clone(), snapshot.lineage_keys().object_names().clone(),
-        PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        rtdb_budget::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), store.clone(), snapshot.lineage_keys().object_names().clone(),
+        PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
     );
     let root = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(FoldMeta::new([0; 16])) };
     read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")

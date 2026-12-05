@@ -10,7 +10,7 @@ use std::{
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::{TryStreamExt, stream::FuturesOrdered};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_unit_store::IoRegion;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{AnomalyKind, Result}, time::{EventHeader, Interval}, id::Iid, timestamp::Timestamp};

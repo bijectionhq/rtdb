@@ -8,8 +8,8 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};

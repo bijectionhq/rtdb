@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::ipc::PageProjection;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
 use rtdb_store::FrameRange;
-use {rtdb_value::error::Result, rtdb_types::store::{self, ObjectKey}};
+use {rtdb_value::error::Result, rtdb_store::{self as store, key::ObjectKey}};
 
 use rtdb_fold_persisted::persisted::PageReader;
 

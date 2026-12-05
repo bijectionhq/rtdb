@@ -15,10 +15,10 @@ use crate::protocol::{
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes, submit_exchange,
 };
-use rtdb_types::kernel::Epoch;
+use rtdb_budget::kernel::Epoch;
 use sha2::{Digest, Sha256};
 use rtdb_auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
@@ -30,11 +30,7 @@ use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
-use rtdb_native_api::flight::{
-    exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange, WATCH_SESSION_HEADER},
-    wire,
-    error::{cancelled, status, unsupported},
-};
+use rtdb_native_api::flight::{exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange, WATCH_SESSION_HEADER}, wire, error::{cancelled, status, unsupported}};
 use rtdb_native_api::deployment::DeploymentLifecycle;
 
 type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
@@ -266,7 +262,7 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_value::id::TableRef, 
 
 fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema::ArrowError> {
     use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch};
-    use rtdb_types::adapter::Value;
+    use rtdb_tx::adapter_request::Value;
 
     let keys = BinaryArray::from_iter_values(rows.iter().map(|(key, _, _)| key.as_slice()));
     let values = BinaryArray::from_iter(rows.iter().map(|(_, value, _)| match value {
@@ -323,7 +319,7 @@ async fn exact_evidence<D: AdapterAttachment>(call: &AdapterReadCall<D>, cut: &p
 }
 
 /// `exact` as a reply carries it, its genesis inlined so that it verifies with nothing else, or `SealUnavailable`.
-fn sealed_exactly(exact: Option<rtdb_types::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+fn sealed_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
     Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
@@ -353,28 +349,28 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
         let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         let selector = match &request.selector {
-            Some(Selector::Keys(keys)) => rtdb_types::adapter_erase::EraseSelector::Keys(
-                keys.keys.iter().map(|key| rtdb_types::adapter_erase::EraseKey::Bytes(key.to_vec()))
-                    .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_types::adapter_erase::EraseKey::Id))
+            Some(Selector::Keys(keys)) => rtdb_tx::adapter_erase::EraseSelector::Keys(
+                keys.keys.iter().map(|key| rtdb_tx::adapter_erase::EraseKey::Bytes(key.to_vec()))
+                    .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_tx::adapter_erase::EraseKey::Id))
                     .collect(),
             ),
-            Some(Selector::Predicate(predicate)) => rtdb_types::adapter_erase::EraseSelector::Predicate(
-                rtdb_types::ErasePredicate::over_keys(
+            Some(Selector::Predicate(predicate)) => rtdb_tx::adapter_erase::EraseSelector::Predicate(
+                rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys(
                     predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))),
                 ).map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?,
             ),
             None => return Err(Reason::InvalidPredicate(proto::Empty {})),
         };
         let reach = match request.scope() {
-            EraseReach::IssuerAndDescendants => rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants,
-            EraseReach::Family => rtdb_types::adapter_erase::EraseReach::Family,
+            EraseReach::IssuerAndDescendants => rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants,
+            EraseReach::Family => rtdb_tx::adapter_erase::EraseReach::Family,
         };
         let mut key = Sha256::new();
         key.update(b"rtdb.adapter.v1.erase\0");
         key.update(call.principal.user_id().unwrap_or_default().as_bytes());
         key.update(b"\0");
         key.update(&request.retry_key);
-        let erase = rtdb_types::adapter_erase::EraseRows {
+        let erase = rtdb_tx::adapter_erase::EraseRows {
             table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
             key: key.finalize().to_vec(),
             permit_digest,
@@ -391,9 +387,9 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
             time_micros: (position > 0).then_some(erased.system_time.0),
         };
         let sealed = match erased.seal {
-            rtdb_types::adapter_erase::EraseSeal::NothingCommitted => None,
-            rtdb_types::adapter_erase::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
-            rtdb_types::adapter_erase::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
+            rtdb_tx::adapter_erase::EraseSeal::NothingCommitted => None,
+            rtdb_tx::adapter_erase::EraseSeal::Exact(seal) => Some(sealed_exactly(Some(seal), &cut)?),
+            rtdb_tx::adapter_erase::EraseSeal::Unavailable => Some(sealed_exactly(None, &cut)?),
         };
         Ok(EraseRecorded {
             cut: Some(cut),
@@ -419,12 +415,12 @@ fn erase_id(id: &proto::EraseId) -> Result<rtdb_value::id::EntityId, Reason> {
     })
 }
 
-fn unmatched_key(key: rtdb_types::adapter_erase::EraseKey) -> proto::UnmatchedKey {
+fn unmatched_key(key: rtdb_tx::adapter_erase::EraseKey) -> proto::UnmatchedKey {
     use proto::{erase_id::Id, unmatched_key::Key};
     use rtdb_value::id::EntityId;
     let key = match key {
-        rtdb_types::adapter_erase::EraseKey::Bytes(bytes) => Key::Bytes(bytes.into()),
-        rtdb_types::adapter_erase::EraseKey::Id(id) => Key::Id(proto::EraseId {
+        rtdb_tx::adapter_erase::EraseKey::Bytes(bytes) => Key::Bytes(bytes.into()),
+        rtdb_tx::adapter_erase::EraseKey::Id(id) => Key::Id(proto::EraseId {
             id: Some(match id {
                 EntityId::Integer(integer) => Id::Integer(integer),
                 EntityId::String(string) => Id::String(string),
@@ -551,11 +547,11 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
-        let principal = rtdb_types::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
+        let principal = rtdb_tx::adapter_request::principal_digest(&call.principal.user_id().unwrap_or_default());
         let kind = request.seal_evidence();
         let seal = match kind {
-            proto::SealKind::Covering => rtdb_types::adapter::SubmitSeal::ReceiptOnly,
-            proto::SealKind::Exact => rtdb_types::adapter::SubmitSeal::Exact,
+            proto::SealKind::Covering => rtdb_tx::adapter_request::SubmitSeal::ReceiptOnly,
+            proto::SealKind::Exact => rtdb_tx::adapter_request::SubmitSeal::Exact,
         };
         let (receipt, exact) = call.adapter()
             .adapter_submit(writer.epoch.0, principal, submit, seal,
@@ -778,7 +774,7 @@ struct AdmittedChanges<D: AdapterAttachment> {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
-    fn clock(&self) -> &dyn rtdb_types::HostClock { self.call.clock }
+    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock { self.call.clock }
 
     async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         if self.pool && request.wait_millis != 0 {
@@ -864,7 +860,7 @@ pub type AdapterReadCall<D> = AdapterCall<ReadAttachment<D>>;
 pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;
 
 pub struct AdapterCall<A> {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     database: A,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
@@ -1504,7 +1500,7 @@ fn retain_frame(
 #[cfg(test)]
 mod tests {
     use crate::protocol::read_refusal_frame;
-    use rtdb_types::adapter::Value;
+    use rtdb_tx::adapter_request::Value;
 
     use super::*;
 

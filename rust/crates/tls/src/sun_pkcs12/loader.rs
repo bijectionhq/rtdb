@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use openssl::x509::X509;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 use zeroize::Zeroizing;
 use crate::{CertificateIdentifiers, DistinguishedName, TlsError, TlsResult, invalid, java_der::{Der, valid_oid}, private_factory::{FactoryInput, PrivateKey}, secret_der::{self, SecretBytes, Value, next}, x500::{equals_ignore_case_utf16, lowercase_utf16}};

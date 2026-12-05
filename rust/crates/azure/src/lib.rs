@@ -14,7 +14,7 @@ use object_store::{ClientOptions, StaticCredentialProvider, azure::{AzureAuthori
 use rtdb_unit_store::layout::StorageRoot;
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::RemoteStore;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 

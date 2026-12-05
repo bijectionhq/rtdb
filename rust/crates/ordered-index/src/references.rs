@@ -8,7 +8,7 @@ use arrow_array::{
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::{id::Iid, error::Result, timestamp::Timestamp};
 
 use super::{
@@ -405,7 +405,7 @@ fn invalid() -> rtdb_value::error::Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::id::EntityId;
 
     use super::*;

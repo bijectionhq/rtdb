@@ -2,7 +2,7 @@
 //! collection writes before a record's first deletion and removes once its punctures are done.
 
 use rtdb_store::ObjectRead;
-use rtdb_types::kernel::LineageId;
+use rtdb_budget::kernel::LineageId;
 use serde::{Deserialize, Serialize};
 
 use super::*;

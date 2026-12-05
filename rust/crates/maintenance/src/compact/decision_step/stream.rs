@@ -1,6 +1,6 @@
 use std::{fmt::Debug, str::FromStr};
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_value::{time::{EventHeader, EventOp, EventPosition, Interval}, id::Iid, timestamp::Timestamp, position::TxId};
 

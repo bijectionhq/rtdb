@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use crate::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::log::proto::ArtefactRecord;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{StorageEpoch, StorageVersion}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::{StorageEpoch, StorageVersion}};
 use tokio_util::sync::CancellationToken;
 
 use crate::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource, DerivedPublisher};

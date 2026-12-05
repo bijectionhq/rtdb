@@ -1,5 +1,5 @@
 use std::{fmt::Write, sync::Arc};
-use {rtdb_types::{AllocationScope, MemoryBudget, MemoryReservation}, rtdb_value::error::Anomaly};
+use {rtdb_budget::{allocation::AllocationScope, memory::{MemoryBudget, MemoryReservation}}, rtdb_value::error::Anomaly};
 use crate::lexer::{Kind, Position};
 use super::{NoViableAlternative, ParserControl, ParserSession, RuntimeError, RuntimeProblem, RuntimeResult};
 use super::super::{PredictionError, PredictionMode, capacity_error};

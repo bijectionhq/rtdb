@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};

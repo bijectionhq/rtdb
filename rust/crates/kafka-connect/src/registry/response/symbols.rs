@@ -1,5 +1,5 @@
 use std::{alloc::Layout, mem::size_of, sync::{Arc, Mutex, atomic::AtomicUsize}};
-use {rtdb_value::error::Anomaly, rtdb_types::MemoryReservation};
+use {rtdb_value::error::Anomaly, rtdb_budget::memory::MemoryReservation};
 use rtdb_java_date::java_text::JavaString;
 use super::ConversionContext;
 pub(crate) use super::Profile;

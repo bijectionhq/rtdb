@@ -1,4 +1,4 @@
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use crate::parser::grammar::{ExpectedSymbol, State, StateKindView, TokenType, TransitionView};
 use super::generated_actions::{CallAction, PredicateAction, TerminalExpectation};
 use super::{

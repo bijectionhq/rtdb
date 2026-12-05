@@ -4,7 +4,7 @@ use crate::numeric::{exact_decimal, inapplicable};
 use crate::temporal::{date_days, timestamp_units, IntervalParts};
 use rtdb_value::{error::{Anomaly, Result}, list_value::ListView, numeric_list::{NumericCell, NumericSpan}, logical::TimeUnit, value::Value};
 use std::cmp::Ordering;
-use crate::EvaluationScope;
+use rtdb_budget::allocation::AllocationScope as EvaluationScope;
 
 pub(crate) fn nullish(value: &Value) -> bool { matches!(value, Value::Null | Value::Undefined) }
 
@@ -424,7 +424,7 @@ mod numeric_lists {
     #[test]
     fn cross_category_numeric_lists_follow_scalar_comparison_rules() {
         let decimal = |n: i128, scale| Value::Decimal(DecimalValue::new(n.to_be_bytes().to_vec(), 32, scale, 128).unwrap());
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let scope = EvaluationScope::new(&memory).unwrap();
         for (left, right) in [
             (decimal(9_007_199_254_740_993, 0), Value::I64(9_007_199_254_740_992)),

@@ -118,7 +118,7 @@ impl GrantKind {
 mod tests {
     use super::*;
     use crate::GrantedAccess;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
 
     #[test]
     fn exact_database_denial_takes_precedence_over_a_static_default() {

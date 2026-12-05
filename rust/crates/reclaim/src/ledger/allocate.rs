@@ -2,16 +2,16 @@ use std::{path::Path, sync::Arc};
 
 use bytes::Bytes;
 use ring::digest::{SHA256, digest};
-use rtdb_types::object_keys::PhysicalObjectName;
-use crate::{Digest, Edges, DatabaseId, Position};
-use rtdb_types::kernel::Edge;
+use rtdb_columnar::object_keys::PhysicalObjectName;
+use {rtdb_budget::kernel::{Digest, DatabaseId}, crate::{Edges, Position}};
+use rtdb_budget::kernel::Edge;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectPublication};
 
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
 
 use super::ReclamationLedger;
-use rtdb_types::object_keys::legacy_database_id;
+use rtdb_columnar::object_keys::legacy_database_id;
 
 /// Writes fresh allocation names within one producer database id.
 pub struct AllocationWriter {

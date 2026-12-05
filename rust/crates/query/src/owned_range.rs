@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_core::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS};
-use rtdb_types::range_evidence::{
-    EntityRegion, FixedRangeEvidence, FixedRangeKey, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS,
-};
+use rtdb_fold_persisted::range_evidence::{EntityRegion, FixedRangeEvidence, FixedRangeKey, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS};
 use rtdb_value::{id::RangeRelation, error::Result, position::TransactionKey, value::Value};
 
 use crate::{QueryContext, owned_range_order::ordered_range_group};

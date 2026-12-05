@@ -33,7 +33,7 @@ def require_wire_basis(files):
     if not re.search(r'^pub struct Basis \{', source, re.M):
         if not re.search(r'^pub use crate::kernel::(?:WireBasis as Basis|\{[^}]*\bWireBasis as Basis\b[^}]*\});$',
                          source, re.M):
-            raise ValueError('rtdb_v1::Basis must re-export kernel::WireBasis')
+            raise ValueError('the historical basis must re-export kernel::WireBasis')
         source = files[KERNEL_BASIS]
         name = 'WireBasis'
         attributes = '#[serde(rename = "Basis")]\n'

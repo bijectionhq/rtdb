@@ -4,7 +4,7 @@ use std::{collections::HashMap, sync::Arc};
 use arrow_array::{Array, ListArray, RecordBatch, UnionArray};
 use arrow_schema::{DataType, Field, Schema, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, OwnedBatch, conform_batch, copy_array, from_field, read_value, to_field};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn extension(name: &str, data_type: DataType, extension: &str) -> Field {

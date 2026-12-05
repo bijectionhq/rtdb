@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::{future::Future, pin::Pin, sync::Arc, task::{Context, Poll, Waker}};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}, list_value::ListValue, value::Value};
 use crate::functions::ResolvedFunction;
@@ -398,7 +398,7 @@ pub(super) fn list_events<'a>(expr: &'a Expr, schema: &'a Schema, row: &'a [Valu
             let mut position = 0usize;
             while position < size {
                 let count = (size - position).min(batch_rows);
-                let scope = crate::EvaluationScope::new(allocation.memory_budget())?;
+                let scope = rtdb_budget::allocation::AllocationScope::new(allocation.memory_budget())?;
                 scope.reserve(count.checked_mul(std::mem::size_of::<Value>()).ok_or_else(overflow)?)?;
                 let page_context = context.with_allocation(&scope);
                 if let Some(PackedList { values, backing }) = packed_slice(&value, position, count, true, &page_context)? {
@@ -465,7 +465,7 @@ pub(super) async fn append_list_items(
     let list = make_list(Kind::List, ListReader::Expressions(items), &frame)?;
     for index in 0..items.len() {
         append_list_element(&list, index, &frame, builder, false).await?;
-        if index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
+        if index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
     }
     Ok(())
 }
@@ -790,14 +790,14 @@ fn materialized<'a>(value: EvalValue<'a>, frame: &'a EvaluationFrame<'a>) -> imp
                     let mut values = Vec::with_capacity(size);
                     for index in 0..size {
                         values.push(materialize(nth(clone_value(&value,frame)?,index,frame)?.await?,frame)?.await?);
-                        if frame.asynchronous && index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
+                        if frame.asynchronous && index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
                     }
                     return Ok(Value::Set(values));
                 }
                 let mut values = rtdb_value::list_value::ListBuilder::with_capacity(size);
                 for index in 0..size {
                     append_list_element(&value, index, frame, &mut values, false).await?;
-                    if frame.asynchronous && index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
+                    if frame.asynchronous && index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
                 }
                 let values = values.finish();
                 Ok(if matches!(kind, Kind::Fixed) { Value::FixedSizeList(values) } else { Value::List(values) })

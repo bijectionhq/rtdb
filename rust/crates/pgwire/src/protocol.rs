@@ -2,14 +2,14 @@ use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
 use rtdb_session::{connection::{CommitResult, ReplaySubmissionPermit, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_session::{connection::{ControlKind, SessionControl}};
-use rtdb_types::copy_format::CopyOutFormat;
+use rtdb_columnar::copy_format::CopyOutFormat;
 use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
@@ -2028,7 +2028,7 @@ mod tests {
 
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
     async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, rtdb_testkit::placed::TestCell) {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
         use rtdb_auth::Clock;
 
         struct Services;
@@ -2387,7 +2387,7 @@ mod tests {
 
     #[tokio::test]
     async fn simple_control_reaches_execution_at_a_budget_for_one_lowered_command() {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
 
         let sql = format!("SET TIME ZONE /*{}*/ COALESCE($1, REGEXP_REPLACE('UTC', 'U', 'U'))", "x".repeat(512));
         let source = format!("-- début\r\n{sql} /* ignored */;  ");
@@ -2454,7 +2454,7 @@ mod tests {
 
     #[tokio::test]
     async fn extended_control_parse_refusal_preserves_the_registration_and_releases_the_probe() {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
 
         let replacement = "SET TIME ZONE 'UTC'";
         let calibration = MemoryBudget::new(1 << 20);
@@ -2777,10 +2777,10 @@ mod tests {
 mod argument_tests {
     use std::sync::Arc;
     use rtdb_columnar::OwnedBatch;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_pg_codec::Format;
     use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};
-    use rtdb_types::transaction_api::submission::SubmitOptions;
+    use rtdb_tx::transaction_api::submission::SubmitOptions;
     use rtdb_value::pg::PgType;
 
     #[test]

@@ -7,7 +7,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{WalListColumn, WalListRow, tstzrange_field};
 use rtdb_value::{logical::LogicalType, error::Result, id::TableRef, value::Value};
 

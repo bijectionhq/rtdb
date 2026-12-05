@@ -3,15 +3,12 @@ use std::sync::Arc;
 use rtdb_fold_persisted::artefact_contracts::ArtefactKind;
 use rtdb_unit_store::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
-use rtdb_ordered_index::{
-    CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue, MemoLoad,
-    MemoSlot, MemoValue, OrderedIndexRuntime,
-};
+use rtdb_ordered_index::{CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue, MemoLoad, MemoSlot, MemoValue, OrderedIndexRuntime};
 use rtdb_plan::CatalogUsers;
 use rtdb_query::IndexAccess;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
-use rtdb_types::transaction_api::TransactionAuthorization;
-use {rtdb_types::MemoryBudget, rtdb_value::error::Result};
+use rtdb_tx::transaction_api::TransactionAuthorization;
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
 use crate::TestHostClock;
 
@@ -29,7 +26,7 @@ pub fn local_services(
     ];
     NodeServices {
         runtime_clock: &TestHostClock,
-        clock: Arc::new(&TestHostClock as &'static dyn rtdb_types::HostClock),
+        clock: Arc::new(&TestHostClock as &'static dyn rtdb_budget::runtime::HostClock),
         transaction_authorization,
         catalog_users,
         catalog_metrics,

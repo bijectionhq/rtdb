@@ -1,24 +1,18 @@
 use std::{cmp::Reverse, collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use bytes::{BufMut, Bytes, BytesMut};
-use rtdb_types::object_keys::PhysicalObjectName;
-use crate::{
-    Digest, Edges, Epoch, Grant, DatabaseId, Name, Owner, Position, Reason, RecoveryEdges,
-    Refusal, RootId, SourcePosition, Src, State, Target,
-    erase::{
-        arm::{ArmAttempt, ArmPolicy, ArmSample, CommittedErase, LedgerArm, RecordedErase, arm_in_ledger, confirm_arm},
-        clip::{EraseClip, ForkRetarget, clip_for_commit},
-        rotation::{ManifestEntry, RotationPlan, RotationReadback, record_applied_rotation},
-        state::{Erase, ErasureIdentity, ErasureState},
-    },
+use rtdb_columnar::object_keys::PhysicalObjectName;
+use {
+    rtdb_budget::kernel::{Digest, DatabaseId, Name, Src},
+    crate::{Edges, Epoch, Grant, Owner, Position, Reason, RecoveryEdges, Refusal, RootId, SourcePosition, State, Target, erase::{arm::{ArmAttempt, ArmPolicy, ArmSample, CommittedErase, LedgerArm, RecordedErase, arm_in_ledger, confirm_arm}, clip::{EraseClip, ForkRetarget, clip_for_commit}, rotation::{ManifestEntry, RotationPlan, RotationReadback, record_applied_rotation}, state::{Erase, ErasureIdentity, ErasureState}}},
 };
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::kernel::KeyName};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::KeyName};
 use uuid::Uuid;
 
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
-use rtdb_keys::Cipher;
-use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
+use rtdb_unit_store::cipher::Cipher;
+use {rtdb_budget::kernel::{Edge, Settled}, rtdb_columnar::object_keys::legacy_database_id};
 use super::{
     ErasureKeyBirth, deletion::ConfirmedDeletion, erasure::encode_erasure_state,
     history::{self, Certification, CertifiedHistory},
@@ -193,7 +187,7 @@ impl CommittedGrant {
     }
 
     /// Resolves the canonical provider key from the grant's recorded identity.
-    pub fn object_key(&self) -> rtdb_types::store::Result<ObjectKey> {
+    pub fn object_key(&self) -> rtdb_store::error::Result<ObjectKey> {
         ObjectCoordinate::from_grant(&self.0)
             .ok_or_else(|| Error::Closed("The grant does not address a stored object".into()))?
             .key()
@@ -256,7 +250,7 @@ impl ReclamationLedger {
         self.initialize_with_erasure(epoch, None, erasure).await
     }
 
-    pub async fn initialize_erasure(&self, epoch: Epoch, profile: rtdb_types::kernel::ErasureProfile) -> Result<InstalledEpoch> {
+    pub async fn initialize_erasure(&self, epoch: Epoch, profile: rtdb_budget::kernel::ErasureProfile) -> Result<InstalledEpoch> {
         let state = ErasureState::new(self.database, 0, profile);
         let birth = ErasureKeyBirth { producer: self.database, generation: state.current() };
         self.initialize_with_erasure(epoch, Some(birth), encode_erasure_state(&state)?).await
@@ -1110,11 +1104,8 @@ mod tests {
     use rtdb_store::ObjectRead;
     use std::ops::RangeInclusive;
 
-    use crate::{
-        Cuts, EdgeSet, Position, RootError, SourcePosition, SourceWatermarks, Src, create,
-        release_allocation,
-    };
-    use rtdb_types::kernel::ObjectName;
+    use {crate::{Cuts, EdgeSet, Position, RootError, SourcePosition, SourceWatermarks, create, release_allocation}, rtdb_budget::kernel::Src};
+    use rtdb_budget::kernel::ObjectName;
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
@@ -1203,7 +1194,7 @@ mod tests {
     async fn disposal_requires_intake_certified_at_the_current_cut() {
         let database = DatabaseId([10; 32]);
         let ledger = ReclamationLedger::new(Ledger::memory(), database, Arc::new(Cipher::new(&[2; 32]).unwrap()));
-        ledger.initialize_erasure(1, rtdb_types::kernel::ErasureProfile::Qualified).await.unwrap();
+        ledger.initialize_erasure(1, rtdb_budget::kernel::ErasureProfile::Qualified).await.unwrap();
         let source = Src::External("orders".into());
         let resolved = SourcePosition::from_parts(4, 10);
         let snapshot = ledger.read().await.unwrap();
@@ -1256,7 +1247,7 @@ mod tests {
 
     #[tokio::test]
     async fn io_region_a_catalog_permit_requires_the_exact_database_id_and_cut() {
-        use {rtdb_types::kernel::Cut, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::Cut, rtdb_value::position::Pos};
 
         let (ledger, roots) = acknowledged_session().await;
         let older = roots.admit(2, 0).unwrap();
@@ -1328,7 +1319,7 @@ mod tests {
             IoRegion::reading(inner, region.run_async(async { Ok(()) })),
         )
         .await;
-        assert!(matches!(retry, Err(rtdb_types::store::Error::Closed(_))));
+        assert!(matches!(retry, Err(rtdb_store::error::Error::Closed(_))));
         finish.send(()).unwrap();
         region.close_and_wait().await;
         assert!(!roots.holds_local());
@@ -1442,7 +1433,7 @@ mod tests {
         let view = HeldView::rooted(Arc::new(()), root.clone());
         let key = ObjectKey::new("missing").unwrap();
         let absence = IoRegion::reading(view.clone(), local.read_object(&key, ObjectRead::Whole)).await;
-        assert!(matches!(absence, Err(rtdb_types::store::Error::MissingObject(_))));
+        assert!(matches!(absence, Err(rtdb_store::error::Error::MissingObject(_))));
         assert_eq!(
             root.classify_missing().await.unwrap(),
             crate::ReadOutcome::Fault
@@ -1905,7 +1896,7 @@ mod tests {
         assert_eq!(deleted.outcome(), Settled::Deleted);
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
-            Err(rtdb_types::store::Error::MissingObject(_))
+            Err(rtdb_store::error::Error::MissingObject(_))
         ));
         store.put(&retired_key, body.clone()).await.unwrap();
         assert!(matches!(
@@ -1919,7 +1910,7 @@ mod tests {
         deleter.delete_grant(&late).await.unwrap();
         assert!(matches!(
             store.read_object(&retired_key, ObjectRead::Whole).await,
-            Err(rtdb_types::store::Error::MissingObject(_))
+            Err(rtdb_store::error::Error::MissingObject(_))
         ));
         assert_eq!(store.read_object(&survivor.key().unwrap(), ObjectRead::Whole).await.unwrap(), body);
     }
@@ -2188,7 +2179,7 @@ mod tests {
                 &self,
                 key: &ObjectKey,
                 path: &Path,
-            ) -> rtdb_types::store::Result<Settled> {
+            ) -> rtdb_store::error::Result<Settled> {
                 assert_eq!(path, &Path::from(format!("part/{key}")));
                 self.0.delete(path).await.unwrap();
                 assert!(matches!(
@@ -2261,7 +2252,7 @@ mod tests {
             database,
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         );
-        let initial = ErasureState::new(database, 1, rtdb_types::kernel::ErasureProfile::Qualified);
+        let initial = ErasureState::new(database, 1, rtdb_budget::kernel::ErasureProfile::Qualified);
         ledger
             .initialize_with_erasure(
                 1,
@@ -2438,7 +2429,7 @@ mod tests {
             rotation::plan_rotation,
             clip::clipped_key_candidates,
         };
-        use {rtdb_value::id::{Iid, TableRef}, rtdb_types::transaction_api::settlement::Erasure};
+        use {rtdb_value::id::{Iid, TableRef}, crate::erase::settlement::Erasure};
 
         let database = DatabaseId([4; 32]);
         let producer = DatabaseId([5; 32]);
@@ -2447,7 +2438,7 @@ mod tests {
             database,
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
-        let initial = ErasureState::new(database, 1, rtdb_types::kernel::ErasureProfile::Qualified);
+        let initial = ErasureState::new(database, 1, rtdb_budget::kernel::ErasureProfile::Qualified);
         let birth = |generation| ErasureKeyBirth {
             producer,
             generation,

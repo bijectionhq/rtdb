@@ -6,7 +6,7 @@ use object_store::{
     Error as ProviderError, ObjectStore as ProviderStore, ObjectStoreExt, PutMode, PutOptions,
     UpdateVersion, path::Path,
 };
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_value::error::Result;
 
 use crate::ledger::{RemoteLedgerExchange, RemoteLedgerVersion};

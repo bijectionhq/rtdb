@@ -9,17 +9,20 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::crypt::lineage::{self, lineage};
 use rtdb_format::log::proto::publication;
-use rtdb_types::object_keys::published_object_key;
+use rtdb_columnar::object_keys::published_object_key;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_keys::keyrings::PublicationKeys;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{MemoryBudget, kernel::ObjectRef}};
+use rtdb_unit_store::keyrings::PublicationKeys;
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::Pos},
+    rtdb_budget::{memory::MemoryBudget, kernel::ObjectRef},
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -33,7 +36,7 @@ use super::super::{collection, erase_progress};
 pub(super) struct Member {
     pub(super) database: Uuid,
     /// The newest root, which `catalog` installs.
-    root: rtdb_types::kernel::ObjectRef,
+    root: rtdb_budget::kernel::ObjectRef,
     pub(super) catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
     pub(super) through: u64,
@@ -292,7 +295,7 @@ impl<'a> ErasePlan<'a> {
     /// The keyed iids of every entity of `table` a put at or below `t_e` holds under `predicate`, in `member`'s newest
     /// root and every named root of it.
     async fn predicate_iids(
-        &self, member: &Member, table: &rtdb_value::id::TableRef, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
+        &self, member: &Member, table: &rtdb_value::id::TableRef, predicate: &rtdb_fold_persisted::erase_predicate::ErasePredicate, t_e: Timestamp,
     ) -> Result<BTreeSet<rtdb_value::id::Iid>> {
         let buffers = self.storage.unshared_buffers(self.storage.options().buffer_bytes);
         let cancellation = CancellationToken::new();
@@ -367,7 +370,7 @@ impl<'a> ErasePlan<'a> {
 
     /// `issuer`'s predicate of its erase under `request`, opened under its predicate key; a fault once the key is gone,
     /// since the job only opens it for a member that still has to resolve it.
-    async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_types::ErasePredicate> {
+    async fn open_predicate(&self, issuer: Uuid, position: u64, request: [u8; 32]) -> Result<rtdb_fold_persisted::erase_predicate::ErasePredicate> {
         let sealed = erase_ledger::sealed_predicate(self.storage.store().as_ref(), self.storage.domain_name(), issuer, request).await?
             .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
         let (vault, group) = (self.predicate_vault(issuer), key_id(issuer, request));
@@ -454,7 +457,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 #[cfg(test)]
 mod tests {
     use rtdb_format::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, TemporalMetadata, TrieMetadata};
-    use {rtdb_value::id::Iid, rtdb_types::kernel::{DatabaseId, ObjectName}};
+    use {rtdb_value::id::Iid, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
     use super::*;
 
@@ -475,7 +478,7 @@ mod tests {
     }
 
     fn history() -> ArtefactRecord {
-        ArtefactRecord { kind: Some(rtdb_types::object_keys::ENTITY_HISTORY_KIND.into()), ..Default::default() }
+        ArtefactRecord { kind: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into()), ..Default::default() }
     }
 
     fn run(blocks: Vec<i64>) -> ArtefactRecord {
@@ -489,7 +492,7 @@ mod tests {
     /// The level-0 file through position 4 carrying `artefacts`, whose summary bounds its iids to `first..=last`.
     fn file(first: u8, last: u8, artefacts: Vec<publication::DerivedFile>) -> publication::File {
         publication::File {
-            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(Pos(4)).unwrap().to_string()),
+            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(Pos(4)).unwrap().to_string()),
             summary: Some(publication::Summary {
                 metadata: Some(TrieMetadata {
                     temporal_metadata: Some(TemporalMetadata { min_system_from: Some(50), ..Default::default() }),

@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext,evaluate_async};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_msgpack}};
 use rtdb_plan::{Catalog,QualifiedTable,RelationNode,Statement,TableBinding};
 use rtdb_value::{error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions,compile};
@@ -14,7 +14,7 @@ impl Catalog for EmptyCatalog {
     fn tables(&self,_: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
 }
 
-async fn project(expression: &str,argument: V,scope: &rtdb_expr::EvaluationScope) -> Result<V> {
+async fn project(expression: &str,argument: V,scope: &rtdb_budget::allocation::AllocationScope) -> Result<V> {
     let source = format!("(fn [x] (-> (rel [{{}}] []) (return {{:v {expression}}})))");
     let options = CompileOptions { parameter_types: vec![argument.logical_type()],..Default::default() };
     let Statement::Query(relation) = compile(&source,&EmptyCatalog,&options)?.statement else { panic!("query") };
@@ -24,8 +24,8 @@ async fn project(expression: &str,argument: V,scope: &rtdb_expr::EvaluationScope
 
 #[tokio::test]
 async fn xtql_named_fields_and_generic_calls_preserve_their_distinct_field_metadata() {
-    let memory = rtdb_types::MemoryBudget::new(1 << 24);
-    let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+    let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     for (source,expected) in [
         ("(. {:a false} a)",V::Bool(false)),("(. (/ 1 0) absent)",V::Null),
         ("(get-field (/ 1 0))",V::Null),
@@ -45,8 +45,8 @@ async fn xtql_named_fields_and_generic_calls_preserve_their_distinct_field_metad
 
 #[tokio::test]
 async fn xtql_transit_fields_write_registered_scalar_objects_after_construction() {
-    let memory = rtdb_types::MemoryBudget::new(1 << 24);
-    let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
+    let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let tag = |name: &str,value|T::Tagged { tag: name.into(),representation: Box::new(value) };
     let object = T::Map(vec![(T::Keyword("a".into()),tag("f32",T::Integer(16_777_217)))]);
     let V::Transit(bytes) = project("(. x a)",V::Transit(encode_msgpack(&object).unwrap()),&scope).await.unwrap() else { panic!("Transit") };

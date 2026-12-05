@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use rtdb_format::data::EventBatch;
 use crate::snapshot::Snapshot;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{time::{EventHeader, EventOrigin}, error::Result, id::TableRef, position::Pos}, rtdb_types::{MemoryBudget, ReplicaPosition}};
+use {rtdb_value::{time::{EventHeader, EventOrigin}, error::Result, id::TableRef, position::Pos}, rtdb_budget::{memory::MemoryBudget, position::ReplicaPosition}};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 

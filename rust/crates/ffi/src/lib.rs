@@ -492,7 +492,7 @@ unsafe fn change_write_settings(
         let system_time = system_time.map(ReadTime::into_owned);
         let metadata = if metadata.is_null() && metadata_length == 0 { None } else {
             let (value, _decoded) = rtdb_pg_codec::decode_transit_msgpack(bytes(metadata, metadata_length)?, session.region.memory())?.into_parts();
-            Some(rtdb_types::transaction_api::submission::UserMetadata::new(value, session.region.memory())?)
+            Some(rtdb_tx::transaction_api::submission::UserMetadata::new(value, session.region.memory())?)
         };
         let session_handle = Arc::clone(&session);
         session.region.run(move || async move {
@@ -865,7 +865,7 @@ pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mu
         let applied = database.0.run(move || async move {
             let mut applied = Vec::with_capacity(snapshot.len());
             for (name, attached) in snapshot.iter() {
-                let head = attached.serving().query().head(rtdb_types::rtdb_v1::At::Latest, node.now(), node.cancellation()).await?;
+                let head = attached.serving().query().head(rtdb_log::selection::At::Latest, node.now(), node.cancellation()).await?;
                 let read = head.head.read(head.cut, &[]).await?;
                 applied.push((name.clone(), read.tx_basis()));
             }

@@ -8,12 +8,15 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::StoreReads, store_rows::store_key};
 use rtdb_fold_persisted::store::watch::StoreWatchIndex;
-use rtdb_types::applied_cut::Cut;
+use rtdb_log::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::DatabaseFiles};
 use rtdb_fold_core::temporal::time_map;
-use {rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_types::MemoryBudget};
+use {
+    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}},
+    rtdb_budget::memory::MemoryBudget,
+};
 use tokio_util::sync::CancellationToken;
 
 
@@ -56,18 +59,18 @@ impl<'a> FeedHistory<'a> {
         Self(head)
     }
 
-    pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_types::applied_cut::FeedBound> {
+    pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_log::applied_cut::FeedBound> {
         self.0.fold().meta.feed_bound(after, upper)
     }
 
-    pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
+    pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_log::applied_cut::RestoreMark> {
         match self.0.fold().meta.feed_restore(after, upper) {
             rtdb_fold_persisted::meta::FeedRestore::Marker(mark) => Some(mark),
             rtdb_fold_persisted::meta::FeedRestore::Through(_) => None,
         }
     }
 
-    pub fn coverage(&self, floor: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
+    pub fn coverage(&self, floor: u64) -> Option<rtdb_log::applied_cut::RestoreMark> {
         match self.0.fold().meta.restore_coverage(floor) {
             rtdb_fold_persisted::meta::RestoreCoverage::Last(mark) => Some(mark),
             rtdb_fold_persisted::meta::RestoreCoverage::None => None,

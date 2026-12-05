@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn byte_buffer_aliases_keep_default_print_identity_and_content_writing() {
-        let allocation = crate::EvaluationScope::new(&rtdb_types::MemoryBudget::new(1 << 20)).unwrap();
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let decoded = super::super::Decoded::read(&encode_msgpack(&tagged("xtdb/byte-array",T::String("0x0102".into()))).unwrap(),&allocation).unwrap();
         let value = &decoded.value;
         let alias = value.clone();

@@ -1,8 +1,13 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
-use rtdb_types::MemoryBudget;
-use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::{custody_release::CustodyGroupId, rtdb_v1::{Claim, ValidTime, ValidTimeBound}, transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}}}};
+use rtdb_budget::memory::MemoryBudget;
+use {
+    rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_fold_persisted::{custody_release::CustodyGroupId, valid_time::{ValidTime, ValidTimeBound}},
+    rtdb_keys::claims::Claim,
+    rtdb_tx::transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}},
+};
 use tonic::Status;
 
 use crate::{error, v1 as proto};
@@ -137,7 +142,7 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
                 Op::Declare { table, change }
             }
             WireOp::Fork(_) | WireOp::Renew(_) | WireOp::Merge(_) | WireOp::DropBranch(_) => {
-                return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
+                return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()));
             }
             WireOp::CreateCustodyGroup(create) => Op::CreateCustodyGroup {
                 group: custody_identity(&create.group)?,
@@ -156,14 +161,14 @@ fn decode_op(op: proto::Op, memory: &Arc<MemoryBudget>) -> Result<Op, Status> {
             }
             WireOp::ReserveReviewedCustodyPlacement(reserve) => {
                 if reserve.source.is_some() || !reserve.read_proof.is_empty() {
-                    return Err(error::anomaly(rtdb_types::transaction_api::branches_retired()));
+                    return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()));
                 }
                 let (group, reservation) = decode_custody_reservation(
                     reserve.placement.ok_or_else(|| error::incorrect("Missing custody reservation"))?, memory,
                 )?;
                 Op::ReserveReviewedCustodyPlacement { group, reservation }
             }
-            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
+            WireOp::LandCustodyBranch(_) => return Err(error::anomaly(rtdb_tx::transaction_api::branches_retired())),
         },
     )
 }
@@ -552,7 +557,7 @@ pub fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Stat
     if (branch.is_empty() || branch == "main") && layer == proto::Layer::Merged {
         Ok(())
     } else {
-        Err(error::anomaly(rtdb_types::transaction_api::branches_retired()))
+        Err(error::anomaly(rtdb_tx::transaction_api::branches_retired()))
     }
 }
 

@@ -104,3 +104,11 @@ mod placed_admission;
 pub use placed_admission::{PlacedAttempt, PlacedAttemptScope, PlacedAttemptSeed, PlacedReservation};
 
 pub mod trie;
+
+pub mod relation_types;
+
+pub mod term;
+
+pub mod source;
+
+pub mod transaction_metadata;

@@ -2,9 +2,9 @@ use std::io::{Read, Seek, Write};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
-use rtdb_types::object_keys::ArtefactOwner;
+use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
@@ -14,7 +14,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_types::kernel::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{definition::{self, Definitions, VectorDefinition}, file, kmeans, rows::IndexedRows};

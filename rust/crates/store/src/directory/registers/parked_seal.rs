@@ -8,7 +8,7 @@ use crate::directory::Cell;
 use crate::directory::RegisterObjects;
 use crate::{PutOutcome};
 
-use {rtdb_value::error::Result, rtdb_types::fence_backed::FenceBacked};
+use {rtdb_value::error::Result, rtdb_log::fence_backed::FenceBacked};
 
 /// The evidence retained at the parked head's epoch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

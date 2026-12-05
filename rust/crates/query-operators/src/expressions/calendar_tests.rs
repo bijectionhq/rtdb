@@ -3,11 +3,11 @@ use std::sync::Arc;
 use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, RecordBatch, TimestampMicrosecondArray,
     TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, types::{IntervalDayTime, IntervalMonthDayNano}};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind};
 use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::BatchExpressions, rtdb_query_columnar::single_batch};
+use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar, single_batch}, super::BatchExpressions};
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 use super::fixture_context;

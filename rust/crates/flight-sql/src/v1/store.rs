@@ -21,16 +21,16 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter};
+use rtdb_store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter};
 use rtdb_session::feeds::StoreChanges;
 use rtdb_session::feeds::StoreWatch;
 use rtdb_session::serving::StorePort;
 use rtdb_auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
 use rtdb_session::Adapter;
-use rtdb_types::store::scope::StoreScope;
+use rtdb_store::scope::StoreScope;
 use rtdb_observe::storage_trace::{StoreAppendEvent, trace};
 use sha2::{Digest, Sha256};
-use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::rtdb_v1::At};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_log::selection::At};
 use tonic::Status;
 
 use crate::v1::MAX_WAIT;
@@ -748,7 +748,7 @@ impl Service {
 #[cfg(test)]
 mod read_batch_tests {
     use super::*;
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
     use tonic::Code;
 
     const DATABASE_ID: [u8; 16] = [7; 16];
@@ -784,6 +784,6 @@ mod read_batch_tests {
     }
 }
 
-fn store_restored(mark: rtdb_types::applied_cut::RestoreMark) -> proto::StoreRestored {
+fn store_restored(mark: rtdb_log::applied_cut::RestoreMark) -> proto::StoreRestored {
     proto::StoreRestored { cap: mark.position, at: mark.at, cap_micros: mark.cap.0 }
 }

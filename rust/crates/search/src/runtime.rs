@@ -12,12 +12,12 @@ use async_lock::OnceCell;
 use event_listener::Event;
 use parking_lot::Mutex;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::instant_text::Instant;
 use rtdb_value::error::Result;
@@ -79,14 +79,14 @@ type DefinitionKey = (String, Vec<(Option<(i64, i64)>, Option<i64>)>);
 
 /// A recorded search file a scan could not read, awaiting the lane's check; its owner is the trie or partition group the file was built over.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Suspect { pub database: String, pub table: rtdb_value::id::TableRef, pub owner: rtdb_types::object_keys::ArtefactOwner, pub artefact_id: rtdb_types::object_keys::ArtefactId, pub version: i64 }
+pub struct Suspect { pub database: String, pub table: rtdb_value::id::TableRef, pub owner: rtdb_columnar::object_keys::ArtefactOwner, pub artefact_id: rtdb_columnar::object_keys::ArtefactId, pub version: i64 }
 
 /// The recorded files, logical runs and term directories scans could not read, which each database's lane waits on and repairs.
 #[derive(Default)]
 pub struct Repairs {
     files: Mutex<BTreeSet<Suspect>>,
     runs: Mutex<BTreeSet<(String, rtdb_value::id::TableRef, [u8; 32])>>,
-    term_directories: Mutex<BTreeSet<(String, rtdb_value::id::TableRef, rtdb_types::object_keys::ArtefactId, i64)>>,
+    term_directories: Mutex<BTreeSet<(String, rtdb_value::id::TableRef, rtdb_columnar::object_keys::ArtefactId, i64)>>,
     reported: Mutex<BTreeMap<String, Arc<RepairSignal>>>,
 }
 
@@ -144,18 +144,18 @@ impl Repairs {
         self.runs.lock().remove(&(database.to_owned(), table.clone(), id));
     }
 
-    fn mark_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
+    fn mark_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_columnar::object_keys::ArtefactId, version: i64) {
         let mut directories = self.term_directories.lock();
         if directories.len() < 1024 && directories.insert((database.to_owned(), table.clone(), id.clone(), version)) {
             self.notifier(database).report();
         }
     }
 
-    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) -> bool {
+    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_columnar::object_keys::ArtefactId, version: i64) -> bool {
         self.term_directories.lock().contains(&(database.to_owned(), table.clone(), id.clone(), version))
     }
 
-    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
+    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_columnar::object_keys::ArtefactId, version: i64) {
         self.term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
     }
 
@@ -231,7 +231,7 @@ pub(crate) struct LivePostingPage {
     peak_scores: Float64Array,
     peak_ids: Int64Array,
     minimum_id: Option<i64>,
-    _reservation: Option<Arc<rtdb_types::MemoryReservation>>,
+    _reservation: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 
 #[derive(Default)]
@@ -473,7 +473,7 @@ impl LivePostingPage {
 struct ServingTerms {
     analyzer: rtdb_text::Analyzer,
     batches: BTreeMap<usize, ServingBatch>,
-    _reservation: Arc<rtdb_types::MemoryReservation>,
+    _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 struct ServingBatch {
@@ -646,7 +646,7 @@ impl FileError {
 
 /// A recorded search file that is gone from the object store, reported as the object store reports it.
 pub(crate) fn missing_object(key: &str) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::fault("rtdb.storage/missing-object", rtdb_types::store::Error::MissingObject(key.to_owned()).to_string())
+    rtdb_value::error::Anomaly::fault("rtdb.storage/missing-object", rtdb_store::error::Error::MissingObject(key.to_owned()).to_string())
         .with_kind(rtdb_value::error::AnomalyKind::MissingObject)
 }
 
@@ -683,10 +683,10 @@ impl BuiltFiles {
 
 /// A trie's search file as a scan reads it: the trie's data file, the identity the file's kept answers go by, the file, and which of its members the trie is.
 /// The tries of a partition group share one file, each its own member.
-pub struct TrieFile { pub trie: rtdb_types::object_keys::TrieKey, pub data: rtdb_types::store::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
+pub struct TrieFile { pub trie: rtdb_columnar::object_keys::TrieKey, pub data: rtdb_store::key::ObjectKey, pub identity: String, pub file: Arc<SearchFile>, pub member: u32 }
 
 pub struct SearchBuild<'a> {
-    pub trie: &'a rtdb_types::object_keys::TrieKey,
+    pub trie: &'a rtdb_columnar::object_keys::TrieKey,
     pub data: &'a ObjectKey,
     pub columns: &'a [String],
     pub analyzer: rtdb_text::Analyzer,
@@ -873,12 +873,12 @@ impl SearchRuntime {
         Ok(tree)
     }
 
-    pub(crate) async fn logical_file(&self, storage: &Arc<BufferPool>, slug: &rtdb_types::object_keys::TableSlug,
+    pub(crate) async fn logical_file(&self, storage: &Arc<BufferPool>, slug: &rtdb_columnar::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun, columns: &[String]) -> Result<Arc<crate::file::TreeFile>> {
         self.open_logical(storage, slug, run, columns, false).await
     }
 
-    pub(crate) async fn open_logical(&self, storage: &Arc<BufferPool>, slug: &rtdb_types::object_keys::TableSlug,
+    pub(crate) async fn open_logical(&self, storage: &Arc<BufferPool>, slug: &rtdb_columnar::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun, columns: &[String], fresh: bool) -> Result<Arc<crate::file::TreeFile>> {
         let key = ObjectKey::new(run.object_key()?)?;
         let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode)
@@ -924,21 +924,21 @@ impl SearchRuntime {
 
     /// An opened search file, from this node's cache or freshly read; an object key names immutable bytes, so a cached file is never stale.
     /// A kept file is used only while the pool it was read through is the database's pool, so a database detached and attached anew starts afresh.
-    pub async fn file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey, columns: &[String]) -> std::result::Result<Arc<SearchFile>, FileError> {
+    pub async fn file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::key::ObjectKey, columns: &[String]) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.file_with_locator(database, storage, key, columns, None).await
     }
 
-    pub(crate) async fn file_with_locator(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey,
+    pub(crate) async fn file_with_locator(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::key::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.open_file(database, storage, key, columns, locator, false).await
     }
 
-    pub(crate) async fn file_for_repair(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey,
+    pub(crate) async fn file_for_repair(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::key::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>) -> std::result::Result<Arc<SearchFile>, FileError> {
         self.open_file(database, storage, key, columns, locator, true).await
     }
 
-    async fn open_file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_types::store::ObjectKey,
+    async fn open_file(&self, database: &str, storage: &Arc<BufferPool>, key: &rtdb_store::key::ObjectKey,
         columns: &[String], locator: Option<&crate::file::FooterLocator>, repairing: bool) -> std::result::Result<Arc<SearchFile>, FileError> {
         let cache_key = (database.to_string(), key.as_str().to_string());
         let share = !repairing && storage.prepaid_metadata_budget().is_none();
@@ -949,7 +949,7 @@ impl SearchRuntime {
                 }
             }
         }
-        let unavailable = |error: rtdb_types::store::Error| match error { rtdb_types::store::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
+        let unavailable = |error: rtdb_store::error::Error| match error { rtdb_store::error::Error::MissingObject(_) => FileError::Missing, error => FileError::Unavailable(error.into()) };
         let ranged = locator.filter(|_| !repairing && storage.object_store().supports_scan_ranges(key));
         let local = storage.object_store().local_file(key).await;
         if let Some(local) = local.map_err(unavailable)? {
@@ -979,7 +979,7 @@ impl SearchRuntime {
         let lease = match storage.get(key).await {
             Ok(lease) => lease,
             // Every kept file holds its lease, so a pool they fill refuses the next read; they give way to it.
-            Err(rtdb_types::store::Error::MemoryLimit { .. }) if self.files.lock().weight > 0 => {
+            Err(rtdb_store::error::Error::MemoryLimit { .. }) if self.files.lock().weight > 0 => {
                 self.files.lock().clear();
                 storage.get(key).await.map_err(unavailable)?
             }
@@ -1089,7 +1089,7 @@ impl SearchRuntime {
         Ok(TrieFile { trie: trie.clone(), data: data.clone(), identity, file: outcome?, member: 0 })
     }
 
-    pub fn forget_file(&self, database: &str, key: &rtdb_types::store::ObjectKey) {
+    pub fn forget_file(&self, database: &str, key: &rtdb_store::key::ObjectKey) {
         let cache_key = (database.to_string(), key.as_str().to_string());
         for kept in [&self.mapped, &self.files] { kept.lock().remove(&cache_key); }
     }
@@ -1210,7 +1210,7 @@ impl SearchRuntime {
         })
     }
 
-    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
+    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_columnar::object_keys::ArtefactId, version: i64) {
         self.record_serving_gap();
         self.repairs.mark_term_directory(database, table, id, version);
     }
@@ -1225,7 +1225,7 @@ impl rtdb_fold_persisted::io::SearchAudit for SearchRunAudit {
     }
 
     async fn visit_run_versions(
-        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_types::object_keys::TableSlug,
+        &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_columnar::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun,
         visit: &mut (dyn FnMut(rtdb_value::id::Iid, rtdb_value::timestamp::Timestamp, u64) -> Result<()> + Send),
     ) -> Result<usize> {
@@ -1237,7 +1237,7 @@ impl rtdb_fold_persisted::io::SearchAudit for SearchRunAudit {
 /// names, read from the run's object as it is stored now, under the columns its root records: what an erase's audit
 /// reads to confirm that no erased version remains in a reachable run. Returns the number of document pages read.
 async fn visit_run_versions(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_types::object_keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_columnar::object_keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
     mut visit: impl FnMut(rtdb_value::id::Iid, rtdb_value::timestamp::Timestamp, u64) -> Result<()> + Send,
 ) -> Result<usize> {
     let key = ObjectKey::new(run.object_key()?)?;
@@ -1285,7 +1285,7 @@ mod tests {
         let missing = missing_object("tables/public$docs/search/f.arrow");
         assert_eq!(missing.message.as_deref(), Some("Object tables/public$docs/search/f.arrow doesn't exist."));
         assert!(matches!(FileError::from_anomaly(missing), FileError::Missing));
-        assert!(matches!(FileError::from_anomaly(rtdb_types::store::Error::MissingObject("k".into()).into()), FileError::Missing));
+        assert!(matches!(FileError::from_anomaly(rtdb_store::error::Error::MissingObject("k".into()).into()), FileError::Missing));
         assert!(matches!(FileError::from_anomaly(corrupt_file("bad root")), FileError::Corrupt(_)));
         let worded_alike = rtdb_value::error::Anomaly::fault("rtdb.storage/missing-object", "k");
         assert!(matches!(FileError::from_anomaly(worded_alike), FileError::Unavailable(_)));
@@ -1383,7 +1383,7 @@ mod tests {
     #[tokio::test]
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
         use rtdb_unit_store::ObjectStore;
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
@@ -1405,11 +1405,11 @@ mod tests {
     #[tokio::test]
     async fn query_built_files_coalesce_and_keep_residency_through_eviction() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
-        let (memory, cancellation) = (rtdb_types::MemoryBudget::new(1 << 30), CancellationToken::new());
+        let (memory, cancellation) = (rtdb_budget::memory::MemoryBudget::new(1 << 30), CancellationToken::new());
         let data = ObjectKey::new("tables/docs/data/l00-rc-b00.arrow").unwrap();
         let data_file = || {
             let event = rtdb_format::data::StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_value::id::Iid([1; 16]), system_from: rtdb_value::timestamp::Timestamp(1), valid_time: rtdb_value::time::Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
@@ -1420,7 +1420,7 @@ mod tests {
         store.put(&data, data_file()).await.unwrap();
         let columns = vec!["body".to_string()];
         let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
-        let trie: rtdb_types::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
+        let trie: rtdb_columnar::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
         let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
         let (first, second) = tokio::join!(
             runtime.built("xtdb", &pool, build(), &memory, &cancellation),
@@ -1476,7 +1476,7 @@ mod tests {
     #[tokio::test]
     async fn kept_files_give_way_to_a_buffer_pool_they_have_filled() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
@@ -1493,7 +1493,7 @@ mod tests {
     #[tokio::test]
     async fn an_opened_search_file_is_read_once_and_reopened_only_after_it_is_forgotten() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));

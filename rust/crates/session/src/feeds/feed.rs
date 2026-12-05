@@ -1,13 +1,16 @@
 use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::applied_cut::{Cut, RestoreMark};
-use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_log::applied_cut::{Cut, RestoreMark};
+use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::MemoryBudget};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_budget::memory::MemoryBudget,
+};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -94,7 +97,7 @@ impl Changes {
     }
 
     pub async fn poll_workload<Admitted, E>(
-        &self, workload: crate::serving::FeedPort<'_>, clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
+        &self, workload: crate::serving::FeedPort<'_>, clock: &dyn rtdb_budget::runtime::HostClock, cancellation: &CancellationToken,
         mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E, cancelled: impl FnOnce() -> E,
     ) -> std::result::Result<(ChangePage, WorkloadReadCut), E>
     where

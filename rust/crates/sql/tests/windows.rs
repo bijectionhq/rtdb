@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::SystemTime};
 use rtdb_columnar::read_value;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Schema, Statement};
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};

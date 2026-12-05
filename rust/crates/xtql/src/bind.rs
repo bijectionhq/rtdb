@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use crate::{Binding, Clause, Expr, FormAllocation, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error, read};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, Identifier, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
-use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 mod ra;

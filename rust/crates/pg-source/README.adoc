@@ -93,7 +93,7 @@ That distinction controls decimal precision 32/64, nanosecond local times, micro
 Unknown upstream OIDs remain strings; a known type without a text reader remains an error.
 JSON integer literals retain their digits before choosing a long, decimal, or double.
 Common JSON-LD and Transit scalar/container tags use native values; imported exception/form values retain Transit bytes.
-The shared `rtdb-types::PgType` registry identifies the pinned OID set.
+The shared `rtdb_value::pg::PgType` registry identifies the pinned OID set.
 
 Protocol references are https://www.postgresql.org/docs/17/protocol-replication.html[PostgreSQL replication], https://www.postgresql.org/docs/17/protocol-logicalrep-message-formats.html[pgoutput messages], and https://www.postgresql.org/docs/17/protocol-message-formats.html[frontend/backend framing].
 Authentication uses https://docs.rs/postgres-protocol/0.6.12/postgres_protocol/authentication/index.html[postgres-protocol 0.6.12].

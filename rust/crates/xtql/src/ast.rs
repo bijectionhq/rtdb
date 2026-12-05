@@ -1,5 +1,5 @@
 use crate::{Edn, EdnKind, FormAllocation, error, literal};
-use {rtdb_types::MemoryBudget, rtdb_value::{error::Result, id::TableRef, value::Value}};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, id::TableRef, value::Value}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

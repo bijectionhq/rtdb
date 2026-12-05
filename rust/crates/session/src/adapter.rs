@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_cell::AdapterLifecycle;
-use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::adapter::{AdapterHandoff, AdapterReceipt, SubmitSeal}};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_tx::adapter_request::{AdapterHandoff, AdapterReceipt, SubmitSeal}};
 use tokio_util::sync::CancellationToken;
 
 use crate::feeds::AdapterReader;
@@ -10,25 +10,25 @@ use crate::feeds::AdapterReader;
 #[async_trait]
 pub trait Adapter: AdapterReader {
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterWriter>;
+    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterWriter>;
 
     /// The adapter's submit, under the writer epoch its exchange bound.
     /// An Exact request returns the original seal of its batch.
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, seal: SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: SubmitSeal,
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
-    ) -> Result<(AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)>;
+    ) -> Result<(AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
     async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<AdapterHandoff>;
 
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>>;
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>>;
 
     /// The exact seal of the batch holding `position`, from the writer, keepers or retained evidence.
     /// A position without a committed frame is refused `CUT_UNSEALABLE`.
-    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>>;
+    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>>;
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
     async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()>;

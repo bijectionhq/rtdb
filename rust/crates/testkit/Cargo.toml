@@ -11,6 +11,7 @@ kafka-tls = ["dep:openssl"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 
 [dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-resolve.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
@@ -50,7 +51,6 @@ rtdb-query.workspace = true
 rtdb-session.workspace = true
 rtdb-vector.workspace = true
 rtdb-tx.workspace = true
-rtdb-types.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 time = "0.3"
 tokio.workspace = true

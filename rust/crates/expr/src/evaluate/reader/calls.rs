@@ -375,13 +375,13 @@ async fn cosine_components<'a>(input: &EvalValue<'a>, frame: &'a EvaluationFrame
             EvalValue::Scalar(value) => value,
             value => materialize(value, frame)?.await?,
         };
-        let decimal_scratch = frame.context.allocation.filter(|_| matches!(value, Value::Decimal(_))).map(crate::EvaluationScope::scratch);
+        let decimal_scratch = frame.context.allocation.filter(|_| matches!(value, Value::Decimal(_))).map(rtdb_budget::allocation::AllocationScope::scratch);
         if let Some(scratch) = &decimal_scratch {
             scratch.reserve(value.retained_bytes()?.checked_mul(16).ok_or_else(overflow)?)?;
         }
         // A nonnumeric component is refused by the scorer after both lists have been demanded.
         components.push(rtdb_value::numeric::number(&value).unwrap_or(f64::NAN));
-        if frame.asynchronous && index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
+        if frame.asynchronous && index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; }
     }
     Ok(components)
 }

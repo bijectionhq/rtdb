@@ -5,17 +5,14 @@ use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, UInt8Arr
 use arrow_buffer::{Buffer, NullBufferBuilder, bit_chunk_iterator::UnalignedBitChunk};
 use arrow_ipc::reader::{FileDecoder, read_footer_length};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 #[cfg(test)]
-use rtdb_types::object_keys::{
-    ENTITY_HISTORY_ENCODING as ENCODING, ENTITY_HISTORY_KIND as KIND, ENTITY_HISTORY_VERSION as VERSION,
-    entity_history_id as id, is_ranged_artefact,
-};
+use rtdb_columnar::object_keys::{ENTITY_HISTORY_ENCODING as ENCODING, ENTITY_HISTORY_KIND as KIND, ENTITY_HISTORY_VERSION as VERSION, entity_history_id as id, is_ranged_artefact};
 
 use crate::data::{EncodedEvent, EventBatch, origin_array};
-use rtdb_types::object_keys::{TableSlug, TrieKey};
+use rtdb_columnar::object_keys::{TableSlug, TrieKey};
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";
 const ENTRY_BYTES: usize = 88;
@@ -42,7 +39,7 @@ fn schema() -> &'static SchemaRef {
 #[cfg(test)]
 mod ranged_artefact_tests {
     use super::*;
-    use rtdb_types::object_keys::ArtefactId;
+    use rtdb_columnar::object_keys::ArtefactId;
     use rtdb_value::position::Pos;
 
     #[test]
@@ -62,7 +59,7 @@ pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
     Sha256::digest(format!("rtdb/entity-history/{}/{}", slug.as_str(), trie).as_bytes()).into()
 }
 
-pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &rtdb_types::object_keys::ArtefactId, generation: i64) -> [u8; 32] {
+pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &rtdb_columnar::object_keys::ArtefactId, generation: i64) -> [u8; 32] {
     Sha256::digest(format!("rtdb/search-forward/{}/{trie}/{definition}/{generation}", slug.as_str()).as_bytes()).into()
 }
 

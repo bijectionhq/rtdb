@@ -1,6 +1,6 @@
 use std::{alloc::Layout, sync::Arc};
 use rtdb_plan::SourceSpan;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use sqlparser::tokenizer::{Location, Span, Token, TokenWithSpan};
 
 use crate::{

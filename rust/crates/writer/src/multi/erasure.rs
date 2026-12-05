@@ -74,7 +74,7 @@ impl ErasureWork<'_> {
 
     /// Re-reads the erase ledgers of this database's lineage chain, those of its ancestors and of the lost database ids
     /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
-    /// An ancestor's masking reaches it within [`rtdb_keys::keyrings::L_KEY`].
+    /// An ancestor's masking reaches it within [`rtdb_unit_store::keyrings::L_KEY`].
     pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
         self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Leased).await
     }

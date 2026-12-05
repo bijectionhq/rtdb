@@ -16,7 +16,7 @@ use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int3
     types::{ArrowPrimitiveType, Date32Type, Float64Type, Int32Type, TimestampMicrosecondType}};
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_expr::kernels::{self, LikeMatcher, Selection};
 
 use crate::function::Function;
@@ -2557,7 +2557,7 @@ impl Evaluation<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_value::timestamp::Timestamp;
 
@@ -2708,7 +2708,7 @@ mod tests {
         for round in 0..1500 {
             let batch = batch(&mut random, 40, &memory);
             let expr = match round % 3 { 0 => number(&mut random, 3), 1 => text(&mut random, 3), _ => tally(&mut random) };
-            let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
             let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let expected: Vec<rtdb_value::error::Result<Value>> = (0..batch.len).map(|row| {

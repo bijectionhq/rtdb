@@ -11,8 +11,8 @@ use crate::seam::RestorePoints;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    SetGrantRoots { pool: Pool, version: u64, roots: std::collections::BTreeMap<String, rtdb_types::capability::RootDefinition> },
-    RotateGrantRoot { pool: Pool, rotation: rtdb_types::capability::Rotation },
+    SetGrantRoots { pool: Pool, version: u64, roots: std::collections::BTreeMap<String, rtdb_identity::capability::RootDefinition> },
+    RotateGrantRoot { pool: Pool, rotation: rtdb_identity::capability::Rotation },
     /// A new, empty database named `name` in `pool`, of `tier` (default `standard`), keeping `window_secs` of history
     /// (default: the tier's, 1 day for `free`, 7 days for `standard`; at most the tier's cap).
     Create {

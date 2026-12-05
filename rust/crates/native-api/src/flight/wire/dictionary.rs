@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Field, Schema, UnionMode};
 use arrow_select::concat::concat;
 use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, RetainedArray};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use tonic::Status;
 
 use super::{add, arrow, invalid, mul, status};

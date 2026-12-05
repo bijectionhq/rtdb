@@ -136,7 +136,7 @@ pub enum Act {
         retry_key: Vec<u8>,
         source: SourceDeclaration,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        cursor: Option<rtdb_types::source::SourceCursor>,
+        cursor: Option<rtdb_format::source::SourceCursor>,
     },
     /// Stop the external source on the writer (waking a parked database), as its own `UnbindSource` under `retry_key`.
     UnbindSource { name: String, retry_key: Vec<u8> },
@@ -265,8 +265,8 @@ pub struct RestoredCut {
     pub mark: RestoreMark,
     pub source_through: u64,
     pub source_root: [u8; 32],
-    pub proof: rtdb_types::applied_cut::RestoreCutProof,
-    pub marker: rtdb_types::applied_cut::RestoredCutSeal,
+    pub proof: rtdb_format::log_record::restore::RestoreCutProof,
+    pub marker: rtdb_format::log_record::restore::RestoredCutSeal,
 }
 
 /// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;

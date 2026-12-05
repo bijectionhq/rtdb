@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use {rtdb_value::error::AnomalyCategory, rtdb_types::MemoryBudget};
+use {rtdb_value::error::AnomalyCategory, rtdb_budget::memory::MemoryBudget};
 use crate::lexer::{ScanError, StreamError};
 use crate::parser::grammar::OwnedGrammar;
 use super::*;

@@ -1,15 +1,15 @@
 use std::{fs::File, io::BufWriter, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
-use rtdb_types::object_keys::ArtefactOwner;
+use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
 use rtdb_fold_persisted::artefact_contracts::StagedDerived;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::spill::LocalSpillStorage;
 use rtdb_value::{error::Result, id::TableRef, position::Pos};
@@ -24,7 +24,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, A
 pub struct EntityHistoryArtefacts;
 
 impl ArtefactKind<PartitionValue> for EntityHistoryArtefacts {
-    fn name(&self) -> &str { rtdb_types::object_keys::ENTITY_HISTORY_KIND }
+    fn name(&self) -> &str { rtdb_columnar::object_keys::ENTITY_HISTORY_KIND }
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(EntityHistoryBuilder { store: database.store, memory: database.memory }))
     }
@@ -36,7 +36,7 @@ struct EntityHistoryBuilder {
 }
 
 fn definition(table: TableRef) -> ArtefactDefinition {
-    ArtefactDefinition { table, kind: rtdb_types::object_keys::ENTITY_HISTORY_KIND.into(), id: rtdb_types::object_keys::entity_history_id(), version: rtdb_types::object_keys::ENTITY_HISTORY_VERSION,
+    ArtefactDefinition { table, kind: rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into(), id: rtdb_columnar::object_keys::entity_history_id(), version: rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION,
         historical: true, group_bytes: None, packed: true }
 }
 
@@ -112,8 +112,8 @@ impl EntityHistoryBuilder {
             })
         }).await.map_err(crate::invalid)??;
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let record = ArtefactRecord { kind: Some(rtdb_types::object_keys::ENTITY_HISTORY_KIND.into()), definition_ordinal: Some(rtdb_types::object_keys::entity_history_id().ordinal), encoding: Some(rtdb_types::object_keys::ENTITY_HISTORY_ENCODING.into()),
-            definition_version: Some(rtdb_types::object_keys::ENTITY_HISTORY_VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
+        let record = ArtefactRecord { kind: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND.into()), definition_ordinal: Some(rtdb_columnar::object_keys::entity_history_id().ordinal), encoding: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_ENCODING.into()),
+            definition_version: Some(rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION), stats: Some(root.encode()), file_size: Some(size), ..Default::default() };
         Ok(Staged { _directory: temporary, output, record })
     }
 }

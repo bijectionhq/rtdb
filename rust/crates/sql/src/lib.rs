@@ -37,7 +37,7 @@ pub use batch::{BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, 
 pub use batch::{ExtendedParse, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, parse_extended_statement};
 
 use rtdb_plan::{Catalog, PreparedStatement};
-use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_types::MemoryBudget};
+use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::MemoryBudget};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq)]

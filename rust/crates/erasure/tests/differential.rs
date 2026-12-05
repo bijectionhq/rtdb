@@ -15,7 +15,7 @@ use rtdb_fold_persisted::persisted::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::MemoryBudget};
+use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_budget::memory::MemoryBudget};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -147,7 +147,7 @@ fn docs() -> TableRef { TableRef::new("public", "docs") }
 
 struct TestHostClock;
 
-impl rtdb_types::HostClock for TestHostClock {
+impl rtdb_budget::runtime::HostClock for TestHostClock {
     fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
     fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
     fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }

@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, Int32Array, 
 use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::BatchBuilder;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, RegexForm, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, TemporalFilter};
 use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
 use rtdb_value::{decimal_text::DecimalValue, list_value::ListValue, logical::{LogicalType, TimeUnit}, error::Result, value::Value};

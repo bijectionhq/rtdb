@@ -182,7 +182,7 @@ fn first_invalid_identifier_precedes_a_later_tokenizer_error() {
 #[test]
 fn delimited_identifier_recognition_uses_the_failing_source_token() {
     use rtdb_sql::split_statements_in;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
 
     for (source, line, column, bad) in [
         ("SELECT 1 AS \"zip/code\"", 1, 12, "\"zip/"),

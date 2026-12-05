@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/keys/src/record_payload.rs"
+        "rust/crates/unit-store/src/record_payload.rs"
       ],
       "require": {
         "the birth digest and leaf share the record salt": "cut:\\s+birth\\.cut,\\s+filter_digest:\\s+birth\\.filter\\.map\\(\\|filter\\|\\s+self\\.fork_filter_digest\\(filter\\)\\)\\.transpose\\(\\)\\?,\\s+\\}\\)\\s+\\}\\)\\.transpose\\(\\)\\?;\\s+let\\s+header\\s+=\\s+FrameHeader\\s+\\{\\s+recorded_micros,\\s+kind,\\s+digest:\\s+self\\.digest\\(\\),\\s+birth\\s+\\};\\s+Ok\\(FrameOpening\\s+\\{\\s+header,\\s+record_leaf:\\s+self\\.leaf\\(\\)\\s+\\}\\)[\\s\\S]*?fork_filter_digest\\(self\\.salt\\(\\),\\s+filter\\)[\\s\\S]*?record_leaf\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)",
@@ -49,7 +49,7 @@
         "rust/crates/writer/src/domain.rs"
       ],
       "require": {
-        "filter opening decrypts the checked birth and binds its filter and salt": "let\\s+Some\\(\\(birth,\\s+ciphertext\\)\\)\\s+=\\s+log\\.fork_birth_ciphertext\\(\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+at\\s+=\\s+birth\\.witness\\.genesis\\.base;\\s+let\\s+frame\\s+=\\s+\\&birth\\.frame\\.opening;\\s+let\\s+Some\\(\\(payload,\\s+rtdb_format::log_record::Record::Forked\\s+\\{\\s+filter:\\s+Some\\(filter\\),\\s+\\.\\.\\s+\\}\\)\\)\\s+=\\s+protection\\.open_payload\\(at,\\s+frame,\\s+\\&frame\\.commitment\\(\\)\\?,\\s+\\&ciphertext\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+header\\s+=\\s+frame\\.header\\.birth\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_types::seal_pack::malformed\\)\\?;\\s+payload\\.fork_filter_opening\\(filter,\\s+header\\)\\.map\\(Some\\)"
+        "filter opening decrypts the checked birth and binds its filter and salt": "let\\s+Some\\(\\(birth,\\s+ciphertext\\)\\)\\s+=\\s+log\\.fork_birth_ciphertext\\(\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+at\\s+=\\s+birth\\.witness\\.genesis\\.base;\\s+let\\s+frame\\s+=\\s+\\&birth\\.frame\\.opening;\\s+let\\s+Some\\(\\(payload,\\s+rtdb_format::log_record::Record::Forked\\s+\\{\\s+filter:\\s+Some\\(filter\\),\\s+\\.\\.\\s+\\}\\)\\)\\s+=\\s+protection\\.open_payload\\(at,\\s+frame,\\s+\\&frame\\.commitment\\(\\)\\?,\\s+\\&ciphertext\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+let\\s+header\\s+=\\s+frame\\.header\\.birth\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;\\s+payload\\.fork_filter_opening\\(filter,\\s+header\\)\\.map\\(Some\\)"
       }
     },
     {
@@ -58,7 +58,7 @@
       ],
       "require": {
         "the filter reader checks its pool and the current scoped epoch": "if\\s+reader\\.pool\\.as_str\\(\\)\\s+!=\\s+pool\\s+\\{\\s+return\\s+Err\\(keeper_refusal\\(Refusal::Unreachable\\)\\);\\s+\\}\\s+let\\s+db\\s+=\\s+Db\\(database\\);\\s+self\\.registers\\.shared\\(\\)\\.quarantines\\(\\)\\.require_clear\\(\\&self\\.cell,\\s+db\\)\\.await\\?;\\s+let\\s+pool\\s+=\\s+self\\.logs\\.of\\(\\&reader\\.pool\\)\\?;\\s+let\\s+opening\\s+=\\s+reader\\.storage\\.open_fork_filter\\(\\&pool\\.database\\(database\\)\\)\\.await\\?;\\s+let\\s+current\\s+=\\s+head_evidence::observe\\(\\&pool,\\s+db\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(epoch\\)\\s+=\\s+writer_epoch\\s+\\{\\s+if\\s+matches!\\(current\\.head\\.value,\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::ended\\(\\)\\);\\s+\\}\\s+head_evidence::require_scope\\(\\&self\\.registers,\\s+\\&self\\.cell,\\s+\\&pool,\\s+db,\\s+\\&current,\\s+epoch\\)\\.await\\?;\\s+\\}\\s+Ok\\(opening\\)",
-        "feed access uses the childs immutable feed key": "let\\s+named\\s+=\\s+self\\.registers\\.shared\\(\\)\\.named_records\\(\\)\\.named\\(\\&self\\.cell,\\s+Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(named\\.map\\(\\|record\\|\\s+rtdb_types::feed_key::at_birth\\(\\&record\\.value\\.feed_key,\\s+database\\)\\)\\)"
+        "feed access uses the childs immutable feed key": "let\\s+named\\s+=\\s+self\\.registers\\.shared\\(\\)\\.named_records\\(\\)\\.named\\(\\&self\\.cell,\\s+Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(named\\.map\\(\\|record\\|\\s+rtdb_log::feed_key::at_birth\\(\\&record\\.value\\.feed_key,\\s+database\\)\\)\\)"
       }
     },
     {
@@ -84,13 +84,13 @@
       ],
       "require": {
         "custody checks the signed birth before opening its filter digest": "let\\s+birth\\s+=\\s+verify_fork_birth\\(evidence\\)\\?;\\s+let\\s+filter\\s+=\\s+ForkFilter::from_split_bytes\\(\\&opening\\.canonical_filter\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+salt\\s+=\\s+opening\\.salt\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+opening\\s+=\\s+ForkFilterOpening\\s+\\{\\s+filter,\\s+salt\\s+\\};\\s+if\\s+!opening\\.verifies\\(\\&birth\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+Ok\\(opening\\.filter\\)",
-        "public birth evidence only copies the checked opening and seal": "header:\\s+frame\\.opening\\.header\\.encode\\(\\)\\?\\.into\\(\\),\\s+record_leaf:\\s+bytes::Bytes::copy_from_slice\\(\\&frame\\.opening\\.record_leaf\\),\\s+batch_index:\\s+frame\\.path\\.index,\\s+siblings:\\s+frame\\.path\\.siblings\\.iter\\(\\)\\.map\\(\\|value\\|\\s+bytes::Bytes::copy_from_slice\\(value\\)\\)\\.collect\\(\\),\\s+\\}\\)\\s+\\}\\s+pub\\s+fn\\s+fork_birth\\(birth:\\s+\\&rtdb_types::sealed_frame::SealedBirth\\)\\s+\\->\\s+rtdb_value::error::Result<proto::ForkBirthEvidence>\\s+\\{\\s+Ok\\(proto::ForkBirthEvidence\\s+\\{\\s+sealed:\\s+Some\\(seal_evidence\\(\\&birth\\.witness\\.genesis,\\s+birth\\.witness\\.seal\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\),\\s+frame:\\s+Some\\(frame_evidence\\(\\&birth\\.frame\\)\\?\\),\\s+\\}\\)\\s+\\}",
-        "custody verifies the singleton birth at the genesis position": "let\\s+batch\\s+=\\s+batch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+if\\s+batch\\.last\\s+!=\\s+genesis\\.base\\s+\\|\\|\\s+batch\\.previous_last\\s+!=\\s+genesis\\.predecessor_end\\(\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::Discontinuous\\);\\s+\\}\\s+let\\s+header\\s+=\\s+verify_frame\\(frame,\\s+sealed,\\s+genesis\\.base\\)\\?;\\s+let\\s+birth\\s+=\\s+header\\.birth\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+if\\s+birth\\.cut\\.child\\s+!=\\s+rtdb_types::log_address::database\\(\\&genesis\\.db\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::Discontinuous\\);\\s+\\}\\s+Ok\\(birth\\)"
+        "public birth evidence only copies the checked opening and seal": "header:\\s+frame\\.opening\\.header\\.encode\\(\\)\\?\\.into\\(\\),\\s+record_leaf:\\s+bytes::Bytes::copy_from_slice\\(\\&frame\\.opening\\.record_leaf\\),\\s+batch_index:\\s+frame\\.path\\.index,\\s+siblings:\\s+frame\\.path\\.siblings\\.iter\\(\\)\\.map\\(\\|value\\|\\s+bytes::Bytes::copy_from_slice\\(value\\)\\)\\.collect\\(\\),\\s+\\}\\)\\s+\\}\\s+pub\\s+fn\\s+fork_birth\\(birth:\\s+\\&rtdb_log::sealed_frame::SealedBirth\\)\\s+\\->\\s+rtdb_value::error::Result<proto::ForkBirthEvidence>\\s+\\{\\s+Ok\\(proto::ForkBirthEvidence\\s+\\{\\s+sealed:\\s+Some\\(seal_evidence\\(\\&birth\\.witness\\.genesis,\\s+birth\\.witness\\.seal\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\),\\s+frame:\\s+Some\\(frame_evidence\\(\\&birth\\.frame\\)\\?\\),\\s+\\}\\)\\s+\\}",
+        "custody verifies the singleton birth at the genesis position": "let\\s+batch\\s+=\\s+batch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+if\\s+batch\\.last\\s+!=\\s+genesis\\.base\\s+\\|\\|\\s+batch\\.previous_last\\s+!=\\s+genesis\\.predecessor_end\\(\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::Discontinuous\\);\\s+\\}\\s+let\\s+header\\s+=\\s+verify_frame\\(frame,\\s+sealed,\\s+genesis\\.base\\)\\?;\\s+let\\s+birth\\s+=\\s+header\\.birth\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+if\\s+birth\\.cut\\.child\\s+!=\\s+rtdb_log::log_address::database\\(\\&genesis\\.db\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::Discontinuous\\);\\s+\\}\\s+Ok\\(birth\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/types/src/seal_pack.rs"
+        "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
         "seal packs store the same public opening": "for\\s+opening\\s+in\\s+openings\\s+\\{\\s+payload\\.extend\\(opening\\.encode\\(\\)\\?\\);\\s+offsets\\.push\\(u32::try_from\\(payload\\.len\\(\\)\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?\\);\\s+\\}"
@@ -118,7 +118,7 @@
         "rust/crates/adapter-server/src/heads/route/pool_watch.rs"
       ],
       "require": {
-        "the forked wire event keeps the childs signed birth": "let\\s+birth\\s+=\\s+rtdb_types::sealed_frame::SealedBirth::decode\\(\\&change\\.detail\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+if\\s+birth\\.witness\\.genesis\\.db\\s+!=\\s+change\\.db\\s+\\|\\|\\s+birth\\.witness\\.genesis\\.feed_key\\.as_bytes\\(\\)\\s+!=\\s+change\\.feed_key\\.as_ref\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+let\\s+birth\\s+=\\s+crate::protocol::seal_evidence::fork_birth\\(\\&birth\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+Some\\(Detail::Forked\\(birth\\)\\)",
+        "the forked wire event keeps the childs signed birth": "let\\s+birth\\s+=\\s+rtdb_log::sealed_frame::SealedBirth::decode\\(\\&change\\.detail\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+if\\s+birth\\.witness\\.genesis\\.db\\s+!=\\s+change\\.db\\s+\\|\\|\\s+birth\\.witness\\.genesis\\.feed_key\\.as_bytes\\(\\)\\s+!=\\s+change\\.feed_key\\.as_ref\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+let\\s+birth\\s+=\\s+crate::protocol::seal_evidence::fork_birth\\(\\&birth\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+Some\\(Detail::Forked\\(birth\\)\\)",
         "the pool feed roundtrips the ordered split digests": "EndCause::Split\\s+\\{\\s+successors\\s+\\}\\s+=>\\s+Cause::Split\\(Split\\s+\\{\\s+successors:\\s+successors\\.iter\\(\\)\\.map\\(\\|\\(db,\\s+digest\\)\\|\\s+split::Successor\\s+\\{\\s+pool:\\s+db\\.pool\\.as_str\\(\\)\\.into\\(\\),\\s+child:\\s+Some\\(proto::SplitChild\\s+\\{\\s+database_id:\\s+Bytes::copy_from_slice\\(\\&db\\.db\\.0\\.to_be_bytes\\(\\)\\),\\s+filter_digest:\\s+Bytes::copy_from_slice\\(digest\\),\\s+\\}\\),\\s+\\}\\)\\.collect\\(\\),\\s+\\}\\),[\\s\\S]*?let\\s+digest\\s+=\\s+child\\.filter_digest\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)\\?;\\s+Ok\\(\\(DbRef\\s+\\{\\s+cell:\\s+db\\.cell\\.clone\\(\\),\\s+pool,\\s+db:\\s+id\\s+\\},\\s+digest\\)\\)\\s+\\}\\)\\.collect::<Reply<Vec<_>>>\\(\\)\\?;"
       }
     },
@@ -132,7 +132,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/frame_header.rs"
+        "rust/crates/log/src/frame_header.rs"
       ],
       "require": {
         "an opening must recompute the signed filter digest": "pub\\s+fn\\s+verifies\\(\\&self,\\s+birth:\\s+\\&ForkBirth\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+Ok\\(birth\\.filter_digest\\s+==\\s+Some\\(fork_filter_digest\\(\\&self\\.salt,\\s+\\&self\\.filter\\)\\?\\)\\)\\s+\\}"
@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/sealed_frame.rs"
+        "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
         "the retained birth verifies the singleton signed frame before matching ciphertext": "if\\s+seal\\.last\\s+!=\\s+genesis\\.base\\s+\\|\\|\\s+seal\\.previous_last\\s+!=\\s+genesis\\.predecessor_end\\(\\)\\s+\\|\\|\\s+birth\\.cut\\.child\\s+!=\\s+crate::log_address::database\\(\\&genesis\\.db\\)\\s+\\|\\|\\s+!genesis\\.well_formed\\(\\)\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}\\s+self\\.frame\\.verify\\(\\&self\\.witness,\\s+genesis\\.base\\)"

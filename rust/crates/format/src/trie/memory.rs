@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 use std::sync::{Arc, OnceLock};
 
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use serde::{Deserialize, Serialize};
 
 use super::bucketer::invalid_bucket_depth;

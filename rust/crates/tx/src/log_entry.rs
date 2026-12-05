@@ -5,7 +5,7 @@ use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
-use {rtdb_types::frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
+use {rtdb_log::frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn every_control_frame_carries_its_recorded_time() {
-        use rtdb_types::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_log::frame_header::{FrameHeader, FrameOpening};
         use rtdb_log::scoped_head::FrameTime;
 
         let beacon = Record::Beacon;
@@ -285,7 +285,7 @@ mod tests {
     }
 
     fn root_publish() -> Record {
-        Record::RootPublish(rtdb_types::kernel::RootPublish {
+        Record::RootPublish(rtdb_budget::kernel::RootPublish {
             through: rtdb_value::position::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
             t_through: rtdb_value::timestamp::Timestamp(4),
             reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,

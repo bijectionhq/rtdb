@@ -2,7 +2,7 @@ use std::{pin::Pin, sync::Arc};
 
 use arrow_flight::FlightData;
 use futures::Stream;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
@@ -26,7 +26,7 @@ pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {
     fn database_name(&self) -> &str;
     fn cancellation(&self) -> &CancellationToken;
     fn memory(&self) -> &Arc<MemoryBudget>;
-    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock;
+    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock;
     fn attachment(&mut self) -> Result<Arc<D>, Status>;
     fn attachment_named(&mut self, name: &str) -> Result<Arc<D>, Status>;
 

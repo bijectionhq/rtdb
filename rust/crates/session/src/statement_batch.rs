@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
 use rtdb_value::error::{Anomaly, Result};

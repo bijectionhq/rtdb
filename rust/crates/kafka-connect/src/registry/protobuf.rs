@@ -16,7 +16,7 @@ use protox::{
     Compiler,
     file::{File, FileResolver},
 };
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
 use super::{ConnectData, ConversionContext, error};

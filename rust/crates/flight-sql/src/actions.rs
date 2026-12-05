@@ -20,7 +20,7 @@ impl Service {
             match action.r#type.as_str() {
                 "BeginTransaction" => {
                     let _: ActionBeginTransactionRequest = unpack(&action.body)?;
-                    let shared = rtdb_types::boxed(|| self.connection(&call, &call.database)).await?;
+                    let shared = rtdb_budget::future::boxed(|| self.connection(&call, &call.database)).await?;
                     let shared = shared.borrow().await?;
                     let mut native = call.session.open_native(&call.database, &self.0.node)?;
                     native.state_mut().set_await_token(shared.state().effective_await_token().map(str::to_owned)).map_err(status)?;
@@ -62,8 +62,8 @@ impl Service {
                 }
                 "CreatePreparedStatement" => {
                     let request: ActionCreatePreparedStatementRequest = unpack(&action.body)?;
-                    let connection = rtdb_types::boxed(|| self.tx_or_session(&call, request.transaction_id.as_ref())).await?;
-                    let shape = rtdb_types::boxed(|| self.prepare_shape(connection, &request.query)).await?;
+                    let connection = rtdb_budget::future::boxed(|| self.tx_or_session(&call, request.transaction_id.as_ref())).await?;
+                    let shape = rtdb_budget::future::boxed(|| self.prepare_shape(connection, &request.query)).await?;
                     let scope = request.transaction_id.map_or_else(|| PreparedScope::Session(call.database.clone()), PreparedScope::Transaction);
                     let charge = self.memory().reserve(wire::add(request.query.capacity(), wire::add(call.database.len(), 1024)?)?).map_err(status)?;
                     let prepared = Arc::new(Prepared::new(call.session.owner(), request.query, shape.plan, scope, charge));
@@ -94,7 +94,7 @@ impl Service {
                             }
                             "catalog" => match value.value {
                                 Some(protocol::OptionValue::String(value)) if value.is_empty() => { call.session.select_catalog(None)?; None }
-                                Some(protocol::OptionValue::String(value)) => { if rtdb_types::boxed(|| self.admit_database(&value)).await? { call.session.select_catalog(Some(value))?; None } else { Some(2) } }
+                                Some(protocol::OptionValue::String(value)) => { if rtdb_budget::future::boxed(|| self.admit_database(&value)).await? { call.session.select_catalog(Some(value))?; None } else { Some(2) } }
                                 _ => Some(2),
                             },
                             "schema" => if matches!(value.value, Some(protocol::OptionValue::String(value)) if value == "public") { None } else { Some(2) },

@@ -1,6 +1,6 @@
 use super::*;
 use crate::transact::state::{Rows, View};
-use rtdb_types::transaction_api::workload::{FundedAppointmentScope, Point};
+use crate::transaction_api::workload::{FundedAppointmentScope, Point};
 
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

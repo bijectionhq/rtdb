@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::sealing::{Passthrough, Register};
 use rtdb_store::ObjectRead;
-use rtdb_types::store::{Error as StorageError, ObjectKey};
+use rtdb_store::{error::Error as StorageError, key::ObjectKey};
 use crate::ObjectStore;
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

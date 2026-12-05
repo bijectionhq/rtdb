@@ -1,6 +1,6 @@
 use rtdb_plan::BuiltinFunction;
 use crate::EvalContext;
-use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_types::{runtime_revision, runtime_version}};
+use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_budget::version::{runtime_revision, runtime_version}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionInfoFunction {

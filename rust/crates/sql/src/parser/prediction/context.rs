@@ -1,5 +1,5 @@
 use std::marker::PhantomData;
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use crate::parser::grammar::{Grammar, State, TransitionView};
 use super::{PredictionError, Problem, Result, capacity_error, push, vector};
 use super::storage::{Block, Pool, Retained, Scoped, SlotId, StoreMemory, StoreRef};

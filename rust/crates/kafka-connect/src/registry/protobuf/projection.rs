@@ -4,7 +4,7 @@ use prost_reflect::{
     Cardinality, DynamicMessage, FieldDescriptor, Kind, MapKey, MessageDescriptor, OneofDescriptor,
     ReflectMessage, Syntax, Value as ProtoValue,
 };
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::{decimal_text::DecimalValue, list_value::ListBuilder, error::Result, ordered::StructFields, value::Value};
 
 use super::{ConnectData, ConversionContext, MAX_DEPTH, error, overflow};
@@ -845,9 +845,7 @@ fn logical_value(
     let invalid = || error("conversion-error", "Invalid Protobuf logical value");
     let millis = match name {
         DATE => {
-            use rtdb_java_date::java_date::{
-                CUTOVER_DAY, MILLIS_PER_DAY, date_from_epoch_day, gregorian_day, julian_day,
-            };
+            use rtdb_java_date::java_date::{CUTOVER_DAY, MILLIS_PER_DAY, date_from_epoch_day, gregorian_day, julian_day};
             let year = i32::try_from(integer("year")?).map_err(|_| invalid())?;
             let month = u8::try_from(integer("month")?).map_err(|_| invalid())?;
             let day = u8::try_from(integer("day")?).map_err(|_| invalid())?;

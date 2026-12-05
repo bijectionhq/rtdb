@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_store::directory::{Db, Pool};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::HostClock};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
 
 use crate::{
     decide::Outcome, lifecycle::CellLifecycle, peer::{Answer, Dialer, NodeRef, Request}, seam::Fut,

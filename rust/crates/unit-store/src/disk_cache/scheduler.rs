@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
 use super::fetch::Fetch;
-use rtdb_types::store::{Error, Result};
+use rtdb_store::error::{Error, Result};
 
 pub(super) struct Scheduler {
     limit: usize,
@@ -177,9 +177,9 @@ mod tests {
     use futures::poll;
 
     use super::{Fetch, Scheduler};
-    use rtdb_types::store::Error;
+    use rtdb_store::error::Error;
     use crate::{IoRegion, ReadPriority};
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use tokio_util::sync::CancellationToken;
 
     #[tokio::test]

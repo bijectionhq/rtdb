@@ -3,7 +3,7 @@
 
 use rtdb_value::timestamp::Timestamp;
 
-use rtdb_fold_core::store_writer::WriterHistory;
+use crate::store_writer::WriterHistory;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StoreFence {

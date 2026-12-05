@@ -3,9 +3,9 @@ use async_trait::async_trait;
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::custody_reads::settlement::SettlementRead;
-use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
-use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_fold_persisted::custody_release::{CustodyGroupId, CustodyRelease};
+use rtdb_fold_persisted::custody_release::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
@@ -19,7 +19,7 @@ pub(crate) trait CustodyOrdering: Send + Sync {
 
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead>;
 
-    fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<rtdb_types::MemoryBudget>);
+    fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<rtdb_budget::memory::MemoryBudget>);
 
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
@@ -44,7 +44,7 @@ pub use mounted::{
 use original::AttachedCustodyCarrierLog;
 
 use rtdb_cell::custody_retirement::{CarrierObservation, release_unavailable};
-use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
+use rtdb_fold_persisted::custody_release::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 
 /// The installed adapter binds the original source to the exact database attachment and verifies
 /// the original writer, response registration and admitted carrier at a current source barrier.
@@ -361,10 +361,7 @@ pub(crate) async fn check_release_cut(
 mod tests {
     use rtdb_cell::database_handle::transaction::OrderedTransaction;
     use rtdb_fold_persisted::{HeadState, meta::{FoldMeta, FoldMetaView}};
-    use rtdb_cell::custody_retirement::{
-        OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
-        RegisteredCustodyResponse, original_writer_commitment,
-    };
+    use rtdb_cell::custody_retirement::{OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint, RegisteredCustodyResponse, original_writer_commitment};
     use rtdb_store::ObjectStore as _;
     use std::{
         num::NonZeroU64,
@@ -378,7 +375,11 @@ mod tests {
     use rtdb_cell::database_handle::read_files::DatabaseFiles;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
-    use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::{MemoryBudget, rtdb_v1::ClaimSealer}};
+    use {
+        rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+        rtdb_budget::memory::MemoryBudget,
+        rtdb_keys::claims::ClaimSealer,
+    };
     use tokio::sync::Mutex;
 
     use super::*;
@@ -389,8 +390,8 @@ mod tests {
     const GROUP: CustodyGroupId = [2; 16];
 
     fn head(store: &Arc<dyn rtdb_unit_store::ObjectStore>) -> HeadState {
-        HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
-            rtdb_fold_persisted::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
+        HeadState::empty(rtdb_columnar::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
+            rtdb_fold_persisted::pages::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
 
     struct TestClock;
@@ -463,7 +464,7 @@ mod tests {
             cancellation: &CancellationToken,
         ) -> Result<()> {
             if generation == Some(7) {
-                return Err(rtdb_types::custody_release::erased_under_view());
+                return Err(rtdb_keys::plaintext_delivery::erased_under_view());
             }
             let head = self.current_custody(cancellation).await?;
             check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
@@ -685,7 +686,7 @@ mod tests {
                 .check_contributors(&expected, &[registration], Some(7))
                 .await
                 .unwrap_err(),
-            rtdb_types::custody_release::erased_under_view()
+            rtdb_keys::plaintext_delivery::erased_under_view()
         );
         let incomplete = [(GROUP, occurrence), ([99; 16], [99; 32])].into();
         assert!(

@@ -3,7 +3,7 @@ use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Db, Pool};
 use rtdb_tx::external_source::SourceFactories;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::HostClock};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{lifecycle::DueTimers, registers::{Registers, due::{DueKind, DueMarker}}};

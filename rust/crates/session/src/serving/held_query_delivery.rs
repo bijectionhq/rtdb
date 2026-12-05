@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::{Arc, Weak}};
 
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, PlacementToken};
-use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::time::Instant;
@@ -12,7 +12,7 @@ use super::ServingAttachment;
 use crate::connection::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     catalog: Arc<LocalCatalog<A>>,
     name: String,
     attachment: Weak<A>,
@@ -25,7 +25,7 @@ pub struct HeldQueryDelivery<A: ServingAttachment> {
 
 impl<A: ServingAttachment> HeldQueryDelivery<A> {
     pub fn new(
-        clock: &'static dyn rtdb_types::HostClock,
+        clock: &'static dyn rtdb_budget::runtime::HostClock,
         catalog: Arc<LocalCatalog<A>>,
         name: String,
         attachment: Weak<A>,
@@ -69,7 +69,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::plaintext_delivery::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let query = attachment.serving().query();
@@ -79,7 +79,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     }
 }
 
-impl<A: ServingAttachment> rtdb_types::plaintext_delivery::PlaintextReleaseCheck for HeldQueryDelivery<A> {
+impl<A: ServingAttachment> rtdb_keys::plaintext_delivery::PlaintextReleaseCheck for HeldQueryDelivery<A> {
     fn require_current(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async { rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await })
     }

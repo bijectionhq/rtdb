@@ -13,6 +13,7 @@ search = []
 fts-experiments = ["search", "rtdb-search/experiments"]
 
 [dev-dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-query-scan.workspace = true
 rtdb-sql.workspace = true
@@ -42,7 +43,6 @@ arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 arrow-schema.workspace = true
 bytes.workspace = true
-rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 rtdb-plan.workspace = true
 rtdb-expr.workspace = true

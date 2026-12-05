@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::QueryOptions;
 use rtdb_testkit::snapshot::over_bare_snapshot;
-use {rtdb_value::{time::Interval, ordered::StructFields}, rtdb_types::{MemoryBudget, transaction_api::submission::SubmitOptions}};
+use {rtdb_value::{time::Interval, ordered::StructFields}, rtdb_budget::memory::MemoryBudget, rtdb_tx::transaction_api::submission::SubmitOptions};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
@@ -26,7 +26,7 @@ async fn receipt_retention_without_receipt_tables_skips_and_sees_what_the_transa
     let receipts = receipts_table();
     let tables = [
         items.clone(), receipts.clone(), rtdb_tx::bounded_retry::bounded_receipts_table(),
-        rtdb_tx::replay_submission::replay_table(), TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE),
+        rtdb_tx::replay_submission::replay_table(), TableRef::new("xt", rtdb_format::transaction_metadata::PLACED_ATTEMPT_OUTCOME_TABLE),
     ];
     let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let options = SubmitOptions::default();

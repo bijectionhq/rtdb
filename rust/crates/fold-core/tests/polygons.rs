@@ -1,7 +1,7 @@
 use std::{cell::Cell, sync::Arc};
 
 use rtdb_fold_core::temporal::{AdmittedPolygonCalculator, Ceiling, HistoryResolver, Polygon, PolygonCalculator, ResolvedRow};
-use {rtdb_value::{error::Anomaly, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::Anomaly, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
 fn times(values: &[i64]) -> Vec<Timestamp> { values.iter().copied().map(Timestamp).collect() }
 fn interval(lower: i64, upper: i64) -> Interval { Interval::from_micros(lower, upper).unwrap() }

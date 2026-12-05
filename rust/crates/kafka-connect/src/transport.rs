@@ -4,8 +4,8 @@ use bytes::Bytes;
 use futures::{future::BoxFuture, stream::BoxStream};
 use http::{HeaderMap, Method, StatusCode};
 use rdkafka::ClientConfig;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use {rtdb_types::{AllocationScope, source::KafkaClusterConfig}, rtdb_value::error::Result};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::error::Result};
 use url::Url;
 
 pub type Properties = BTreeMap<String, String>;
@@ -16,7 +16,7 @@ pub type HttpBody = BoxStream<'static, std::result::Result<Bytes, &'static str>>
 pub type HttpReply = (StatusCode, Option<u64>, HttpBody);
 pub type HttpClient = Arc<dyn Fn(Method, Url, HeaderMap, Vec<u8>) -> BoxFuture<'static, std::result::Result<HttpReply, &'static str>> + Send + Sync>;
 
-pub type SourceProperties = fn(&KafkaClusterConfig, &Arc<MemoryBudget>) -> Result<(Properties, Option<AllocationScope>)>;
+pub type SourceProperties = fn(&str, &Properties, Option<&std::path::Path>, &Arc<MemoryBudget>) -> Result<(Properties, Option<AllocationScope>)>;
 pub type PrepareConsumer = fn(&Properties, &Arc<MemoryBudget>) -> Result<ClientConfig>;
 pub type ResolveProducer = for<'a> fn(&'a Properties, &Arc<MemoryBudget>, &mut dyn FnMut(usize) -> Result<()>) -> Result<Cow<'a, Properties>>;
 pub type TranslateProducer = fn(&Properties) -> Result<(Properties, Option<OAuthSetup>)>;

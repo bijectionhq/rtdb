@@ -4,8 +4,11 @@ use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration
 /// leaf. Internal to this module; no signature exposes it.
 type Map<K, V> = imbl::OrdMap<K, V>;
 
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_types::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId}};
-use rtdb_types::{lineage::Ancestor, source::{SourceBinding, SourceCursor}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}},
+    rtdb_budget::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId},
+};
+use {rtdb_fold_core::ancestry::Ancestor, rtdb_format::source::{SourceBinding, SourceCursor}};
 use serde::{Deserialize, Serialize};
 
 mod addresses;
@@ -54,15 +57,15 @@ pub use source::{
     EraseRef, Reinstated, SourcePhase, rebound as source_rebound,
 };
 pub use scoped_hold::scoped_publication_version;
-use rtdb_types::scoped_hold::ScopedHoldCommand;
+use crate::scoped_hold::ScopedHoldCommand;
 #[cfg(test)]
-use rtdb_types::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
+use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
 pub(crate) use store_fence::StoreFence;
-use rtdb_types::applied_cut::{Cut, RestoreMark};
-use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
-use rtdb_fold_core::store_writer::WriterHistory;
-use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
+use rtdb_log::applied_cut::{Cut, RestoreMark};
+use crate::custody_release::{CustodyGroupId, CustodyRelease};
+use crate::store_writer::WriterHistory;
+use rtdb_store::writer::{StoreWriterFence, StoreWriterHandoff};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexDefinition {

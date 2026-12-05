@@ -1,6 +1,6 @@
 use super::*;
 use crate::java_der::encoded;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 fn seq(parts: &[Vec<u8>]) -> Vec<u8> { encoded(0x30, &parts.concat()) }
 fn hex(value: &str) -> Vec<u8> { value.as_bytes().chunks_exact(2).map(|bytes| u8::from_str_radix(std::str::from_utf8(bytes).unwrap(), 16).unwrap()).collect() }

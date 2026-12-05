@@ -1,16 +1,13 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::connection::placed_receipts::AwaitAuthority;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_tx::{
-    decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite},
-    session_write::{WriteBatch, WriteResolver}, values::TxOp,
-};
-use rtdb_types::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
+use rtdb_tx::{decision_clock::DecisionObserver, scheduled_operation::{ScheduledOperation, ScheduledWrite}, session_write::{WriteBatch, WriteResolver}, values::TxOp};
+use rtdb_tx::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -155,7 +152,7 @@ impl crate::connection::PlacedWriteHost for Database {
         })
     }
 
-    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(rtdb_cell::database_handle::transaction::ResolvedEffects, rtdb_types::rtdb_v1::ClaimEvidence)> {
+    async fn materialize_batch(&self, batch: Self::Batch) -> Result<(rtdb_cell::database_handle::transaction::ResolvedEffects, rtdb_keys::claims::ClaimEvidence)> {
         batch.materialize().await.map(|(ops, evidence)| (ops.into(), evidence))
     }
 }

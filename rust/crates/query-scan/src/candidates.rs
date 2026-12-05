@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
 use arrow_buffer::Buffer;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{id::Iid, error::Result};
 
 pub struct OrderedIidBuffer {

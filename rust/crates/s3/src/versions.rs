@@ -10,12 +10,15 @@ use aws_sdk_s3::types::{
 };
 use bytes::Bytes;
 use object_store::path::Path;
-use rtdb_types::kernel::Settled;
+use rtdb_budget::kernel::Settled;
 use rtdb_store::strong_entity_tag;
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{IoRegion, valid_object_version};
 use rtdb_unit_store::remote::{ClassicUploadInventory, ExactAllocationDeletion, PublicationResult, PublicationUploads, provider_path};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}}, rtdb_types::{S3TombstoneCondition, S3TombstoneTarget}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}},
+    crate::tombstone_target::{S3TombstoneCondition, S3TombstoneTarget},
+};
 
 #[path = "never_versioned.rs"]
 mod never_versioned;
@@ -60,7 +63,7 @@ enum VersionedRetirementHead {
 
 #[async_trait::async_trait]
 impl ClassicUploadInventory for VersionedInventory {
-    async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> rtdb_types::store::Result<()> {
+    async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> rtdb_store::error::Result<()> {
         let path = provider_path(&format!("{}/.tmp/upload-{upload}", self.root))?;
         let result = async {
             if let Some(version) = version.filter(|version| valid_object_version(version.as_bytes())) {
@@ -83,7 +86,7 @@ struct AllocationVersionDeletion(Arc<VersionedInventory>);
 
 #[async_trait::async_trait]
 impl ExactAllocationDeletion for AllocationVersionDeletion {
-    async fn erase(&self, key: &ObjectKey, path: &Path) -> rtdb_types::store::Result<Settled> {
+    async fn erase(&self, key: &ObjectKey, path: &Path) -> rtdb_store::error::Result<Settled> {
         let key = key.clone();
         if path != &self.0.object_path(&key)? {
             return Err(Error::Closed(
@@ -143,7 +146,7 @@ impl VersionedInventory {
     }
 
     pub async fn terminal_release_targets(&self, key: &ObjectKey, release: &ObjectKey, publication: &rtdb_value::position::TerminalObjectPublication)
-        -> Result<Option<[rtdb_types::S3TombstoneTarget; 2]>>
+        -> Result<Option<[crate::tombstone_target::S3TombstoneTarget; 2]>>
     {
         if self.terminal_allocation != Some(publication.allocation) || self.namespace != publication.namespace { return Ok(None); }
         let retirement = self.never_versioned_retirement().await?;
@@ -523,7 +526,7 @@ impl VersionedInventory {
         Ok(path)
     }
 
-    fn object_path(&self, key: &ObjectKey) -> rtdb_types::store::Result<Path> {
+    fn object_path(&self, key: &ObjectKey) -> rtdb_store::error::Result<Path> {
         provider_path(&format!("{}/{key}", self.root))
     }
 
@@ -739,7 +742,7 @@ impl VersionedInventory {
         Err(unavailable("The aborted multipart upload is still addressable"))
     }
 
-    async fn complete_conditional(&self, path: &Path, upload: &str, bytes: Bytes, condition: &S3TombstoneCondition) -> rtdb_types::store::Result<PublicationResult> {
+    async fn complete_conditional(&self, path: &Path, upload: &str, bytes: Bytes, condition: &S3TombstoneCondition) -> rtdb_store::error::Result<PublicationResult> {
         let key = path.as_ref();
         let part = self.client.upload_part().bucket(&self.namespace.bucket).key(key).upload_id(upload)
             .part_number(1).checksum_algorithm(ChecksumAlgorithm::Sha256).body(ByteStream::from(bytes))
@@ -810,11 +813,11 @@ impl VersionedInventory {
 
 #[async_trait::async_trait]
 impl PublicationUploads for VersionedInventory {
-    async fn require_versioned(&self) -> rtdb_types::store::Result<()> {
+    async fn require_versioned(&self) -> rtdb_store::error::Result<()> {
         VersionedInventory::require_versioned(self).await.map_err(|error| version_error(&self.root, error))
     }
 
-    async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_types::store::Result<String> {
+    async fn reserve(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_store::error::Result<String> {
         let key = path.as_ref();
         let reserved = self.client.create_multipart_upload().bucket(&self.namespace.bucket).key(key)
             .metadata("rtdb-publication", attempt.to_string()).checksum_algorithm(ChecksumAlgorithm::Sha256)
@@ -824,16 +827,16 @@ impl PublicationUploads for VersionedInventory {
             .ok_or_else(|| publication_failure(path, "S3 did not identify the reserved upload"))
     }
 
-    async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_types::store::Result<PublicationResult> {
+    async fn complete(&self, path: &Path, upload: &str, bytes: Bytes) -> rtdb_store::error::Result<PublicationResult> {
         self.complete_conditional(path, upload, bytes, &S3TombstoneCondition::Absent).await
     }
 
-    async fn abort(&self, path: &Path, upload: &str) -> rtdb_types::store::Result<()> {
+    async fn abort(&self, path: &Path, upload: &str) -> rtdb_store::error::Result<()> {
         self.abort_upload(path.as_ref(), upload).await
             .map_err(|error| publication_failure(path, error.code))
     }
 
-    async fn completed_version(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_types::store::Result<Option<String>> {
+    async fn completed_version(&self, path: &Path, attempt: uuid::Uuid) -> rtdb_store::error::Result<Option<String>> {
         match self.inspect_create_attempt(path, Some(attempt)).await
             .map_err(|error| publication_failure(path, error.code))?
         {

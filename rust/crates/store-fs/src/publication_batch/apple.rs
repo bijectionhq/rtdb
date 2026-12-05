@@ -1,7 +1,7 @@
 use std::{collections::HashMap, fs::File, os::unix::fs::MetadataExt, path::Path, thread};
 
 use rtdb_unit_store::{AppleSync, durability::unsupported_full_sync, sync_file};
-use rtdb_types::store::{Error, Result};
+use rtdb_store::error::{Error, Result};
 
 use super::{Directory, StagedObject, open_destination_directories};
 

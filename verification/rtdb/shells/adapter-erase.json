@@ -27,7 +27,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_types::adapter_erase::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_types::adapter_erase::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.handle\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"
+        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_tx::adapter_erase::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_tx::adapter_erase::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.handle\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"
       }
     },
     {
@@ -43,7 +43,7 @@
         "rust/crates/writer/src/multi.rs"
       ],
       "require": {
-        "the writer gives the configured erasure pass its own database": "pub\\s+async\\s+fn\\s+erase_rows\\(&mut\\s+self,\\s*request:\\s*rtdb_types::adapter_erase::EraseRows\\)\\s*->\\s*Result<rtdb_types::adapter_erase::ErasedRows>\\s*\\{\\s*let\\s+erasure\\s*=\\s*Arc::clone\\(&self\\.options\\.domain_storage\\.options\\(\\)\\.adapter_erasure\\);\\s*erasure\\.erase\\(self,\\s*request\\)\\.await\\s*\\}"
+        "the writer gives the configured erasure pass its own database": "pub\\s+async\\s+fn\\s+erase_rows\\(&mut\\s+self,\\s*request:\\s*rtdb_tx::adapter_erase::EraseRows\\)\\s*->\\s*Result<rtdb_tx::adapter_erase::ErasedRows>\\s*\\{\\s*let\\s+erasure\\s*=\\s*Arc::clone\\(&self\\.options\\.domain_storage\\.options\\(\\)\\.adapter_erasure\\);\\s*erasure\\.erase\\(self,\\s*request\\)\\.await\\s*\\}"
       }
     },
     {

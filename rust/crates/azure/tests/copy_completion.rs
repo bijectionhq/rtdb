@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, io::Write, time::Duration};
 use rtdb_azure::{AzureConfig, AzureCredentials};
 use rtdb_unit_store::IoRegion;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,

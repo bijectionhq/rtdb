@@ -3,7 +3,7 @@ use std::{borrow::Cow, sync::Arc};
 use arrow_array::{BooleanArray, FixedSizeBinaryArray, cast::AsArray};
 use arrow_schema::{DataType, UnionMode};
 use rtdb_columnar::{ArrowCell, estimate_read_value_bytes, read_execution_value};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, EventRef, PutColumn};
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp}, id::Iid, list_value::{ListValue, ListView}, numeric_list::NumericSpan, value::Value};
 use sha2::{Digest, Sha256};
@@ -407,7 +407,7 @@ mod tests {
 
     #[test]
     fn generation_admits_components_and_row_capacity_before_growth() -> Result<()> {
-        use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_types::MemoryBudget};
+        use {rtdb_value::{time::Interval, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
         for dimensions in [2, 1024] {
             let page_bytes = 4096;

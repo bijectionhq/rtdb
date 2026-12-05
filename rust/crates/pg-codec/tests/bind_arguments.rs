@@ -1,7 +1,7 @@
 use arrow_array::{Array, cast::AsArray, types::{Decimal128Type, Decimal256Type, Float32Type, Float64Type, Int32Type, Int64Type, TimestampMicrosecondType}};
 use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_pg_codec::{Format, decode, decode_argument};
 use rtdb_value::{pg::PgType, value::Value};
 

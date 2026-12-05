@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
-use rtdb_types::MemoryBudget;
-use rtdb_types::source::{PgPosition, SourceCursor, SourcePosition};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_format::source::{PgPosition, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart, SourceWrite};
 use rtdb_value::value::Value;
 use crate::{ConfirmationState, Remote, SourceConfig, SslMode, snapshot::SnapshotReader, stream::ChangeStream, wire::Connection};

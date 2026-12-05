@@ -133,6 +133,6 @@ fn greatest_and_least_choose_right_ties_and_short_circuit_nulls() {
     assert_eq!(scalar_call("nullif", &[local, instant], &context).unwrap(), V::Null);
 }
 
-fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+fn equality_scope() -> rtdb_budget::allocation::AllocationScope {
+    rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }

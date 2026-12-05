@@ -7,6 +7,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-store.workspace = true
+rtdb-budget.workspace = true
+rtdb-identity.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-format.workspace = true
+rtdb-tx.workspace = true
+rtdb-log.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true
 rtdb-cell.workspace = true
@@ -25,7 +32,6 @@ prost.workspace = true
 rtdb-native-api.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
-rtdb-types.workspace = true
 sha2.workspace = true
 serde_json.workspace = true
 store.workspace = true
@@ -41,17 +47,12 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
-rtdb-identity.workspace = true
 keyhome.workspace = true
 logkeeper.workspace = true
 logkeeper-testkit.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
-rtdb-log.workspace = true
-rtdb-store.workspace = true
 rtdb-testkit.workspace = true
-rtdb-tx.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

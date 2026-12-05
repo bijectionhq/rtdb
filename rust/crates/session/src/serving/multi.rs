@@ -1,7 +1,7 @@
 mod work_gate;
 
-use rtdb_types::transaction_api::workload::{denied as workload_denied};
-use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_tx::transaction_api::workload::denied as workload_denied;
+use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
@@ -16,20 +16,20 @@ use rtdb_cell::database_handle::managed_workload;
 use rtdb_cell::database_handle::store_reads::StoreWatchResult;
 use rtdb_cell::database_handle::read_tokens::ReadTokens;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_cell::database_handle::{
-    AttachmentHealth,
-    DatabaseHandle,
-    maintenance::DatabaseMaintenance,
-    read_progress::InflightBasis,
-};
+use rtdb_cell::database_handle::{AttachmentHealth, DatabaseHandle, maintenance::DatabaseMaintenance, read_progress::InflightBasis};
 use rtdb_cell::database_handle::{read_capture::CapturedHead, transaction::OrderedTransaction};
-use rtdb_types::applied_cut::Cut;
-use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
+use rtdb_log::applied_cut::Cut;
+use rtdb_store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::database_handle::store_reads::StoreSizes;
-use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
-use rtdb_types::custody_release::CustodyGroupId;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{MemoryBudget, MemoryReservation, rtdb_v1::{At, ClaimEvidence}}};
+use rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff};
+use rtdb_fold_persisted::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
+use rtdb_fold_persisted::custody_release::CustodyGroupId;
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+    rtdb_log::selection::At,
+    rtdb_keys::claims::ClaimEvidence,
+};
 use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
 use work_gate::WriterWorkGate;
@@ -42,11 +42,11 @@ use crate::{Adapter, custody::CustodyScan, QueryHead, QueryView, ServingScope, c
 
 
 pub struct Attachment {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     handle: Arc<DatabaseHandle>,
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
-    access: Option<rtdb_types::tenant_access::TenantAccess>,
+    access: Option<rtdb_store::directory::registers::named::TenantAccess>,
     tokens: ReadTokens,
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
@@ -287,7 +287,7 @@ impl Attachment {
         self
     }
 
-    pub fn with_tenant_access(mut self, access: Option<rtdb_types::tenant_access::TenantAccess>) -> Self {
+    pub fn with_tenant_access(mut self, access: Option<rtdb_store::directory::registers::named::TenantAccess>) -> Self {
         self.access = access;
         self
     }
@@ -391,7 +391,7 @@ impl Attachment {
         drop(reply);
         let claim = if track {
             Some(self.tokens.seal_claim(&ClaimEvidence {
-                scope: rtdb_types::rtdb_v1::claim_scope(selected.basis),
+                scope: rtdb_keys::claims::claim_scope(selected.basis),
                 footprint: Default::default(),
             }).await?)
         } else {
@@ -515,7 +515,7 @@ impl QueryPort<'_> {
 
     pub async fn release_read(
         &self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
+    ) -> Result<Option<rtdb_keys::plaintext_delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let admitted = self.0.writer_gate.enter()?;
             let started = self.0.runtime_now();
@@ -761,32 +761,32 @@ impl crate::AdapterAttachment for Attachment {
 
 #[async_trait]
 impl Adapter for Attachment {
-    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterWriter> {
+    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterWriter> {
         self.serve(async { self.handle.adapter_writer().await }).await
     }
 
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_types::adapter::Submit, seal: rtdb_types::adapter::SubmitSeal,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter_request::Submit, seal: rtdb_tx::adapter_request::SubmitSeal,
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_types::adapter::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
+    ) -> Result<(rtdb_tx::adapter_request::AdapterReceipt, Option<rtdb_log::writer_seal::WriterSeal>)> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_submit(epoch, principal, submit, seal, grant_expiry))
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterHandoff> {
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_request::AdapterHandoff> {
         self.serve(async { self.handle.adapter_handoff(from_epoch).await }).await
     }
 
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(async { self.handle.adapter_tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.adapter_exact_seal(position)).await.ok_or_else(interrupted)?
         }).await
@@ -814,11 +814,11 @@ impl StorePort<'_> {
 
 #[async_trait]
 impl AdapterLifecycle for Attachment {
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_types::applied_cut::Cut> {
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_log::applied_cut::Cut> {
         self.serve(async { self.handle.hold_feed(&name, after, until).await }).await
     }
 
-    async fn erase_rows(&self, request: rtdb_types::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter_erase::ErasedRows> {
+    async fn erase_rows(&self, request: rtdb_tx::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
         self.serve(async { self.handle.erase_rows(request).await }).await
     }
 
@@ -894,14 +894,14 @@ impl StorePort<'_> {
     }
 
     pub async fn enter_held_store_read(
-        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_types::store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.0.serve(self.0.handle.enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
 
     pub async fn enter_held_store_watch(
-        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_types::store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
+        &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_store::hold::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.0.serve(self.0.handle.enter_held_store_watch(after, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
@@ -1138,12 +1138,10 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase};
 
-    use rtdb_types::transaction_api::TRANSACT_REQUIRES;
-    use rtdb_query::{
-        CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions,
-    };
+    use rtdb_tx::transaction_api::TRANSACT_REQUIRES;
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-    use rtdb_types::transaction_api::settlement::Outcome;
+    use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
     use uuid::Uuid;
 
@@ -1283,20 +1281,11 @@ mod tests {
 
     #[tokio::test]
     async fn store_close_fences_delivery_until_the_writer_tick_scans_every_route() {
-        use rtdb_types::store::read::Projection;
+        use rtdb_store::read::Projection;
         use rtdb_fold_persisted::store::{closure_fence::SCAN_PROGRESS};
-        use rtdb_types::store::writer::StoreWriterFence;
-        use rtdb_types::store::append::StoreWrite;
-        use rtdb_tx::transact::{
-            ClosureRoute,
-            FactClosePolicy,
-            Guard,
-            LogicalFactId,
-            StoreAddressClose,
-            StoreAppend,
-            StoreClose,
-            StoreFactClose,
-        };
+        use rtdb_store::writer::StoreWriterFence;
+        use rtdb_store::append::StoreWrite;
+        use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose, StoreAppend, StoreClose, StoreFactClose};
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -1369,8 +1358,8 @@ mod tests {
 
     /// Claims a Store writer on `writer`, writes a key under each of two routes, and closes an address over both.
     async fn close_two_routes(writer: &Attachment) -> [rtdb_tx::transact::ClosureRoute; 2] {
-        use rtdb_types::store::writer::StoreWriterFence;
-        use rtdb_types::store::append::StoreWrite;
+        use rtdb_store::writer::StoreWriterFence;
+        use rtdb_store::append::StoreWrite;
         use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend};
 
         let cancellation = CancellationToken::new();
@@ -1398,7 +1387,7 @@ mod tests {
     }
 
     async fn scanned(writer: &Attachment, route: rtdb_tx::transact::ClosureRoute) -> bool {
-        use rtdb_types::store::read::Projection;
+        use rtdb_store::read::Projection;
         use rtdb_fold_persisted::store::{closure_fence::SCAN_PROGRESS};
 
         let key = [SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat();
@@ -1461,9 +1450,9 @@ mod tests {
 
     #[tokio::test]
     async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
-        use rtdb_types::store::read::Projection;
-        use rtdb_types::store::writer::StoreWriterFence;
-        use rtdb_types::store::append::StoreWrite;
+        use rtdb_store::read::Projection;
+        use rtdb_store::writer::StoreWriterFence;
+        use rtdb_store::append::StoreWrite;
         use rtdb_tx::transact::{Guard, StoreAppend};
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -1630,8 +1619,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
-            range: rtdb_types::store::read::KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_types::store::read::Projection::Keys,
+            range: rtdb_store::read::KeyRange { start: Vec::new(), end: None },
+            after: None, limit: 1, projection: rtdb_store::read::Projection::Keys,
             filter: None, reverse: false,
         };
         assert_eq!(reader.read_store(read(), At::Latest, Timestamp(10), &cancellation).await.unwrap().0.cut.basis, first.basis);
@@ -1812,9 +1801,9 @@ mod tests {
     #[tokio::test]
     async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         use rtdb_tx::transact::{Declaration, Guard, Version};
-        use rtdb_types::transaction_api::REQUIREMENT_FAILED;
+        use rtdb_tx::transaction_api::REQUIREMENT_FAILED;
         use rtdb_fold_persisted::meta::Visibility;
-        use rtdb_types::kernel::LabelScope;
+        use rtdb_budget::kernel::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -1997,7 +1986,7 @@ mod tests {
         let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
         let opened = writer.query().open(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_types::read_tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        let page = rtdb_keys::read_tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
@@ -2543,7 +2532,7 @@ mod tests {
     /// the keys of the rows it inherits: the child reads the rows, then re-reads the parent's mark afresh with a flush.
     async fn a_child_whose_key_leases_end_before_its_mark_lease(custody: bool)
         -> (TestCell, Attachment, Attachment) {
-        use rtdb_keys::keyrings::L_KEY;
+        use rtdb_unit_store::keyrings::L_KEY;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
@@ -2600,7 +2589,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_parent_erased_and_punctured_as_absent() {
-        use rtdb_keys::keyrings::L_KEY;
+        use rtdb_unit_store::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(false).await;
         let cancellation = CancellationToken::new();
         parent.write().transact(erase_note(5, 1).into(), &cancellation).await.unwrap();
@@ -2613,7 +2602,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_its_row_of_a_group_its_parent_revoked_as_absent() {
-        use rtdb_keys::keyrings::L_KEY;
+        use rtdb_unit_store::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory([5; 16]).unwrap().sha256;
@@ -2625,7 +2614,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_at_a_cut_before_its_parent_revoked_and_destroyed_a_group_reads_the_groups_rows_as_absent() {
-        use rtdb_keys::keyrings::L_KEY;
+        use rtdb_unit_store::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         let before = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap().cut;
@@ -2643,7 +2632,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_childs_row_whose_key_its_parent_destroyed_without_revoking_its_group_still_refuses_unit_unreadable() {
-        use rtdb_keys::keyrings::L_KEY;
+        use rtdb_unit_store::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         fixture_custody_vault(&cell, &parent).await.revoke([5; 16]).await.unwrap();
@@ -2682,7 +2671,7 @@ mod tests {
         writer.maintenance().retained_root(None).await.unwrap();
         writer.write().transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
         let objects = || async {
-            raw.list(Some(&rtdb_types::store::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
+            raw.list(Some(&rtdb_store::key::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
                 .collect::<BTreeSet<_>>()
         };
         let mut stale = Some(writer.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap());
@@ -2725,7 +2714,7 @@ mod tests {
         writer.handle.transact(single(3, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
-            assert_eq!(reply.require_live_custody_group(group).unwrap_err().code, rtdb_types::custody_release::erased_under_view().code);
+            assert_eq!(reply.require_live_custody_group(group).unwrap_err().code, rtdb_keys::plaintext_delivery::erased_under_view().code);
             let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
             assert!(view.custody_scan.is_some());
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
@@ -2736,7 +2725,7 @@ mod tests {
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
         use rtdb_fold_persisted::meta::Visibility;
-        use rtdb_types::kernel::LabelScope;
+        use rtdb_budget::kernel::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -2882,7 +2871,7 @@ mod tests {
         assert_eq!(refusal.code, rtdb_value::error::NOT_HELD, "the deposed writer does not answer from its stale state");
         let store = StoreRead {
             range: KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_types::store::read::Projection::Keys, filter: None, reverse: false,
+            after: None, limit: 1, projection: rtdb_store::read::Projection::Keys, filter: None, reverse: false,
         };
         assert_eq!(db_writer.store().read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
             rtdb_value::error::NOT_HELD, "the byte store is fenced the same way");
@@ -2923,7 +2912,7 @@ mod tests {
     /// cuts, and nothing compacts: the cell runs no compaction job.
     async fn byte_table(writes: &[(&[u8], Option<&[u8]>)]) -> (TestCell, Attachment) {
         use bytes::Bytes;
-        use rtdb_types::adapter;
+        use rtdb_tx::adapter_request as adapter;
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3097,7 +3086,7 @@ mod tests {
     async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
         use bytes::Bytes;
         use crate::feeds::AdapterReadEvidence::Exact;
-        use rtdb_types::adapter::{self, Evidence, Key, Op, Value as AdapterValue};
+        use rtdb_tx::adapter_request::{self as adapter, Evidence, Key, Op, Value as AdapterValue};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3125,7 +3114,7 @@ mod tests {
             alternative: None,
         };
         let initial = request(1, 100, b"one");
-        let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
+        let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
         let position = first.basis.position();
         let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
@@ -3139,7 +3128,7 @@ mod tests {
         driver.maintenance().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
 
         clock.store(1_000, Ordering::SeqCst);
-        driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
+        driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
         let segment = log.head().await.unwrap().value.segment().unwrap();
         let cold = driver.maintenance().park_cold().await.unwrap();
@@ -3150,7 +3139,7 @@ mod tests {
         let mut writer = cell.writer(id, 2).await;
         let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;
         let reopened = Attachment::new(DatabaseHandle::open(writer), Arc::clone(&cell.memory));
-        let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
+        let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         assert!(replay.replayed);
         assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
         assert_eq!(seal, original);
@@ -3162,7 +3151,7 @@ mod tests {
 
         reopened.maintenance().release_pin("original").await.unwrap();
         clock.store(2_000, Ordering::SeqCst);
-        reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
+        reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), rtdb_tx::adapter_request::SubmitSeal::Exact, None, &cancel).await.unwrap();
         reopened.maintenance().flush().await.unwrap();
         let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
         assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
@@ -3171,7 +3160,7 @@ mod tests {
     #[tokio::test]
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
-        use rtdb_types::adapter;
+        use rtdb_tx::adapter_request as adapter;
         use crate::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
 
         let clock = Arc::new(AtomicI64::new(100));
@@ -3218,7 +3207,7 @@ mod tests {
         ], "the flushed write and the live one, each at its position");
         assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
-        let outside = rtdb_types::kernel::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
+        let outside = rtdb_budget::kernel::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
         let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(0, Some(outside)), &cancel).await.unwrap() else {
             panic!("no restore lies under the cursor")
         };
@@ -3255,7 +3244,7 @@ mod tests {
     #[tokio::test]
     async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
         use bytes::Bytes;
-        use rtdb_types::adapter;
+        use rtdb_tx::adapter_request as adapter;
         use crate::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
 
         let clock = Arc::new(AtomicI64::new(100));

@@ -1,9 +1,9 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
-use rtdb_types::seal_pack::{self, malformed as invalid_evidence};
+use rtdb_log::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
-use rtdb_types::writer_seal::WriterSeal;
+use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
 
@@ -221,8 +221,8 @@ impl WriteView<'_> {
                     batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 let stored = StoredFrame::decode(&record.bytes)?;
-                let name = rtdb_keys::record_payload::record_object(database, at.0)?;
-                let seal = rtdb_keys::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
+                let name = rtdb_unit_store::record_payload::record_object(database, at.0)?;
+                let seal = rtdb_unit_store::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
                 if !clip.permits_puncture(at.0, seal, stored.opening.header.digest) { return Err(uncertified()); }
                 self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
                 next = rtdb_log::segment_log::next(at)?;

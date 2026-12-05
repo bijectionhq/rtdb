@@ -17,7 +17,7 @@ The binary layout follows OpenJDK25 `TzdbZoneRulesCompiler`, `TzdbZoneRulesProvi
 The decoder is native Rust and does not invoke those classes.
 
 Set `RTDB_TZDB_PATH` at build time to bundle another OpenJDK format-version-1 file.
-The build validates at most one MiB and records the bundled version and exact input SHA-256 in `rtdb_types::TZDB_VERSION` and `rtdb_types::TZDB_SHA256`.
+The build validates at most one MiB and records the bundled version and exact input SHA-256 in `rtdb_value::zone::TZDB_VERSION` and `rtdb_value::zone::TZDB_SHA256`.
 Cargo tracks both the selection environment variable and the selected file for rebuilds.
 Qualification against a JVM artifact requires its actual installed TZDB version and digest to match these values.
 

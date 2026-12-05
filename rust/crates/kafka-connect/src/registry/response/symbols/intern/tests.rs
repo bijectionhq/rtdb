@@ -1,4 +1,4 @@
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
 fn candidate(units: &[u16], context: &mut ConversionContext) -> Arc<SymbolName> {

@@ -3,7 +3,11 @@ use std::{borrow::Cow, time::Duration};
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::suspension::{Resume, Suspension};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter}, rtdb_types::{sealed_frame::SealedBirth, source::SourceCursor}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter},
+    rtdb_log::sealed_frame::SealedBirth,
+    rtdb_format::source::SourceCursor,
+};
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -344,7 +348,7 @@ impl CellLifecycle {
         window_micros: Option<u64>, planned: Option<Planned>, fingerprint: &str,
     ) -> ServingResult<Outcome> {
         let (pool, tier) = self.placement(caller).ok_or(LifecycleRefusal::Unsupported("create.pool"))?;
-        rtdb_types::lineage::validate_deployment_name(name)?;
+        crate::deployment_name::validate_deployment_name(name)?;
         let window_secs = window_secs(window_micros)?;
         if let Some(secs) = window_secs { check_window(tier, Duration::from_secs(secs))?; }
         let planned = planned.ok_or_else(unplanned)?;
@@ -377,7 +381,7 @@ impl CellLifecycle {
             }
             DropSubject::Deployment(db) => (*db, None),
         };
-        if caller_label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
+        if caller_label.len() > rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES {
             return Err(Anomaly::incorrect("rtdb.multi/drop-caller-label", "A drop caller label may contain at most 256 bytes").into());
         }
         let origin = DropOrigin { caller_label: caller_label.to_vec(), retry: Some(id.clone()), scope_epoch };
@@ -420,11 +424,11 @@ impl CellLifecycle {
         if self.answer(pool, "", None, &acted).await?? != Some(child) { return Err(LifecycleRefusal::Unavailable); }
         let sealed = acted.sealed.as_ref().ok_or(LifecycleRefusal::Unavailable)?;
         let birth = SealedBirth::decode(sealed)?;
-        let header = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
+        let header = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_log::seal_pack::malformed)?;
         if header.cut.child != child.0 || header.cut.parent != db.0 || header.cut.position != cut.position
             || header.cut.time_micros != cut.time_micros || header.filter_digest.is_some() != filter.is_some()
         {
-            return Err(rtdb_types::seal_pack::malformed().into());
+            return Err(rtdb_log::seal_pack::malformed().into());
         }
         Ok(Outcome::Forked { scope: acted.require_scope(child)?.clone(), birth: Box::new(birth) })
     }
@@ -432,7 +436,7 @@ impl CellLifecycle {
     async fn attach_fork(
         &self, caller: &Caller, id: &RetryId, child: Db, name: &str, grants: &[String], format: &impl ReceiptFormat,
     ) -> ServingResult<Outcome> {
-        rtdb_types::lineage::validate_deployment_name(name)?;
+        crate::deployment_name::validate_deployment_name(name)?;
         let ForkPlacement { pool, tier, history } = self.attach(caller, child, id, name, grants,
             |outcome| format.admits_fork(outcome, child)).await??;
         let act = Act::AttachFork { name: name.to_owned(), db: child, tier };
@@ -449,7 +453,7 @@ impl CellLifecycle {
         let resolved = self.resolve(caller, db).await??;
         let kept = match keep_as {
             Some(name) => {
-                rtdb_types::lineage::validate_deployment_name(name)?;
+                crate::deployment_name::validate_deployment_name(name)?;
                 let kept = planned.ok_or_else(unplanned)?.db();
                 if !self.reserve_restore(id, &resolved, kept, name).await? { return Err(LifecycleRefusal::KeyConflict); }
                 Some(kept)

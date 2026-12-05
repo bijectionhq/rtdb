@@ -4,13 +4,13 @@
 use std::{fs::{self, File}, io::{BufWriter, Read}, path::PathBuf};
 
 use bytes::Bytes;
-use rtdb_types::HostClock;
+use rtdb_budget::runtime::HostClock;
 #[cfg(feature = "checkpoint-bench")]
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use rtdb_unit_store::{AppleSync, pack::{PackWriter, write_buffered_pack}, sync_file};
 use crate::segments::{SegmentFile, Segments};
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 
 use super::{Directory, StagedObject};
 
@@ -241,7 +241,7 @@ fn already_stored(root: &Directory, segments: &Segments, key: &ObjectKey, payloa
 #[cfg(test)]
 mod tests {
     use super::collected_with_block;
-    use rtdb_types::store::ObjectKey;
+    use rtdb_store::key::ObjectKey;
 
     #[test]
     fn table_blocks_and_the_catalog_are_collected_with_their_block() {

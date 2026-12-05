@@ -6,7 +6,7 @@ use arrow_array::{
     types::Int32Type,
 };
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 

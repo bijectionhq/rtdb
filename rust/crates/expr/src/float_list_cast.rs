@@ -69,8 +69,8 @@ fn cast_child(
 /// When `backing` is supplied, the source buffers must already carry that complete backing charge.
 /// The returned flag identifies a child that shares source buffers.
 pub fn cast_bound_float_list(
-    cell: rtdb_columnar::ArrowCell<'_>, target: &LogicalType, allocation: &crate::EvaluationScope,
-    backing: Option<&Arc<rtdb_types::MemoryReservation>>,
+    cell: rtdb_columnar::ArrowCell<'_>, target: &LogicalType, allocation: &rtdb_budget::allocation::AllocationScope,
+    backing: Option<&Arc<rtdb_budget::memory::MemoryReservation>>,
 ) -> Result<Option<(LogicalType, ArrayRef, bool)>> {
     use rtdb_value::logical::ListKind;
 

@@ -11,7 +11,7 @@ use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_format::log_record::Record;
 use rtdb_reclaim::erase::{receipt::armed_deadline, rotation::retirement_deadline};
 use rtdb_tx::transact::{Op, Receipt, ScopedTransact, Transact, Window};
-use rtdb_types::transaction_api::settlement::Erasure;
+use rtdb_reclaim::erase::settlement::Erasure;
 use rtdb_value::{error::Result, timestamp::Timestamp, position::Pos};
 
 use super::{erasure::{ErasureView, ErasureWork}, erasure_pending};
@@ -306,7 +306,7 @@ impl super::MultiDatabase {
                     Some(state) => {
                         let offset = position.0.checked_sub(state.floor.0).and_then(|offset| usize::try_from(offset).ok());
                         if offset.and_then(|offset| state.records.get(offset)) != Some(expected) { return Err(uncertified()); }
-                        let database = rtdb_types::adapter::log_database_id(*database.as_bytes());
+                        let database = rtdb_budget::kernel::log_database_id(*database.as_bytes());
                         admit_erase_recorded(database, *at, *ledger_at, *masked_through, Some((*at, Some(Erasure::Pending))))
                             .map_err(|_| uncertified())?
                     }
@@ -341,8 +341,8 @@ impl super::MultiDatabase {
             .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(uncertified)?;
         let digest = stored.opening.header.digest;
         let decoded = self.db_log.decode(position, &opened)?.record;
-        let name = rtdb_keys::record_payload::record_object(database, position.0)?;
-        let seal = rtdb_keys::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
+        let name = rtdb_unit_store::record_payload::record_object(database, position.0)?;
+        let seal = rtdb_unit_store::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
         let mut objects = std::collections::BTreeSet::new();
         match &decoded {
             Record::Tx { objects: named, .. } => objects.extend(named.iter().map(ToString::to_string)),
@@ -426,9 +426,9 @@ impl super::MultiDatabase {
             false
         };
         let complete = match cursor {
-            rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Snapshot { .. }) => false,
-            rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { .. }) => true,
-            rtdb_types::source::SourceCursor::Partitions(partitions) => !partitions.is_empty() && binding.snapshot_until.as_ref()
+            rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Snapshot { .. }) => false,
+            rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { .. }) => true,
+            rtdb_format::source::SourceCursor::Partitions(partitions) => !partitions.is_empty() && binding.snapshot_until.as_ref()
                 .map_or(Ok(true), |required| cursor.advanced_by(required).map(|combined| &combined == cursor))?,
         };
         if !complete { return Ok(None); }

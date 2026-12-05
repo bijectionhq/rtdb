@@ -1,5 +1,5 @@
 use num_bigint::BigInt;
-use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::murmur3::murmur3_32};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::murmur3::murmur3_32};
 use rtdb_java_date::jvm_number::{Cast,Comparison,Dispatch,Number};
 use rtdb_value::decimal_text::decimal_parts_text;
 

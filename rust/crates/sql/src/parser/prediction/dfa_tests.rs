@@ -1,5 +1,5 @@
 use std::{mem::size_of, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::parser::grammar::OwnedGrammar;
 use super::*;
 use super::super::{AlternativeSet, ConfigKey, ContextKey, MergeMode, PredictionAccess, PredictionStorage, with_prediction_storage};

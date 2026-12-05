@@ -7,7 +7,7 @@ pub fn custody_writer_matches(fence: &CustodyWriterFence, head: &HeadState, set:
     super::receipts::lookup_view(set, head, |view| check_writer_fence(fence, view, now))
 }
 
-pub fn custody_writer_read_key(fence: &CustodyWriterFence, lineage_keys: &rtdb_types::LineageKeys) -> rtdb_fold_persisted::persisted::ReadKey {
+pub fn custody_writer_read_key(fence: &CustodyWriterFence, lineage_keys: &rtdb_keys::lineage::LineageKeys) -> rtdb_fold_persisted::persisted::ReadKey {
     db_writer::point(lineage_keys, &fence.table, &fence.id)
 }
 

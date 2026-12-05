@@ -39,3 +39,19 @@ pub trait TableOids {
     fn oid(&self, table: &rtdb_value::id::TableRef) -> Option<u32>;
     fn table_of(&self, oid: u32) -> Option<&rtdb_value::id::TableRef>;
 }
+
+pub mod custody_release;
+
+pub mod erase_predicate;
+
+pub mod scoped_hold;
+
+pub mod range_evidence;
+
+pub mod store_writer;
+
+pub mod valid_time;
+
+pub mod dependent_custody;
+
+pub mod ranked_build;

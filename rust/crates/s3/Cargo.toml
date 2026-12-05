@@ -7,14 +7,14 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-versioning = ["dep:rtdb-store", "dep:rtdb-columnar", "dep:aws-sdk-s3", "dep:base64", "dep:bytes", "dep:ring"]
+versioning = ["dep:rtdb-budget", "dep:rtdb-columnar", "dep:aws-sdk-s3", "dep:base64", "dep:bytes", "dep:ring"]
 
 [dependencies]
+rtdb-budget = { workspace = true, optional = true }
 rtdb-value.workspace = true
 rtdb-unit-store = { workspace = true, features = ["remote"] }
-rtdb-store = { workspace = true, optional = true }
+rtdb-store = { workspace = true }
 rtdb-columnar = { workspace = true, optional = true }
-rtdb-types.workspace = true
 object_store = { workspace = true, features = ["aws"] }
 serde.workspace = true
 serde_json.workspace = true

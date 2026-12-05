@@ -8,7 +8,10 @@ use std::sync::Arc;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_fold_persisted::valid_time::{ValidTime, ValidTimeBound},
+};
 
 use super::{Cell, Declaration, IndexDefinition, Op, RankedIndexDefinition, RankedIndexKind, Row};
 
@@ -17,7 +20,7 @@ use super::{Cell, Declaration, IndexDefinition, Op, RankedIndexDefinition, Ranke
 pub fn unnamed_entities(staged: &StagedWrite) -> Result<BTreeMap<TableRef, BTreeSet<Iid>>> {
     let mut unnamed = BTreeMap::new();
     for (table, write) in staged.tables() {
-        if rtdb_types::transaction_api::submission::is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
+        if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) && !is_index_catalog(table) { continue; }
         let events = table_events(write)?;
         let named = put_ids(&events)?;
         let iids: BTreeSet<Iid> = events.iter()
@@ -42,7 +45,7 @@ pub fn session_ops(
         let named = put_ids(&events)?;
         let id_of = |iid: &Iid| named.get(iid).or_else(|| ids.get(table).and_then(|ids| ids.get(iid))).cloned()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/session-identity", format!("A write to {table} names an entity by its iid alone")));
-        if rtdb_types::transaction_api::submission::is_reserved_write_schema(&table.schema) {
+        if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) {
             for event in &events {
                 ops.push(match &event.operation {
                     StoredOperation::Delete if is_index_catalog(table) => {
@@ -185,7 +188,7 @@ mod tests {
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {
         let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let memory = rtdb_types::MemoryBudget::new(64 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         TransactionBuffer::new(partition.snapshot(), TransactionKey { tx_id: TxId(0), system_time }, memory).unwrap()
     }
 

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_query_columnar::FragmentBytes;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::{Interval, TemporalBounds}, timestamp::Timestamp, position::TransactionKey, value::Value};

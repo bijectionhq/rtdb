@@ -2,7 +2,7 @@ use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_store_fs::LocalStore;
 use rtdb_unit_store::{ObjectStore, ReservedReads};
 use rtdb_unit_store::cache::{BufferPool, CacheBudget};
@@ -15,7 +15,7 @@ async fn local_checkpoint_read_retains_the_byte_charge_until_the_result_drops() 
     let key = ObjectKey::new("blocks/b00.binpb").unwrap();
     store.put(&key, Bytes::from_static(b"catalog")).await.unwrap();
 
-    let memory = rtdb_types::MemoryBudget::new(7);
+    let memory = rtdb_budget::memory::MemoryBudget::new(7);
     let charge = Arc::clone(&memory);
     let retained = store.read_checkpoint(move |reader| reader.read(&key, &charge)).await.unwrap();
     assert_eq!(retained.as_slice(), b"catalog");
@@ -390,7 +390,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     let mut bytes = Vec::new();
     local.into_reader().read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"search file");
-    assert!(matches!(store.local_file(&key).await, Err(rtdb_types::store::Error::MissingObject(_))));
+    assert!(matches!(store.local_file(&key).await, Err(rtdb_store::error::Error::MissingObject(_))));
     assert!(rtdb_testkit::memory_store::MemoryStore::default().local_file(&key).await.unwrap().is_none(), "a memory store has no local file");
     store.close_and_wait().await;
 }
@@ -400,7 +400,7 @@ async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
     let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap());
     let pool = rtdb_unit_store::cache::BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock);
-    let key = rtdb_types::store::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
+    let key = rtdb_store::key::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();
 
     assert_eq!(pool.get_scan_range(&key, 0..5).await.unwrap().as_slice(), b"first");
@@ -408,7 +408,7 @@ async fn local_scan_reads_follow_removed_and_republished_objects() {
     let held = pool.get_scan_range(&key, 0..5).await.unwrap();
 
     store.delete(&key).await.unwrap();
-    assert!(matches!(pool.get_scan_range(&key, 0..5).await, Err(rtdb_types::store::Error::MissingObject(_))));
+    assert!(matches!(pool.get_scan_range(&key, 0..5).await, Err(rtdb_store::error::Error::MissingObject(_))));
     assert_eq!(held.as_slice(), b"first", "a lease keeps the bytes it was given");
 
     store.put(&key, bytes::Bytes::from_static(b"second version, longer than the first")).await.unwrap();
@@ -426,7 +426,7 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
     let store = LocalStore::open(root.path(), &rtdb_testkit::TestHostClock).unwrap();
     let first = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let second = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
-    let mut abandoned = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut abandoned = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     let staged = abandoned.prepare_file(first.clone()).await.unwrap();
     staged.file().try_clone().unwrap().write_all(b"arrow data").unwrap();
     staged.stage();
@@ -436,7 +436,7 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
     drop(abandoned);
 
     for _ in 0..2 {
-        let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+        let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
         let staged = batch.prepare_file(first.clone()).await.unwrap();
         staged.file().try_clone().unwrap().write_all(b"arrow data").unwrap();
         staged.stage();
@@ -448,7 +448,7 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
     assert_eq!(reopened.read_object(&first, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow data");
     assert_eq!(reopened.read_object(&second, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow metadata");
 
-    let mut wrong = reopened.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut wrong = reopened.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     wrong.stage_bytes(first.clone(), Bytes::from_static(b"new contents")).await.unwrap();
     assert!(matches!(wrong.flush().await, Err(Error::ConflictingObject(_))));
     assert!(matches!(wrong.finish().await, Err(Error::Task(_))));
@@ -465,7 +465,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
     let keys = (0..20).map(|index| ObjectKey::new(format!("blocks/b{index:02x}.binpb")).unwrap())
         .collect::<Vec<_>>();
     let groups = keys.chunks(5).map(<[_]>::to_vec).collect::<Vec<_>>();
-    let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     let error = batch.stage_parallel_files(groups.clone(), |index, files| {
         let mut first = files[0];
         first.write_all(b"partial").unwrap();
@@ -484,7 +484,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
         assert!(matches!(store.head(key).await, Err(Error::MissingObject(_))));
     }
 
-    let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_parallel_files(groups, |group, files| {
         for (index, mut file) in files.iter().copied().enumerate() {
             file.write_all(&[(group * 5 + index) as u8]).unwrap();
@@ -502,7 +502,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
 async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
     let root = tempfile::tempdir().unwrap();
     let store = LocalStore::open(root.path(), &rtdb_testkit::TestHostClock).unwrap();
-    let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(ObjectKey::new("tables/test/catalog").unwrap(), Bytes::from_static(b"payload")).await.unwrap();
     let close = store.close_and_wait();
     tokio::pin!(close);
@@ -524,7 +524,7 @@ async fn local_checkpoint_publication_batch_prepares_next_phase_during_install()
     let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
     let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
-    let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"primary")).await.unwrap();
     assert!(matches!(store.head(&key).await, Err(Error::MissingObject(_))));
 
@@ -553,7 +553,7 @@ async fn local_checkpoint_publication_batch_preserves_first_install_on_same_name
     let root = ObjectKey::new("blocks/b00.binpb").unwrap();
     let first = Bytes::from_static(b"first");
 
-    let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(conflicting.clone(), first.clone()).await.unwrap();
     for table in 0..20 {
         let key = ObjectKey::new(format!("tables/public$t{table}/blocks/b00.binpb")).unwrap();
@@ -577,7 +577,7 @@ async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root
     let payload = Bytes::from_static(b"checkpoint object");
 
     store.put(&table, payload.clone()).await.unwrap();
-    let mut batch = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(l0.clone(), payload.clone()).await.unwrap();
     batch.finish_phase(std::future::ready(())).await.unwrap();
     batch.stage_bytes(table.clone(), Bytes::from_static(b"conflict")).await.unwrap();
@@ -588,7 +588,7 @@ async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root
     assert_eq!(store.read_object(&table, ObjectRead::Whole).await.unwrap(), payload);
     assert!(matches!(store.head(&root).await, Err(Error::MissingObject(_))));
 
-    let mut retry = store.begin_checkpoint_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut retry = store.begin_checkpoint_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     retry.stage_bytes(l0, payload.clone()).await.unwrap();
     retry.finish_phase(std::future::ready(())).await.unwrap();
     retry.stage_bytes(table, payload.clone()).await.unwrap();
@@ -609,7 +609,7 @@ fn segment_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 async fn publish_segment_checkpoint(store: &LocalStore, fresh: bool, l0: &[(&ObjectKey, &'static [u8])], tables: &[(&ObjectKey, &'static [u8])], root: (&ObjectKey, &'static [u8]))
     -> Result<(), Error> {
-    let mut batch = store.begin_segment_publication(rtdb_types::object_keys::is_compacted_primary_file).await?.unwrap();
+    let mut batch = store.begin_segment_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await?.unwrap();
     for (key, bytes) in l0 { batch.stage_bytes((*key).clone(), Bytes::from_static(bytes)).await?; }
     batch.finish_phase(std::future::ready(())).await?;
     for (key, bytes) in tables { batch.stage_bytes((*key).clone(), Bytes::from_static(bytes)).await?; }
@@ -676,14 +676,14 @@ async fn checkpoint_segment_byte_members_stage_without_object_files() {
     let location = tempfile::tempdir().unwrap();
     let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
     let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
-    let mut batch = store.begin_segment_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_segment_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"arrow")).await.unwrap();
     assert_eq!(std::fs::read_dir(location.path().join(".tmp")).unwrap().count(), 0);
     assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
     batch.finish().await.unwrap();
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow");
 
-    let mut batch = store.begin_segment_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_segment_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"different")).await.unwrap();
     assert!(matches!(batch.finish().await, Err(Error::ConflictingObject(_))));
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow");
@@ -699,7 +699,7 @@ async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
     let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
-    let mut batch = store.begin_segment_publication(rtdb_types::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
+    let mut batch = store.begin_segment_publication(rtdb_columnar::object_keys::is_compacted_primary_file).await.unwrap().unwrap();
     let staged = batch.prepare_file(data.clone()).await.unwrap();
     staged.file().try_clone().unwrap().write_all(b"data").unwrap();
     staged.stage();

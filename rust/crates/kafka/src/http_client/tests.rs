@@ -1,6 +1,6 @@
 use super::*;
 use futures::StreamExt;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use tokio::net::TcpListener;
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 

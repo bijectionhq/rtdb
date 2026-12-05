@@ -1,13 +1,10 @@
 use rtdb_fold_persisted::read::Read;
 use rtdb_format::decision_clock::DecisionObservation;
-use rtdb_tx::{
-    RECEIPT_WINDOW_MICROS,
-    bounded_retry::is_bounded_receipts_table,
-    idempotency_window::advance_retry_clock,
-    replay_submission::{ReplaySubmission, is_replay_table},
-    source::{SourceGuard, SourceTransaction},
+use rtdb_tx::{RECEIPT_WINDOW_MICROS, bounded_retry::is_bounded_receipts_table, idempotency_window::advance_retry_clock, replay_submission::{ReplaySubmission, is_replay_table}, source::{SourceGuard, SourceTransaction}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value},
+    rtdb_budget::position::SourcePosition,
 };
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}, rtdb_types::SourcePosition};
 
 use super::{
     ResolveContext, footprint_grant_state::ASSERT_FAILED,

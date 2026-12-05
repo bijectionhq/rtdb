@@ -8,7 +8,7 @@ use arrow_flight::{
 use arrow_schema::{Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::StatementRead;
 use rtdb_value::id::TableRef;
 use tonic::{Response, Status};
@@ -34,7 +34,7 @@ impl Service {
         let mut builder = SqlInfoDataBuilder::new();
         for (info, value) in [
             (SqlInfo::FlightSqlServerName, "XTDB"),
-            (SqlInfo::FlightSqlServerVersion, rtdb_types::runtime_version()),
+            (SqlInfo::FlightSqlServerVersion, rtdb_budget::version::runtime_version()),
         ] {
             if includes(info) { builder.append(info, value); }
         }

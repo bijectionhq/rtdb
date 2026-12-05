@@ -38,7 +38,7 @@ impl CellLifecycle {
         &self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>,
         tier: Option<crate::registers::route::Tier>,
     ) -> Result<Outcome> {
-        rtdb_types::lineage::validate_deployment_name(child)?;
+        crate::deployment_name::validate_deployment_name(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
         let (parent_db, _) = match self.bound(parent).await? {
             Ok(bound) => bound,
@@ -165,7 +165,7 @@ impl CellLifecycle {
             Place::Here | Place::Parked { .. } => {}
         }
         let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
-        let asked = rtdb_types::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
+        let asked = rtdb_log::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
         let exact = match self.cut_seal_for(parent, cut.position).await? {
             Some(exact) => exact,
             None => self.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
@@ -221,7 +221,7 @@ impl CellLifecycle {
         self.wake(child, false).await?;
         let Some(segment) = self.head(child).await?.and_then(|current| current.value.segment()) else { return Ok(None); };
         let batch = log.frame_batch(&segment, segment.genesis.base).await?;
-        rtdb_types::sealed_frame::SealedBirth::from_batch(batch)?.encode().map(Some)
+        rtdb_log::sealed_frame::SealedBirth::from_batch(batch)?.encode().map(Some)
     }
 
     pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: crate::registers::route::Tier) -> Result<Outcome> {
@@ -282,16 +282,16 @@ impl CellLifecycle {
     /// checkpoint carries when that batch holds the cut ([`CellLifecycle::parked_seal_at`]). `None` at position zero,
     /// which no batch holds, and at an older cut inside a dropped segment, which nothing anchors after the drop
     /// (SEALREC-v1).
-    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         if position == 0 { return Ok(None); }
         let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
         self.cut_seal_for(db, position).await
     }
 
-    async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+    async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         let at = logkeeper_contract::Lsn(position);
         if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
-            return Ok(Some(rtdb_types::writer_seal::WriterSeal { genesis, seal: Some(seal) }));
+            return Ok(Some(rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }));
         }
         let Some(head) = self.head(db).await? else { return Ok(None) };
         if let Some(seal) = self.parked_seal_at(db, &head.value, at).await? {
@@ -300,7 +300,7 @@ impl CellLifecycle {
         self.kept_fork_seal(db, position).await
     }
 
-    async fn kept_fork_seal(&self, db: Db, position: u64) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
+    async fn kept_fork_seal(&self, db: Db, position: u64) -> Result<Option<rtdb_log::writer_seal::WriterSeal>> {
         match &self.storage.fork_seals {
             Some(seals) => seals.kept_fork_seal(db, position).await,
             None => Ok(None),

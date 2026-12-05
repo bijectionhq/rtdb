@@ -17,7 +17,7 @@ pub async fn read_funded_control_point(
     include_payload: bool,
 ) -> Result<Option<(OwnedBatch, Timestamp)>> {
     if table.schema != "public"
-        || !matches!(table.table.as_str(), "bj_installation" | "bj_fact_root_admission" | rtdb_types::FUNDED_RECEIPTS_TABLE)
+        || !matches!(table.table.as_str(), "bj_installation" | "bj_fact_root_admission" | rtdb_format::funded_control::FUNDED_RECEIPTS_TABLE)
         || !matches!(id, EntityId::String(text) if !text.is_empty() && text.len() <= 4096)
     {
         return Err(Anomaly::incorrect(

@@ -10,9 +10,9 @@ publish.workspace = true
 checkpoint-bench = []
 
 [dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-java-date.workspace = true
-rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

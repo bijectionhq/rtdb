@@ -1,5 +1,5 @@
 use std::{alloc::Layout, sync::Arc};
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use crate::lexer::{Kind, ScanError, StreamError};
 use crate::parser::grammar::OwnedGrammar;
 use crate::parser::prediction::{PredictionError, PredictionStorage};

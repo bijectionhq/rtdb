@@ -1,11 +1,11 @@
-use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use futures::{StreamExt, future::BoxFuture, stream::BoxStream};
 use http::{HeaderMap, Method, StatusCode};
 use rdkafka::ClientConfig;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use {rtdb_types::{AllocationScope, source::KafkaClusterConfig}, rtdb_value::error::{Anomaly, Result}};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::error::{Anomaly, Result}};
 use url::Url;
 
 use crate::{client, client_config, config};
@@ -22,9 +22,9 @@ pub type HttpReply = (StatusCode, Option<u64>, HttpBody);
 pub type HttpClient = Arc<dyn Fn(Method, Url, HeaderMap, Vec<u8>) -> BoxFuture<'static, std::result::Result<HttpReply, &'static str>> + Send + Sync>;
 
 pub fn source_properties(
-    cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudget>,
+    bootstrap_servers: &str, properties_map: &Properties, properties_file: Option<&Path>, memory: &Arc<MemoryBudget>,
 ) -> Result<(Properties, Option<AllocationScope>)> {
-    let captured = config::capture_client_properties(cluster, memory)?;
+    let captured = config::capture_client_properties(bootstrap_servers, properties_map, properties_file, memory)?;
     let mut properties = captured.values;
     for key in ["key.deserializer", "value.deserializer", "enable.auto.commit"] {
         properties.remove(key);

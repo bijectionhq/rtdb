@@ -63,7 +63,7 @@ impl SearchRun {
         self.validate()?;
         let object = self.object.clone().ok_or_else(|| Anomaly::incorrect("rtdb.format/unpublished-search-run",
             "A search run is read only from the object it was published as"))?;
-        rtdb_types::object_keys::published_object_key(object.try_into()?)
+        rtdb_columnar::object_keys::published_object_key(object.try_into()?)
     }
 }
 
@@ -106,7 +106,7 @@ fn invalid(reason: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod naming_tests {
     use super::*;
-    use rtdb_types::object_keys::PhysicalObjectName;
+    use rtdb_columnar::object_keys::PhysicalObjectName;
 
     fn run() -> SearchRun {
         SearchRun {
@@ -121,7 +121,7 @@ mod naming_tests {
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let published = SearchRun { object: Some(producer.history_name().into()), ..run() };
         let key = published.object_key().unwrap();
-        assert_eq!(key, rtdb_types::object_keys::published_object_key(producer.history_name()).unwrap());
+        assert_eq!(key, rtdb_columnar::object_keys::published_object_key(producer.history_name()).unwrap());
         assert!(!key.contains(&"ab".repeat(32)) && !key.contains("docs"));
     }
 }

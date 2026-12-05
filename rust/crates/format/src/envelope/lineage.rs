@@ -1,4 +1,4 @@
-use {rtdb_value::{error::Result, position::Pos}, rtdb_types::kernel::{Cut, Digest, DatabaseId, ForkEdge}};
+use {rtdb_value::{error::Result, position::Pos}, rtdb_budget::kernel::{Cut, Digest, DatabaseId, ForkEdge}};
 
 use crate::RTDB_EXTENSION_LOG_HEADER;
 

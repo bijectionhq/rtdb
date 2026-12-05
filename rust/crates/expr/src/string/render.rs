@@ -2,7 +2,7 @@ use std::fmt::Write as _;
 use arrow_array::Array;
 use rtdb_java_date::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
 use rtdb_value::{error::{Anomaly, Result}, list_value::ListView, numeric_list::NumericCell, logical::TimeUnit, value::Value};
-use crate::{admission::Admission, numeric::overflow, temporal::IntervalParts, EvaluationScope};
+use {crate::{admission::Admission, numeric::overflow, temporal::IntervalParts}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 
 /// Formats an ordinary Arrow string or a floating-point list with SQL `str` semantics.
 pub fn arrow_text(cell: rtdb_columnar::ArrowCell<'_>, allocation: &EvaluationScope) -> Result<Option<String>> {

@@ -1,4 +1,4 @@
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use super::{DecisionData, DecisionId, ExpectedSymbol, GrammarData, GrammarError, IssueKind, Result, RuleData, RuleId, StateData, StateId, StateKind, TokenSet, TokenType, Transition, bytes, issue, vector};
 use super::source::{Vocabulary, Words};
 use super::token::MAX_TOKEN;

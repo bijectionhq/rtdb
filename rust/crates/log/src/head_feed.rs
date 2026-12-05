@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbId, DbRef, Head, PoolId, Refusal, Scope};
-use rtdb_types::{deadline::valid_role, feed_key::{FeedInterval, MAX_FEED_KEY}};
+use crate::{deadline::valid_role, feed_key::FeedInterval, feed_key::MAX_FEED_KEY};
 use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
@@ -349,7 +349,7 @@ impl HeadFeed {
     pub async fn put_lifecycle(
         &self, db: &DbRef, authority: String, bytes: Bytes, condition: Condition, kind: ChangeKind,
     ) -> Result<Tag, RegisterError> {
-        if authority != format!("suspension/{}/{}", db.cell, rtdb_types::log_address::database(db)) {
+        if authority != format!("suspension/{}/{}", db.cell, crate::log_address::database(db)) {
             return Err(corrupted());
         }
         let feed_key = self.feed_key(db).await?;
@@ -847,7 +847,7 @@ mod tests {
     #[tokio::test]
     async fn a_fork_enters_the_feed_only_after_its_singleton_birth_seal() {
         use logkeeper_contract::{BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
-        use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+        use crate::{frame_header::ForkBirth, frame_header::ForkBirthCut, frame_header::FrameHeader, frame_header::FrameKind, frame_header::FrameOpening, sealed_frame::SealedBirth, sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));

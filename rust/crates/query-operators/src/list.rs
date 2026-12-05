@@ -2,7 +2,7 @@ use std::{mem::size_of, sync::Arc};
 
 use arrow_array::ArrayRef;
 use arrow_schema::Field as ArrowField;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_query_columnar::{Column, ColumnBatch, size_error};
 use rtdb_value::{logical::LogicalType, error::Result};
 

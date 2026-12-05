@@ -58,7 +58,7 @@ fn managed_workload_oidc_has_disjoint_issuer_enrollments_and_one_authority_point
     assert!(auth.create().grants().assignment().is_none());
     assert_eq!(auth.assignment().issuer_url().as_str(), "https://assignment.example.invalid/");
     assert_eq!(auth.assignment().grants().client_id_prefix(), "assignment-");
-    let point = rtdb_types::transaction_api::workload::Point::new(
+    let point = rtdb_tx::transaction_api::workload::Point::new(
         "public.bj_installation", "authority".into(), rtdb_value::timestamp::Timestamp(0),
     ).unwrap();
     assert_eq!(auth.assignment().grants().assignment(), Some(&point));
@@ -527,7 +527,7 @@ fn scan_tie_order_is_not_configurable() {
 fn the_optimistic_conflict_limit_reaches_the_resolver_options() {
     let default = decode("").unwrap();
     assert_eq!(default.indexer.optimistic_conflict_limit.get(), 3);
-    assert_eq!(default.node_options(1 << 20).unwrap().footprint_grants, rtdb_types::transaction_api::FootprintGrantOptions::default());
+    assert_eq!(default.node_options(1 << 20).unwrap().footprint_grants, rtdb_tx::transaction_api::FootprintGrantOptions::default());
     for limit in ["0", "-1", "256", "many"] {
         assert!(decode(&format!("indexer: {{optimisticConflictLimit: {limit}}}")).is_err(), "{limit}");
     }

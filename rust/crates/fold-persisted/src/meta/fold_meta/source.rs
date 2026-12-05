@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}};
-use rtdb_types::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
+use rtdb_format::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
 use serde::{Deserialize, Serialize};
 
 use super::{Cut, FoldMeta, Map};
@@ -149,8 +149,8 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use rtdb_types::applied_cut::Cut;
-    use {rtdb_value::id::{Iid, TableRef}, rtdb_types::source::CredentialRef};
+    use rtdb_log::applied_cut::Cut;
+    use {rtdb_value::id::{Iid, TableRef}, rtdb_format::source::CredentialRef};
 
     const ID: [u8; 16] = [7; 16];
 

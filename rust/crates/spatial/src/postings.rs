@@ -14,12 +14,8 @@ use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use geometry::{GeometryWork, KeyRange};
 use rtdb_columnar::binary_cell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_format::{
-    data::{EncodedEvent, EventRef, PutColumn},
-    ipc::{ArrowFileWriter, PageDecoder},
-    log::proto::ArtefactRecord,
-};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::{data::{EncodedEvent, EventRef, PutColumn}, ipc::{ArrowFileWriter, PageDecoder}, log::proto::ArtefactRecord};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::EventOp, id::Iid};
 use sha2::{Digest, Sha256};
 
@@ -609,7 +605,7 @@ mod tests {
 
     use bytes::Bytes;
     use geometry::KeyRange;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::ipc::ArrowFileWriter;
     use rtdb_value::id::Iid;
     use tokio_util::sync::CancellationToken;

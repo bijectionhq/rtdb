@@ -58,6 +58,6 @@ async fn strict_set_expressions_compare_reader_identity_without_demanding_elemen
     }
 }
 
-fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+fn equality_scope() -> rtdb_budget::allocation::AllocationScope {
+    rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }

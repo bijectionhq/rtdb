@@ -212,7 +212,7 @@ const MAX_OBSERVED: usize = 256;
 /// Monitor Object: the node's admission state, which queued requests wait on. One lock, and every release or refill
 /// is a reason to re-evaluate, so a waiter arriving later may reach a different verdict.
 pub struct Admission {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     options: AdmissionOptions,
     state: Mutex<State>,
     changed: Notify,
@@ -231,7 +231,7 @@ impl Drop for Admitted<'_> {
 }
 
 impl Admission {
-    pub fn new(options: AdmissionOptions, clock: &'static dyn rtdb_types::HostClock) -> Self {
+    pub fn new(options: AdmissionOptions, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Self {
         let now = Instant::from_std(clock.runtime_now());
         Self {
             clock,

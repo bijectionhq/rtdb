@@ -19,7 +19,6 @@ logkeeper-contract.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [dev-dependencies]
-rtdb-types = { path = "../types", default-features = false }
 logkeeper-keeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true

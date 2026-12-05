@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::parser::grammar::OwnedGrammar;
 use super::*;
 use super::super::{ContextShape, MergeMode, PredictionStorage};

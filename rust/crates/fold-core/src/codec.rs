@@ -2,11 +2,7 @@
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
-use crate::{
-    digest::Digest,
-    install::{ImageAnchor, ImageTable},
-    intake::Watermarks,
-};
+use {rtdb_budget::kernel::Digest, crate::{install::{ImageAnchor, ImageTable}, intake::Watermarks}};
 
 #[cfg(not(verus_keep_ghost))]
 pub struct Decoded<M> {

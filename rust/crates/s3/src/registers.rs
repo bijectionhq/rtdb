@@ -8,7 +8,7 @@ use object_store::{
 };
 use rtdb_unit_store::remote::{RemoteStore, TaggedDelete};
 use rtdb_store::{ObjectStore, Tag};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::store::Error};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_store::error::Error};
 
 pub async fn open(bucket: &str, prefix: &str) -> Result<Arc<dyn ObjectStore>> {
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
@@ -60,7 +60,7 @@ struct S3TaggedDelete {
 
 #[async_trait::async_trait]
 impl TaggedDelete for S3TaggedDelete {
-    async fn delete_tagged(&self, path: &Path, tag: &Tag) -> rtdb_types::store::Result<bool> {
+    async fn delete_tagged(&self, path: &Path, tag: &Tag) -> rtdb_store::error::Result<bool> {
         let etag = tag.entity_tag().ok_or_else(|| Error::Task("S3 conditional deletion requires an ETag".into()))?;
         let key = rtdb_unit_store::remote::decode_provider_key(path.as_ref())?;
         match self.client.delete_object().bucket(&self.bucket).key(key.as_str()).if_match(etag).send().await {
@@ -86,7 +86,7 @@ mod tests {
     use super::*;
     use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
     use rtdb_store::{Condition, PutOutcome};
-    use rtdb_types::store::ObjectKey;
+    use rtdb_store::key::ObjectKey;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
 

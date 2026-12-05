@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot};
 use rtdb_format::funded_control::FundedControl;
-use {rtdb_value::{error::{Anomaly, Result}, id::EntityId, timestamp::Timestamp, position::TxId, value::Value}, rtdb_types::FUNDED_RECEIPTS_TABLE};
+use {rtdb_value::{error::{Anomaly, Result}, id::EntityId, timestamp::Timestamp, position::TxId, value::Value}, rtdb_format::funded_control::FUNDED_RECEIPTS_TABLE};
 use rtdb_format::PlacedAttemptScope;
 
 use super::{NativeSession, NativeSessionBackend};

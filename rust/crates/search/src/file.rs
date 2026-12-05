@@ -27,7 +27,7 @@ use arrow_buffer::{BooleanBufferBuilder, Buffer};
 use arrow_ipc::reader::StreamReader;
 use arrow_schema::Schema;
 use rtdb_columnar::{OwnedBatch, shared_batches_allocation_size};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_text::{Corpus, Query, RankScorer, Scorer, stored_length};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid}, time::{EventHeader, EventOp, EventPosition, Interval, TemporalBounds}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
@@ -312,7 +312,7 @@ pub fn decode_sections(bytes: &[u8]) -> Option<Vec<Section>> {
     CatalogStatsReader::open(bytes)?.sections()
 }
 
-pub(crate) fn artefact_identity(table_slug: &str, owner: &rtdb_types::object_keys::ArtefactOwner, id: &rtdb_types::object_keys::ArtefactId, version: i64) -> String {
+pub(crate) fn artefact_identity(table_slug: &str, owner: &rtdb_columnar::object_keys::ArtefactOwner, id: &rtdb_columnar::object_keys::ArtefactId, version: i64) -> String {
     format!("{table_slug}/{owner}/{id}/v{version}")
 }
 
@@ -371,7 +371,7 @@ pub struct SearchFile {
     columns: Vec<String>,
     manifest: Manifest,
     validated_postings: Box<[OnceLock<()>]>,
-    _reservation: Option<Arc<rtdb_types::MemoryReservation>>,
+    _reservation: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 
 impl SearchFile {
@@ -379,7 +379,7 @@ impl SearchFile {
         Self::open_reader(Reader::from_source(bytes.into())?, columns)
     }
 
-    pub(crate) fn with_reservation(mut self, reservation: Arc<rtdb_types::MemoryReservation>) -> Self {
+    pub(crate) fn with_reservation(mut self, reservation: Arc<rtdb_budget::memory::MemoryReservation>) -> Self {
         self._reservation = Some(reservation);
         self
     }
@@ -392,7 +392,7 @@ impl SearchFile {
         Self::open(source, columns)
     }
 
-    pub(crate) async fn open_remote(storage: &Arc<rtdb_unit_store::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
+    pub(crate) async fn open_remote(storage: &Arc<rtdb_unit_store::cache::BufferPool>, key: &rtdb_store::key::ObjectKey,
         footer: &FooterLocator, columns: &[String]) -> Result<Self> {
         Self::open_reader(Reader::remote(storage, key, footer).await?, columns)
     }
@@ -919,7 +919,7 @@ mod tests {
     #[test]
     fn arrow_query_build_matches_the_typed_pages_on_disk() -> Result<()> {
         let columns = columns();
-        let memory = rtdb_types::MemoryBudget::new(8 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
         let (built, weight) = build_query_pages(&columns, [Ok(rows())], None, memory.reserve(1 << 20)?, |_| None).map_err(BuildError::into_anomaly)?;
         let on_disk = SearchFile::open(build_search_file(&columns, &rows(), "built")?, &columns)?;
         let compare = |typed: &SearchFile, on_disk: &SearchFile| -> Result<()> {
@@ -956,7 +956,7 @@ mod tests {
     fn query_batches_preserve_durable_phrase_matches_temporal_scores_and_row_answers() -> Result<()> {
         let columns = columns();
         let rows = rows();
-        let memory = rtdb_types::MemoryBudget::new(8 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
         let (built, _) = build_query_pages(&columns, [Ok(rows.clone())], None, memory.reserve(4 << 20)?, |_| None).map_err(BuildError::into_anomaly)?;
         let durable = SearchFile::open(build_search_file(&columns, &rows, "durable")?, &columns)?;
         let matching = Query::parse("\"invoice is overdue\"");
@@ -1378,8 +1378,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for Remote {
-        async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<StoredObject> { self.store.head(key).await }
-        async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> {
+        async fn head(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<StoredObject> { self.store.head(key).await }
+        async fn read_object(&self, key: &rtdb_store::key::ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> {
             match read {
                 ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
                 ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
@@ -1390,30 +1390,30 @@ mod tests {
                 read => self.store.read_object(key, read).await,
             }
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             self.store.get_tagged(key).await
         }
-        async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.store.put_if(key, bytes, precondition).await }
-        async fn put_file(&self, key: &rtdb_types::store::ObjectKey, source: &std::path::Path) -> rtdb_types::store::Result<()> { self.store.put_file(key, source).await }
-        async fn list(&self, key: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> { self.store.list(key).await }
-        async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> { self.store.delete(key).await }
+        async fn put_if(&self, key: &rtdb_store::key::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { self.store.put_if(key, bytes, precondition).await }
+        async fn put_file(&self, key: &rtdb_store::key::ObjectKey, source: &std::path::Path) -> rtdb_store::error::Result<()> { self.store.put_file(key, source).await }
+        async fn list(&self, key: Option<&rtdb_store::key::ObjectKey>) -> rtdb_store::error::Result<Vec<StoredObject>> { self.store.list(key).await }
+        async fn delete(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<()> { self.store.delete(key).await }
     }
 
     #[async_trait::async_trait]
     impl ObjectStore for Remote {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]
     impl ReservedReads for Remote {
-        async fn prefetch_sealed(&self, key: &rtdb_types::store::ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.store.prefetch_sealed(key, expected).await }
+        async fn prefetch_sealed(&self, key: &rtdb_store::key::ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_store::error::Result<()> { self.store.prefetch_sealed(key, expected).await }
         fn permits_shared_read_cache(&self) -> bool { true }
     }
 
     #[tokio::test]
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         use rtdb_unit_store::cache::BufferPool;
 
@@ -1458,7 +1458,7 @@ mod tests {
 
     #[tokio::test]
     async fn tree_rank_and_visibility_read_only_authenticated_ranges() {
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         use rtdb_unit_store::cache::BufferPool;
         use tree_file::{DOCUMENT, POSTING, TERM, VISIBILITY, event_key, ordinal, term_key};
 
@@ -1486,7 +1486,7 @@ mod tests {
         let tree = Arc::new(TreeFile::remote(pool.clone(), key.clone(), cache.clone(), TreeFileSpec { locator: &locator, columns: &columns, identity: "remote-v14", version: 42 }, MemoryBudget::new(64 << 20)).await.unwrap());
         let term = Query::parse("invoice");
         let scoring = Arc::new(Scorer::new(term.clone(), None)).for_ranking().unwrap();
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut rank = TreeRanked::open(tree.clone(), 0, &term, &scoring, at(2, 2), TreeRankOrder::Integer, &memory).await.unwrap();
         assert_eq!(rank.bound().unwrap().integer_id(), Some(0));
         assert!(rank.expand(None, &mut 0).await.unwrap().is_empty());
@@ -1512,7 +1512,7 @@ mod tests {
         let row = 12_000;
         let event = tree.page_reference_for_test(VISIBILITY, &event_key(&rows[row].iid, row as u32)).await.unwrap().unwrap().range().unwrap();
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
-        let budget = rtdb_types::MemoryBudget::new(32 << 20);
+        let budget = rtdb_budget::memory::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
             rtdb_unit_store::cache::CacheBudget::with_clock(budget.prepay(16 << 20).unwrap(), &rtdb_testkit::TestHostClock),
             budget.prepay(1 << 20).unwrap()));

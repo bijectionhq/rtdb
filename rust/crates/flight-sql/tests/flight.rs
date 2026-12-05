@@ -8,7 +8,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
 use prost::Message;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
@@ -693,7 +693,7 @@ async fn sql_info_reports_the_server_version_that_sql_version_reports() {
     let request = client.request(FlightDescriptor::new_cmd(CommandGetSqlInfo { info: vec![arrow_flight::sql::SqlInfo::FlightSqlServerVersion as u32] }.as_any().encode_to_vec()));
     let info = client.client.get_flight_info(request).await.unwrap().into_inner(); let batches = client.redeem(&info).await;
     let union = batches[0].column(1).as_any().downcast_ref::<arrow_array::UnionArray>().unwrap();
-    assert_eq!(union.child(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some(rtdb_types::runtime_version())]);
+    assert_eq!(union.child(0).as_string::<i32>().iter().collect::<Vec<_>>(), [Some(rtdb_budget::version::runtime_version())]);
     running.stop().await;
 }
 

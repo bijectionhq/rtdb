@@ -8,10 +8,10 @@ use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, ListArray, PrimitiveArray
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use rtdb_format::transaction_result::RetainedBytes;
 #[cfg(test)]
-use rtdb_types::transaction_api::submission::SubmitOptions;
-use rtdb_types::transaction_api::submission::allocation_overflow as overflow;
+use crate::transaction_api::submission::SubmitOptions;
+use rtdb_budget::allocation::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, OwnedBatch, from_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{ListKind, LogicalType}, timestamp::Timestamp, value::Value};
 
 pub mod arguments;
@@ -1429,7 +1429,7 @@ pub enum TxOp {
     CheckDurableRange {
         relation: rtdb_value::id::RangeRelation, basis: rtdb_value::position::TransactionKey,
         scope: rtdb_format::PlacedAttemptScope, frontier: i64, until: Timestamp,
-        region: Option<Arc<rtdb_types::range_evidence::RangeEvidence>>,
+        region: Option<Arc<rtdb_fold_persisted::range_evidence::RangeEvidence>>,
     },
     InsertDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
@@ -1468,7 +1468,7 @@ impl TxOp {
         scope: rtdb_format::PlacedAttemptScope,
         frontier: i64,
         until: Timestamp,
-        region: Option<Arc<rtdb_types::range_evidence::RangeEvidence>>,
+        region: Option<Arc<rtdb_fold_persisted::range_evidence::RangeEvidence>>,
     ) -> Self {
         Self::CheckDurableRange {
             relation,

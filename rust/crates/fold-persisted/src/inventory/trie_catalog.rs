@@ -2,10 +2,10 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, s
 
 use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, log::proto as log_pb, run_index::RunIndexRef};
-use rtdb_types::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
+use rtdb_columnar::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
 use rtdb_store::ExpectedObject;
-use rtdb_types::store::ObjectKey;
-use rtdb_types::kernel::ObjectName;
+use rtdb_store::key::ObjectKey;
+use rtdb_budget::kernel::ObjectName;
 use rtdb_value::{position::Pos, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 mod edges;
@@ -597,7 +597,7 @@ impl TrieCatalog {
 
     pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        let expiring_metadata = rtdb_types::stores_expiring_transaction_metadata(table);
+        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table);
         let state = next.table_or_default(table);
         let mut directories = Vec::new();
         for mut trie in tries {
@@ -609,7 +609,7 @@ impl TrieCatalog {
     }
     pub fn without_tries(&self, table: &TableRef, keys: &BTreeSet<TrieKey>) -> Self {
         let mut next = self.clone();
-        let expiring_metadata = rtdb_types::stores_expiring_transaction_metadata(table);
+        let expiring_metadata = rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table);
         if let Some(table) = next.table_mut(table) {
             for key in keys {
                 if key.level() == 0 && !expiring_metadata { continue; }
@@ -646,7 +646,7 @@ impl TrieCatalog {
                 match held {
                     None => trie.artefacts.push(record),
                     Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Trie
-                        && matches!(owner, rtdb_types::object_keys::ArtefactOwner::Pack(_)) => *held = record,
+                        && matches!(owner, rtdb_columnar::object_keys::ArtefactOwner::Pack(_)) => *held = record,
                     Some(held) if trie.state == TrieState::Live && held.scope() == log_pb::ArtefactScope::Pack
                         && record.scope() == log_pb::ArtefactScope::Trie
                         && rtdb_format::artefact_keys::artefact_owner(&key, held).is_ok_and(|owner| owner.tries().iter().any(|member| {
@@ -670,7 +670,7 @@ impl TrieCatalog {
     }
 
     pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>,
-        position: Option<rtdb_types::ReplicaPosition>) -> Self {
+        position: Option<rtdb_budget::position::ReplicaPosition>) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
             for (key, record) in entries {
@@ -707,8 +707,8 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 
 #[cfg(test)]
 mod published_tests {
-    use rtdb_types::object_keys::PhysicalObjectName;
-    use rtdb_types::kernel::ObjectName;
+    use rtdb_columnar::object_keys::PhysicalObjectName;
+    use rtdb_budget::kernel::ObjectName;
 
     use super::*;
 

@@ -29,7 +29,6 @@ mod volatile;
 mod admission;
 pub mod kernels;
 
-pub use rtdb_types::AllocationScope as EvaluationScope;
 pub use pg_catalog::{PgCatalogLookup, format_relation_name, requires_pg_catalog};
 pub use string::render::arrow_text;
 pub use transit_object::legacy_date_text::install_date_platform;

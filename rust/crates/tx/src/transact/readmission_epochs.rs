@@ -3,7 +3,7 @@ use std::{
     ops::Bound::{Included, Unbounded},
 };
 
-use rtdb_types::store::read::{Projection, StoreRead};
+use rtdb_store::read::{Projection, StoreRead};
 use rtdb_fold_persisted::store::{StoreView, closure_fence::EPOCH, closure_fence::EPOCH_SEED};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};

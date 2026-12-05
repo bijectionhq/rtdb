@@ -1,7 +1,7 @@
 use super::*;
 use super::super::rules::{DlqAction, Mode};
 use rdkafka::mocking::MockCluster;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 fn rule() -> DlqRule {
     DlqRule { name: Some("guard".into()), executor: "missing".into(), mode: Mode::Read, subject: "events-value".into(), topic: Some("receipt-dlq".into()), action: Arc::new(DlqAction { name: "_default_".into(), options: BTreeMap::new() }) }

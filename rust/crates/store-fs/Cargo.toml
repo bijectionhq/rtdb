@@ -10,6 +10,7 @@ publish.workspace = true
 checkpoint-bench = []
 
 [dependencies]
+rtdb-budget.workspace = true
 rtdb-value.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
@@ -18,10 +19,8 @@ memmap2.workspace = true
 parking_lot.workspace = true
 ring = "0.17"
 rtdb-columnar.workspace = true
-rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
-rtdb-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

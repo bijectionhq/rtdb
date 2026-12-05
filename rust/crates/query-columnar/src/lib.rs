@@ -27,7 +27,7 @@ pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
 pub use layout::{captured_list_child, primitive_numeric, readable_numeric_union};
 
 pub trait BatchWork: Sync {
-    fn memory(&self) -> &std::sync::Arc<rtdb_types::MemoryBudget>;
+    fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget>;
     fn check_cancelled(&self) -> rtdb_value::error::Result<()>;
 
     fn check_cancelled_at(&self, index: usize) -> rtdb_value::error::Result<()> {
@@ -36,7 +36,7 @@ pub trait BatchWork: Sync {
 }
 
 impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
-    fn memory(&self) -> &std::sync::Arc<rtdb_types::MemoryBudget> { (**self).memory() }
+    fn memory(&self) -> &std::sync::Arc<rtdb_budget::memory::MemoryBudget> { (**self).memory() }
     fn check_cancelled(&self) -> rtdb_value::error::Result<()> { (**self).check_cancelled() }
 }
 

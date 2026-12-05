@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::{Array, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Schema};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_tx::{ArrowDocuments, overflow, values::{IngestMode, plain_scalar_field}};
@@ -19,7 +19,7 @@ pub(super) fn stage_put(
 }
 
 pub(in crate::resolver) fn encode_argument_put(
-    first: OwnedBatch, rest: Vec<OwnedBatch>, iids: &rtdb_types::TableIids,
+    first: OwnedBatch, rest: Vec<OwnedBatch>, iids: &rtdb_keys::lineage::TableIids,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<OwnedBatch>> {
     let (first, _first_iids) = {
@@ -269,7 +269,7 @@ fn mutation_layout_batch(
                 declared.insert(name.clone(), ty);
             }
             observed = Some(match observed {
-                Some(previous) => rtdb_types::merge_column_types(&previous, &fields),
+                Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &fields),
                 None => fields,
             });
         }
@@ -451,7 +451,7 @@ fn mutation_run_batch(
 }
 
 /// A put's output with the `_iid` its rows' document `_id`s have in their table: SQL derives no iid, the resolver does.
-fn with_put_iids(page: &OwnedBatch, iids: &rtdb_types::TableIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
+fn with_put_iids(page: &OwnedBatch, iids: &rtdb_keys::lineage::TableIids, memory: &Arc<MemoryBudget>) -> Result<(OwnedBatch, Arc<MemoryReservation>)> {
     let batch = page.batch();
     let rows = batch.num_rows();
     let charge = memory.reserve(rows.checked_mul(std::mem::size_of::<Iid>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
@@ -472,7 +472,7 @@ fn with_put_iids(page: &OwnedBatch, iids: &rtdb_types::TableIids, memory: &Arc<M
     Ok((page.with_retained_buffers(batch), charge))
 }
 
-fn put_iid(documents: &dyn Array, iids: &rtdb_types::TableIids, row: usize) -> Result<Iid> {
+fn put_iid(documents: &dyn Array, iids: &rtdb_keys::lineage::TableIids, row: usize) -> Result<Iid> {
     let (document, offset) = mutation_document(documents, row)
         .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"))?;
     let index = document.fields().iter().position(|field| field.name() == "_id")

@@ -8,7 +8,7 @@ use bytes::Bytes;
 
 use tokio::io::AsyncWriteExt;
 
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::ObjectStore;
 use crate::{disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
 

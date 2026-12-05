@@ -27,15 +27,12 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::kernel::RetirementGrant};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::RetirementGrant};
 use zeroize::Zeroizing;
 
-use crate::crypt::{
-    DataKey, ServiceGeneration, aead,
-    service::{
-        Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, RetirementBackend,
-        unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
-    },
+use {
+    crate::crypt::{DataKey, aead, service::{Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, RetirementBackend, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size}},
+    rtdb_budget::kernel::KeyName as ServiceGeneration,
 };
 
 #[cfg(feature = "aws")]

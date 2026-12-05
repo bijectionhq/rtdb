@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_value::{error::{AnomalyKind, Result}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 

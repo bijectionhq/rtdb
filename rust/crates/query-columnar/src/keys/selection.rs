@@ -1,7 +1,7 @@
 use crate::gather::{GatherCustody, gather_rows};
 use std::{mem::size_of, ops::Range, sync::Arc};
 
-use {rtdb_value::{error::{AnomalyKind, Result}, logical::LogicalType}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{AnomalyKind, Result}, logical::LogicalType}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::{
     Column, ColumnBatch, can_interleave_layout, compact_arrow_rows, distinct_charges, size_error,

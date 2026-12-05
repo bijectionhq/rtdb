@@ -14,11 +14,11 @@ use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::connection::QueryBasis;
-use rtdb_session::{connection::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus}};
+use rtdb_session::connection::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{Documents, SqlArguments, TxOp};
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, position::{TxBasis, TxId}, value::Value};
 use tokio::sync::Semaphore;
@@ -1392,7 +1392,7 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
     let node = &placed.node;
     let metadata = || {
         let mut options = AutonomousTxOptions::default();
-        options.user_metadata = Some(rtdb_types::transaction_api::submission::UserMetadata::new(Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8("charge-7".into()))])), node.memory()).unwrap());
+        options.user_metadata = Some(rtdb_tx::transaction_api::submission::UserMetadata::new(Value::Struct(StructFields::from([("idempotency_key".into(), Value::Utf8("charge-7".into()))])), node.memory()).unwrap());
         options
     };
     let mut first = node.session("xtdb", Arc::new(Authority)).unwrap();

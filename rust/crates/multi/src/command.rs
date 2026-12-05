@@ -91,7 +91,7 @@ impl StartedNode {
 
 /// Starts the node `arguments` describe, serving `configuration` (read with [`configuration`]): the agent, the relay
 /// and the serving engine.
-pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<StartedNode> {
+pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<StartedNode> {
     let (identity, standing, renewal) = identity(arguments, runtime_clock).await?;
     let store = register_store(arguments.required("registers")?, runtime_clock).await?;
     let registers = Registers::new(Arc::clone(&store));
@@ -174,8 +174,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     Ok(StartedNode { running, registers, _renewal: renewal })
 }
 
-pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
-    use rtdb_types::capability::DUE_ROOT_ID;
+pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
+    use rtdb_identity::capability::DUE_ROOT_ID;
 
     let scope = rtdb_identity::Scope::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;
@@ -190,7 +190,7 @@ pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_typ
     if registers.shared().pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
-    let current = registers.shared().grant_roots().current(&pool).await?.map(|held| held.value).unwrap_or_default();
+    let current = rtdb_cell::registers::grant_roots::GrantRootRegisters::new(registers.shared().objects()).current(&pool).await?.map(|held| held.value).unwrap_or_default();
     if current.roots.get(DUE_ROOT_ID).is_some_and(|root| root.version == version) {
         return Ok(());
     }
@@ -209,7 +209,7 @@ pub fn peer_cache_port(arguments: &Arguments) -> Result<u16> {
 }
 
 /// The process identity, its renewal standing, and the renewal task that must live as long as the process.
-pub async fn identity(arguments: &Arguments, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
+pub async fn identity(arguments: &Arguments, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(NodeIdentity, watch::Receiver<Standing>, Option<rtdb_identity::Renewal>)> {
     let clock: Arc<dyn Clock> = Arc::new(runtime_clock);
     let trust = Trust::from_pem(&std::fs::read(arguments.required("trust")?).map_err(io)?)?;
     if let Some(url) = arguments.optional("identity-url") {
@@ -266,12 +266,12 @@ fn client_tls(certificate: &str, private_key: &[u8]) -> Result<Arc<rustls::Serve
     Ok(Arc::new(crate::tls::pool_identity(&certificate, private_key)?))
 }
 
-pub async fn registers(spec: &str, clock: &'static dyn rtdb_types::HostClock) -> Result<Registers> {
+pub async fn registers(spec: &str, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Registers> {
     Ok(Registers::new(register_store(spec, clock).await?))
 }
 
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
-pub async fn register_store(spec: &str, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<dyn ObjectStore>> {
+pub async fn register_store(spec: &str, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Arc<dyn ObjectStore>> {
     if let Some(path) = spec.strip_prefix("file:") {
         return Ok(Arc::new(rtdb_store_fs::LocalStore::open(Path::new(path), clock)?));
     }
@@ -298,11 +298,11 @@ fn db_log(hex: &str) -> Result<LogId> {
 }
 
 /// The process's execution memory budget, from the configuration and `--memory-limit`.
-pub fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: usize) -> Result<Arc<rtdb_types::MemoryBudget>> {
-    Ok(rtdb_types::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
+pub fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: usize) -> Result<Arc<rtdb_budget::memory::MemoryBudget>> {
+    Ok(rtdb_budget::memory::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
 }
 
-pub fn configuration(arguments: &Arguments, bind_flag: &str, clock: &dyn rtdb_types::HostClock) -> Result<NodeConfiguration> {
+pub fn configuration(arguments: &Arguments, bind_flag: &str, clock: &dyn rtdb_budget::runtime::HostClock) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
     if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now()); }
     local_process_arguments(arguments, bind_flag)?;

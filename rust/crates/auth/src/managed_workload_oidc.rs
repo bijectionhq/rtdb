@@ -2,7 +2,7 @@ use crate::GrantKind;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::Clock;
 use rtdb_value::error::{Anomaly, Result};
 use url::Url;
@@ -254,7 +254,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use crate::SessionIdentity;
-    use rtdb_types::transaction_api::workload::Point;
+    use rtdb_tx::transaction_api::workload::Point;
     use rtdb_value::timestamp::Timestamp;
     use serde_json::{Value, json};
 
@@ -525,7 +525,7 @@ mod tests {
     #[tokio::test]
     async fn managed_original_control_requires_its_exact_issuer_authority_and_operation() {
         use crate::DatabaseAccess;
-        use rtdb_types::custody_release::CustodyCarrierAuthority;
+        use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
         use crate::OriginalCustodyOperation;
 
         let memory = MemoryBudget::new(8 << 20);

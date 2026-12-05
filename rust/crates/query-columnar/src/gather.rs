@@ -1,7 +1,7 @@
 use std::{borrow::Borrow, ops::Range, sync::Arc};
 
 use arrow_schema::DataType;
-use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::{Column, ColumnBatch, SelectedColumn, compact_arrow_rows, distinct_charges, flat_copy_bytes, gather_column_cells, invalid, scalar_layout, size_error};
 

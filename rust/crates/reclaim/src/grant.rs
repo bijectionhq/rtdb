@@ -1,12 +1,10 @@
 use std::{borrow::Borrow, collections::BTreeSet};
 
-use {rtdb_types::kernel::{Intake, Settled}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Intake, Settled}, rtdb_value::position::Pos};
 
 use crate::graph::{Reach, reach};
 use crate::state::AllocationStatus;
-use crate::{
-    Digest, Edges, DatabaseId, Installed, Name, Position, Refusal, SourcePosition, Src, State,
-};
+use {rtdb_budget::kernel::{Digest, DatabaseId, Name, Src}, crate::{Edges, Installed, Position, Refusal, SourcePosition, State}};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Grant {

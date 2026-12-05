@@ -1,5 +1,5 @@
 use super::*;
-use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectRef}};
+use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectRef}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -113,7 +113,7 @@ fn the_old_restore_record_tag_is_refused() {
 
 #[test]
 fn a_restore_record_carries_the_scopes_retry_and_surviving_receipt() {
-    use rtdb_types::applied_cut::{RestoreCutProof, RestoredCutSeal};
+    use crate::log_record::restore::{RestoreCutProof, RestoredCutSeal};
 
     let record = Record::Restored {
         cap: 150, position: 3, at: 9, root: [9; 32], kept: None,
@@ -173,7 +173,7 @@ fn files() -> Vec<crate::log::proto::publication::File> {
     use crate::log::proto::publication;
     vec![publication::File {
         data: Some(publication::PhysicalObject { sealed: None, name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
-        trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(8)).unwrap().to_string()),
+        trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(8)).unwrap().to_string()),
         ..Default::default()
     }]
 }

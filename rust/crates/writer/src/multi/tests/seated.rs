@@ -12,7 +12,7 @@ use logkeeper_contract::{
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE};
-use rtdb_types::log_address::db_ref;
+use rtdb_log::log_address::db_ref;
 
 use super::*;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
@@ -312,7 +312,7 @@ async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
 async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_gc() {
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_store::directory::registers::terminal::TerminalCut;
-    use rtdb_types::applied_cut::RestoreScopeChange;
+    use rtdb_format::log_record::restore::RestoreScopeChange;
 
     let cell = Cell::new();
     let world = Mem::new();
@@ -543,8 +543,8 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
 #[tokio::test]
 async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor() {
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_types::applied_cut::RestoreScopeChange;
-    use rtdb_types::writer_seal::WriterSeal;
+    use rtdb_format::log_record::restore::RestoreScopeChange;
+    use rtdb_log::writer_seal::WriterSeal;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -593,7 +593,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     assert_eq!(position, cap);
     assert_eq!(entry.epoch.0, scope.successor_epoch);
     assert_eq!(bound, recorded.restore.scope_change.clone().unwrap());
-    let Some(rtdb_types::applied_cut::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
+    let Some(rtdb_format::log_record::restore::RestoreCutProof::Exact(exact)) = bound.proof else { panic!("the original cut has an Exact seal") };
     assert_eq!(exact.frame_digest, original.0);
     assert_eq!(WriterSeal::decode(&exact.sealed), Some(original.1));
 
@@ -703,7 +703,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let child = parent.sibling(CHILD);
     let position = born.value.recorded().0;
     assert!(born.annex.is_empty() && position > 0);
-    let scope = rtdb_types::applied_cut::RestoreScopeChange {
+    let scope = rtdb_format::log_record::restore::RestoreScopeChange {
         database: CHILD.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
         pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
@@ -1155,7 +1155,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     writer.flush_writer().flush().await.unwrap();
     let park = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked = writer.seat_lifecycle().seal_parked(park).await.unwrap();
-    let scope = rtdb_types::applied_cut::RestoreScopeChange {
+    let scope = rtdb_format::log_record::restore::RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
         pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
@@ -1719,8 +1719,8 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
 #[tokio::test]
 async fn a_store_version_can_be_leased_again_after_a_covered_segment_drops() {
     use crate::multi::store_hold::StoreReadPoint;
-    use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
-    use rtdb_types::store::hold::StoreWatchReceiver;
+    use rtdb_store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
+    use rtdb_store::hold::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
     log.set_time(1_000_000);
@@ -1752,8 +1752,8 @@ async fn a_store_version_can_be_leased_again_after_a_covered_segment_drops() {
 #[tokio::test]
 async fn a_watch_can_take_a_replacement_lease_below_dropped_segments_after_park_and_wake() {
     use crate::multi::store_hold::StoreReadPoint;
-    use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
-    use rtdb_types::store::hold::StoreWatchReceiver;
+    use rtdb_store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
+    use rtdb_store::hold::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
     log.set_time(1_000_000);

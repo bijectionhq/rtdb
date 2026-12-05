@@ -2,8 +2,8 @@ use std::mem::size_of;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use rtdb_types::MemoryBudget;
-use {rtdb_format::transit, rtdb_format::transit::TransitReadBuilder, rtdb_value::transit_value::TransitValue as T};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_format::transit::{self, TransitReadBuilder}, rtdb_value::transit_value::TransitValue as T};
 use rtdb_value::{error::{Anomaly, Result}, list_value::ListBuilder, ordered::StructFields, value::Value};
 
 use super::{invalid, normalize_keyword, transit as native};

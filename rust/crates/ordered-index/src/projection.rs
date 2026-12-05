@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, EventBatch, PageEvent};
 use rtdb_fold_core::temporal::HistoryResolver;
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::{Iid, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};

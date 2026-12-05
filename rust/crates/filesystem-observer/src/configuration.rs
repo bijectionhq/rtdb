@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, path::{Component, Path}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::database::proto::database_config::{Log, Storage};
 use rtdb_host::config::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration};
 use serde_json::{Value, json};

@@ -8,7 +8,7 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, ListArray, N
 use arrow_buffer::{IntervalMonthDayNano, NullBuffer, NullBufferBuilder, OffsetBuffer, i256};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::BatchBuilder;
-use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::decode_json, rtdb_format::transit::decode_json_in, rtdb_format::transit::encode_msgpack, rtdb_format::transit::msgpack_allocation_bound};
+use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::{decode_json, decode_json_in, encode_msgpack, msgpack_allocation_bound}};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, pg::PgType};
 
 use super::{bytea, invalid, interval, interval_type, local_timestamp_micros, parse_boolean, parse_decimal, parse_uuid, read_tstzrange, float, float32, visit_array, zoned_timestamp_micros};
@@ -610,7 +610,7 @@ mod tests {
     fn source_column_matches_legacy_ipc_for_fixed_layouts() {
         use arrow_array::RecordBatch;
         use arrow_schema::Schema;
-        let memory = rtdb_types::MemoryBudget::new(16 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
         for (oid, rows) in [
             (3910, vec![None, Some("empty"), Some("[2000-01-01 00:00:00+00,)"), Some("[,2000-01-01 00:00:00+00)")]),
             (16384, vec![None, Some(r#"["~#xtdb/clj-form","a"]"#), Some(r#"["~#xtdb/clj-form",["^ ","foo",2]]"#)]),
@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn source_column_preserves_array_failures_and_dynamic_transit() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut output = BatchBuilder::new(4096, &memory).unwrap();
         let first = read_text(1007, "{bad}").unwrap_err();
         let error = read_source_text_column("value", 1007, 2, |row| {

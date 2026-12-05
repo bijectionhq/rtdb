@@ -1,7 +1,7 @@
 use crate::{AccessMode, Expr, Identifier};
 use serde::{Deserialize, Serialize};
 use rtdb_value::error::Result;
-use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
+use rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlValue<E = Expr> {

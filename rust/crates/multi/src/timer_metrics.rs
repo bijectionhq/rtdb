@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use rtdb_cell::agent::timer_host::{TIMER_FAILURE_SERIES, timer_failure_totals};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
+use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 struct TimerMetrics {
     memory: Arc<MemoryBudget>,

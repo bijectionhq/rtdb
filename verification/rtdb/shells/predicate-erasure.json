@@ -127,7 +127,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/erase_predicate.rs"
+        "rust/crates/fold-persisted/src/erase_predicate.rs"
       ],
       "require": {
         "empty ranges refuse predicates including the adapter constructor": "if\\s+ranges\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(INVALID_TYPED_RANGE,",

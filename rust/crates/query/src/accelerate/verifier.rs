@@ -9,9 +9,8 @@ use rtdb_format::data::PutText;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead,
-    PreparedSearchQuery, basis::bounds, gather_with_funded_columns, live_match, resolved_match_column};
-use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventOp, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead, PreparedSearchQuery, basis::bounds, gather_with_funded_columns, live_match, resolved_match_column};
+use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventOp, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 
 use crate::{context::Execution, invalid, scan::{PushdownFilters, admission::ScanAdmission, bind_partition, include_iid, open::{PrimaryPartition, open_primary_partition}}};
 

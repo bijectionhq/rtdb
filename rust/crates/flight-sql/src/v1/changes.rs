@@ -11,7 +11,10 @@ use rtdb_native_api::{error, flight::wire, tokens::cursor_expired};
 use rtdb_auth::Verb;
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
-use {rtdb_value::{ordered::StructFields, id::TableRef, logical::TimeUnit, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::applied_cut::RestoreMark};
+use {
+    rtdb_value::{ordered::StructFields, id::TableRef, logical::TimeUnit, timestamp::Timestamp, value::Value, position::WireBasis as Basis},
+    rtdb_log::applied_cut::RestoreMark,
+};
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};
@@ -150,7 +153,7 @@ impl Service {
                             ("_id", &id),
                             ("_valid_from", &time_value(valid.lower())),
                             ("_valid_to", &time_value(valid.upper())),
-                            (rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN, &Value::Binary(basis.to_bytes().to_vec())),
+                            (rtdb_format::protected_row::WRITTEN_BASIS_COLUMN, &Value::Binary(basis.to_bytes().to_vec())),
                         ], &memory)?),
                         _ => Some(write_values([("_id", &id)], &memory)?),
                     };
@@ -218,7 +221,7 @@ fn write_change_image(
     cells: &StructFields<Value>,
     id: &Value,
     valid: Option<rtdb_value::time::Interval>,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<bytes::Bytes, Status> {
     let from = valid.map(|valid| time_value(valid.lower()));
     let to = valid.map(|valid| time_value(valid.upper()));
@@ -238,7 +241,7 @@ fn write_change_image(
 
 fn write_values<'a>(
     values: impl IntoIterator<Item = (&'a str, &'a Value)>,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<bytes::Bytes, Status> {
     let values = values.into_iter().collect::<Vec<_>>();
     let workspace = values.iter().try_fold(0, |size, (name, value)| {
@@ -336,8 +339,8 @@ mod tests {
 
     #[test]
     fn applied_image_singletons_keep_the_wire_bytes_and_the_image_reservation() {
-        let image_memory = rtdb_types::MemoryBudget::new(1 << 20);
-        let frame_memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let image_memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let frame_memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let id = Value::I64(7);
         let cells = StructFields::from([("payload".into(), Value::Utf8("data".repeat(300)))]);
         let valid = rtdb_value::time::Interval::new(Timestamp(10), Timestamp(20)).unwrap();

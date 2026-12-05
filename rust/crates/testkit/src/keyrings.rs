@@ -1,12 +1,13 @@
 /// Defines the fixture against the caller’s keyring types, including crate-local types in unit tests.
 #[macro_export]
 macro_rules! keyring_fixtures {
-    () => {
+    ($keyrings:path) => {
         use std::{sync::Arc, time::Duration};
 
         use keyhome::{BootClock, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
-        use rtdb_types::store::{Error, Result};
-        use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
+        use rtdb_store::error::{Error, Result};
+        use $keyrings as fixture_keyrings;
+        use fixture_keyrings::{LeaseClock, UnitKeyrings};
 
         /// Keyrings in a key home held in memory under a KMS held in memory, for tests.
         pub async fn memory_keyrings(clock: Arc<dyn LeaseClock>) -> Result<Arc<UnitKeyrings>> {
@@ -43,4 +44,4 @@ macro_rules! keyring_fixtures {
     };
 }
 
-keyring_fixtures!();
+keyring_fixtures!(rtdb_unit_store::keyrings);

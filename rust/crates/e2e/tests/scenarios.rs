@@ -17,14 +17,14 @@ use logkeeper_contract::{
     EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
     WriteError,
 };
-use rtdb_types::lost_end::LostEnd;
+use rtdb_log::lost_end::LostEnd;
 use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
 use rtdb_cell::peer::Verdict;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
@@ -275,7 +275,7 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     let marker = receipt.restored.unwrap();
     assert_eq!(marker.mark.cap, to.position);
     assert_eq!(node.lifecycle().serving_scope(db).await.unwrap(), receipt.successor);
-    let sealed = rtdb_types::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
+    let sealed = rtdb_log::writer_seal::WriterSeal::decode(&marker.marker.sealed).unwrap();
     assert_eq!(sealed.genesis.base.0, marker.mark.at);
     assert!(sealed.seal.unwrap().verifies_batch(&sealed.genesis.header()));
 
@@ -299,7 +299,7 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 async fn rewind_fork_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
     use rtdb_store::directory::registers::terminal::TerminalCut;
-    use rtdb_types::applied_cut::RestoreCutProof;
+    use rtdb_format::log_record::restore::RestoreCutProof;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -453,7 +453,7 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 async fn rewind_loss_floor(move_pools: bool) {
     use rtdb_cell::head_evidence::{ConfirmedKind, FloorEvidence};
     use rtdb_store::directory::registers::terminal::TerminalCut;
-    use rtdb_types::applied_cut::RestoreCutProof;
+    use rtdb_format::log_record::restore::RestoreCutProof;
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -610,7 +610,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let backup: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let mut units = Vec::new();
     for object in raw.list(None).await.unwrap() {
-        if rtdb_keys::is_unit(&object.key) {
+        if rtdb_unit_store::unit_name::is_unit(&object.key) {
             backup.put(&object.key, raw.read_object(&object.key, ObjectRead::Whole).await.unwrap()).await.unwrap();
             units.push(object.key);
         }
@@ -777,8 +777,8 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         let bytes = raw.read_object(&object.key, ObjectRead::Whole).await.unwrap();
         assert!(!contains(&bytes, b"zebracorn"), "{} holds a written value in plaintext", object.key);
         assert!(!raw_secret(object.key.as_str(), &bytes), "{} holds a raw secret", object.key);
-        let sealed = rtdb_keys::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
-            && rtdb_keys::unit::UnitHeader::parse(&object.key, &bytes).is_ok();
+        let sealed = rtdb_unit_store::unit::stored_length(&object.key, &bytes).is_ok_and(|length| length == bytes.len() as u64)
+            && rtdb_unit_store::unit::UnitHeader::parse(&object.key, &bytes).is_ok();
         if sealed {
             units += 1;
         } else if !passthrough(object.key.as_str()) {
@@ -2003,7 +2003,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 
 /// `sealed`, an act's exact seal: decoded, verified under the genesis it inlines alone, and of the batch holding `at`.
 fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal {
-    let sealed = rtdb_types::writer_seal::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
+    let sealed = rtdb_log::writer_seal::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
     let seal = sealed.seal.expect("a writer seal");
     assert!(seal.verifies_batch(&sealed.genesis.header()), "it verifies under the genesis it inlines, with nothing else");
     assert!(seal.span_valid(sealed.genesis.base) && seal.holds(Lsn(at)), "it is the seal of the batch holding the cut");
@@ -2044,7 +2044,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_store::directory::registers::{terminal::TerminalCut};
     use rtdb_cell::registers::{route::Tier};
-    use {rtdb_types::{applied_cut::RestoreCutProof, sealed_frame::SealedBirth}, rtdb_value::lineage::ForkFilter};
+    use {rtdb_format::log_record::restore::RestoreCutProof, rtdb_log::sealed_frame::SealedBirth, rtdb_value::lineage::ForkFilter};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

@@ -1,11 +1,11 @@
 use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 use rtdb_columnar::{BatchBuilder, arrow_relayout_bound, relayout_arrow_column, to_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json};
 use rtdb_session::{connection::{AutonomousTxOptions, CommitResult}};
 use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};
-use rtdb_types::transaction_api::submission::UserMetadata;
+use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}, error::Result, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 use crate::statement::SessionHandle;

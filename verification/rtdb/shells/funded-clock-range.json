@@ -44,7 +44,7 @@
         "rust/crates/session/src/node_runtime/database.rs"
       ],
       "require": {
-        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Self::Batch> \\{\\s*Arc::clone\\(&self\\.resolve\\)\\.open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options\\)\\s*\\}[\\s\\S]*?async fn materialize_batch\\([^\\n]*\\) -> Result<\\(rtdb_cell::database_handle::transaction::ResolvedEffects,\\s+rtdb_types::rtdb_v1::ClaimEvidence\\)> \\{\\s*batch\\.materialize\\(\\)\\.await\\.map\\(\\|\\(ops, evidence\\)\\| \\(ops\\.into\\(\\), evidence\\)\\)\\s*\\}"
+        "the placed resolver uses the supplied read and the attachment resources": "fn open_batch\\([^\\n]*\\) -> Result<Self::Batch> \\{\\s*Arc::clone\\(&self\\.resolve\\)\\.open\\(read\\.into_engine_read\\(\\),\\s+now,\\s+options\\)\\s*\\}[\\s\\S]*?async fn materialize_batch\\([^\\n]*\\) -> Result<\\(rtdb_cell::database_handle::transaction::ResolvedEffects,\\s+rtdb_keys::claims::ClaimEvidence\\)> \\{\\s*batch\\.materialize\\(\\)\\.await\\.map\\(\\|\\(ops, evidence\\)\\| \\(ops\\.into\\(\\), evidence\\)\\)\\s*\\}"
       }
     },
     {

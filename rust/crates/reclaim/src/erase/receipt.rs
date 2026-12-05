@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use {rtdb_types::kernel::{ErasureProfile, Op, Receipt}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{ErasureProfile, Op, Receipt}, rtdb_value::position::Pos};
 use super::receipt_is_after_rotation;
 use super::state::{ErasureState, key_name};
 use super::arm::CommittedErase;
@@ -32,7 +32,7 @@ impl ErasureReceipt {
         fields
     }
 
-    pub fn erasure_op<V>(&self, digest: impl FnOnce(&[u8]) -> crate::Digest) -> Op<V> {
+    pub fn erasure_op<V>(&self, digest: impl FnOnce(&[u8]) -> rtdb_budget::kernel::Digest) -> Op<V> {
         Op::Receipt(Receipt::Erasure {
             erase_at: Pos(self.erase.position),
             evidence: digest(&self.canonical_bytes()),
@@ -45,7 +45,7 @@ pub fn receipt(
     state: &ErasureState,
     ledger: &crate::State,
     at: u64,
-    settlement_version: impl FnMut(crate::Name) -> Option<u64>,
+    settlement_version: impl FnMut(rtdb_budget::kernel::Name) -> Option<u64>,
 ) -> Option<ErasureReceipt> {
     let arm = state.armed.get(&at)?;
     let erase = arm.deadline.proposal.erase;
@@ -67,7 +67,7 @@ pub fn receipt(
 pub(super) fn settlement_versions(
     ledger: &crate::State,
     scope: &BTreeSet<u64>,
-    mut settlement_version: impl FnMut(crate::Name) -> Option<u64>,
+    mut settlement_version: impl FnMut(rtdb_budget::kernel::Name) -> Option<u64>,
 ) -> Option<BTreeMap<u64, u64>> {
     scope
         .iter()
@@ -87,11 +87,11 @@ pub struct CommittedReceipt {
     pub(super) rotation_cut: u64,
     pub(super) rotation_generation: u64,
     pub(super) receipt_position: u64,
-    evidence: crate::Digest,
+    evidence: rtdb_budget::kernel::Digest,
 }
 
 impl CommittedReceipt {
-    pub fn stored_evidence(&self) -> (u64, crate::Digest) {
+    pub fn stored_evidence(&self) -> (u64, rtdb_budget::kernel::Digest) {
         (self.receipt_position, self.evidence)
     }
 
@@ -121,7 +121,7 @@ impl CommittedReceipt {
 pub fn verify_receipt(
     receipt: &ErasureReceipt,
     readback: CommittedReceipt,
-    digest: impl FnOnce(&[u8]) -> crate::Digest,
+    digest: impl FnOnce(&[u8]) -> rtdb_budget::kernel::Digest,
 ) -> bool {
     readback.erase == receipt.erase
         && readback.rotation_cut == receipt.rotation.cut
@@ -138,8 +138,8 @@ pub fn record_receipt(
     state: &ErasureState,
     ledger: &crate::State,
     readback: CommittedReceipt,
-    settlement_version: impl FnMut(crate::Name) -> Option<u64>,
-    digest: impl FnOnce(&[u8]) -> crate::Digest,
+    settlement_version: impl FnMut(rtdb_budget::kernel::Name) -> Option<u64>,
+    digest: impl FnOnce(&[u8]) -> rtdb_budget::kernel::Digest,
 ) -> Result<ErasureState, EraseProgressError> {
     let at = readback.erase.position;
     let expected = receipt(state, ledger, at, settlement_version)
@@ -174,7 +174,7 @@ pub enum EraseStatus {
     Pending(ErasePhase),
     Overdue(ErasePhase),
     Complete {
-        evidence: crate::Digest,
+        evidence: rtdb_budget::kernel::Digest,
         qualified: bool,
     },
 }
@@ -232,7 +232,7 @@ pub fn erasure_progress(
     })
 }
 
-use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::transaction_api::settlement::{EraseBy, Erasure}};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::EraseBy, crate::erase::settlement::Erasure};
 
 pub fn settle_pending(
     erasure: Option<Erasure>,

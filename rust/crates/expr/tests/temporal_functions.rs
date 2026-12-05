@@ -1,5 +1,5 @@
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::calendar::{CivilDate, DateUnit};
 use rtdb_value::{logical::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U}, timestamp::Timestamp, value::Value as V};
@@ -160,7 +160,7 @@ fn date_trunc_reports_the_same_invalid_timezone_in_planning_and_evaluation() {
 
 #[test]
 fn extract_rejections_preserve_field_and_source_type_data() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_anomaly, rtdb_format::transit::encode_anomaly, rtdb_value::transit_value::from_json_value};
+    use {rtdb_value::transit_value::{TransitValue as T, from_json_value}, rtdb_format::transit::{decode_anomaly, encode_anomaly}};
 
     for (field, value, description, source, field_data) in [
         ("TIMEZONE_HOUR", ts(0, U::Microsecond, None), "timestamp without timezone", "timestamp-local", T::Keyword("timezone-hour".into())),

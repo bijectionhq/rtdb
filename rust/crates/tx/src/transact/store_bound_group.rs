@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_types::store::append::StoreBound;
+use rtdb_store::append::StoreBound;
 use rtdb_value::error::Result;
 
 /// Every counter is checked exactly once against the same ordered predecessor.

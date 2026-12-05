@@ -2,8 +2,13 @@ use std::sync::Arc;
 
 use super::transaction::{OrderedReceipt, OrderedTransaction};
 use rtdb_tx::transact::{Receipt, Transact};
-use rtdb_types::transaction_api::settlement::Outcome;
-use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_types::{MemoryReservation, applied_cut::Cut, store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff}}};
+use rtdb_tx::transaction_api::settlement::Outcome;
+use {
+    rtdb_value::{error::Anomaly, timestamp::Timestamp},
+    rtdb_budget::memory::MemoryReservation,
+    rtdb_log::applied_cut::Cut,
+    rtdb_store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff},
+};
 
 pub enum StoreWriterCommand {
     Close(StoreWriterFence),
@@ -61,7 +66,7 @@ impl From<Receipt> for StoreWriterSettlement {
 #[cfg(test)]
 #[test]
 fn store_writer_claim_keeps_the_cutoff_and_request_memory() {
-    let budget = rtdb_types::MemoryBudget::new(1024);
+    let budget = rtdb_budget::memory::MemoryBudget::new(1024);
     let memory = budget.reserve(200).unwrap();
     let command = StoreWriterCommand::Claim {
         fence: StoreWriterFence { epoch: 5, writer: Some([7; 16]) },

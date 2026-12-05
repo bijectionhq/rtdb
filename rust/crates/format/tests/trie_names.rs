@@ -1,4 +1,4 @@
-use rtdb_types::object_keys::{PartGroup, TrieKey};
+use rtdb_columnar::object_keys::{PartGroup, TrieKey};
 
 #[test]
 fn a_naming_epoch_is_part_of_the_name_and_round_trips() {

@@ -232,7 +232,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     } else if let Some(outcome) = workload.and_then(workload::Admission::settlement) {
         Ok((outcome, Vec::new()))
     } else if workload.is_some() && before.is_some_and(|deadline| decision_time >= deadline) {
-        return Err(rtdb_types::transaction_api::workload::denied());
+        return Err(crate::transaction_api::workload::denied());
     } else {
         decide(now, decision_time, scope, None)
     };
@@ -293,7 +293,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
     if !request.requires.is_empty() && !features.contains(&TRANSACT_REQUIRES) {
         return Err(feature_required(TRANSACT_REQUIRES));
     }
-    let ranked_index = rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS;
+    let ranked_index = crate::transaction_api::RANKED_INDEX_DECLARATIONS;
     if !features.contains(&ranked_index) && request.ops.iter().chain(&request.otherwise)
         .any(|op| matches!(op, Op::Declare { change: Declaration::RankedIndex { .. }, .. }))
     {

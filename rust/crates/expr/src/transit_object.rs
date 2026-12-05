@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use {rtdb_format::transit::TransitReadBuilder, rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_with};
+use {rtdb_format::transit::{TransitReadBuilder, decode_with}, rtdb_value::transit_value::TransitValue as T};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 mod number;
 mod default_handlers;
@@ -18,7 +18,7 @@ mod render;
 mod table;
 mod allocation;
 mod vector_type;
-use crate::EvaluationScope;
+use rtdb_budget::allocation::AllocationScope as EvaluationScope;
 use crate::admission::Admission;
 #[cfg(test)]
 mod admission_tests;
@@ -304,7 +304,7 @@ mod reg_tests {
 
     #[test]
     fn pg_oid_tags_read_as_int_checked_values_equal_to_emitted_oids() {
-        let allocation = EvaluationScope::new(&rtdb_types::MemoryBudget::new(1 << 20)).unwrap();
+        let allocation = EvaluationScope::new(&rtdb_budget::memory::MemoryBudget::new(1 << 20)).unwrap();
         let read = |tag: &str,representation: T| Decoded::read(&encode_msgpack(&tagged(tag,representation)).unwrap(),&allocation);
         for (tag,emitted,printed) in [("xt/oid",Value::Oid(12345),"Oid(oid=12345)"),("xt/regclass",Value::RegClass(12345),"RegClass(oid=12345)"),("xt/regproc",Value::RegProc(12345),"RegProc(oid=12345)")] {
             let value = read(tag,T::Integer(12345)).unwrap();

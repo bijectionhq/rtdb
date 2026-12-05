@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use imbl::OrdMap;
 use parking_lot::RwLock;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::MemoryBudget};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::memory::MemoryBudget};
 use tokio::sync::Notify;
 
 /// The open databases of a set, by name.

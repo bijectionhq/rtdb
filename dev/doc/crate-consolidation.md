@@ -13,7 +13,8 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-observe`](../../rust/crates/observe/README.adoc) | base | Defines the passive observation ports and values used by folds and storage. |
 | [`rtdb-text`](../../rust/crates/text/README.adoc) | base | Supplies the shared search tokenizer and text normalization. |
 | [`rtdb-tls`](../../rust/crates/tls/README.adoc) | base | Handles key stores and TLS material used by process and source adapters. |
-| [`rtdb-types`](../../rust/crates/types/README.adoc) | base | Defines shared value, identity, time, budget and error contracts. |
+| [`rtdb-value`](../../rust/crates/value/README.adoc) | Foundation | Defines shared values, identities, time and errors. |
+| [`rtdb-budget`](../../rust/crates/budget/README.adoc) | Foundation | Owns byte admission and runtime contracts. |
 | [`rtdb-kafka`](../../rust/crates/kafka/README.adoc) | log | Provides the Kafka log backend and its client transport. |
 | [`rtdb-log`](../../rust/crates/log/README.adoc) | log | Owns database log framing, fencing, witnessed time and Logkeeper integration. |
 | [`rtdb-store`](../../rust/crates/store/README.adoc) | store | Defines byte transport and conditional register operations. |
@@ -72,7 +73,7 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 
 - `rtdb-observe` lets the storage and fold bands use observation ports without bringing in the concrete metrics runtime.
 - `rtdb-pg-codec` lets the PostgreSQL source and server use the same encoding without depending on each other.
-- `rtdb-types` owns the Store scope shared by the grant verifier and the Store protocol.
+- `rtdb-store` owns the Store scope shared by the grant verifier and the Store protocol.
 - `rtdb-unit-store` supplies the passive staging and read adapters used by fold and maintenance.
 - `rtdb-reclaim` supplies reclaim decisions and evidence below the erasure driver.
 - The cloud and local storage providers, Kafka and PostgreSQL source are separate packages.

@@ -1,6 +1,6 @@
 use parking_lot::Mutex;
 use rtdb_auth::{DeviceAuthorization, Principal, Secret};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::transaction_result::RetainedBytes;
 use rtdb_value::error::Result;
 use std::sync::{Arc, Weak};

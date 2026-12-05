@@ -9,11 +9,12 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 ## 1. Foundation
 
-**Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-types`, `rtdb-value`.
+**Crates.** `rtdb-budget`, `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-value`.
 
 **Owns.** Shared identities, values, time values, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-value` owns passive values, time, identities, numeric text and error values.
 Its default features are empty, and Arrow-backed values opt in via `arrow`.
+`rtdb-budget` owns memory admission, allocation lifetimes, page geometry and runtime ports.
 `rtdb-format` owns the trie encoding and layout, the immutable copy-on-write page codec, and the plaintext log record encoding in `log_record`.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
@@ -36,11 +37,13 @@ Azure uses the same HTTP headers for blob ETags.
 GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
 The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
 `rtdb-log` owns ordered database log operations, fencing and witnessed time.
+It also owns sealed log wire records and verifies their evidence.
 Its `database_scope` binds Logkeeper access to a pool and database.
 Its `segment_log` reads retained segments and appends through the writer seat.
-`rtdb-keys` owns lineage keyrings, the unit cipher and envelope, and unit names.
-`rtdb-unit-store` owns authenticated unit I/O, cache admission and storage custody ports.
-`rtdb-identity` and `rtdb-tls` supply certificate identity and TLS material respectively.
+`rtdb-keys` owns lineage secret derivation, claims and protected-read tokens.
+`rtdb-unit-store` owns authenticated unit I/O, unit names and envelope codecs, keyring state, cache admission and storage custody ports.
+`rtdb-identity` owns capability proofs and certificate identity.
+`rtdb-tls` supplies TLS material.
 Filesystem and cloud adapters carry bytes.
 
 **Forbidden knowledge.** The Store byte contract is independent of page layout, lineage key material, catalog policy and transaction semantics.
@@ -49,8 +52,9 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 **Allowed dependencies.** Foundation plus these named edges within this layer.
 
 - `rtdb-unit-store -> rtdb-keys` for authenticated unit sealing and opening.
-- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units.
-- `rtdb-log -> rtdb-identity` for authenticated log transport.
+- `rtdb-unit-store -> rtdb-store` for conditional storage of sealed units, `rtdb-identity` for protected reads, and `rtdb-log` for log evidence.
+- `rtdb-identity` and `rtdb-store` may use `rtdb-log` for evidence in capability proofs and Store records.
+- The host assembles certificate identity with the keeper transport.
 - `rtdb-azure`, `rtdb-gcs`, `rtdb-s3` and `rtdb-store-fs` may use `rtdb-store`, `rtdb-keys` and `rtdb-unit-store` to implement the object and versioned-storage ports.
 
 ## 3. Index
@@ -93,7 +97,7 @@ If it did not, all expression and plan use would move above the writer and appli
 
 `cut-query` chose the resolved-record boundary in `e6396b07b4`, following the analyzer move in `d342b91f65`.
 The transaction-side plan use validated search analyzers, which belongs to `rtdb-text`.
-The expression use bounded allocation for missing-document-ID diagnostics, which belongs to the value in `rtdb-types`.
+The expression use bounded allocation for missing-document-ID diagnostics, which belongs to `rtdb-budget`.
 `rtdb-resolve` evaluates against the captured read view and returns the resolved effects through `rtdb-tx`'s port.
 The host supplies the resolver at database assembly, and the session calls it through the transaction batch port.
 The lint therefore rejects Write path dependencies on `rtdb-expr`, `rtdb-plan` and the rest of Query engine.
@@ -145,7 +149,7 @@ Only Roots name the Kafka transport and the Kafka Connect and PostgreSQL source 
 
 **Allowed dependencies.** Foundation for all three crates.
 The source adapters may use non-leaf Storage and log crates for storage admission, credentials and transport support, and `rtdb-tx` for the ingest port.
-The ingest port uses the external source binding, position and cursor values from `rtdb-types`.
+The ingest port uses the external source binding, position and cursor values from `rtdb-format::source`.
 Roots supply the concrete source transports.
 The host supplies Kafka consumer and producer configuration, configuration-provider reads and Schema Registry HTTP to Kafka Connect through its transport port.
 `rtdb-kafka` may use `rtdb-tls` for broker TLS material.
@@ -185,6 +189,7 @@ The session uses the cell for database lookup, attachment and lifecycle.
 A placed attachment shares its database handle, files, memory, read tokens and clock across concrete query, write, feed, Store, custody, lifecycle and health ports.
 Session admission binds a permitted verb to the current attachment and selects its unscoped, labelled or managed workload route.
 The session sends buffered SQL and document writes to the injected resolver against a captured view.
+Capability proofs and protected-read bindings come from their defining identity, log, Store and fold modules.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.
 Prepared statements keep a weak reference to the cache for rebinding and hand the executor a plan and captured context.
 Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
@@ -193,7 +198,8 @@ Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
 Database lifecycle, placement and kernel access go through the cell's contracts.
 
 **Allowed dependencies.** `rtdb-auth` may use Foundation and `rtdb-plan` for catalog users.
-`rtdb-session` may use Foundation, Query engine except side-index plug-ins and the concrete resolver, `rtdb-auth` for credentials, `rtdb-cell` for lifecycle and database handles, `rtdb-tx` for write inputs and batch resolution, and `rtdb-keys` for claim footprints.
+`rtdb-session` uses Foundation and the query engine for SQL and query execution, the cell and auth for lifecycle and admission, and the defining contracts in keys, log, Store, fold and transaction crates.
+The concrete resolver and side-index plug-ins are supplied at assembly.
 
 ## 9. Protocols
 
@@ -206,7 +212,8 @@ Database lifecycle, placement and kernel access go through the cell's contracts.
 Route data operations through the session and lifecycle operations through the cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
-The servers may use `rtdb-auth` for credentials, `rtdb-session` and `rtdb-cell` for requests, and `rtdb-native-api` and `rtdb-store-api` for framing.
+The servers use auth, session and cell for admission and requests, and native-api and store-api for framing.
+Their translators import passive capability, seal, custody, Store and transaction values from the crates that define those contracts.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
 `rtdb-native-api` and `rtdb-store-api` may use `rtdb-plan` for schema values, and `rtdb-store-api -> rtdb-native-api` shares native framing.

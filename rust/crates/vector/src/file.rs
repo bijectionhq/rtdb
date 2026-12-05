@@ -16,7 +16,7 @@ use arrow_buffer::{Buffer, ToByteSlice};
 use arrow_ipc::{Message, Precision, reader::read_record_batch, root_as_message};
 use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{UncompressedBuffer, write_uncompressed_stream_from_buffers};
 use rtdb_unit_store::cache::CacheLease;
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
@@ -582,7 +582,7 @@ mod tests {
     use super::*;
     use futures::{StreamExt, channel::oneshot};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::store::ObjectKey;
+    use rtdb_store::key::ObjectKey;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::{BufferPool, CacheLease};
     use rtdb_value::{time::{EventHeader, EventOp, Interval}, timestamp::Timestamp};

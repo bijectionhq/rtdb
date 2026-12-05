@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::data::{StoredEvent, StoredOperation, owned_event_batch};
 use crate::live::{IndexBatch, TransactionBuffer};
 use crate::snapshot::Snapshot;

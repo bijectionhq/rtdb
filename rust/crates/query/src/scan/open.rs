@@ -6,9 +6,8 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Scan, ScanCounts, ScanPath};
 use rtdb_query_columnar::{BatchCursor, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_operators::join_filters::Pushdowns;
-use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, PartitionRead, PartitionScan,
-    PreparedSearchQuery, RankProjection, ScanFragment, ScanMatch, ScanPart, ScanParts, basis::bounds};
-use {rtdb_value::{error::{AnomalyKind, Result}, time::TemporalBounds}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, PartitionRead, PartitionScan, PreparedSearchQuery, RankProjection, ScanFragment, ScanMatch, ScanPart, ScanParts, basis::bounds};
+use {rtdb_value::{error::{AnomalyKind, Result}, time::TemporalBounds}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::{accelerate::{ExecutionConstants, SearchQueries,
     access_path::{AccessPathSelection, MatchAnswerSource, PartitionAccess, PrimaryAccess, RankedPartition},

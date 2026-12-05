@@ -4,8 +4,16 @@ use super::{
     Absence, Addresses, BranchTable, CustodyPlacementEntry, CustodyReservation, EraseRef, FeedRestore,
     FoldMeta, ForkCap, PinnedRoot, Restore, RestoreCoverage, SourcePhase,
 };
-use {rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, position::{Pos, WireBasis as Basis}}, rtdb_types::{applied_cut::FeedBound, kernel::{ForkEdge, LineageId}, lineage::Ancestor, scoped_hold::ScopedHold, source::{SourceCursor, SourcePosition}, store::writer::{StoreWriterClaim, StoreWriterHandoff}, transaction_api::settlement::EraseBy}};
-use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
+use {
+    rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, position::{Pos, WireBasis as Basis}},
+    rtdb_log::applied_cut::FeedBound,
+    rtdb_budget::kernel::{ForkEdge, LineageId, EraseBy},
+    rtdb_fold_core::ancestry::Ancestor,
+    crate::scoped_hold::ScopedHold,
+    rtdb_format::source::{SourceCursor, SourcePosition},
+    rtdb_store::writer::{StoreWriterClaim, StoreWriterHandoff},
+};
+use crate::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
 
 /// Read operations over the metadata of one folded cut.
 pub trait FoldMetaView {

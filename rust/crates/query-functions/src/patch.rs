@@ -4,11 +4,14 @@ use std::{collections::HashMap, sync::Arc};
 use arrow_array::{Array, ArrayRef, NullArray, StructArray};
 use arrow_schema::{DataType, Field as ArrowField, Fields, UnionMode};
 use rtdb_columnar::{ArrowCell, from_field, to_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
-use {rtdb_query_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, stable_read_layout}, super::{projection::ProjectionInput, size_error}};
+use {
+    rtdb_query_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, stable_read_layout},
+    super::{projection::ProjectionInput, size_error},
+};
 
 #[derive(Clone, Copy)]
 struct Record<'a> {

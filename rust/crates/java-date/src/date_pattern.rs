@@ -18,7 +18,7 @@ pub struct DatePattern {
     pivot_year: i32,
     standalone_month: bool,
     maximum_output: usize,
-    _charge: Arc<rtdb_types::MemoryReservation>,
+    _charge: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 impl DatePattern {
     /// Bounds a UTF-8 result before compiling pattern text against the supplied locale.
@@ -236,7 +236,7 @@ fn mismatch() -> rtdb_value::error::Anomaly { error("transform-error","Timestamp
 mod tests {
     use super::*;
     use rtdb_value::calendar::CivilDate;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use super::super::date_environment::DateEnvironmentInput;
     use std::collections::BTreeMap;
     fn environment(language: &str,region: &str,zone: &str,clock: i64) -> Arc<DateEnvironment> {

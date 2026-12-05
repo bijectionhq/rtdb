@@ -4,13 +4,18 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, UInt64Array};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_expr::{ArrowParameterCell, EvalContext, ParameterLookup, Parameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, super::admitted_predicate_selection, rtdb_query_functions::Predicate, crate::expression_execution::{ExpressionExecution, OuterRows}, rtdb_query_functions::parameters::BoundParameters};
+use {
+    rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn},
+    super::admitted_predicate_selection,
+    rtdb_query_functions::{Predicate, parameters::BoundParameters},
+    crate::expression_execution::{ExpressionExecution, OuterRows},
+};
 
 fn input(scalar: ScalarType) -> Field {
     Field {

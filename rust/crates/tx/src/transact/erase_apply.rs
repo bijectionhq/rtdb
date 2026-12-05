@@ -1,10 +1,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use super::*;
 
-use rtdb_reclaim::erase::{
-    arm::{RecordEraseRefusal, admit_erase_recorded},
-    receipt::settle_pending,
-};
+use rtdb_reclaim::erase::{arm::{RecordEraseRefusal, admit_erase_recorded}, receipt::settle_pending};
 
 impl TransactState {
     pub fn pending_erasure(&self) -> Option<Basis> {
@@ -34,7 +31,7 @@ impl TransactState {
             let receipt = &pending.receipt.receipt;
             (receipt.basis.position(), receipt.erasure)
         });
-        let database = rtdb_types::adapter::log_database_id(self.cut().basis.database_id());
+        let database = rtdb_budget::kernel::log_database_id(self.cut().basis.database_id());
         admit_erase_recorded(database, at, ledger_at, masked_through, pending).map_err(|refusal| match refusal {
             RecordEraseRefusal::WrongPosition => crate::replay::invalid("An erase is recorded where no erase receipt is pending"),
             RecordEraseRefusal::InvalidReceipt => invalid_record(),

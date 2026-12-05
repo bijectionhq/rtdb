@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_value::error::Result;
 use rtdb_unit_store::disk_cache::DiskCache;
@@ -8,7 +8,7 @@ use crate::config::NodeConfiguration;
 
 /// Opens the disk cache `config` names, with its metric registration; the caller closes the cache once its readers join.
 pub(crate) fn open_disk_cache(
-    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, clock: &'static dyn rtdb_types::HostClock,
+    config: &NodeConfiguration, memory: &Arc<MemoryBudget>, metrics: &Arc<Registry>, clock: &'static dyn rtdb_budget::runtime::HostClock,
 ) -> Result<(Option<Arc<DiskCache>>, Vec<rtdb_metrics::MetricRegistration>)> {
     let Some(settings) = &config.disk_cache else { return Ok((None, Vec::new())) };
     std::fs::create_dir_all(&settings.path).map_err(disk_error)?;
@@ -24,7 +24,7 @@ pub(crate) fn open_disk_cache(
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> rtdb_tx::external_source::SourceFactories {
     #[cfg(not(feature = "kafka-connect"))]
     let _ = clock;
     #[allow(unused_mut)]
@@ -59,7 +59,7 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_cre
 }
 
 #[cfg(feature = "kafka-connect")]
-struct ConnectDateClock(&'static dyn rtdb_types::HostClock);
+struct ConnectDateClock(&'static dyn rtdb_budget::runtime::HostClock);
 
 #[cfg(feature = "kafka-connect")]
 impl rtdb_java_date::DateClock for ConnectDateClock {
@@ -118,12 +118,12 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
 #[cfg(feature = "multi")]
 pub(crate) async fn domain_keyrings(
     settings: &crate::config::DomainStorageSettings, scope: &rtdb_identity::Scope,
-) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
+) -> Result<Arc<rtdb_unit_store::keyrings::UnitKeyrings>> {
     let (primary, replica, kms) = domain_key_media(settings).await?;
     let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(
         settings.domain.as_str(), scope.to_string(), primary, replica, kms,
     ).await.map_err(key_home_error)?;
-    Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages)))
+    Ok(Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages)))
 }
 
 #[cfg(feature = "multi")]

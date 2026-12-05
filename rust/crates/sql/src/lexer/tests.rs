@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::AnomalyCategory};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::error::AnomalyCategory};
 use super::{Delimiter, Kind, Lexer, Lexeme, Position, Punctuation as P, ScanError, vocabulary};
 
 fn tokens<'sql>(source: &'sql str, allocation: &AllocationScope) -> Vec<Lexeme<'sql>> {

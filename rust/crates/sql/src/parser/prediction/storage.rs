@@ -1,5 +1,5 @@
 use std::{marker::PhantomData, ops::{Deref, DerefMut}, sync::Arc};
-use rtdb_types::{AllocationScope, MemoryBudget, MemoryReservation};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget, memory::MemoryReservation};
 use crate::parser::grammar::OwnedGrammar;
 use super::{PredictionContexts, PredictionError, Result, capacity_error};
 use super::context::ContextStore;

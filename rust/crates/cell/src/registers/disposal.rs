@@ -1,5 +1,5 @@
 use rtdb_store::directory::{Cell, Pool};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{Db, Registers, cas_at, component, due::DueKind, name::NameRecord, read_at};
 

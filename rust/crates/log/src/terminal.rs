@@ -6,7 +6,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{EndCause, Ending, Head, Lsn, Next, Refusal, Versioned};
-use rtdb_types::terminal_memo::{NonEmptyMemo, TerminalMemo};
+use crate::terminal_memo::{NonEmptyMemo, TerminalMemo};
 use uuid::Uuid;
 
 /// The seal of a `seal_terminal` decision at the database's observed end.
@@ -93,7 +93,7 @@ pub fn replayed(memo: &TerminalMemo, expected_end: Lsn, head: &Head) -> Option<A
 mod tests {
     use logkeeper_contract::{EMPTY_CHAIN, HeadVersion, MAX_TERMINAL_MEMO, PoolId, RootBasis};
 
-    use rtdb_types::terminal_memo::MEMO_VERSION;
+    use crate::terminal_memo::MEMO_VERSION;
 
     use super::*;
 

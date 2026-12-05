@@ -3,13 +3,10 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use arrow_array::{RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{BatchBuilder, OwnedBatch};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, timestamp::Timestamp, value::Value};
 use crate::{Lsn, read_text, vector_types::{VectorType, VectorTypes}, wire::{Column, Input, protocol}};
-use rtdb_pg_codec::{
-    Format, WalArrayRow, read_snapshot_transit_column, read_source_binary, read_source_binary_column,
-    read_source_text_column, read_tstzrange, read_wal_array, text_value_reader, tstzrange_field,
-};
+use rtdb_pg_codec::{Format, WalArrayRow, read_snapshot_transit_column, read_source_binary, read_source_binary_column, read_source_text_column, read_tstzrange, read_wal_array, text_value_reader, tstzrange_field};
 
 mod pending;
 use pending::{DecodedCell, PendingTransaction, Run};

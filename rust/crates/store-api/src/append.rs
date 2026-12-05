@@ -1,6 +1,9 @@
-use rtdb_types::store::scope::StoreScope;
+use rtdb_store::scope::StoreScope;
 use rtdb_native_api::{error, transact::check_key};
-use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::store::append::{AdmittedAppend, AppendClose, AppendDecision, AppendError, AppendOutcome, AppendRefusal, AppendRoute, AppendWindow, AppendWriter, EpochPart, EpochSeed, EpochSeeds, StoreAppendPort, StoreBound, StoreDenial, StoreDenialCheck, StoreWrite}};
+use {
+    rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_store::append::{AdmittedAppend, AppendClose, AppendDecision, AppendError, AppendOutcome, AppendRefusal, AppendRoute, AppendWindow, AppendWriter, EpochPart, EpochSeed, EpochSeeds, StoreAppendPort, StoreBound, StoreDenial, StoreDenialCheck, StoreWrite},
+};
 use tonic::Status;
 
 use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, writer::{fence, ordered_claim}};
@@ -98,7 +101,7 @@ impl<P: StoreAppendPort> StoreAppendInput<P> {
         scope: Option<&StoreScope>,
         admits_retained_basis: bool,
         admits_native_write: bool,
-        request_memory: std::sync::Arc<rtdb_types::MemoryReservation>,
+        request_memory: std::sync::Arc<rtdb_budget::memory::MemoryReservation>,
     ) -> Result<(P::Transaction, bool), Status> {
         let Self { request, writes, bounds, alternative, window, address_closes, epoch_seeds } = self;
         if epoch_seeds.as_ref().is_some_and(|(stated, _)| {
@@ -414,7 +417,7 @@ mod close_decode_tests {
 
     #[test]
     fn own_erasure_wire_refusal_carries_the_retained_request_key() {
-        use rtdb_types::store::append::AppendReceipt;
+        use rtdb_store::append::AppendReceipt;
 
         let database_id = [7; 16];
         let key = vec![4; 16];

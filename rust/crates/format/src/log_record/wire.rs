@@ -1,5 +1,5 @@
 use prost::{Message, Oneof};
-use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
+use crate::log_record::restore::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
 use uuid::Uuid;
 
@@ -455,7 +455,7 @@ impl TryFrom<Record> for super::Record {
                 }
                 Kind::RootPublish(root_publish) => Self::RootPublish(root_publish.try_into()?),
                 Kind::Removed(removed) => Self::Removed {
-                    names: rtdb_types::kernel::Removed::try_from(removed)?.names,
+                    names: rtdb_budget::kernel::Removed::try_from(removed)?.names,
                 },
                 Kind::Pin(pin) => Self::Pin(pin.try_into()?),
                 Kind::Unpin(unpin) => Self::Unpin {
@@ -531,7 +531,7 @@ impl TryFrom<Record> for super::Record {
                         return Err(invalid("A sketch drop names no table"));
                     }
                     Self::SketchesDropped {
-                        tables: dropped.tables.into_iter().map(|table| rtdb_types::catalog::DroppedSketches { oid: table.oid, through: table.through }).collect(),
+                        tables: dropped.tables.into_iter().map(|table| crate::catalog::entry::DroppedSketches { oid: table.oid, through: table.through }).collect(),
                     }
                 }
             },

@@ -7,6 +7,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64.workspace = true
+thiserror.workspace = true
+store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
+rtdb-budget.workspace = true
+rtdb-log.workspace = true
 rtdb-value.workspace = true
 tokio.workspace = true
 uuid.workspace = true
@@ -14,7 +19,6 @@ serde_json.workspace = true
 serde.workspace = true
 parking_lot.workspace = true
 logkeeper-contract.workspace = true
-rtdb-types.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 ring = "0.17"

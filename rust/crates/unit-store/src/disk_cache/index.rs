@@ -3,11 +3,11 @@
 
 use std::{collections::{BTreeMap, BTreeSet, HashMap, VecDeque}, ops::Range, sync::Arc};
 
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use tokio::sync::watch;
 
 use super::{Geometry, unversioned_key, fetch::{Fetch, Subscription}, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use crate::{ReadPriority, RetainedBytes};
 
 const OBJECT_COST: usize = 160;
@@ -359,7 +359,7 @@ impl Index {
         for (key, first) in buffered { self.remove_extent(&key, first); }
     }
 
-    pub(crate) fn open_region(&mut self, directory: &std::path::Path, log: Log) -> rtdb_types::store::Result<Arc<Region>> {
+    pub(crate) fn open_region(&mut self, directory: &std::path::Path, log: Log) -> rtdb_store::error::Result<Arc<Region>> {
         let id = self.next_region;
         self.next_region += 1;
         let region = Arc::new(Region::create(directory, id, log, self.geometry.block_bytes)?);

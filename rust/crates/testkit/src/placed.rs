@@ -13,10 +13,10 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::artefact_contracts::ArtefactKind;
 use rtdb_fold_persisted::table_catalog::Limits;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_keys::keyrings::L_KEY;
+use rtdb_unit_store::keyrings::L_KEY;
 use crate::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
-use {rtdb_types::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
+use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
 
 use rtdb_log::{LogId, LogLimits, SignedTime, WitnessSource};

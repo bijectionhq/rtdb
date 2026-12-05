@@ -1,5 +1,5 @@
 use rtdb_tx::transact::{Guard, Op, Transact, Version, Window};
-use {rtdb_value::error::Result, rtdb_types::custody_release::{CustodyReleasePhase, CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease}};
+use {rtdb_value::error::Result, rtdb_fold_persisted::custody_release::{CustodyReleasePhase, CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease}};
 use sha2::{Digest, Sha256};
 
 use super::OrderedTransaction;

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, ffi::{CStr, c_void}, fs::File, io::{self, Read}, sync::Arc};
 use rdkafka::config::{SslContextConfigurer, SslMaterial, SslMaterialKind, SslMaterialLease, SslMaterialSource};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 use crate::tls::NativeTls;

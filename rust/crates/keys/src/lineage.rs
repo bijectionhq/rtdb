@@ -1,0 +1,306 @@
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, StatsSeed, TableRef}};
+use std::fmt;
+
+/// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
+/// key behind its iids, the seeds of its value statistics, the key behind its object names and the key behind the
+/// names of its counted groups.
+#[derive(Clone)]
+pub struct LineageKeys(std::sync::Arc<DerivedKeys>);
+
+struct DerivedKeys {
+    iid: LineageKeyMaterial,
+    stats: StatsSeed,
+    object_names: ObjectNameKey,
+    counted_groups: LineageKeyMaterial,
+}
+
+struct LineageKeyMaterial {
+    bytes: [u8; 32],
+    hmac: ring::hmac::Key,
+}
+
+impl LineageKeyMaterial {
+    fn derive(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<Self> {
+        let bytes = lineage_subkey(lineage_secret, info)?;
+        Ok(Self { bytes, hmac: ring::hmac::Key::new(ring::hmac::HMAC_SHA256, &bytes) })
+    }
+}
+
+struct SubkeyLength;
+
+impl ring::hkdf::KeyType for SubkeyLength {
+    fn len(&self) -> usize { 32 }
+}
+
+impl LineageKeys {
+    const INFO: &'static [u8] = b"rtdb/iid/v1";
+    const COUNTED_GROUP_INFO: &'static [u8] = b"rtdb/counted-group/v1";
+
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
+        Ok(Self(std::sync::Arc::new(DerivedKeys {
+            iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
+            stats: derive_stats_seed(lineage_secret)?,
+            object_names: ObjectNameKey::derive(lineage_secret)?,
+            counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
+        })))
+    }
+
+    /// The key of the lineage `secret` reads, derived once when a database opens.
+    pub async fn of(secret: &dyn LineageSecret) -> Result<Self> { Self::derive(&secret.lineage_secret().await?) }
+
+    pub fn table(&self, table: &TableRef) -> TableIids { TableIids { key: self.clone(), table: table.clone() } }
+
+    /// The seeds this lineage's value statistics are hashed under.
+    pub fn stats_seed(&self) -> StatsSeed { self.0.stats }
+
+    /// The key this lineage's content-addressed objects are named under.
+    pub fn object_names(&self) -> &ObjectNameKey { &self.0.object_names }
+
+    /// The name a grouped count constraint's group is counted under: `HMAC-SHA256` of the table, constraint and group
+    /// key, each length-prefixed, so that a count row names its group without holding or confirming the key.
+    pub fn counted_group(&self, table: &TableRef, constraint: &str, group: &[u8]) -> [u8; 32] {
+        let mut context = ring::hmac::Context::with_key(&self.0.counted_groups.hmac);
+        for part in [table.schema.as_bytes(), table.table.as_bytes(), constraint.as_bytes(), group] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        let mut name = [0; 32];
+        name.copy_from_slice(context.sign().as_ref());
+        name
+    }
+}
+
+impl PartialEq for LineageKeys {
+    fn eq(&self, other: &Self) -> bool { self.0.iid.bytes == other.0.iid.bytes }
+}
+impl Eq for LineageKeys {}
+
+impl fmt::Debug for LineageKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("LineageKeys(..)") }
+}
+
+/// The 32-byte subkey of a lineage secret under one HKDF label, so that each use of the secret has a key of its own.
+fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8; 32]> {
+    let failed = |_| Anomaly::fault("rtdb.lineage/key-derivation", "Could not derive a key from the lineage secret");
+    let mut bytes = [0; 32];
+    ring::hkdf::Salt::new(ring::hkdf::HKDF_SHA256, &[]).extract(lineage_secret)
+        .expand(&[info], SubkeyLength).map_err(failed)?
+        .fill(&mut bytes).map_err(failed)?;
+    Ok(bytes)
+}
+
+pub fn derive_stats_seed(lineage_secret: &[u8; 32]) -> Result<StatsSeed> {
+    lineage_subkey(lineage_secret, b"rtdb/stats/v2").map(StatsSeed::from_subkey)
+}
+
+/// The key behind the names of a lineage's content-addressed objects: such an object is named by
+/// `HMAC-SHA256(object-name key, digest of its plaintext)`, which no one without the lineage secret can reproduce
+/// from a guess at the plaintext.
+#[derive(Clone)]
+pub struct ObjectNameKey(std::sync::Arc<LineageKeyMaterial>);
+
+impl ObjectNameKey {
+    const INFO: &'static [u8] = b"rtdb/object-name/v1";
+
+    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
+        Ok(Self(std::sync::Arc::new(LineageKeyMaterial::derive(lineage_secret, Self::INFO)?)))
+    }
+
+    /// The name of the object whose plaintext has `digest`.
+    pub fn name(&self, digest: &[u8; 32]) -> [u8; 32] {
+        let mut name = [0; 32];
+        name.copy_from_slice(ring::hmac::sign(&self.0.hmac, digest).as_ref());
+        name
+    }
+}
+
+impl PartialEq for ObjectNameKey {
+    fn eq(&self, other: &Self) -> bool { self.0.bytes == other.0.bytes }
+}
+impl Eq for ObjectNameKey {}
+
+impl fmt::Debug for ObjectNameKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("ObjectNameKey(..)") }
+}
+
+/// The lineage secret of one database, which the engine reads from its key home when the database opens.
+pub trait LineageSecret: Send + Sync {
+    fn lineage_secret(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<[u8; 32]>> + Send + '_>>;
+}
+
+/// The lineage secret of each database a node or storage domain opens, by the database's id.
+/// Every database of a fork family has its lineage's secret, so a fork child's is its parent's.
+pub trait LineageSecrets: Send + Sync {
+    fn of(&self, database: [u8; 16]) -> std::sync::Arc<dyn LineageSecret>;
+}
+
+/// The iids of one table of a lineage:
+/// `HMAC-SHA256(iid key, domain ‖ len(schema) ‖ schema ‖ len(table) ‖ table ‖ len(handle) ‖ typed handle)[..16]`,
+/// every length a big-endian `u64`.
+/// The table is named by its `TableRef`, whose spelling the catalog keys by, so the same entity keeps its iid in every
+/// database of the lineage whatever oid each catalog gave the table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableIids {
+    key: LineageKeys,
+    table: TableRef,
+}
+
+impl TableIids {
+    const DOMAIN: &'static [u8; 12] = b"rtdb/iid/v1\0";
+
+    pub fn table(&self) -> &TableRef { &self.table }
+
+    pub fn of(&self, id: &EntityId) -> Iid {
+        let mut integer = [0; 8];
+        let (tag, payload) = id.handle_parts(&mut integer);
+        self.of_handle(tag, payload)
+    }
+
+    /// The iid of a complete typed handle, split as `EntityId::handle_parts` splits it.
+    pub fn of_handle(&self, tag: u8, payload: &[u8]) -> Iid {
+        let mut context = ring::hmac::Context::with_key(&self.key.0.iid.hmac);
+        context.update(Self::DOMAIN);
+        for part in [self.table.schema.as_bytes(), self.table.table.as_bytes()] {
+            context.update(&(part.len() as u64).to_be_bytes());
+            context.update(part);
+        }
+        context.update(&(payload.len() as u64 + 1).to_be_bytes());
+        context.update(&[tag]);
+        context.update(payload);
+        let mut iid = [0; 16];
+        iid.copy_from_slice(&context.sign().as_ref()[..16]);
+        Iid(iid)
+    }
+}
+
+#[cfg(test)]
+mod iid_tests {
+    use super::*;
+    use rtdb_value::id::Keyword;
+    use sha2::{Digest, Sha256};
+
+    const TEST_SECRET: [u8; 32] = [0x5a; 32];
+
+    fn docs() -> TableRef { TableRef::new("public", "docs") }
+
+
+    #[test]
+    fn the_same_id_in_two_tables_has_two_iids() {
+        let key = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let id = EntityId::String("foo".into());
+        assert_ne!(key.table(&docs()).of(&id), key.table(&TableRef::new("public", "orders")).of(&id));
+    }
+
+    #[test]
+    fn the_schema_and_table_boundary_is_part_of_the_name() {
+        let key = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let id = EntityId::Integer(1);
+        assert_ne!(key.table(&TableRef::new("a.b", "c")).of(&id), key.table(&TableRef::new("a", "b.c")).of(&id));
+    }
+
+    #[test]
+    fn an_object_name_differs_under_another_lineage_and_from_the_iid_hmac_key() {
+        let digest = [9; 32];
+        let one = ObjectNameKey::derive(&[1; 32]).unwrap();
+        let two = ObjectNameKey::derive(&[2; 32]).unwrap();
+        assert_ne!(one.name(&digest), two.name(&digest));
+        assert_eq!(one.name(&digest), ObjectNameKey::derive(&[1; 32]).unwrap().name(&digest));
+        assert_ne!(one.name(&digest), digest);
+        assert_ne!(one.name(&digest), one.name(&[8; 32]));
+        assert_ne!(ObjectNameKey::derive(&TEST_SECRET).unwrap().0.bytes, LineageKeys::derive(&TEST_SECRET).unwrap().0.iid.bytes, "each label derives its own key");
+        assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().object_names(), &ObjectNameKey::derive(&TEST_SECRET).unwrap(), "a lineage's keys come from one secret");
+    }
+
+    #[test]
+    fn two_lineage_secrets_give_two_stats_seeds() {
+        let one = derive_stats_seed(&[1; 32]).unwrap();
+        assert_ne!(one, derive_stats_seed(&[2; 32]).unwrap());
+        assert_eq!(one, LineageKeys::derive(&[1; 32]).unwrap().stats_seed());
+        assert_ne!(one.bloom.0, one.bloom.1, "the two bloom hashes are seeded apart");
+    }
+
+    #[test]
+    fn an_hll_hash_is_keyed_by_the_whole_128_bit_key() {
+        let one = derive_stats_seed(&[1; 32]).unwrap();
+        let original = lineage_subkey(&[1; 32], b"rtdb/stats/v2").unwrap();
+        let mut first_half = original;
+        let mut second_half = original;
+        first_half[7] ^= 1;
+        second_half[15] ^= 1;
+        let hashes = |seed: &StatsSeed| (0..64).map(|canonical| seed.hll_hash(canonical)).collect::<Vec<_>>();
+        assert_ne!(hashes(&one), hashes(&derive_stats_seed(&[2; 32]).unwrap()));
+        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(second_half)), "the key's second half keys it");
+        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(first_half)), "and so does its first");
+        assert_eq!(hashes(&one), hashes(&derive_stats_seed(&[1; 32]).unwrap()));
+        assert_eq!(format!("{one:?}"), "StatsSeed(..)", "a debug rendering holds no key");
+    }
+
+    #[test]
+    fn two_lineage_secrets_give_two_iids() {
+        let id = EntityId::Integer(5);
+        let one = LineageKeys::derive(&[1; 32]).unwrap();
+        let two = LineageKeys::derive(&[2; 32]).unwrap();
+        assert_ne!(one, two);
+        assert_ne!(one.table(&docs()).of(&id), two.table(&docs()).of(&id));
+    }
+
+    #[test]
+    fn an_iid_is_stable_for_its_secret_table_and_id() {
+        let derived = LineageKeys::derive(&[0x5a; 32]).unwrap();
+        assert_eq!(derived, LineageKeys::derive(&TEST_SECRET).unwrap());
+        for (id, expected) in [
+            (EntityId::String("foo".into()), "4555b782ce52fd5fa99e9871671f6b21"),
+            (EntityId::Integer(5), "56af769f2a7a673d56dc735e05741d24"),
+        ] {
+            assert_eq!(derived.table(&docs()).of(&id).to_string(), expected, "{id:?}");
+            assert_eq!(LineageKeys::derive(&TEST_SECRET).unwrap().table(&docs()).of(&id), derived.table(&docs()).of(&id));
+        }
+    }
+
+    #[test]
+    fn id_types_with_the_same_payload_have_distinct_iids() {
+        let table = LineageKeys::derive(&TEST_SECRET).unwrap().table(&docs());
+        let uuid = [7; 16];
+        let iids = [
+            table.of(&EntityId::String("solo".into())),
+            table.of(&EntityId::Keyword(Keyword::from_name("solo"))),
+            table.of(&EntityId::Binary(b"solo".to_vec())),
+            table.of(&EntityId::Uuid(uuid)),
+            table.of(&EntityId::Binary(uuid.to_vec())),
+            table.of(&EntityId::Integer(1)),
+            table.of(&EntityId::Binary(1_u64.wrapping_add(1 << 63).to_be_bytes().to_vec())),
+        ];
+        let distinct: std::collections::BTreeSet<_> = iids.iter().collect();
+        assert_eq!(distinct.len(), iids.len());
+        assert_ne!(Iid(uuid), table.of(&EntityId::Uuid(uuid)), "a UUID is not its own iid");
+    }
+
+    #[test]
+    fn lineage_keys_do_not_print_their_material() {
+        assert_eq!(format!("{:?}", LineageKeys::derive(&TEST_SECRET).unwrap()), "LineageKeys(..)");
+    }
+
+    #[test]
+    fn a_counted_group_is_named_by_the_lineage_key_alone() {
+        let table = TableRef::new("public", "seats");
+        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
+        let name = keys.counted_group(&table, "per_room", b"salary");
+        assert_eq!(name, keys.counted_group(&table, "per_room", b"salary"), "a group keeps its name");
+        assert_ne!(name, keys.counted_group(&table, "per_room", b"salarz"));
+        assert_ne!(name, keys.counted_group(&table, "per_roo", b"msalary"), "the parts are length-prefixed");
+        let other = LineageKeys::derive(&[0xa5; 32]).unwrap();
+        assert_ne!(name, other.counted_group(&table, "per_room", b"salary"), "another lineage names the group apart");
+        let unkeyed = Sha256::digest([&6u64.to_be_bytes()[..], b"public", &5u64.to_be_bytes(), b"seats", &8u64.to_be_bytes(), b"per_room", &6u64.to_be_bytes(), b"salary"].concat());
+        assert_ne!(&name[..], unkeyed.as_slice(), "a guess at the group cannot be checked without the lineage secret");
+    }
+}
+
+impl rtdb_budget::kernel::HandleIids for TableIids {
+    fn iid_for_handle(&self, tag: u8, payload: &[u8]) -> Iid { self.of_handle(tag, payload) }
+}
+
+pub struct OriginalFamilyClaimScope<'a> {
+    pub binding: [u8; 32],
+    pub branch: &'a str,
+    pub created: rtdb_value::position::WireBasis,
+}

@@ -13,3 +13,21 @@ pub use object::{
     ObjectVersionHold, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, digest_mismatch, file_sha256,
     sha256, strong_entity_tag, wrong_size,
 };
+
+pub mod store_watch_drain;
+
+pub mod append;
+
+pub mod error;
+
+pub mod key;
+
+pub mod hold;
+
+pub mod page_view;
+
+pub mod read;
+
+pub mod scope;
+
+pub mod writer;

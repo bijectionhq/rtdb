@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use rtdb_format::data::StoredEvent;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp, position::WireBasis as Basis},
+    crate::valid_time::{ValidTime, ValidTimeBound},
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -405,9 +408,9 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use rtdb_types::applied_cut::Cut;
-    use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
-    use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
+    use rtdb_log::applied_cut::Cut;
+    use rtdb_format::{protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}, CUSTODY_GROUP_COLUMN};
+    use rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
     use crate::table_catalog::TableCatalog;
 
     #[test]

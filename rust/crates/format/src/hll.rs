@@ -4,8 +4,8 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
-use rtdb_types::catalog::combine_hll_registers;
-use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use crate::catalog::entry::combine_hll_registers;
+use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -231,7 +231,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
     use std::sync::Arc;
     use arrow_array::{ArrayRef, Int64Array, NullArray};
     use arrow_schema::{Schema, UnionFields};
-    use {rtdb_types::MemoryBudget, rtdb_value::value::Value};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_value::value::Value};
 
     let batch = |fields: Vec<Field>, columns: Vec<ArrayRef>| {
         let document = rtdb_columnar::build_struct_array(fields.into(), &columns, 2, None).unwrap();

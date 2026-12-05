@@ -1,6 +1,6 @@
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::kernel::LabelScope};
+use crate::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::LabelScope};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use rtdb_value::id::{EntityId, TableRef};
@@ -153,8 +153,8 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
-    use rtdb_types::applied_cut::Cut;
-    use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
+    use rtdb_log::applied_cut::Cut;
+    use rtdb_format::protected_row::WRITTEN_BASIS_COLUMN;
     use crate::table_catalog::TableCatalog;
 
     #[test]

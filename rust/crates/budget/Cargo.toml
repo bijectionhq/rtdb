@@ -1,0 +1,15 @@
+[package]
+name = "rtdb-budget"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MPL-2.0 AND LicenseRef-FSL-1.1-Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+rtdb-value.workspace = true
+serde.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

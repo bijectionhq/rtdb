@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};

@@ -1,15 +1,19 @@
-use rtdb_types::transaction_api::workload::OriginalFamilyClaimScope;
-use rtdb_types::custody_release::erased_under_view;
+use rtdb_keys::lineage::OriginalFamilyClaimScope;
+use rtdb_keys::plaintext_delivery::erased_under_view;
 use std::sync::Arc;
 
 use aes_siv::{KeyInit, siv::Aes256Siv};
 use async_trait::async_trait;
 use ring::{hkdf, rand::{SecureRandom, SystemRandom}};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{rtdb_v1::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}, kernel::{LabelScope, DatabaseId}, read_tokens::{CustodyReadProof, PageToken}}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_keys::{claims::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}, read_tokens::{CustodyReadProof, PageToken}},
+    rtdb_budget::kernel::{LabelScope, DatabaseId},
+};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::crypt::{DataKey, KeyService, ServiceGeneration, aead, record_key_failure};
+use {crate::crypt::{DataKey, KeyService, aead, record_key_failure}, rtdb_budget::kernel::KeyName as ServiceGeneration};
 
 const FORMAT: &[u8] = b"RTDBT\x01";
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
@@ -787,7 +791,7 @@ fn invalid_metadata() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::rtdb_v1::{ClaimFootprint, ClaimRegion, ClaimScope, Layer}};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::claims::{ClaimFootprint, ClaimRegion, ClaimScope, Layer}};
 
     struct Keys(Vec<Vec<u8>>);
 

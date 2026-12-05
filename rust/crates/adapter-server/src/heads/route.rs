@@ -176,7 +176,7 @@ impl HeadsBackend for BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
-    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>) -> Result<crate::protocol::Subscription> {
+    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
         if self.writer_epoch.is_some() {
             return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
         }
@@ -200,7 +200,7 @@ impl HeadsBackend for BoundHeads {
                 if !grant.admits_scope_confirmation(&database_id, pool.as_str()) { return Err(Reason::Unauthorized(Empty {})); }
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 grant.admit_capability(self.heads.as_ref(), pool.as_str(),
-                    rtdb_types::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
+                    rtdb_identity::capability::Target::Database(*db.as_bytes(), &feed_key), &watch.clock)
                     .await.map_err(|error| refusal(&error))?;
             }
             (db, pool)
@@ -231,7 +231,7 @@ impl WorkloadScopeLookup for NodeHeads {
             ServingEpoch::Ended => return Err(Anomaly::ended()),
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(keeper_refusal(Refusal::NotFound)),
         };
-        let feed_key = rtdb_types::feed_key::at_birth(&feed_key, db);
+        let feed_key = rtdb_log::feed_key::at_birth(&feed_key, db);
         Ok(CurrentWorkloadScope { pool, database_id: *db.as_bytes(), writer_epoch, feed_key })
     }
     async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_auth::CapabilityRoots>> {

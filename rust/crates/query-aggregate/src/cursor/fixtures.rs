@@ -1,17 +1,16 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvaluationScope, ExpressionInvocation, ExpressionRow};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_budget::allocation::AllocationScope as EvaluationScope, rtdb_expr::{ExpressionInvocation, ExpressionRow}};
 use rtdb_plan::{EmissionMode, Expr, Relation, RelationNode, Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch, PredicateSelection};
 use rtdb_query_functions::parameters::BoundParameters;
-use rtdb_query_operators::{
-    expression_execution::{ExpressionContext, ExpressionExecution, OuterRows},
-    expressions::{BatchRow, aggregate_selection},
-    spill::{SpillFile, SpillReader, SpillRegion, SpillWriter},
+use rtdb_query_operators::{expression_execution::{ExpressionContext, ExpressionExecution, OuterRows}, expressions::{BatchRow, aggregate_selection}, spill::{SpillFile, SpillReader, SpillRegion, SpillWriter}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value},
+    crate::object_sort::ObjectSort,
 };
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, timestamp::Timestamp, value::Value}, rtdb_types::ObjectSort};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_query_columnar::keys::KeyWork;
@@ -84,7 +83,7 @@ impl BatchWork for TestExecution {
 }
 impl KeyWork for TestExecution {
     fn timezone(&self) -> &str { &self.context.timezone }
-    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }

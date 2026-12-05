@@ -1,4 +1,4 @@
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}}, rtdb_types::LineageKeys};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}}, rtdb_keys::lineage::LineageKeys};
 
 use crate::TableOids;
 

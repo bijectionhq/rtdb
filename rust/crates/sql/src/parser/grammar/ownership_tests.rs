@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use super::{Grammar, GrammarError, OwnedGrammar, State, TokenType, TransitionView};
 
 #[test]

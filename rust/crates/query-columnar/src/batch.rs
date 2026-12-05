@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 

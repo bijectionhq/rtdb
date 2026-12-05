@@ -1,8 +1,8 @@
 //! `TransactState`: decisions over a [`HeadState`] and a prefetched [`ReadSet`]
 //! (`dev/doc/bounded-writer-cutover.md` §2.7).
 
-use rtdb_types::transaction_api::LATE_DURABILITY;
-use rtdb_types::MemoryBudget;
+use crate::transaction_api::LATE_DURABILITY;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_fold_persisted::store::StoreView;
 use rtdb_fold_persisted::live::StagedWrite;
@@ -662,7 +662,7 @@ pub(super) fn resolve(
 /// The keys every decision of `request` reads before it can say anything: its receipt, the rows
 /// its guards and writes name, and the tables its whole-table predicates scan.
 pub(super) fn read_keys(
-    meta: &FoldMeta, lineage_keys: &rtdb_types::LineageKeys, request: &Transact, authority: Option<ScopedTransact<'_>>,
+    meta: &FoldMeta, lineage_keys: &rtdb_keys::lineage::LineageKeys, request: &Transact, authority: Option<ScopedTransact<'_>>,
 ) -> BTreeSet<ReadKey> {
     let point = |table: &TableRef, id: &EntityId| point(lineage_keys, table, id);
     let mut keys = BTreeSet::new();

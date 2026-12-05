@@ -3,7 +3,7 @@ use std::io::{self, BufRead, Read, Seek, SeekFrom};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 mod arrow_json;
 pub use arrow_json::{write_arrow_batch_json, write_arrow_json, write_arrow_row_json};

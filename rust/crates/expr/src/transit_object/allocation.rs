@@ -1,7 +1,7 @@
 use rtdb_value::error::Result;
 use crate::{admission::Admission,numeric::overflow};
 #[cfg(test)]
-use crate::EvaluationScope;
+use rtdb_budget::allocation::AllocationScope as EvaluationScope;
 use super::{Object,Path,number};
 
 pub(super) struct Text<'a> { value: String,allocation: Admission<'a> }
@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn quoted_text_rejects_growth_before_mutation_and_releases_its_scope() {
-        let memory = rtdb_types::MemoryBudget::new(4096 + 256 + 64);
+        let memory = rtdb_budget::memory::MemoryBudget::new(4096 + 256 + 64);
         {
             let scope = EvaluationScope::new(&memory).unwrap();let mut text = Text::new(&scope);
             text.push("x").unwrap();let capacity = text.value.capacity();

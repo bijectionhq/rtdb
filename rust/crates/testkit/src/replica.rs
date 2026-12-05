@@ -8,12 +8,17 @@ use arrow_buffer::Buffer;
 use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
 use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::{EventOp, Interval}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}, rtdb_types::{LineageKeys, PLACED_ATTEMPT_OUTCOME_TABLE, SourcePosition}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::{EventOp, Interval}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value},
+    rtdb_keys::lineage::LineageKeys,
+    rtdb_format::transaction_metadata::PLACED_ATTEMPT_OUTCOME_TABLE,
+    rtdb_budget::position::SourcePosition,
+};
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
 use rtdb_tx::RECEIPT_WINDOW_MICROS;

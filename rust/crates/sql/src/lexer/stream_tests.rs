@@ -1,4 +1,4 @@
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use super::{INITIAL_CAPACITY, IndexedLexeme, Kind, Lexeme, ScanError, StreamError, Tail, TokenStream, TokenText};
 
 fn initial_charge() -> usize { 4096 + 256 + INITIAL_CAPACITY * std::mem::size_of::<Lexeme<'_>>() }

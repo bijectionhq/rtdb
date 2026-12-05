@@ -1,8 +1,8 @@
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_types::catalog::TableEntry;
-use rtdb_types::object_keys::TrieKey;
+use rtdb_format::catalog::entry::TableEntry;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_columnar::page_layout::ObjectForm;
-use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_types::kernel::{ObjectRef, Publication}};
+use {rtdb_value::{error::Result, id::StatsSeed}, rtdb_budget::kernel::{ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;

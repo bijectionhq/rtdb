@@ -1,5 +1,5 @@
 use crate::parser::grammar::{ExpectedSymbol, OwnedGrammar, StateKindView, TransitionView};
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use super::*;
 
 #[test]

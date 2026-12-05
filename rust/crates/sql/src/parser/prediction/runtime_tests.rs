@@ -1,5 +1,5 @@
 use std::{mem::size_of, panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::lexer::ScanError;
 use crate::parser::grammar::OwnedGrammar;
 use super::*;
@@ -21,7 +21,7 @@ fn fixture<'sql, R>(sql: &'sql str, run: impl for<'parse, 'env, 'work> FnOnce(&m
 }
 fn ordinary<'parse, 'sql>(session: &mut ParserSession<'parse, 'sql, '_, '_>, rule: u16) -> RuntimeResult<'sql, InvocationKey<'parse>> { let frame = session.new_invocation(rule)?; session.enter_rule(frame)?; Ok(frame) }
 fn recursive<'parse, 'sql>(session: &mut ParserSession<'parse, 'sql, '_, '_>, rule: u16, precedence: i32) -> RuntimeResult<'sql, RecursionEntry<'parse>> { let pending = session.new_recursion_entry(rule)?; session.enter_recursion(pending, precedence) }
-fn exhaust(memory: &Arc<MemoryBudget>) -> Arc<rtdb_types::MemoryReservation> { memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap() }
+fn exhaust(memory: &Arc<MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryReservation> { memory.reserve(memory.limit_bytes() - memory.used_bytes()).unwrap() }
 fn control<T>(result: &RuntimeResult<'_, T>) { assert!(matches!(result, Err(RuntimeError::Control(_)))); }
 
 #[test]

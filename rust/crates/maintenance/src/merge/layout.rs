@@ -5,7 +5,7 @@ use std::io::BufWriter;
 use std::ops::Range;
 use std::sync::Arc;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_value::{error::{AnomalyKind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;

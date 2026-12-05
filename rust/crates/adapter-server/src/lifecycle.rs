@@ -251,7 +251,7 @@ fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         },
         Verb::Drop | Verb::DeleteDeployment => match proto::DropReply::decode(bytes).ok()?.outcome? {
             proto::drop_reply::Outcome::Dropped(dropped) => {
-                dropped.caller_label.as_ref().filter(|label| label.len() <= rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES)?;
+                dropped.caller_label.as_ref().filter(|label| label.len() <= rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES)?;
                 Ok(Done::Dropped(dropped))
             }
             proto::drop_reply::Outcome::Refusal(refusal) => reason(refusal),
@@ -539,9 +539,9 @@ fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealE
     let evidence = evidence.filter(|evidence| evidence.kind == proto::SealKind::Exact as i32).ok_or_else(invalid)?;
     let (genesis, seal) = seal_evidence::decode(evidence, None).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
-    let verified = rtdb_types::writer_seal::VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
+    let verified = rtdb_log::writer_seal::VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
     if !verified.holds(logkeeper_contract::Lsn(cut.position)) { return Err(invalid()); }
-    let bytes = rtdb_types::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
+    let bytes = rtdb_log::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
     Ok((cut, bytes))
 }
 
@@ -685,7 +685,7 @@ mod tests {
 
 pub fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let Some(sealed) = sealed else { return Ok(None) };
-    let seal = rtdb_types::writer_seal::WriterSeal::decode(sealed)
+    let seal = rtdb_log::writer_seal::WriterSeal::decode(sealed)
         .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
     Ok(Some(crate::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }

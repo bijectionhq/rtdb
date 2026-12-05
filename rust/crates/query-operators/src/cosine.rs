@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_expr::CosineVector;
 use rtdb_plan::{ColumnId, Expr, Schema, UnaryOp};
 use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}, error::Result, value::Value};

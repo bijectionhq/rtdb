@@ -2,9 +2,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_observe::{TraceSpan, TraceValue};
-use {rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::MemoryBudget};
+use {rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value}, rtdb_budget::memory::MemoryBudget};
 use crate::{context::Execution, invalid};
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_columnar::poll_nested_batch};
+use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, poll_nested_batch};
 use rtdb_query_columnar::keys::BatchKeyIndex;
 use rtdb_query_columnar::gather::{SelectionCustody, project_columns};
 use rtdb_query_columnar::{compact_arrow_rows, distinct_charges, pack_evaluated_column, size_error};
@@ -108,7 +108,7 @@ struct MembershipSpill {
     index: Option<BatchKeyIndex>,
     build_partition: usize,
     probe_partition: usize,
-    ready: Option<(std::collections::VecDeque<ColumnBatch>, Arc<rtdb_types::MemoryReservation>)>,
+    ready: Option<(std::collections::VecDeque<ColumnBatch>, Arc<rtdb_budget::memory::MemoryReservation>)>,
 }
 
 impl BatchMembership {
@@ -316,7 +316,7 @@ impl rtdb_expr::RowInput for MarkRow<'_> {
         else { self.candidate.arrow_cell(index - self.probe.batch.columns.len()) }
     }
 
-    fn value(&self, index: usize, scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
+    fn value(&self, index: usize, scope: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
         if index < self.probe.batch.columns.len() { self.probe.value(index, scope) }
         else { self.candidate.value(index - self.probe.batch.columns.len(), scope) }
     }
@@ -412,7 +412,7 @@ enum SharedState {
 }
 
 enum CandidatePages {
-    Memory(Vec<ColumnBatch>, Arc<rtdb_types::MemoryReservation>),
+    Memory(Vec<ColumnBatch>, Arc<rtdb_budget::memory::MemoryReservation>),
     Spill { file: Arc<rtdb_query_operators::spill::SpillFile>, width: usize, multiple_pages: bool },
 }
 
@@ -555,7 +555,7 @@ impl BatchCursor for SharedBatchMark {
 #[cfg(test)]
 mod facts_tests {
     use std::{collections::BTreeMap, sync::Arc};
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_value::{logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};

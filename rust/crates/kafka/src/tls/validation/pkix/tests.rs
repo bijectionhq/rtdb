@@ -1,6 +1,6 @@
 use super::*;
 use openssl::{asn1::{Asn1Object, Asn1OctetString}, bn::BigNum, hash::MessageDigest, pkey::{PKey, Private}, rsa::Rsa, x509::{X509Extension, X509NameBuilder, store::X509StoreBuilder, extension::{BasicConstraints, ExtendedKeyUsage, KeyUsage}}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 mod policy_integration;
 mod selected_chain;
 

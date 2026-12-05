@@ -1,11 +1,11 @@
 use std::{collections::VecDeque, ops::Range, sync::Arc};
 use async_trait::async_trait;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 use crate::{invalid, sort::{BatchSort, SortWork}};
 use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, KeyWork};
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, rtdb_query_columnar::poll_nested_batch};
+use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch};
 use rtdb_query_columnar::spans::{ColumnSpan, lend_column_span, lend_column_spans};
 use rtdb_query_columnar::ScalarKey;
 
@@ -103,7 +103,7 @@ impl BatchWindow {
             total = total.checked_add(batch.len).filter(|total| i64::try_from(*total).is_ok())
                 .ok_or_else(|| invalid("window-count", "Window row number overflow"))?;
             batches.push(batch);
-            if ordered_input.is_some() { rtdb_types::runtime::consume_budget().await; }
+            if ordered_input.is_some() { rtdb_budget::runtime::consume_budget().await; }
         }
         drop(input);
         let reused_order = ordered_input.take().is_some() && total != 0;
@@ -136,7 +136,7 @@ impl BatchWindow {
         };
 
         for expression in &self.expressions {
-            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_query_columnar::Column, Arc<rtdb_types::MemoryReservation>)>())
+            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_query_columnar::Column, Arc<rtdb_budget::memory::MemoryReservation>)>())
                 .ok_or_else(window_size)?)?;
             let mut suffixes = Vec::with_capacity(batches.len());
             for (batch, &start) in batches.iter().zip(&offsets) {

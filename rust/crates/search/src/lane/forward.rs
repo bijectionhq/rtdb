@@ -6,7 +6,7 @@ use rtdb_unit_store::artefact_io::StagingFile;
 
 use super::*;
 
-pub(crate) fn forward_id(definition: &SearchDefinition) -> rtdb_types::object_keys::ArtefactId {
+pub(crate) fn forward_id(definition: &SearchDefinition) -> rtdb_columnar::object_keys::ArtefactId {
     definition.artefact_id_for(crate::file::LOGICAL_FORMAT_VERSION).suffixed("w")
 }
 

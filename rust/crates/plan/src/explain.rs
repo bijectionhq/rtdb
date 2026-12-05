@@ -1,10 +1,10 @@
 use rtdb_value::ordered::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
-use {rtdb_types::AllocationScope, rtdb_value::{id::Keyword, logical::{LogicalType, ScalarType}, error::Result, value::Value}};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::{id::Keyword, logical::{LogicalType, ScalarType}, error::Result, value::Value}};
 use rtdb_value::clojure_hash::{clojure_string_hasheq, clojure_symbol_hasheq};
 use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
 

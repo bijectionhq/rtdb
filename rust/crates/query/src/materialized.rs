@@ -1,10 +1,14 @@
 use std::sync::Arc;
 use async_lock::Mutex;
 use async_trait::async_trait;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_value::error::{Anomaly, Result};
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::poll_nested_batch, rtdb_query_operators::spill::{SpillFile, SpillReader}};
+use {
+    crate::{QueryContext, invalid},
+    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch},
+    rtdb_query_operators::spill::{SpillFile, SpillReader},
+};
 
 pub(crate) struct BindingScope {
     binding: Arc<ReplayBinding>, parent: Option<Arc<Self>>,
@@ -176,7 +180,7 @@ mod tests {
     use super::*;
     use rtdb_query_columnar::Column;
     use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;

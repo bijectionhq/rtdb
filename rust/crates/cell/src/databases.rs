@@ -143,13 +143,13 @@ impl JobService for Jobs {
 /// How long a node reuses its pool's worker list before listing `member/` again.
 /// The pool's workers in its published membership version.
 pub struct MemberWorkers {
-    pub(crate) clock: &'static dyn rtdb_types::HostClock,
+    pub(crate) clock: &'static dyn rtdb_budget::runtime::HostClock,
     membership: Arc<Membership>,
     pool: Pool,
 }
 
 impl MemberWorkers {
-    pub fn new(membership: Arc<Membership>, pool: Pool, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+    pub fn new(membership: Arc<Membership>, pool: Pool, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> {
         Arc::new(Self { membership, pool, clock })
     }
 

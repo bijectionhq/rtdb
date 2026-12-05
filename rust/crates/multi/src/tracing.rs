@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
@@ -13,13 +13,13 @@ impl TraceExportHandle {
     pub fn close(&self) { self.recorder.close(); self.drain.cancel(); }
 }
 pub struct TraceExporter {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     handle: TraceExportHandle, receiver: TraceReceiver, client: reqwest::Client,
     endpoint: url::Url, service: String, memory: Arc<MemoryBudget>, _reservation: Arc<MemoryReservation>,
 }
 impl TraceExporter {
     /// Construction starts no work; the owner starts `run`, then closes admission before joining it.
-    pub fn open(settings: &crate::config::TracingSettings, memory: Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> Result<(TraceExportHandle, Self)> {
+    pub fn open(settings: &crate::config::TracingSettings, memory: Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<(TraceExportHandle, Self)> {
         let reservation = memory.reserve(settings.endpoint.len().checked_add(settings.service_name.len()).and_then(|bytes| bytes.checked_mul(8)).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(size_error)?)?;
         let endpoint = url::Url::parse(&settings.endpoint).map_err(|_| invalid("Invalid OTLP endpoint"))?;
         if !matches!(endpoint.scheme(), "http" | "https") || endpoint.host_str().is_none() { return Err(invalid("OTLP endpoint must be an HTTP or HTTPS URL")); }

@@ -23,17 +23,19 @@ fn deps_stay_within_the_kernel_dag() {
         .map(|package| (package["name"].as_str().unwrap(), package))
         .collect();
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
-        ("rtdb-fold-core", &["rtdb-types"][..]),
-        ("rtdb-fold-persisted", &["rtdb-columnar", "rtdb-fold-core", "rtdb-format", "rtdb-keys", "rtdb-log", "rtdb-observe", "rtdb-store", "rtdb-types"][..]),
-        ("rtdb-columnar", &["rtdb-types"][..]),
-        ("rtdb-format", &["rtdb-columnar", "rtdb-java-date", "rtdb-types"][..]),
-        ("rtdb-identity", &["rtdb-types"][..]),
-        ("rtdb-java-date", &["rtdb-types"][..]),
-        ("rtdb-keys", &["rtdb-columnar", "rtdb-observe", "rtdb-store", "rtdb-types"][..]),
-        ("rtdb-log", &["rtdb-identity", "rtdb-types"][..]),
-        ("rtdb-observe", &["rtdb-types"][..]),
-        ("rtdb-store", &["rtdb-types"][..]),
-        ("rtdb-types", &[][..]),
+        ("rtdb-budget", &["rtdb-value"][..]),
+        ("rtdb-columnar", &["rtdb-budget", "rtdb-value"][..]),
+        ("rtdb-fold-core", &["rtdb-budget", "rtdb-value"][..]),
+        ("rtdb-fold-persisted", &["rtdb-budget", "rtdb-columnar", "rtdb-fold-core", "rtdb-format", "rtdb-keys", "rtdb-log", "rtdb-observe", "rtdb-store", "rtdb-unit-store", "rtdb-value"][..]),
+        ("rtdb-format", &["rtdb-budget", "rtdb-columnar", "rtdb-java-date", "rtdb-value"][..]),
+        ("rtdb-identity", &["rtdb-budget", "rtdb-log", "rtdb-value"][..]),
+        ("rtdb-java-date", &["rtdb-budget", "rtdb-value"][..]),
+        ("rtdb-keys", &["rtdb-budget", "rtdb-value"][..]),
+        ("rtdb-log", &["rtdb-value"][..]),
+        ("rtdb-observe", &["rtdb-budget", "rtdb-value"][..]),
+        ("rtdb-store", &["rtdb-budget", "rtdb-log", "rtdb-value"][..]),
+        ("rtdb-unit-store", &["rtdb-budget", "rtdb-columnar", "rtdb-identity", "rtdb-keys", "rtdb-log", "rtdb-observe", "rtdb-store", "rtdb-value"][..]),
+        ("rtdb-value", &[][..]),
     ]);
     let mut pending = vec![env!("CARGO_PKG_NAME")];
     let mut visited = BTreeSet::new();

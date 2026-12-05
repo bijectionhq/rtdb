@@ -197,7 +197,7 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn byte_extremum(&mut self, bytes: &[u8], minimum: bool, memory: &Arc<rtdb_types::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
+    pub fn byte_extremum(&mut self, bytes: &[u8], minimum: bool, memory: &Arc<rtdb_budget::memory::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
         if let Some(previous) = self.accumulator.retained() {
             let previous = match previous {
                 Value::Utf8(text) | Value::Uri(text) => text.as_bytes(),
@@ -327,7 +327,7 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn scalar_extremum<S: ScalarEvaluation>(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_types::MemoryBudget>, state: &Arc<rtdb_types::MemoryBudget>) -> Result<()> {
+    pub fn scalar_extremum<S: ScalarEvaluation>(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
         let _value = memory.reserve(value.retained_bytes()?)?;
         let value = S::cast(value, output, timezone)?;
@@ -405,7 +405,7 @@ impl ScalarAccumulator {
         Some(if matches!(function, A::StddevPopulation | A::StddevSample) { variance.sqrt() } else { variance })
     }
 
-    pub fn finish(&self,aggregate: &AggregateExpr,ty: &LogicalType,output: &rtdb_types::AllocationScope) -> Result<Value> {
+    pub fn finish(&self,aggregate: &AggregateExpr,ty: &LogicalType,output: &rtdb_budget::allocation::AllocationScope) -> Result<Value> {
         use AggregateFunction as A;
         if let Some(value) = self.accumulator.retained() { output.reserve(value.retained_bytes()?)?; }
         let value = match &aggregate.function {
@@ -509,7 +509,7 @@ impl<'a> SumFactory<'a> {
         validate_sum_factory(input,without_nullability(output))?;
         Ok(Self { input,output: without_nullability(output) })
     }
-    pub fn add<E: ScalarEvaluation>(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<()> {
+    pub fn add<E: ScalarEvaluation>(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         use ScalarType as S;
         let null = matches!(value,Value::Null | Value::Undefined);
         if null && matches!(without_nullability(self.input),LogicalType::Scalar(S::Duration(_))) {

@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
@@ -12,7 +12,10 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, LabelFilter, PreparedQuery, 
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}, rtdb_types::kernel::LabelScope};
+use {
+    rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value},
+    rtdb_budget::kernel::LabelScope,
+};
 use tokio_util::sync::CancellationToken;
 
 const SYSTEM: Timestamp = Timestamp(3);
@@ -91,7 +94,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
     use rtdb_fold_persisted::meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
     use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
-    use {rtdb_types::kernel::{Cut, DatabaseId}, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::position::Pos};
 
     let snapshot = history(false)?;
     let memory = MemoryBudget::new(1 << 24);
@@ -177,7 +180,7 @@ async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Resu
 #[tokio::test]
 async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
-    use {rtdb_types::kernel::{Cut, DatabaseId}, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::{Cut, DatabaseId}, rtdb_value::position::Pos};
 
     let snapshot = history(false)?;
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));

@@ -28,8 +28,8 @@ pub use grant::{
 pub use graph::{Explanation, Origin, PathStep, Reach, reach, why};
 pub use image::{RestoreError, StateImage};
 pub use name::{
-    Cuts, Digest, Epoch, DatabaseId, Name, Owner, Position, Reason, Refusal, RootId,
-    SourcePosition, Src, Target,
+    Cuts, Epoch, Owner, Position, Reason, Refusal, RootId,
+    SourcePosition, Target,
 };
 pub use policy::{FeedHoldHistory, check_history_floor, expire_feed_holds};
 pub use process::{Age, Dropped, IoPermit, LocalId, Proposal, RootError, RootTable};

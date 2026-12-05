@@ -1,5 +1,5 @@
 use std::fmt;
-use {rtdb_types::AllocationScope, rtdb_value::error::Anomaly};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::error::Anomaly};
 use super::{Kind, Lexer, Lexeme, RecognitionError, ScanError, size_error};
 
 #[cfg(test)]

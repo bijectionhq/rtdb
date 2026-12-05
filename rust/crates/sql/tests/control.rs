@@ -1,7 +1,7 @@
-use rtdb_types::copy_format::CopyFormat;
+use rtdb_columnar::copy_format::CopyFormat;
 use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, Expr};
 use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_control, parse_extended_statement, parse_statement_batch};
-use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_types::MemoryBudget};
+use {rtdb_value::{logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 fn parse(source: &str) -> ControlStatement { parse_control(source, &PrepareOptions::default()).unwrap().unwrap() }
 

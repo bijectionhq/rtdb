@@ -1,5 +1,5 @@
 use std::{fs::File, io::Read, sync::Arc};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 use rtdb_value::error::{Anomaly, Result};
 use tokio_rustls::rustls::{self, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, pem::PemObject}, server::{ClientHello, ResolvesServerCert}, sign::CertifiedKey};
@@ -144,7 +144,7 @@ mod grant_rotation_tests {
     use rtdb_store::directory::Pool;
     use rtdb_cell::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::timestamp::Timestamp, rtdb_types::capability::{DueSigner, Target}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_identity::capability::{DueSigner, Target}};
 
     fn pool_tls_key() -> rcgen::KeyPair {
         let key = rcgen::KeyPair::generate().unwrap();

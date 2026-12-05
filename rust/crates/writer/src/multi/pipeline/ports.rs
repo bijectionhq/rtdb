@@ -1,19 +1,15 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Lsn, Versioned};
-use rtdb_fold_persisted::{
-    meta::{HeldPin, erase_inflight::EraseInflight},
-    persisted::history::{ForkFrom, RestorableRange},
-    placed_roots::{ColdImage, recovery::Withdrawn},
-    table_catalog::Decision,
-};
+use rtdb_fold_persisted::{meta::{HeldPin, erase_inflight::EraseInflight}, persisted::history::{ForkFrom, RestorableRange}, placed_roots::{ColdImage, recovery::Withdrawn}, table_catalog::Decision};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_store::directory::{
-    obligations::{ObligationSet, Owing},
-    registers::suspension::WriterAdmission,
-};
+use rtdb_store::directory::{obligations::{ObligationSet, Owing}, registers::suspension::WriterAdmission};
 use rtdb_tx::transact::workload::ManagedAppointment;
-use {rtdb_value::{timestamp::Timestamp, lineage::{Digest, ForkFilter, LineageDbId}}, rtdb_types::{adapter::{AdapterHandoff, AdapterWriter}, adapter_erase::{EraseRows, ErasedRows}, applied_cut::Cut, writer_seal::WriterSeal}};
+use {
+    rtdb_value::{timestamp::Timestamp, lineage::{Digest, ForkFilter, LineageDbId}},
+    rtdb_tx::{adapter_request::{AdapterHandoff, AdapterWriter}, adapter_erase::{EraseRows, ErasedRows}},
+    rtdb_log::{applied_cut::Cut, writer_seal::WriterSeal},
+};
 
 use super::*;
 use crate::{ColdParked, ReadTo, ReclaimedKeys, Restored, Roll, SegmentReading};

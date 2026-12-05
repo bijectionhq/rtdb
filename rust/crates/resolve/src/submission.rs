@@ -6,7 +6,7 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
@@ -16,7 +16,7 @@ use rtdb_sql::{PrepareOptions, PreparedDml, StaticMutation, StaticMutationKind, 
 
 use rtdb_tx::scheduled_operation::ScheduledOperation;
 use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};
-use rtdb_types::transaction_api::submission::SubmitOptions;
+use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
 use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
 use rtdb_tx::values::arguments::{canonical_float_field, compatible_float_cell};
@@ -227,7 +227,7 @@ fn expand(
     sql: &str, args: Option<&SqlArguments>, options: &SubmitOptions, database: &str,
     memory: &Arc<MemoryBudget>, sql_options: &PrepareOptions, prepared: Option<&PreparedDml>,
 ) -> Result<Option<Vec<Operation>>> {
-    let scope = rtdb_expr::EvaluationScope::new(memory)?;
+    let scope = rtdb_budget::allocation::AllocationScope::new(memory)?;
     let submission = StaticSubmission {
         database, timezone: &options.default_tz, sql_options,
         physical_types: args.map_or(&[][..], SqlArguments::types),
@@ -239,7 +239,7 @@ fn expand(
     }
 }
 
-fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &SubmitOptions, memory: &Arc<MemoryBudget>, scope: &rtdb_expr::EvaluationScope) -> Result<Option<Vec<Operation>>> {
+fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &SubmitOptions, memory: &Arc<MemoryBudget>, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<Vec<Operation>>> {
     let valid_time = plan.valid_time();
     if args.is_some_and(|args| args.row_count() == 0) { return Ok(None); }
     let parameter_count = plan.input.parameter_count().max(valid_time.expressions().iter().map(|expr| {
@@ -267,7 +267,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
     let mut pending_bounds = (None, None);
     let mut pending = Vec::with_capacity(128);
     let mut pending_charge = memory.reserve(4096)?;
-    let mut flush = |bounds, pending: &mut Vec<Vec<DocumentCell<'_>>>, pending_charge: &mut Arc<rtdb_types::MemoryReservation>| -> Result<()> {
+    let mut flush = |bounds, pending: &mut Vec<Vec<DocumentCell<'_>>>, pending_charge: &mut Arc<rtdb_budget::memory::MemoryReservation>| -> Result<()> {
         if pending.is_empty() { return Ok(()); }
         let mut page_columns = columns.clone();
         if matches!(&plan.kind, StaticMutationKind::Put) {
@@ -391,7 +391,7 @@ fn valid_time_column(name: &str) -> bool { matches!(name, "_valid_from" | "_vali
 
 fn projected_timed_puts(
     input: &Relation, pages: &[&RecordBatch], canonical_row: bool, table: &rtdb_value::id::TableRef, timezone: &str,
-    scope: &rtdb_expr::EvaluationScope, memory: &Arc<MemoryBudget>,
+    scope: &rtdb_budget::allocation::AllocationScope, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Vec<Operation>>> {
     let Some(first) = pages.first() else { return Ok(None); };
     let RelationNode::Rename { input: values, expressions, .. } = input.node() else { return Ok(None); };

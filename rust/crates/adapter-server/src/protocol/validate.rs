@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
-use rtdb_types::writer_seal::VerifiedSeal;
+use rtdb_log::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{APPEND_ENVELOPE, Row, Rows, proto, seal_evidence};
@@ -630,8 +630,8 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
 pub(crate) const MAX_HEADS: usize = 1024;
 
 fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
-    interval.start.len() <= rtdb_types::feed_key::MAX_FEED_KEY
-        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_types::feed_key::MAX_FEED_KEY && *end > interval.start)
+    interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
+        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY && *end > interval.start)
 }
 
 pub(super) fn feed_component(name: &str) -> bool {
@@ -642,7 +642,7 @@ pub(super) fn feed_component(name: &str) -> bool {
 pub(super) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
     require(feed_component(pool), "adapter pool feed requires a pool name")?;
     let mut seen = BTreeSet::new();
-    require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&intervals.len())
+    require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&intervals.len())
         && intervals.iter().all(|interval| feed_interval(interval) && seen.insert((&interval.start, &interval.end))),
         "invalid adapter pool feed intervals")
 }
@@ -665,11 +665,11 @@ pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status
     pool_feed_scope(&request.pool, &request.intervals)?;
     if let Some(position) = &request.position {
         require(feed_component(&position.cell) && position.pool == request.pool, "invalid adapter pool watch position scope")?;
-        require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
+        require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
             && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
         let mut shards = BTreeSet::new();
         for cursor in &position.head_shards {
-            require(cursor.shard.len() >= 2 && cursor.shard.len() <= 2 + rtdb_types::feed_key::MAX_FEED_KEY * 9
+            require(cursor.shard.len() >= 2 && cursor.shard.len() <= 2 + rtdb_log::feed_key::MAX_FEED_KEY * 9
                 && cursor.shard.as_bytes()[..2].iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
                 && cursor.shard.as_bytes()[2..].iter().all(|byte| matches!(byte, b'0' | b'1'))
                 && cursor.sequence <= cursor.through && shards.insert(cursor.shard.as_str()), "invalid adapter pool watch shard cursor")?;
@@ -801,14 +801,14 @@ fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool
 fn declared_loss_proves(cut: &proto::Cut, proof: &proto::DeclaredLossFloor) -> bool {
     let Some(prefix) = &proof.surviving_prefix else { return false };
     let Ok(predecessor) = prefix.database_id.as_ref().try_into() else { return false };
-    let proof = rtdb_types::applied_cut::DeclaredLossBasis { predecessor, basis: proof.basis.to_vec() };
+    let proof = rtdb_log::applied_cut::DeclaredLossBasis { predecessor, basis: proof.basis.to_vec() };
     prefix.database_id != cut.database_id && prefix.position == cut.position
         && prefix.time_micros == cut.time_micros && proof.covers(cut.position)
 }
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
     reserved_uuid(&request.database_id)?;
-    require(request.feed_key.len() <= rtdb_types::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
+    require(request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
     reserved_uuid(&request.history_id)?;
     require(!request.name.is_empty(), "adapter create requires a name")?;
     require(
@@ -820,7 +820,7 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
 
 pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
     scope(request.scope.as_ref())?;
-    require(request.caller_label.len() <= rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES, "drop caller label exceeds 256 bytes")?;
+    require(request.caller_label.len() <= rtdb_store::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES, "drop caller label exceeds 256 bytes")?;
     retry_key(&request.retry_key)
 }
 
@@ -914,7 +914,7 @@ fn reserved_uuid(bytes: &[u8]) -> Result<(), Status> {
 
 pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     reserved_uuid(&request.child_database_id)?;
-    require(request.feed_key.len() <= rtdb_types::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
+    require(request.feed_key.len() <= rtdb_log::feed_key::MAX_FEED_KEY, "adapter feed key is too long")?;
     retry_key(&request.retry_key)?;
     let cut = request.parent_cut.as_ref().ok_or_else(|| Status::invalid_argument("adapter fork requires a parent cut"))?;
     database(&cut.database_id)?;
@@ -1058,7 +1058,7 @@ pub(super) fn edit_deadline(request: &proto::EditDeadlineRequest) -> Result<(), 
     use proto::edit_deadline_request::Edit;
     require(request.database_id.len() == 16, "adapter edit_deadline names a database")?;
     retry_key(&request.retry_key)?;
-    require(rtdb_types::deadline::valid_role(&request.role), "adapter edit_deadline names a valid role")?;
+    require(rtdb_log::deadline::valid_role(&request.role), "adapter edit_deadline names a valid role")?;
     require(match &request.edit {
         Some(Edit::SetAtMillis(at) | Edit::MoveAtMillis(at)) => *at >= 0,
         Some(Edit::Cancel(_)) => true,
@@ -1090,7 +1090,7 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
                     if let Some(sealed) = &exact.sealed {
                         let (genesis, _) = crate::protocol::seal_evidence::decode(sealed, None)
                             .map_err(|_| Status::internal("adapter restore's Exact seal is invalid"))?;
-                        if rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id {
+                        if rtdb_log::log_address::database(&genesis.db).as_bytes() != database_id {
                             return Err(Status::internal("adapter restore's Exact seal names another database"));
                         }
                     }
@@ -1106,7 +1106,7 @@ pub(super) fn restore_done(done: &proto::RestoreDone, scope: &proto::ScopeRef, t
             let marker_seal = marker_evidence.exact.as_ref().and_then(|exact| exact.sealed.as_ref()).ok_or_else(invalid)?;
             standalone_seal(Some(marker_seal), marker_cut.position)?;
             let (genesis, batch) = crate::protocol::seal_evidence::decode(marker_seal, None).map_err(|_| invalid())?;
-            if genesis.base.0 != marker_cut.position || rtdb_types::log_address::database(&genesis.db).as_bytes() != database_id
+            if genesis.base.0 != marker_cut.position || rtdb_log::log_address::database(&genesis.db).as_bytes() != database_id
                 || !done.successor.as_ref().is_some_and(|scope| scope.pool == genesis.db.pool.as_str() && scope.cell == genesis.db.cell.as_str())
                 || !batch.is_some_and(|batch| batch.last == genesis.base && batch.previous_last.0.checked_add(1) == Some(batch.last.0))
             {

@@ -16,7 +16,7 @@ impl Target {
     fn kind(self) -> SchemaKind { match self { Self::I8 => SchemaKind::I8, Self::I16 => SchemaKind::I16, Self::I32 => SchemaKind::I32, Self::I64 => SchemaKind::I64, Self::F32 => SchemaKind::F32, Self::F64 => SchemaKind::F64, Self::Bool => SchemaKind::Bool, Self::String => SchemaKind::String } }
 }
 struct Cast { key: bool, whole: Option<Target>, fields: BTreeMap<String, Target>, replace: bool, environment: Arc<DateEnvironment>, schemas: VecDeque<CachedSchema> }
-struct CachedSchema { source: Arc<ConnectSchema>, output: Arc<ConnectSchema>, charge: Arc<rtdb_types::MemoryReservation> }
+struct CachedSchema { source: Arc<ConnectSchema>, output: Arc<ConnectSchema>, charge: Arc<rtdb_budget::memory::MemoryReservation> }
 pub(super) fn open(options: &BTreeMap<String, String>, key: bool, environment: Arc<DateEnvironment>) -> Result<Box<dyn Transform>> {
     let specifications = list(options, "spec");
     if specifications.is_empty() { return Err(error("invalid-plugin-config", "Cast requires a nonempty spec")); }
@@ -29,7 +29,7 @@ pub(super) fn open(options: &BTreeMap<String, String>, key: bool, environment: A
     Ok(Box::new(Cast { key, whole, fields, replace: super::super::converter::option_bool(options, "replace.null.with.default", true)?, environment, schemas: VecDeque::new() }))
 }
 impl Cast {
-    fn updated_schema(&mut self, source: &Arc<ConnectSchema>) -> Result<(Arc<ConnectSchema>, Arc<rtdb_types::MemoryReservation>)> {
+    fn updated_schema(&mut self, source: &Arc<ConnectSchema>) -> Result<(Arc<ConnectSchema>, Arc<rtdb_budget::memory::MemoryReservation>)> {
         if let Some(index) = self.schemas.iter().position(|cached| cached.source == *source) {
             let cached = self.schemas.remove(index).unwrap();
             let result = (Arc::clone(&cached.output), Arc::clone(&cached.charge));

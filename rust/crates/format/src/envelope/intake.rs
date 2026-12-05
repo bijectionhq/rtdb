@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_value::{error::Result, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{Coord, Intake, Src}};
+use {rtdb_value::{error::Result, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{Coord, Intake, Src}};
 
 use crate::log::proto;
 
@@ -191,7 +191,7 @@ fn invalid() -> rtdb_value::error::Anomaly {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_types::{Term, TermSequence, kernel::Header};
+    use {crate::term::{Term, TermSequence}, rtdb_budget::kernel::Header};
 
     use crate::envelope::{
         ReplicaBody,

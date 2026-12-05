@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use prost_types::Any;
-use rtdb_types::MemoryBudget;
-use rtdb_types::source::{SourceBinding, SourceCursor};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_format::source::{SourceBinding, SourceCursor};
 use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::SourceFactory;
 use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE};
@@ -81,7 +81,7 @@ impl PostgresSourceFactory {
     /// `binding`'s settings and the upstream connection its credential holds.
     async fn connection(&self, binding: &SourceBinding) -> Result<(SourceConfig, Remote)> {
         let source = self.configuration(&configuration_of(&binding.settings))?;
-        let remote = PostgresCredential::of(&self.credentials.dereference(&binding.credential).await?)?;
+        let remote = PostgresCredential::of(&self.credentials.dereference(binding.credential.key_home_name()).await?)?;
         Ok((source, remote))
     }
 }
@@ -112,7 +112,7 @@ impl SourceFactory for PostgresSourceFactory {
     }
 
     fn watch_cursor(&self, cursor: Option<&SourceCursor>) -> Result<u64> {
-        use rtdb_types::source::PgPosition;
+        use rtdb_format::source::PgPosition;
         match cursor {
             Some(SourceCursor::Pg(PgPosition::Stream { lsn })) => Ok(*lsn),
             Some(SourceCursor::Pg(PgPosition::Snapshot { lsn, .. })) => Ok(lsn.saturating_sub(1)),

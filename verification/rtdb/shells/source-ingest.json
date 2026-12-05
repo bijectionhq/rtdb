@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/types/src/source.rs"
+        "rust/crates/format/src/source.rs"
       ],
       "require": {
         "cursor admission includes the next unread position": "\\(Self::Pg\\(next\\), SourcePosition::Pg\\(at\\)\\) => Ok\\(at >= \\*next\\),\\s*\\(Self::Partitions\\(next\\), SourcePosition::Offset \\{ partition, offset \\}\\) =>\\s*Ok\\(next\\.get\\(&partition\\)\\.is_none_or\\(\\|next\\| offset >= \\*next\\)\\),",

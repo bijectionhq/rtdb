@@ -2,9 +2,9 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::placed_roots::recovery::Won;
-use rtdb_types::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
+use rtdb_tx::adapter_request::{self as adapter, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::error::ADAPTER_FENCED;
 
 use super::*;
@@ -23,14 +23,14 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
     let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
     events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
         let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
-        let Some(Value::Binary(value)) = cells.get(rtdb_types::adapter::VALUE_CELL) else { return None; };
+        let Some(Value::Binary(value)) = cells.get(rtdb_tx::adapter_request::VALUE_CELL) else { return None; };
         Some((key.clone(), value.clone()))
     }).collect()
 }
 
 #[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
@@ -74,7 +74,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     Collector::over(cell.passes.storage()).dispose(cell.end(DATABASE).await).await.unwrap();
     collect_all(&cell).await;
     for file in parent_files {
-        assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_types::store::Error::MissingObject(_))));
+        assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_store::error::Error::MissingObject(_))));
     }
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;
@@ -421,7 +421,7 @@ async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_com
 }
 
 /// `exact`, checked: signed under its genesis, and of the batch that holds `position`; its seal.
-fn seals_exactly(exact: Option<rtdb_types::writer_seal::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
+fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
     let exact = exact.expect("the seal of the batch holding the cut");
     let seal = exact.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");

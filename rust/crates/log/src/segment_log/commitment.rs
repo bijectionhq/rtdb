@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{frame_header::{ForkBirthRecord, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{frame_header::{ForkBirthRecord, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -99,9 +99,9 @@ fn invalid() -> Anomaly {
 }
 
 impl crate::DatabaseLog {
-    pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<rtdb_types::sealed_frame::SealedBirth>> {
+    pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<crate::sealed_frame::SealedBirth>> {
         use logkeeper_contract::{Predecessor, Refusal, RootBasis};
-        use rtdb_types::sealed_frame::SealedBirth;
+        use crate::sealed_frame::SealedBirth;
 
         if let Some(registers) = &self.scoped_heads {
             return registers.fork_birth(&self.db).await.map_err(crate::log_anomaly);
@@ -120,7 +120,7 @@ impl crate::DatabaseLog {
         Ok(None)
     }
 
-    pub async fn fork_birth_ciphertext(&self) -> Result<Option<(rtdb_types::sealed_frame::SealedBirth, Bytes)>> {
+    pub async fn fork_birth_ciphertext(&self) -> Result<Option<(crate::sealed_frame::SealedBirth, Bytes)>> {
         let Some(registers) = &self.scoped_heads else { return Ok(None); };
         let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };
         if !birth.frame.opening.header.birth.as_ref().is_some_and(|birth| birth.filter_digest.is_some()) {
@@ -141,8 +141,8 @@ impl crate::DatabaseLog {
         Ok(Some((birth, record.bytes.slice_ref(frame.ciphertext))))
     }
 
-    pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<rtdb_types::sealed_frame::SealedFrames> {
-        use rtdb_types::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
+    pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<crate::sealed_frame::SealedFrames> {
+        use crate::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
         let batch = self.segments.plain_batch(segment, at).await.map_err(crate::log_anomaly)?;
         let mut next = Lsn(batch.seal.previous_last.0.checked_add(1).ok_or_else(invalid)?);

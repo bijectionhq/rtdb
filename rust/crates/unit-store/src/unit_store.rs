@@ -19,17 +19,14 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_columnar::page_layout::{self, ObjectForm};
-use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
+use rtdb_budget::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
-use rtdb_keys::{
-    keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
-    unit::{self, FIXED_BYTES, UnitHeader},
-};
+use crate::{keyrings::ObjectErasure, keyrings::PublicationKeys, keyrings::UnitKeyrings, unit, unit::FIXED_BYTES, unit::UnitHeader};
 use rtdb_store::{ExpectedObject, ObjectRead, Condition, StoredObject, digest_mismatch, sha256};
-use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_keys::{KeyFamily, UnitName};
-use rtdb_types::store::page_view::PageView;
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
+use crate::unit_name::{KeyFamily, UnitName};
+use rtdb_store::page_view::PageView;
 use crate::{ObjectStore, SealedPages, StoredUnit};
 use crate::read_tiers::ReadTiers;
 
@@ -277,7 +274,7 @@ impl UnitStore {
 
     /// An untagged writer under a new publication keyring of the fork family `lineage`.
     #[cfg(test)]
-    pub(crate) fn untagged_publication(&self, lineage: rtdb_types::kernel::LineageId) -> Arc<dyn ObjectStore> {
+    pub(crate) fn untagged_publication(&self, lineage: rtdb_budget::kernel::LineageId) -> Arc<dyn ObjectStore> {
         self.untagged_sealing(Arc::new(PublicationKeys::new(Arc::clone(&self.keys), lineage)))
     }
 
@@ -735,14 +732,14 @@ fn page_range(header: &UnitHeader, key: &ObjectKey, page: u32) -> Result<Range<u
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
 
-    use rtdb_types::kernel::LineageId;
+    use rtdb_budget::kernel::LineageId;
 
     use super::*;
     use crate::memory_store::MemoryStore;
     use crate::ledger::{CasOutcome, Ledger, RevisionListing};
-    rtdb_testkit::keyring_fixtures!();
+    rtdb_testkit::keyring_fixtures!(crate::keyrings);
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 
@@ -964,9 +961,9 @@ mod tests {
     #[tokio::test]
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::{BTreeMap, BTreeSet};
-        use rtdb_keys::keyrings::Puncture;
-        use rtdb_types::store::page_view::PatchPage;
-        let page = rtdb_types::page_layout::FIXED_PAGE_BYTES as usize;
+        use crate::keyrings::Puncture;
+        use rtdb_store::page_view::PatchPage;
+        let page = rtdb_budget::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
         let original: Vec<u8> = (0..3 * page).map(|byte| (byte / page) as u8 + 1).collect();

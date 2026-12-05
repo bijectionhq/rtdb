@@ -3,8 +3,8 @@
 
 use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::source::{PgPosition, SourceCursor, SourcePosition};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::source::{PgPosition, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio::sync::watch;

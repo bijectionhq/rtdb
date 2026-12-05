@@ -10,6 +10,10 @@ publish.workspace = true
 checkpoint-bench = ["rtdb-format/checkpoint-bench"]
 
 [dependencies]
+rtdb-store.workspace = true
+rtdb-budget.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
@@ -43,7 +47,6 @@ rtdb-format.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
-rtdb-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
@@ -53,14 +56,11 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-fold-core.workspace = true
-rtdb-fold-persisted.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
 bytes.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-log.workspace = true
 tempfile.workspace = true
-rtdb-store.workspace = true
 rtdb-identity.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-reclaim = { path = "../reclaim" }

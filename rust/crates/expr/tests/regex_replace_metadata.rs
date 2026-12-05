@@ -1,7 +1,10 @@
 use std::{sync::Arc,time::Duration};
 use arrow_array::RecordBatch;
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{CompiledExpr,EvalContext,EvaluationScope,ExpressionInvocation,evaluate,evaluate_async,evaluate_batch};
+use rtdb_budget::memory::MemoryBudget;
+use {
+    rtdb_expr::{CompiledExpr, EvalContext, ExpressionInvocation, evaluate, evaluate_async, evaluate_batch},
+    rtdb_budget::allocation::AllocationScope as EvaluationScope,
+};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,RegexForm as F,RegexReplacement,Schema};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, error::Result, value::Value as V};
 

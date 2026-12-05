@@ -4,7 +4,7 @@ use logkeeper_contract::Scope;
 use logkeeper_proto::{BucketSummary, HintBucket, KeeperHint, hint_members_key};
 use rtdb_cell::pool_watch::{KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, KeeperWatchPage, PoolKeeperId};
 use rtdb_store::{Tag, TaggedRead, directory::RegisterObjects};
-use {rtdb_value::error::Result, rtdb_types::feed_key::FeedInterval};
+use {rtdb_value::error::Result, rtdb_log::feed_key::FeedInterval};
 
 use super::KEEPER_HINTS_EVERY;
 

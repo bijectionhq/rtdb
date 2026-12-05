@@ -5,7 +5,7 @@ use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder, Buffer};
 use arrow_data::ArrayData;
 use arrow_ipc::writer::{DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions, write_message};
 use arrow_schema::{DataType, Schema, UnionMode};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
 use super::{FirstSchemaWriter, STREAM_ALIGNMENT, allocation_add, allocation_mul, invalid, java_layout, schema_translation_bound, write_options};

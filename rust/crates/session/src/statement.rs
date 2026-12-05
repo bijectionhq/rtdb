@@ -2,7 +2,7 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
@@ -11,7 +11,7 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::{SqlArguments, TxOp}};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, logical::LogicalType, pg::PgType, value::Value}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, logical::LogicalType, pg::PgType, value::Value}, rtdb_budget::memory::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
@@ -332,7 +332,7 @@ impl PreparedSql {
     }
 
     pub async fn open_tracked_query_columns(&self, context: Arc<QueryContext>, arguments: Vec<Value>, types: &[LogicalType])
-        -> Result<(QueryCursor, rtdb_types::rtdb_v1::ClaimFootprint)> {
+        -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
         self.open_query_batches(context, arguments, types, true, true).await
     }
 
@@ -348,7 +348,7 @@ impl PreparedSql {
     }
 
     pub async fn open_tracked_query_arrow(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType])
-        -> Result<(QueryCursor, rtdb_types::rtdb_v1::ClaimFootprint)> {
+        -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
         let mut footprint = Default::default();
         let cursor = self.open_arrow(context, arguments, types, true, Some(&mut footprint)).await?;
         Ok((cursor, footprint))
@@ -359,7 +359,7 @@ impl PreparedSql {
     }
 
     async fn open_arrow(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType], columnar: bool,
-                        claim: Option<&mut rtdb_types::rtdb_v1::ClaimFootprint>) -> Result<QueryCursor> {
+                        claim: Option<&mut rtdb_keys::claims::ClaimFootprint>) -> Result<QueryCursor> {
         if arguments.batch().num_columns() != self.parameter_count() {
             return Err(parameter_error("Argument count differs from the prepared statement"));
         }
@@ -418,7 +418,7 @@ impl PreparedSql {
                         .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
                     let bound = rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?
                         .checked_add(slots).ok_or_else(size_error)?;
-                    let setup = rtdb_expr::EvaluationScope::new(&context.memory)?;
+                    let setup = rtdb_budget::allocation::AllocationScope::new(&context.memory)?;
                     setup.reserve(bound)?;
                     replacement.insert((batch.schema_ref().fields().to_vec(), Vec::with_capacity(self.data.options.parameter_types.len()), setup))
                 }
@@ -499,7 +499,7 @@ impl PreparedSql {
     }
 
     async fn open_query_batches(&self, context: Arc<QueryContext>, mut arguments: Vec<Value>, types: &[LogicalType], columnar: bool, track: bool)
-        -> Result<(QueryCursor, rtdb_types::rtdb_v1::ClaimFootprint)> {
+        -> Result<(QueryCursor, rtdb_keys::claims::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_expr::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
@@ -797,7 +797,7 @@ fn exactly_one_statement(mut parsed: Vec<ParsedStatement<'_>>) -> Result<ParsedS
 }
 
 fn cast_arrow_integer(
-    cell: rtdb_columnar::ArrowCell<'_>, source: &LogicalType, target: &LogicalType, allocation: &rtdb_expr::EvaluationScope,
+    cell: rtdb_columnar::ArrowCell<'_>, source: &LogicalType, target: &LogicalType, allocation: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
     use arrow_array::{ArrayRef, Int8Array, Int16Array, Int32Array, Int64Array};
     use arrow_schema::{DataType, Field};
@@ -827,7 +827,7 @@ fn cast_arrow_integer(
 
 fn cast_arrow_timestamp(
     cell: rtdb_columnar::ArrowCell<'_>, source: &LogicalType, target: &LogicalType,
-    timezone: &str, allocation: &rtdb_expr::EvaluationScope,
+    timezone: &str, allocation: &rtdb_budget::allocation::AllocationScope,
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
     use arrow_array::{ArrayRef, TimestampSecondArray, TimestampMillisecondArray, TimestampMicrosecondArray, TimestampNanosecondArray,
         cast::AsArray, types::{Date32Type, Date64Type}};
@@ -1477,7 +1477,7 @@ mod argument_cast_tests {
         use rtdb_value::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
-        let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let session_zone = "America/New_York";
         let target = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         let cases: Vec<(ArrowField, arrow_array::ArrayRef)> = vec![
@@ -1517,7 +1517,7 @@ mod argument_cast_tests {
         use rtdb_value::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
-        let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let arrays: [ArrayRef; 3] = [
             Arc::new(Date32Array::from(vec![0, 20_030])),
             Arc::new(Date64Array::from(vec![-1, -86_400_001])),

@@ -1,11 +1,8 @@
-use {rtdb_value::id::TableRef, rtdb_types::kernel::{Entry, DatabaseId}};
+use {rtdb_value::id::TableRef, rtdb_budget::kernel::{Entry, DatabaseId}};
 
-use crate::{
-    admission_bounds::{SuffixVerdict, published_in_evidence, fold_matches, suffix_verdict},
-    codec::{Decoded, supported_codec},
-    cursor::{ChainEntry, Cursor, Decision},
-    digest::Digest,
-    history::{Delivery, Folded, Machine, StepError, step},
+use {
+    crate::{admission_bounds::{SuffixVerdict, published_in_evidence, fold_matches, suffix_verdict}, codec::{Decoded, supported_codec}, cursor::{ChainEntry, Cursor, Decision}, history::{Delivery, Folded, Machine, StepError, step}},
+    rtdb_budget::kernel::Digest,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -487,7 +484,7 @@ mod tests {
         type Retry = ();
         type Invalid = ();
 
-        fn prepare(&self, _: &rtdb_types::kernel::Batch<()>) -> Result<(), ()> {
+        fn prepare(&self, _: &rtdb_budget::kernel::Batch<()>) -> Result<(), ()> {
             Ok(())
         }
 
@@ -497,7 +494,7 @@ mod tests {
     }
 
     fn framed(at: u64, cursor: &Cursor, entry: Entry<()>) -> Delivery<()> {
-        use {rtdb_types::kernel::{Framed, Header, StoredEntry}, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::{Framed, Header, StoredEntry}, rtdb_value::position::Pos};
         Delivery::Admitted(Framed {
             at: Pos(at),
             header: Header {
@@ -512,7 +509,7 @@ mod tests {
     }
 
     fn batch() -> Entry<()> {
-        Entry::Batch(rtdb_types::kernel::Batch {
+        Entry::Batch(rtdb_budget::kernel::Batch {
             t: rtdb_value::timestamp::Timestamp(1),
             ops: vec![],
             key: None,
@@ -522,7 +519,7 @@ mod tests {
 
     #[test]
     fn install_replays_only_the_certified_suffix_from_the_decoded_image() {
-        use {rtdb_types::kernel::RootPublish, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::RootPublish, rtdb_value::position::Pos};
 
         let database_id = DatabaseId([1; 32]);
         let folded = Folded::start(database_id, Count(0));
@@ -614,7 +611,7 @@ mod tests {
 
     #[test]
     fn successor_requires_a_fresh_database_id_and_the_exact_predecessor_cut() {
-        use {rtdb_types::kernel::{Cut, ForkEdge}, rtdb_value::position::Pos};
+        use {rtdb_budget::kernel::{Cut, ForkEdge}, rtdb_value::position::Pos};
 
         let predecessor = DatabaseId([1; 32]);
         let successor = DatabaseId([2; 32]);

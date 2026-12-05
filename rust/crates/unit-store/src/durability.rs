@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::path::Path;
 
-use rtdb_types::store::{Error, Result};
+use rtdb_store::error::{Error, Result};
 
 /// How a durable write reaches storage on Apple platforms, where `fsync` stops at the drive's volatile write cache.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

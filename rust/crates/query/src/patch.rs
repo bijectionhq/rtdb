@@ -4,7 +4,7 @@ use rtdb_plan::{ColumnId, Expr, PatchEndpoint, Schema};
 use rtdb_value::transit_value::{TransitValue, to_json_value};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::context::Execution, crate::invalid};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::{context::Execution, invalid}};
 
 pub(crate) struct BatchPatchGaps {
     input: BoxBatchCursor,
@@ -29,7 +29,7 @@ fn read_iid(value: &Value) -> Result<Iid> {
 impl PatchLayout {
     fn new(schema: &Schema, columns: [ColumnId; 4], from: &Expr, to: &Expr, execution: Execution) -> Result<Self> {
         let scope = execution.scope()?;
-        fn bound(expr: &Expr, lower: bool, execution: &Execution, scope: &rtdb_expr::EvaluationScope) -> Result<Timestamp> {
+        fn bound(expr: &Expr, lower: bool, execution: &Execution, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Timestamp> {
             let value = match PatchEndpoint::from_expr(expr)? {
                 PatchEndpoint::Default if !lower => return Ok(Timestamp::MAX),
                 PatchEndpoint::Default | PatchEndpoint::CurrentTime => return execution.context.current_time.as_micros(),

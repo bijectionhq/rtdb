@@ -1,7 +1,7 @@
 use std::time::{Duration, SystemTime};
 
 use rtdb_observe::{CursorPull, TraceSpan, TraceValue};
-use rtdb_types::HostClock;
+use rtdb_budget::runtime::HostClock;
 
 pub(super) struct CursorTiming {
     clock: &'static dyn HostClock,

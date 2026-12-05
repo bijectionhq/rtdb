@@ -46,7 +46,7 @@ rust/Cargo.toml	r-w0-infra
 rust/crates/access/**	eg-w8-access
 rust/crates/adapter-server/**	r-w11-adapter
 rust/crates/auth/**	r-w2-replication
-rust/crates/types/src/store/scope/prefix.rs	r-w2-replication
+rust/crates/store/src/scope/prefix.rs	r-w2-replication
 rust/crates/azure/**	r-w2-replication
 rust/crates/binder/**	eg-w8-access
 rust/crates/columnar/**	r-w5-compaction
@@ -70,8 +70,8 @@ rust/crates/format/**	r-w2-replication
 rust/crates/format/src/cow_page.rs	r-w3-storage
 rust/crates/fold-persisted/src/cow_tree.rs	r-w3-storage
 rust/crates/format/src/data.rs	r-w5-compaction
-rust/crates/types/src/store/**	r-w3-storage
-rust/crates/types/src/object_keys.rs	r-w3-storage
+rust/crates/store/src/**	r-w3-storage
+rust/crates/columnar/src/object_keys.rs	r-w3-storage
 rust/crates/columnar/src/page_layout.rs	r-w3-storage
 rust/crates/reclaim/src/ledger/**	r-w3-storage
 rust/crates/gcs/**	r-w2-replication
@@ -80,7 +80,7 @@ rust/crates/identity-issuer/**	eg-w8-access
 rust/crates/erasure/src/footprint.rs	r-w7-erase
 rust/crates/fold-core/src/erase_mask/**	r-w7-erase
 rust/crates/fold-persisted/src/table_catalog/**	r-w5-compaction
-rust/crates/fold-core/src/store_writer.rs	r-w9-retire-docs
+rust/crates/fold-persisted/src/store_writer.rs	r-w9-retire-docs
 rust/crates/fold-core/src/writer_fence.rs	r-w9-retire-docs
 rust/crates/fold-persisted/src/persisted/**	r-w4-query
 rust/crates/fold-persisted/src/pages/**	r-w5-compaction
@@ -194,14 +194,14 @@ rust/crates/tx/src/replica/**	r-w2-replication
 rust/crates/tx/src/transact/codec.rs	r-w2-replication
 rust/crates/tx/src/transact/custody_*	r-w7-erase
 rust/crates/tx/src/transact/erase_apply.rs	r-w7-erase
-rust/crates/types/**	r-w1-core
-rust/crates/types/src/lineage.rs	eg-multi-holder
+rust/crates/budget/**	r-w1-core
+rust/crates/value/src/lineage.rs	eg-multi-holder
 rust/crates/value/src/affinity.rs	r-w2-replication
 rust/crates/value/tests/fixtures/affinity-vectors.json	r-w2-replication
 rust/crates/value/src/interval_step.rs	r-w4-temporal
-rust/crates/types/src/position.rs	r-w2-replication
+rust/crates/budget/src/position.rs	r-w2-replication
 rust/crates/value/src/time.rs	r-w4-temporal
-rust/crates/types/tests/proofs.rs	r-w2-replication
+rust/crates/budget/tests/proofs.rs	r-w2-replication
 rust/crates/vector/**	r-w4-query
 rust/crates/xtql/**	r-w4-query
 rust/implementation-status.json	r-w0-infra

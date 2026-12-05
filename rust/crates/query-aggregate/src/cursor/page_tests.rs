@@ -5,7 +5,7 @@ use crate::arrow_reduction::admits_dense_temporal;
 use crate::grouped::{AggregateScalars, square_column};
 use rtdb_plan::PageBuilder;
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Expr,Field,Relation,RelationNode,SortExpr};
 use rtdb_value::{error::Anomaly, logical::TimeUnit, timestamp::Timestamp};
 
@@ -515,7 +515,7 @@ async fn fallback_argument_preflight_precedes_aggregate_filters() {
 
 #[tokio::test]
 async fn percentile_collects_arrow_positions_before_sorting_the_group() {
-    for object_sort in [rtdb_types::ObjectSort::TimSort, rtdb_types::ObjectSort::LegacyMergeSort] {
+    for object_sort in [crate::object_sort::ObjectSort::TimSort, crate::object_sort::ObjectSort::LegacyMergeSort] {
         let execution = execution_with_options(TestOptions { object_sort, batch_rows: 1, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let ty = LogicalType::Scalar(ScalarType::I64);
@@ -569,7 +569,7 @@ async fn percentile_collects_arrow_positions_before_sorting_the_group() {
 
 #[tokio::test]
 async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
-    for object_sort in [rtdb_types::ObjectSort::TimSort, rtdb_types::ObjectSort::LegacyMergeSort] {
+    for object_sort in [crate::object_sort::ObjectSort::TimSort, crate::object_sort::ObjectSort::LegacyMergeSort] {
         let execution = execution_with_options(TestOptions { object_sort, batch_rows: 64, sort_memory_bytes: 2048, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let ty = LogicalType::Scalar(ScalarType::I64).join(&LogicalType::Scalar(ScalarType::F64)).maybe();
@@ -604,7 +604,7 @@ async fn spilled_percentiles_use_original_positions_across_mixed_runs() {
 
 #[tokio::test]
 async fn typed_percentile_ranks_keep_decimal_peers_and_copy_nullable_winners() {
-    for object_sort in [rtdb_types::ObjectSort::TimSort, rtdb_types::ObjectSort::LegacyMergeSort] {
+    for object_sort in [crate::object_sort::ObjectSort::TimSort, crate::object_sort::ObjectSort::LegacyMergeSort] {
         let execution = execution_with_options(TestOptions { object_sort, ..Default::default() });
         let baseline = execution.context.memory.used_bytes();
         let int = LogicalType::Scalar(ScalarType::I64);

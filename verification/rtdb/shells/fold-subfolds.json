@@ -76,7 +76,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/source.rs"
+        "rust/crates/format/src/source.rs"
       ],
       "require": {
         "source cursor advances each component without regressing": "\\(Self::Pg\\(next\\),\\s+Self::Pg\\(end\\)\\)\\s+=>\\s+Ok\\(Self::Pg\\(\\(\\*next\\)\\.max\\(\\*end\\)\\)\\),\\s+\\(Self::Partitions\\(next\\),\\s+Self::Partitions\\(end\\)\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+merged\\s+=\\s+next\\.clone\\(\\);\\s+for\\s+\\(partition,\\s+offset\\)\\s+in\\s+end\\s+\\{\\s+let\\s+slot\\s+=\\s+merged\\.entry\\(\\*partition\\)\\.or_insert\\(\\*offset\\);\\s+\\*slot\\s+=\\s+\\(\\*slot\\)\\.max\\(\\*offset\\);"
@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-core/src/store_writer.rs"
+        "rust/crates/fold-persisted/src/store_writer.rs"
       ],
       "require": {
         "ordinary writer fences only close a later epoch or claim a closed one": "let\\s+closes_later_epoch\\s+=\\s+requested\\.writer\\.is_none\\(\\)\\s+\\&\\&\\s+requested\\.epoch\\s+>\\s+current\\.epoch;\\s+let\\s+claims_closed_epoch\\s+=\\s+current\\.writer\\.is_none\\(\\)\\s+\\&\\&\\s+requested\\.writer\\.is_some\\(\\)\\s+\\&\\&\\s+requested\\.epoch\\s+==\\s+current\\.epoch;\\s+if\\s+closes_later_epoch\\s+\\|\\|\\s+claims_closed_epoch\\s+\\{\\s+Ok\\(true\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(stale_writer\\(\\)\\)\\s+\\}",

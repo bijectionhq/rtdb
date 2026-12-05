@@ -1,5 +1,5 @@
 use std::{cmp::Ordering, sync::Arc};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
@@ -30,10 +30,10 @@ impl SortPlan {
 }
 
 pub struct Indices { pub values: Vec<usize>, _reservation: Arc<MemoryReservation> }
-pub fn sort_ordinals(len: usize, context: &dyn BatchWork, object_sort: rtdb_types::ObjectSort, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
+pub fn sort_ordinals(len: usize, context: &dyn BatchWork, object_sort: crate::object_sort::ObjectSort, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
     let scratch = match object_sort {
-        rtdb_types::ObjectSort::TimSort => timsort::scratch_bytes(len)?,
-        rtdb_types::ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
+        crate::object_sort::ObjectSort::TimSort => timsort::scratch_bytes(len)?,
+        crate::object_sort::ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
     };
     let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(sort_size_error)?;
     let reservation = context.memory().reserve(bytes)?;
@@ -43,8 +43,8 @@ pub fn sort_ordinals(len: usize, context: &dyn BatchWork, object_sort: rtdb_type
         compare(left,right)
     };
     match object_sort {
-        rtdb_types::ObjectSort::TimSort => timsort::sort(&mut indices,compare)?,
-        rtdb_types::ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut indices,compare)?,
+        crate::object_sort::ObjectSort::TimSort => timsort::sort(&mut indices,compare)?,
+        crate::object_sort::ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut indices,compare)?,
     }
     Ok(Indices { values: indices,_reservation: reservation })
 }

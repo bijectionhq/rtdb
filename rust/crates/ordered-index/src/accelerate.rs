@@ -21,7 +21,7 @@ use async_trait::async_trait;
 use rtdb_columnar::{
     BatchBuilder, OwnedBatch, retain_buffer_with_owner, to_field,
 };
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, OrderedAsk, ScanRequest};
 use rtdb_query_scan::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
@@ -1513,7 +1513,7 @@ impl PartialOrd for Head {
 mod tests {
     use super::*;
     use arrow_array::{Date64Array, Float64Array, StructArray};
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::value::Value;
 
     #[tokio::test]

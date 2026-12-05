@@ -3,7 +3,7 @@ use std::{cmp::Ordering, collections::HashMap, mem::size_of, sync::Arc};
 use arrow_array::{cast::AsArray, types::Decimal128Type};
 use arrow_schema::DataType;
 use rtdb_columnar::CellReadCheck;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_query_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
@@ -51,7 +51,7 @@ pub struct Rows<'a> {
 
 pub enum AggregateCell<'a> {
     Borrowed(&'a Value),
-    Read { value: Value, _reservation: Arc<rtdb_types::MemoryReservation> },
+    Read { value: Value, _reservation: Arc<rtdb_budget::memory::MemoryReservation> },
 }
 
 impl AsRef<Value> for AggregateCell<'_> {
@@ -172,7 +172,7 @@ pub fn count_is_present(page: Rows<'_>, typed: Option<&Column>, row: usize, argu
 
 pub struct GroupStates<T> {
     pub values: Vec<T>,
-    state: Arc<rtdb_types::MemoryBudget>,
+    state: Arc<rtdb_budget::memory::MemoryBudget>,
     reservation: Arc<MemoryReservation>,
 }
 
@@ -204,7 +204,7 @@ impl ScalarGroups {
     pub fn aggregate(
         &mut self, page: Rows<'_>, mapping: GroupMapping<'_>, selected: impl Fn(usize) -> bool + Copy,
         group_count: usize, argument: Option<usize>, aggregate: &AggregateExpr, types: &AggregateTypes,
-        scope: &rtdb_expr::EvaluationScope, work: &impl BatchWork, timezone: &str,
+        scope: &rtdb_budget::allocation::AllocationScope, work: &impl BatchWork, timezone: &str,
     ) -> Result<()> {
         use AggregateFunction as A;
         match aggregate.function {
@@ -417,7 +417,7 @@ impl ScalarGroups {
     }
 }
 #[doc(hidden)]
-pub fn square_column(page: Rows<'_>,argument: Option<usize>,input: &LogicalType,scope: &rtdb_expr::EvaluationScope,work: &impl BatchWork) -> Result<Vec<Option<f64>>> {
+pub fn square_column(page: Rows<'_>,argument: Option<usize>,input: &LogicalType,scope: &rtdb_budget::allocation::AllocationScope,work: &impl BatchWork) -> Result<Vec<Option<f64>>> {
     if !matches!(without_nullability(input),LogicalType::Scalar(ScalarType::I32 | ScalarType::I64 | ScalarType::U32 | ScalarType::U64 | ScalarType::F64)) {
         return Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/variance-input","Reference variance requires an IntVector, LongVector or DoubleVector"));
     }

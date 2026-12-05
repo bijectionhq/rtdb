@@ -1,9 +1,6 @@
 use std::sync::Arc;
-use rtdb_types::MemoryBudget;
-use rtdb_metrics::{
-    OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
-    OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response,
-};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_metrics::{OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest, OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response};
 use rtdb_observe::{TraceValue, Tracer};
 use rtdb_host::{config::TracingSettings, tracing::TraceExporter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

@@ -8,7 +8,7 @@ use std::{
 use arrow_array::{Array, Float32Array, Float64Array};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{ArrowCell, EntityIdRef};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::EntityId, list_value::ListValue, numeric_list::{NumericCell, NumericSpan}, value::Value};
 
 mod native;

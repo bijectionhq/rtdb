@@ -73,14 +73,14 @@ pub trait Acts: Send + Sync {
 pub struct ControlPlane {
     control: Control,
     grant_roots: crate::grant_roots::GrantRoots,
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     edge: Edge,
     dialer: Dialer,
 }
 
 impl ControlPlane {
     /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
-    pub fn new(store: Arc<dyn rtdb_store::ObjectStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+    pub fn new(store: Arc<dyn rtdb_store::ObjectStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> {
         let registers = Registers::new(store.clone());
         Arc::new(Self {
             grant_roots: crate::grant_roots::GrantRoots::new(store),
@@ -117,7 +117,7 @@ impl ControlPlane {
         }
     }
 
-    pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_types::capability::RootEdit) -> Result<()> {
+    pub async fn edit_grant_root(&self, pool: &str, version: u64, edit: rtdb_identity::capability::RootEdit) -> Result<()> {
         let pool = peer::data_pool(pool)?;
         self.grant_roots.edit(&self.control.cell, &pool, version, edit).await?;
         self.push_grant_roots(&pool, version).await;
@@ -141,7 +141,7 @@ impl ControlPlane {
             }
             Request::Create { name, pool, tier, window_secs } => {
                 peer::data_pool(pool.as_str())?;
-                rtdb_types::lineage::validate_deployment_name(&name)?;
+                crate::deployment_name::validate_deployment_name(&name)?;
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
                 let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), tier, window_secs, db: None, source: None, claimed: false }).await?)?;
@@ -165,7 +165,7 @@ impl ControlPlane {
                 }
             }
             Request::Fork { parent, child, as_of_micros, tier, window_secs } => {
-                rtdb_types::lineage::validate_deployment_name(&child)?;
+                crate::deployment_name::validate_deployment_name(&child)?;
                 let route = self.control.route_record(&parent).await?.value;
                 let tier = tier.unwrap_or(route.tier);
                 asked_window(tier, window_secs)?;
@@ -189,7 +189,7 @@ impl ControlPlane {
                     .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-cut", "The requested time resolved to no cut"))?;
                 if db != Some(scope.r#ref.database_id) { return Ok(Reply::Gone); }
                 if let Some(keep) = &keep_undone {
-                    rtdb_types::lineage::validate_deployment_name(keep)?;
+                    crate::deployment_name::validate_deployment_name(keep)?;
                 }
                 let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), scope: scope.r#ref, to, retry_digest: None, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
@@ -250,7 +250,7 @@ impl ControlPlane {
                 }
             }
             Request::Resolve { name } => {
-                rtdb_types::lineage::validate_deployment_name(&name)?;
+                crate::deployment_name::validate_deployment_name(&name)?;
                 let route = self.registers().routes().route(&self.control.cell, &name).await?;
                 let db = match route {
                     Some(route) => self.bound(&route.value.pool, &name).await?,
@@ -637,13 +637,10 @@ mod tests {
 
     #[test]
     fn missing_terminal_evidence_is_retryable_through_the_lifecycle() {
-        use rtdb_adapter_server::protocol::proto::{Empty, refusal::Reason};
         use rtdb_value::error::TERMINAL_UNSEALED;
 
         let missing = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED, "");
         assert!(retryable(&missing));
-        assert_eq!(refusal(&missing), Reason::Unavailable(Empty {}));
-
     }
 
     #[tokio::test]

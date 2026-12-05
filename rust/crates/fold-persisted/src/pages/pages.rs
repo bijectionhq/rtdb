@@ -31,11 +31,15 @@ use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_store::ObjectStore;
-use rtdb_types::kernel::{Edge, Name};
+use rtdb_budget::kernel::{Edge, Name};
 use rtdb_format::trie::FileMeta;
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{ObjectNameKey, kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Src}}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::Pos},
+    rtdb_keys::lineage::ObjectNameKey,
+    rtdb_budget::kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Src},
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -270,8 +274,8 @@ pub struct BoundedCatalog {
 #[async_trait::async_trait]
 pub trait OutputSketches: Send + Sync {
     async fn read(
-        &self, store: &dyn ObjectStore, reads: &Arc<rtdb_types::MemoryBudget>,
-        slug: &rtdb_types::object_keys::TableSlug, descriptor: &publication::File,
+        &self, store: &dyn ObjectStore, reads: &Arc<rtdb_budget::memory::MemoryBudget>,
+        slug: &rtdb_columnar::object_keys::TableSlug, descriptor: &publication::File,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>>;
 }
 
@@ -315,7 +319,7 @@ impl TableTries {
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
         let admitted = |file: &LiveFile| life(file).map_or(Pos(0), |life| life.admitted_in(own));
         let capped_at = |file: &LiveFile| if life(file).is_some_and(|life| life.producer == own) { admitted(file) } else {
-            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_types::object_keys::TrieKey>().ok())
+            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_columnar::object_keys::TrieKey>().ok())
                 .map_or(Pos(0), |key| key.through())
         };
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
@@ -616,7 +620,7 @@ impl BoundedCatalog {
         for descriptor in &record.wire().outputs {
             for (name, sketch) in reader.read(self.store.objects.as_ref(), &self.cache.reads, slug, descriptor).await?.into_iter().flatten() {
                 let joined = match sketches.get(&name) {
-                    Some(previous) => rtdb_types::catalog::combine_hll_registers(previous, &sketch)?,
+                    Some(previous) => rtdb_format::catalog::entry::combine_hll_registers(previous, &sketch)?,
                     None => sketch,
                 };
                 sketches.insert(name, joined);
@@ -885,7 +889,7 @@ mod tests {
     use rtdb_format::{CustodyGroup, CustodyIndex};
     use rtdb_columnar::page_layout::ObjectForm;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::{MemoryBudget, kernel::Publication};
+    use rtdb_budget::{memory::MemoryBudget, kernel::Publication};
 
     use super::*;
     use super::sketch_images::SketchImage;
@@ -907,7 +911,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output(seq).name.into()), sha256: Some(output(seq).digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(seq)).unwrap().to_string()),
             ..Default::default()
         }
     }
@@ -1264,7 +1268,7 @@ mod tests {
     #[async_trait::async_trait]
     impl OutputSketches for NeverReadsSketches {
         async fn read(
-            &self, _: &dyn rtdb_store::ObjectStore, _: &Arc<MemoryBudget>, _: &rtdb_types::object_keys::TableSlug, _: &publication::File,
+            &self, _: &dyn rtdb_store::ObjectStore, _: &Arc<MemoryBudget>, _: &rtdb_columnar::object_keys::TableSlug, _: &publication::File,
         ) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
             panic!("removing a file cannot read output sketches")
         }
@@ -1368,7 +1372,7 @@ mod tests {
     /// them all at position 1.
     fn revoking(catalog: BoundedCatalog, groups: &[CustodyGroup], from: u64) -> BoundedCatalog {
         use crate::meta::FoldMetaEffect;
-        let cut = |position, time| rtdb_types::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([1; 16], position), system_time: rtdb_value::timestamp::Timestamp(time) };
+        let cut = |position, time| rtdb_log::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([1; 16], position), system_time: rtdb_value::timestamp::Timestamp(time) };
         let mut meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap();
         for group in groups { meta = meta.apply(FoldMetaEffect::CreateCustodyGroup { group: *group }).unwrap(); }
         let mut catalog = catalog;
@@ -1932,37 +1936,37 @@ mod tests {
 
     #[async_trait::async_trait]
     impl rtdb_store::ObjectStore for Sealing {
-        async fn head(&self, key: &ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<Bytes> {
+        async fn head(&self, key: &ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_store::error::Result<Bytes> {
             match read {
                 ObjectRead::Whole | ObjectRead::Fresh => {
-                    if self.punctured.lock().contains(key) { return Err(rtdb_types::store::Error::KeyPunctured { key: key.to_string() }); }
+                    if self.punctured.lock().contains(key) { return Err(rtdb_store::error::Error::KeyPunctured { key: key.to_string() }); }
                     let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
                     Ok(if self.sealed.lock().contains_key(key) { stored.slice(32..) } else { stored })
                 }
                 ObjectRead::Expecting(sha256) => rtdb_store::read_expecting(self, key, sha256).await,
                 ObjectRead::Sealed(expected) => {
-                    if self.punctured.lock().contains(key) { return Err(rtdb_types::store::Error::KeyPunctured { key: key.to_string() }); }
+                    if self.punctured.lock().contains(key) { return Err(rtdb_store::error::Error::KeyPunctured { key: key.to_string() }); }
                     let stored = self.inner.read_object(key, ObjectRead::Whole).await?;
-                    if sha256(&stored) != expected.sha256 { return Err(rtdb_types::store::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
+                    if sha256(&stored) != expected.sha256 { return Err(rtdb_store::error::Error::CorruptUnit { key: key.to_string(), reason: "digest".into() }); }
                     Ok(stored.slice(32..))
                 }
                 ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
                 ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
             }
         }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
             self.inner.get_tagged(key).await
         }
-        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
-        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, file).await }
-        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
+        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
+        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.inner.put_file(key, file).await }
+        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_store::error::Result<()> { self.inner.delete(key).await }
     }
 
     #[async_trait::async_trait]
     impl ObjectStore for Sealing {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> {
+        async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> {
             let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
             self.sealed.lock().insert(key.clone(), secret);
@@ -1971,7 +1975,7 @@ mod tests {
             self.inner.put(key, stored).await?;
             Ok(rtdb_unit_store::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+        async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for Sealing {}

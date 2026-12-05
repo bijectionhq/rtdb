@@ -16,6 +16,8 @@ pg-source = ["rtdb-host/pg-source"]
 kafka-connect = ["rtdb-host/kafka-connect"]
 
 [dependencies]
+rtdb-budget.workspace = true
+rtdb-format.workspace = true
 rtdb-value.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
@@ -23,7 +25,6 @@ rtdb-cell.workspace = true
 rtdb-store.workspace = true
 rtdb-edge.workspace = true
 rtdb-metrics.workspace = true
-rtdb-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

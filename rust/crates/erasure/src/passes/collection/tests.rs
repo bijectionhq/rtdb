@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
-use rtdb_types::lost_end::LostEnd;
-use rtdb_types::store::ObjectKey;
+use rtdb_log::lost_end::LostEnd;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 
 use rtdb_unit_store::retirements::{self, Retirement};
@@ -238,7 +238,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     retirements::record(store.as_ref(), CHILD, &record).await.unwrap();
     let result = Reclamation::over(cell.storage()).collect_after_head(CHILD, false, None).await.unwrap();
     assert_eq!(result.pending, 0);
-    assert!(matches!(store.head_fresh(upload.key()).await, Err(rtdb_types::store::Error::MissingObject(_))));
+    assert!(matches!(store.head_fresh(upload.key()).await, Err(rtdb_store::error::Error::MissingObject(_))));
 }
 
 #[tokio::test]

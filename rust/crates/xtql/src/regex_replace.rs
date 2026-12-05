@@ -1,6 +1,6 @@
 use std::{alloc::Layout, sync::Arc};
 use rtdb_plan::{RegexForm, RegexReplacement};
-use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_types::MemoryReservation};
+use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_budget::memory::MemoryReservation};
 use crate::{Edn, EdnKind, FormAllocation};
 
 pub(crate) fn metadata(arguments: &[Edn], allocation: FormAllocation<'_>) -> Result<RegexReplacement> {

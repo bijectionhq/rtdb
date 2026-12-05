@@ -1,6 +1,6 @@
 use std::mem::size_of;
 use sha2::{Digest, Sha256};
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use crate::lexer::{Delimiter, Kind, Lexer};
 use super::*;
 

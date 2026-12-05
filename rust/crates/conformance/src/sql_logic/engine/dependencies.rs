@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_plan::{Catalog, Expr, MaterializedBinding, RegexReplacement, Relation, RelationNode, Schema, TableBinding, TemporalFilter};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::MemoryBudget};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 use super::gap;
 
 #[cfg(test)]
@@ -192,12 +192,12 @@ mod tests {
     use rtdb_value::ordered::StructFields;
     use super::*;
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, VecDeque}};
-    use rtdb_plan::{AggregateExpr, AggregateFunction, AggregateName, ApplyKind, BinaryOp, CastOption, CastTarget,
-        CastTimezone, ColumnId, ColumnQualifier, DeferredCast, Expr, Field, JoinKind, NamedExpr, PreparedStatement,
-        PercentileFraction, PercentileKind, QualifiedTable, RegexForm as F, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, SetOperator, SortExpr, Statement, TemporalFilter,
-        TemporalKind, WindowExpr, WindowFunction};
+    use rtdb_plan::{AggregateExpr, AggregateFunction, AggregateName, ApplyKind, BinaryOp, CastOption, CastTarget, CastTimezone, ColumnId, ColumnQualifier, DeferredCast, Expr, Field, JoinKind, NamedExpr, PreparedStatement, PercentileFraction, PercentileKind, QualifiedTable, RegexForm as F, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, SetOperator, SortExpr, Statement, TemporalFilter, TemporalKind, WindowExpr, WindowFunction};
     use rtdb_query::PreparedQuery;
-    use {rtdb_value::{error::AnomalyCategory, decimal_text::DecimalValue, id::{Keyword, TableRef}, logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V}, rtdb_types::MemoryBudget};
+    use {
+        rtdb_value::{error::AnomalyCategory, decimal_text::DecimalValue, id::{Keyword, TableRef}, logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V},
+        rtdb_budget::memory::MemoryBudget,
+    };
     use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
     use serde_json::{Value as Json, json};
 

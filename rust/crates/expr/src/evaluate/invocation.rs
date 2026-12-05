@@ -194,7 +194,7 @@ impl<'expr> ExpressionInvocation<'expr> {
     /// A declined list uses the ordinary materialization and validation of that same evaluation.
     pub async fn evaluate_projection_row_with_arrow_list<T>(
         &self, row: ExpressionRow<'_>, context: &EvalContext<'_>,
-        retain: impl FnOnce(super::ArrowParameterCell<'_>, Option<&Arc<rtdb_types::MemoryReservation>>) -> Result<Option<T>> + Send,
+        retain: impl FnOnce(super::ArrowParameterCell<'_>, Option<&Arc<rtdb_budget::memory::MemoryReservation>>) -> Result<Option<T>> + Send,
     ) -> Result<std::ops::ControlFlow<T, Value>> {
         use std::ops::ControlFlow;
 
@@ -329,7 +329,7 @@ fn prepare_list(expression: &Expr, items: &[Expr], context: &EvalContext<'_>) ->
         let Some((value, _)) = literal_item(item) else { return Ok(None); };
         bytes = bytes.checked_add(value.retained_bytes()?).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
     }
-    let scratch = context.allocation.map(crate::EvaluationScope::scratch);
+    let scratch = context.allocation.map(rtdb_budget::allocation::AllocationScope::scratch);
     // A cache miss leaves the original descriptor available under a tight budget or a failing cell.
     if scratch.as_ref().is_some_and(|scope| scope.reserve(bytes).is_err()) { return Ok(None); }
     let mut builder = ListBuilder::with_capacity(items.len());

@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
-use rtdb_types::object_keys::{ArtefactOwner, TrieKey};
+use rtdb_columnar::object_keys::{ArtefactOwner, TrieKey};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieCatalog;
-use rtdb_types::store::ObjectKey;
-use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::{error::Result, id::TableRef, time::TemporalBounds}};
+use rtdb_store::key::ObjectKey;
+use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::{error::Result, id::TableRef, time::TemporalBounds}};
 
 use crate::{KIND, SearchDefinition, file::{self, PACKED_FORMAT_VERSION, Section, TREE_FORMAT_VERSION, TreeLocator}};
 
@@ -21,7 +21,7 @@ pub(crate) struct TableRouting {
 pub(crate) struct Pack {
     pub key: ObjectKey,
     pub owner: ArtefactOwner,
-    pub artefact_id: rtdb_types::object_keys::ArtefactId,
+    pub artefact_id: rtdb_columnar::object_keys::ArtefactId,
     pub locator: TreeLocator,
     pub members: BTreeMap<u32, TrieKey>,
     sections: Option<Vec<Section>>,
@@ -61,7 +61,7 @@ impl TableRouting {
         Self::open_formats(snapshot, definition, &[(crate::lane::history_id(definition), file::LOGICAL_FORMAT_VERSION)], budget)
     }
 
-    fn open_formats(snapshot: &Snapshot, definition: &SearchDefinition, ids: &[(rtdb_types::object_keys::ArtefactId, i32)], budget: Option<&Arc<MemoryBudget>>) -> Result<Self> {
+    fn open_formats(snapshot: &Snapshot, definition: &SearchDefinition, ids: &[(rtdb_columnar::object_keys::ArtefactId, i32)], budget: Option<&Arc<MemoryBudget>>) -> Result<Self> {
         let mut packs = BTreeMap::<ObjectKey, Pack>::new();
         let mut bytes = 1024usize;
         let mut reservation = budget.map(|budget| budget.reserve(bytes)).transpose()?;

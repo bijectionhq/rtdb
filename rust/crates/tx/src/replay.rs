@@ -7,14 +7,17 @@ use futures::StreamExt;
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_types::store::read::KeyRange;
+use rtdb_store::read::KeyRange;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_log::segment_log::Epoch;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos, WireBasis as Basis}}, rtdb_types::kernel::{RootPublish, Cut, ForkEdge, ObjectRef}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos, WireBasis as Basis}},
+    rtdb_budget::kernel::{RootPublish, Cut, ForkEdge, ObjectRef},
+};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -665,7 +668,7 @@ impl Committed {
             Record::Restored { cap, position, at, root, kept, scope_change } => {
                 if !self.rooted(lsn)? {
                     if let Some(scope) = scope_change {
-                        use rtdb_types::applied_cut::RestoreCutProof;
+                        use rtdb_format::log_record::restore::RestoreCutProof;
 
                         let marker = self.coordinates.position(lsn)?;
                         let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
@@ -683,7 +686,7 @@ impl Committed {
                                 *cap != i64::MIN && !matches!(proof, RestoreCutProof::ForkBirth(_)),
                                 |time| time != *cap,
                             )
-                            || !matches_basis || !proof.authenticates(scope.database, *position, scope.cut_time_micros)
+                            || !matches_basis || !crate::restore_proof::authenticates_restore(proof, scope.database, *position, scope.cut_time_micros)
                         {
                             return Err(invalid("A restore frame disagrees with its scope or cut"));
                         }

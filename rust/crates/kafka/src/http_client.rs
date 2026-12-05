@@ -6,7 +6,7 @@ use http_body_util::Full;
 use hyper::{body::{Body, Incoming}, client::conn::http1, header::{HeaderMap, HeaderValue, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, COOKIE, HOST, LOCATION}, Method, Request, StatusCode};
 use hyper_util::rt::TokioIo;
 use openssl::ssl::{Ssl, SslContext};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf}, net::TcpStream, time::{Sleep, timeout}};
 use tokio_openssl::SslStream;
 use url::{Host, Position, Url};

@@ -3,9 +3,9 @@ use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema};
 use rtdb_value::{error::Result, value::Value};
 use super::{BatchExpressions, BatchFilter, fixture_context, typed_predicate_mask};
-use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, rtdb_query_columnar::BatchProject};
+use rtdb_query_columnar::{BatchCursor, ColumnBatch, BatchProject};
 use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use rtdb_query_functions::parameters::BoundParameters;
@@ -58,7 +58,7 @@ fn invalid_pattern() -> Expr {
 #[tokio::test]
 async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
     use arrow_array::{Array, RecordBatch, StringArray};
-    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
+    use rtdb_query_columnar::{Column, single_batch};
 
     let execution = execution();
     let memory = execution.context.memory();
@@ -190,7 +190,7 @@ async fn projection_publishes_complete_rows_with_retained_cell_charges() {
 #[tokio::test]
 async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
     use arrow_array::StringArray;
-    use {rtdb_query_columnar::{Column, SelectedColumn}, rtdb_query_columnar::single_batch};
+    use rtdb_query_columnar::{Column, SelectedColumn, single_batch};
 
     let execution = execution();
     let memory = execution.context.memory();
@@ -239,7 +239,7 @@ async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
 #[tokio::test]
 async fn expression_structs_retain_each_source_charge_across_aliases() {
     use arrow_array::{StringArray, StructArray};
-    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
+    use rtdb_query_columnar::{Column, single_batch};
 
     let execution = execution();
     let memory = execution.context.memory();
@@ -288,7 +288,7 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
     use arrow_array::{Array, StringArray, StructArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
+    use rtdb_query_columnar::{Column, single_batch};
 
     let execution = execution();
     let memory = execution.context.memory();

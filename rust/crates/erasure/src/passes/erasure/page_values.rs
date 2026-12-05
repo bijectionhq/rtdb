@@ -9,15 +9,13 @@ use arrow_array::{
 };
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
-use rtdb_types::MemoryBudget;
-use {rtdb_value::{error::{Anomaly, Result}, time::{EventOp, Interval}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value}, rtdb_types::frame_digest};
-
-use rtdb_format::{
-    data::{ENTITY_KEY_FIELD, EventBatch},
-    ipc::PageDecoder,
-    metadata::{LeafColumns, MetadataFile, MetadataNode},
-    run_index::RunIndexRef,
+use rtdb_budget::memory::MemoryBudget;
+use {
+    rtdb_value::{error::{Anomaly, Result}, time::{EventOp, Interval}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value},
+    rtdb_columnar::frame_digest::frame_digest,
 };
+
+use rtdb_format::{data::{ENTITY_KEY_FIELD, EventBatch}, ipc::PageDecoder, metadata::{LeafColumns, MetadataFile, MetadataNode}, run_index::RunIndexRef};
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/page-patch", message.to_string())

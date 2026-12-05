@@ -3,13 +3,16 @@ use std::{mem::size_of, sync::Arc};
 
 use arrow_array::{Array, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema as ArrowSchema, SchemaRef};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::ipc::RecordSpans;
 use rtdb_plan::Schema;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
-use {crate::{batch_join::JoinWork, invalid}, rtdb_query_columnar::{Column, ColumnBatch, relayout_output}, crate::join_key::hash_join_row, rtdb_query_columnar::keys::{JoinHash, KeyColumns}, crate::spill::{SpillFile, SpillReader, SpillWriter}};
+use {
+    crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{SpillFile, SpillReader, SpillWriter}},
+    rtdb_query_columnar::{Column, ColumnBatch, relayout_output, keys::{JoinHash, KeyColumns}},
+};
 use crate::join_storage::partition_count;
 
 const FRAME_ROWS: usize = 1024;

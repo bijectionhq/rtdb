@@ -3,7 +3,7 @@ use std::{cmp::Reverse, net::SocketAddr, sync::Arc, time::Duration};
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{Clock as _, NodeIdentity, Standing};
 use rtdb_store::directory::Db;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_types::HostClock};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{decide::Outcome, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}, wire::parse_writer};

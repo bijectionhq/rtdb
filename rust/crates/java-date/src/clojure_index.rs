@@ -1,4 +1,4 @@
-use {rtdb_types::AllocationScope, rtdb_value::error::{Anomaly, Result}};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::error::{Anomaly, Result}};
 mod hash;
 
 /// Semantic key operations for checked Clojure collection construction.
@@ -19,7 +19,8 @@ pub trait KeySemantics<T> {
 /// A supplied allocation scope must outlive destruction of the owned storage.
 ///
 /// ```compile_fail
-/// use rtdb_types::{AllocationScope,ClojureKeyIndex,KeySemantics,MemoryBudget};
+/// use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
+/// use rtdb_java_date::{ClojureKeyIndex, KeySemantics};
 /// fn invalid<K: KeySemantics<()>>(keys: &mut K) {
 ///     let memory = MemoryBudget::new(1 << 20);
 ///     let scope = AllocationScope::new(&memory).unwrap();
@@ -38,7 +39,8 @@ enum Layout { Array,Hash(hash::Hash) }
 /// It borrows the same allocation scope as the attempted index and exposes no owned extraction.
 ///
 /// ```compile_fail
-/// use rtdb_types::{AllocationScope,CheckedIndex,ClojureKeyIndex,KeySemantics,MemoryBudget};
+/// use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
+/// use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
 /// fn invalid<K: KeySemantics<()>>(keys: &mut K) {
 ///     let memory = MemoryBudget::new(1 << 20);
 ///     let scope = AllocationScope::new(&memory).unwrap();

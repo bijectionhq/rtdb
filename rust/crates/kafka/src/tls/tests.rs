@@ -1,6 +1,6 @@
 use super::*;
 use openssl::pkey::PKey;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 pub(crate) use rtdb_testkit::kafka_tls as support;
 mod deferred;
 mod sun_jks;

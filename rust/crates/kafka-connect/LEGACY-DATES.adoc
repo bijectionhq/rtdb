@@ -67,7 +67,7 @@ Malformed temporal text can fall back to a string or byte header value; memory e
 link:../compat/data/locale/README.adoc[Locale bundle provenance] records the official Temurin25.0.1+8 artifact, retained bytes, licenses, digest and reproduction procedure.
 The native build decodes bounded literal resource declarations without loading Java classes or running a JVM.
 `rtdb_kafka_connect::LOCALE_DATA_SHA256` exposes the selected locale-bundle digest for artifact receipts.
-Timezone data uses the shared compiled TZDB identity exposed by `rtdb-types`.
+Timezone data uses the shared compiled TZDB identity exposed by `rtdb-value`.
 Case-insensitive name matching uses the unchanged Unicode16 simple-case table in `rust/vendor/fancy-regex/src/unicode_case.rs`, under that vendor directory's license and provenance.
 
 The native default provider is the retained CLDR provider data and its source-defined locale fallback.

@@ -8,7 +8,7 @@ use rtdb_fold_persisted::placed_roots::ColdRoot;
 use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{HintStore, KeeperDirectory, KeeperPort, LogConfig, TransportPort};
 use logkeeper_contract::{CellId, HeadReads, IdentityVerifier, PoolId, RootFetch, Scope, SegmentKeys};
-use logkeeper_net::Transport;
+use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
@@ -78,11 +78,11 @@ impl LogkeeperLogs {
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
         let directory = Arc::new(KeeperDirectory::new(hints, cell, zones.names().to_vec(), scale.node_buckets, []).map_err(tier_error)?);
-        let transport = rtdb_log::keeper::connect(identity, directory.discovery().clone()).map_err(tier_error)?;
+        let transport = connect(identity, directory.discovery().clone()).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -189,7 +189,7 @@ impl LogkeeperLogs {
 
     /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
     pub(crate) fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        rtdb_log::keeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
+        renew(self.transport.as_ref(), identity).map_err(tier_error)?;
         Ok(())
     }
 }
@@ -259,4 +259,34 @@ fn cold_root_time(bytes: &[u8]) -> Option<i64> {
         ColdRoot::Empty { .. } => None,
     };
     time.filter(|time| *time != Timestamp::MIN).map(|time| time.0)
+}
+
+/// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
+/// and its peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool,
+/// naming the replying keeper, valid when the keeper signed it.
+fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
+    Arc::new(CaIdentityVerifier::new(trust.root_store()))
+}
+
+/// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
+/// the caller's key and `{cell, pool}` from it; [`renew`] swaps the chain in place.
+fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<dyn Discovery>) -> io::Result<Arc<dyn Transport>> {
+    Ok(logkeeper_net::connect(transport_identity(identity)?, discovery))
+}
+
+/// SPEC P6: installs a renewed certificate over the same key into the keepers' transport. Calls in flight finish on
+/// their connections; new connections present the renewed chain. Writer state is untouched, because the key digest,
+/// node and scope keepers derive are unchanged.
+fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) -> io::Result<()> {
+    transport.renew(transport_identity(identity)?)
+}
+
+/// The keepers' transport identity for an identity-lane node identity: its
+/// chain and key as they stand now, and the cell's trust anchors.
+fn transport_identity(identity: &rtdb_identity::NodeIdentity) -> io::Result<logkeeper_net::NodeIdentity> {
+    logkeeper_net::NodeIdentity::new(
+        identity.chain(),
+        identity.private_key(),
+        identity.trust().root_store(),
+    )
 }

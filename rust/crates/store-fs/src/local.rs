@@ -10,13 +10,12 @@ use std::{
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_keys::UnitName;
-use rtdb_unit_store::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit,
-    durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
+use rtdb_unit_store::unit_name::UnitName;
+use rtdb_unit_store::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit, durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
 use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use rtdb_store::ObjectStore as _;
-use rtdb_types::{HostClock, kernel::Settled};
+use rtdb_budget::{runtime::HostClock, kernel::Settled};
 
 #[cfg(test)]
 use std::collections::BTreeMap;
@@ -190,7 +189,7 @@ pub struct LocalCheckpointReader<'a> {
 }
 
 impl LocalCheckpointReader<'_> {
-    pub fn read(&self, key: &ObjectKey, memory: &Arc<rtdb_types::MemoryBudget>)
+    pub fn read(&self, key: &ObjectKey, memory: &Arc<rtdb_budget::memory::MemoryBudget>)
         -> rtdb_value::error::Result<RetainedBytes> {
         let _admission = self.io.admit()?;
         if let Some(lease) = self.lease { lease.check()?; }
@@ -276,7 +275,7 @@ impl LocalStore {
     pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
     pub(crate) fn clock(&self) -> &'static dyn HostClock { self.clock }
     /// Joins the retirement and erasure ledger on a shared local filesystem.
-    pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_types::StorageEpoch, terminal_name: fn(&str) -> bool) -> Self {
+    pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_budget::position::StorageEpoch, terminal_name: fn(&str) -> bool) -> Self {
         self.catalog = Some(Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), replica_epoch, self.apple_sync, terminal_name)));
         self
     }
@@ -312,19 +311,19 @@ impl LocalStore {
     }
 
     /// Installs the erasure floor at `cut`; a catalog captured before it is refused from then on.
-    pub async fn close_erasure_catalog(&self, cut: rtdb_types::CatalogCut) -> rtdb_value::error::Result<()> {
+    pub async fn close_erasure_catalog(&self, cut: rtdb_budget::position::CatalogCut) -> rtdb_value::error::Result<()> {
         let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.close_erasure_admission(cut))).await?
     }
 
-    pub async fn require_erasure_catalog(&self, cut: Option<rtdb_types::CatalogCut>) -> rtdb_value::error::Result<()> {
+    pub async fn require_erasure_catalog(&self, cut: Option<rtdb_budget::position::CatalogCut>) -> rtdb_value::error::Result<()> {
         let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.require_erasure_admission(cut))).await?
     }
 
-    pub async fn verifies_erasure_catalog(&self, cut: rtdb_types::CatalogCut) -> rtdb_value::error::Result<bool> {
+    pub async fn verifies_erasure_catalog(&self, cut: rtdb_budget::position::CatalogCut) -> rtdb_value::error::Result<bool> {
         let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.verifies_erasure_admission(cut))).await?
@@ -756,7 +755,7 @@ impl rtdb_unit_store::search_staging::SearchStageOwner for LocalStore {
 impl rtdb_unit_store::catalog_authority::CatalogAuthority for LocalStore {
     async fn advance_catalog_floor(
         &self,
-        installed: rtdb_types::CatalogCut,
+        installed: rtdb_budget::position::CatalogCut,
     ) -> rtdb_value::error::Result<bool> {
         let Some(ledger) = self.catalog.clone() else {
             return Ok(true);
@@ -1010,7 +1009,7 @@ mod mapping_tests {
         reader.read_to_end(&mut tail).unwrap();
         assert_eq!(tail, b"6789");
         let checkpoint = store.read_checkpoint(move |reader| {
-            Ok(reader.read(&root, &rtdb_types::MemoryBudget::new(1 << 10))?.as_slice().to_vec())
+            Ok(reader.read(&root, &rtdb_budget::memory::MemoryBudget::new(1 << 10))?.as_slice().to_vec())
         }).await.unwrap();
         assert_eq!(checkpoint, b"root");
 

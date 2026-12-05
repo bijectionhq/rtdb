@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::{
     FramedObject, ObjectCipher, PlaintextView, UnitOperation, UnitOutput, object::FramedFile,
 };
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::RetainedBytes;
 
 pub(crate) const PUBLICATION_ID_BYTES: usize = ServingPublication::BYTES;

@@ -1,10 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::WireBasis as Basis};
-use rtdb_types::custody_release::{
-    CustodyCarrierAuthority, CustodyGroupId, CustodyRelease, CustodyReleasePhase,
-    CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart, release_conflict,
-};
+use crate::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart, release_conflict};
 
 use super::{Cut, FoldMeta, custody::Custody};
 

@@ -5,11 +5,11 @@ use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use rtdb_columnar::{OwnedBatch, estimate_builder_bytes, from_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, ipc::{PageDecoder, PageProjection, inspect_file_reserved}, metadata::{MetadataFile, MetadataNode, OpenedPointDirectory}, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
-use rtdb_types::object_keys::TableSlug;
+use rtdb_columnar::object_keys::TableSlug;
 use rtdb_store::FrameRange;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ReadPriority;
 use rtdb_unit_store::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
@@ -555,7 +555,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
             storage.get_exact_or(&key, usize::try_from(length).map_err(|error| invalid("file-size", error))?, memory).await?, false),
         _ => match storage.get(&key).await {
             Ok(lease) => (lease, true),
-            Err(rtdb_types::store::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
+            Err(rtdb_store::error::Error::MemoryLimit { .. }) => (storage.get_or(&key, memory).await?, false),
             Err(error) => return Err(error.into()),
         },
     };
@@ -740,7 +740,7 @@ pub async fn erased_pages_of(
 /// matches, read page by page: what an erase job resolves a predicate to in a root it walks.
 pub async fn predicate_iids_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
+    slug: &TableSlug, trie: &CatalogTrie, predicate: &crate::erase_predicate::ErasePredicate, t_e: Timestamp,
 ) -> Result<BTreeSet<Iid>> {
     let mut iids = BTreeSet::new();
     visit_trie_events(storage, memory, cancellation, slug, trie, &["_id".to_owned()], |events| {

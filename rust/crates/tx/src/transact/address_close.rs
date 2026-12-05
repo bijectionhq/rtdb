@@ -1,8 +1,8 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, fmt};
 
-use rtdb_types::store::append::StoreWrite;
-use rtdb_fold_persisted::store::{StoreStamp, StoreView, closure_fence::CLOSED, closure_fence::EPOCH, closure_fence::EPOCH_CLOSE_ROUTES, closure_fence::EPOCH_CLOSE_WINDOW, closure_fence::FACT_CLOSED, closure_fence::FACT_CLOSE_LOG, closure_fence::FACT_CLOSE_POLICY, closure_fence::FACT_CLOSE_ROUTES, closure_fence::PendingClosure, closure_fence::QUEUE, closure_fence::SCAN_ROUTES, closure_fence::is_contribution_key, closure_fence::owns_address_key};
+use rtdb_store::append::StoreWrite;
+use rtdb_fold_persisted::store::{StoreStamp, StoreView, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_LOG, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}};
 use rtdb_fold_persisted::meta::store_rows::store_table;
 
 use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};

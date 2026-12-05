@@ -2,11 +2,8 @@ use std::sync::Arc;
 
 use rtdb_cell::database_handle::transaction::native_appointment_status;
 use rtdb_cell::database_handle::managed_workload::{self, ManagedAppointment, Operation};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_types::MemoryReservation};
-use rtdb_types::transaction_api::{
-    NativeReceipt, NativeTxStatus, request,
-    workload::{Authority, Evidence, Point, PredecessorEvidence, denied},
-};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_budget::memory::MemoryReservation};
+use rtdb_tx::transaction_api::{NativeReceipt, NativeTxStatus, request, workload::{Authority, Evidence, Point, PredecessorEvidence, denied}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{feeds::WorkloadReadCut, serving::WritePort};
@@ -140,7 +137,7 @@ impl WritePort<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::transaction_api::workload::Family;
+    use rtdb_tx::transaction_api::workload::Family;
 
     #[test]
     fn workload_settlement_uses_the_granted_original_namespace() {
@@ -152,7 +149,7 @@ mod tests {
         assert!(WorkloadAction::authorize(grant.clone(), &other).is_err());
         let action = WorkloadAction::authorize(grant.clone(), &grant).unwrap();
         let point = Point::new("public.writer", "assignment".into(), Timestamp(1)).unwrap();
-        let memory = rtdb_types::MemoryBudget::new(1024);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1024);
         let request = action.request(&point, [5; 32], Timestamp(2), key.clone(), None, [6; 32], memory.reserve(64).unwrap()).unwrap();
 
         assert_eq!(request.namespace(), [3; 32]);

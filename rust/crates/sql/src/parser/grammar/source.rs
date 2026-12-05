@@ -1,4 +1,4 @@
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use crate::lexer::Kind;
 use super::{IssueKind, Result, TokenType, issue, vector};
 use super::token::MAX_TOKEN;

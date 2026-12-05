@@ -5,7 +5,7 @@ use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_fold_persisted::io::ObjectPageStore;
 use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
-use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
+use rtdb_columnar::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieCatalog;
@@ -17,8 +17,11 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactPublisher, SnapshotSource}
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_unit_store::artefact_io::download;
 use rtdb_unit_store::{HeldView, IoRegion};
-use rtdb_types::store::ObjectKey;
-use {rtdb_types::kernel::ObjectName, rtdb_value::{position::Pos, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp}};
+use rtdb_store::key::ObjectKey;
+use {
+    rtdb_budget::kernel::ObjectName,
+    rtdb_value::{position::Pos, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp},
+};
 use rtdb_value::error::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -257,7 +260,7 @@ pub(super) fn posting_position(header: EventHeader, origin: Option<rtdb_value::t
 }
 
 fn record_source(batch: &rtdb_format::data::EventBatch, columns: &[String], analyzer: rtdb_text::Analyzer, include_documents: bool,
-    contents: &mut RunContents, charge: &mut Arc<rtdb_types::MemoryReservation>, cancellation: &CancellationToken) -> Result<()> {
+    contents: &mut RunContents, charge: &mut Arc<rtdb_budget::memory::MemoryReservation>, cancellation: &CancellationToken) -> Result<()> {
     for row in 0..batch.len() {
         record_history_row(HistoryRow::Stored { batch, row }, columns, analyzer, include_documents, contents, charge, cancellation)?;
     }
@@ -265,7 +268,7 @@ fn record_source(batch: &rtdb_format::data::EventBatch, columns: &[String], anal
 }
 
 fn record_history_row(source: HistoryRow<'_>, columns: &[String], analyzer: rtdb_text::Analyzer, include_documents: bool, contents: &mut RunContents,
-    charge: &mut Arc<rtdb_types::MemoryReservation>, cancellation: &CancellationToken) -> Result<()> {
+    charge: &mut Arc<rtdb_budget::memory::MemoryReservation>, cancellation: &CancellationToken) -> Result<()> {
     if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
     let (mut header, origin, row) = match source {
         HistoryRow::Stored { batch, row } => (batch.header(row)?, batch.origin(row)?, row),
@@ -302,7 +305,7 @@ fn record_history_row(source: HistoryRow<'_>, columns: &[String], analyzer: rtdb
 
 struct RecoveredRun {
     contents: RunContents,
-    charge: Arc<rtdb_types::MemoryReservation>,
+    charge: Arc<rtdb_budget::memory::MemoryReservation>,
     receipt: SourceReceipt,
 }
 
@@ -312,7 +315,7 @@ struct PostingPage<'a> {
     columns: usize,
     forward: &'a RefCell<Option<ForwardOutput>>,
     revisions: Vec<Vec<Option<TextRevision>>>,
-    _scratch: Option<Arc<rtdb_types::MemoryReservation>>,
+    _scratch: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 
 impl SearchPage for PostingPage<'_> {
@@ -728,7 +731,7 @@ impl SearchBuilder {
     }
 
     async fn read_l0_contents(&self, source: L0Source<'_>, columns: &[String], analyzer: rtdb_text::Analyzer, documents: bool,
-        cancellation: &CancellationToken) -> Result<(RunContents, Arc<rtdb_types::MemoryReservation>, i64)> {
+        cancellation: &CancellationToken) -> Result<(RunContents, Arc<rtdb_budget::memory::MemoryReservation>, i64)> {
         let L0Source { slug, catalog, table, blocks } = source;
         let mut contents = RunContents::default();
         let mut charge = self.memory.reserve(4096)?;
@@ -949,7 +952,7 @@ struct RunDocuments {
     rebuild: i64,
     source_rows: i64,
     contents: RunContents,
-    indexing: Arc<rtdb_types::MemoryReservation>,
+    indexing: Arc<rtdb_budget::memory::MemoryReservation>,
     source_receipt: Option<SourceReceipt>,
 }
 
@@ -1076,7 +1079,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
-    use rtdb_types::object_keys::PhysicalObjectName;
+    use rtdb_columnar::object_keys::PhysicalObjectName;
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
@@ -1087,7 +1090,10 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion, kernel::DatabaseId}, rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value}};
+    use {
+        rtdb_budget::{position::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion}, kernel::DatabaseId},
+        rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value},
+    };
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
     const TEST_STORAGE: (StorageVersion, StorageEpoch) = (StorageVersion(6), StorageEpoch(0));
@@ -1188,7 +1194,7 @@ mod tests {
     /// Each table's catalog entry, holding `rows` durable rows.
     fn table_catalog(files: &BTreeMap<TableRef, Vec<publication::File>>, rows: i64) -> TableCatalog {
         let entries = files.keys().enumerate()
-            .map(|(index, table)| rtdb_types::catalog::TableEntry::new(rtdb_types::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap());
+            .map(|(index, table)| rtdb_format::catalog::entry::TableEntry::new(rtdb_format::catalog::entry::FIRST_TABLE_OID + index as u32, table.clone()).unwrap());
         let tables = files.keys().map(|table| (table.clone(), TableMeta { row_count: rows, ..TableMeta::default() })).collect();
         TableCatalog::from_schema(entries, tables).unwrap()
     }
@@ -1242,10 +1248,10 @@ mod tests {
         let files = published_files(tables, runs, through);
         let schema = table_catalog(&files, i64::try_from(through).unwrap() + 1);
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let catalog = Arc::new(BoundedCatalog::empty(DatabaseId([0; 32]), schema.clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20))));
+        let catalog = Arc::new(BoundedCatalog::empty(DatabaseId([0; 32]), schema.clone(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20))));
         let partition = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), schema, None, Default::default(), rtdb_testkit::keys::lineage_keys()));
         let cut = replay_cut();
-        partition.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
+        partition.publish_catalog_cut(cut, rtdb_budget::position::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let publisher = CatalogPublisher { partition, head: (catalog, Arc::new(FoldMeta::new([0; 16]))),
             files: parking_lot::Mutex::default(), reject_once: parking_lot::Mutex::default(), records: parking_lot::Mutex::default() };
         publisher.install(&files);
@@ -1556,7 +1562,7 @@ mod tests {
     }
 
     fn builder(store: Arc<dyn ObjectStore>, staging: SearchStaging) -> SearchBuilder {
-        let budget = rtdb_types::MemoryBudget::new(64 << 20);
+        let budget = rtdb_budget::memory::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)), budget,
             Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager), staging)
     }
@@ -1584,7 +1590,7 @@ mod tests {
                 .with_skip_signature(true).with_http_connector(provider).build().unwrap())),
         ];
         let cache_dir = tempfile::tempdir().unwrap();
-        let cache = DiskCache::open(cache_dir.path(), 1 << 20, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock).unwrap();
+        let cache = DiskCache::open(cache_dir.path(), 1 << 20, rtdb_budget::memory::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock).unwrap();
         for (backend, client) in clients {
             let prefix = ObjectKey::new("v06").unwrap();
             let remote = RemoteStore::new_in(client, Some(prefix), IoRegion::new()).with_catalog_ledger().unwrap();
@@ -1617,7 +1623,7 @@ mod tests {
         use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, entity_history::HistoryWriter};
         use rtdb_value::{time::EventOrigin, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 
-        let memory = rtdb_types::MemoryBudget::new(8 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
         let columns = ["body".to_owned(), "absent".to_owned()];
         let text = "AΣ İ audit audit";
         let rows = [StoredEvent { position: None, origin: Some(EventOrigin::at([7; 16], 1, Pos(0))), commit_position: 0,

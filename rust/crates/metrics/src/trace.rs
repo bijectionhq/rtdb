@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use prost::Message;
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use tokio::sync::Notify;
 
 /// Content-Type for OTLP/HTTP protobuf trace requests and responses, matching upstream `OtlpHttpSpanExporter`.

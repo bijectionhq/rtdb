@@ -3,11 +3,11 @@ use std::sync::Arc;
 use arrow_array::{Array, StringArray};
 use arrow_schema::DataType;
 use rtdb_columnar::EXTENSION_NAME_KEY;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, uri::UriParts, value::Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, plain_scalar}, super::binary::Input, super::text};
+use {rtdb_query_columnar::{Column, ColumnBatch, plain_scalar}, super::{binary::Input, text}};
 use crate::ProjectionInputs;
 
 pub fn tagged_text_column(

@@ -76,7 +76,7 @@ pub use retention::{FeedHoldRequest, admit_read_floor};
 struct TestClock;
 
 #[cfg(test)]
-impl rtdb_types::HostClock for TestClock {
+impl rtdb_budget::runtime::HostClock for TestClock {
     fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
     fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
     fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }

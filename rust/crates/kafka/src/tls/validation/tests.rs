@@ -1,6 +1,6 @@
 use super::*;
 use openssl::{asn1::Asn1Time, bn::BigNum, ec::{EcGroup, EcKey}, hash::MessageDigest, pkey::{PKey, Private}, x509::{X509Extension, X509NameBuilder, extension::{BasicConstraints, ExtendedKeyUsage, KeyUsage, SubjectAlternativeName}}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 fn key() -> PKey<Private> { PKey::from_ec_key(EcKey::generate(&EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap()).unwrap()).unwrap() }
 fn certificate(name: &str, key: &PKey<Private>, issuer: Option<(&X509, &PKey<Private>)>, extensions: Vec<X509Extension>, validity: (i64, i64)) -> X509 {

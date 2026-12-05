@@ -1,15 +1,15 @@
 use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, log::proto::publication};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache, Taint};
 use rtdb_fold_persisted::table_catalog::TableCatalog;
 use rtdb_fold_core::erase_mask::{ErasedSource, NoErasures};
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
-use rtdb_types::{kernel::{Edge, Name}, object_keys::legacy_database_id};
-use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
+use {rtdb_budget::kernel::{Edge, Name}, rtdb_columnar::object_keys::legacy_database_id};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 
 fn name(seq: u64) -> ObjectName {
     ObjectName { database_id: legacy_database_id(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
@@ -30,7 +30,7 @@ fn file(seq: u64, level: i64, part: &[u8]) -> publication::File {
 fn catalog(files: Vec<publication::File>) -> BoundedCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let table = TableRef::new("public", "foo");
-    let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)));
+    let mut catalog = BoundedCatalog::empty(DatabaseId([1; 32]), TableCatalog::default().with_entries_for([table.clone()]).unwrap(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)));
     for (index, file) in files.into_iter().enumerate() {
         let flushed = Pos(index as u64);
         let publication = Publication { table_oid: catalog.table_catalog().entry(&table).unwrap().oid, base: flushed, inputs: Vec::new(), tail: Some((flushed, Pos(flushed.0 + 1))),
@@ -65,9 +65,9 @@ async fn four_current_files_of_one_partition_split_into_the_next_level() {
 #[tokio::test]
 async fn a_job_reads_its_inputs_through_the_names_they_were_published_under() {
     let jobs = available_jobs(&catalog(vec![file(1, 0, &[])])).await.unwrap();
-    let slug = rtdb_types::object_keys::TableSlug::recorded("public$foo").unwrap();
+    let slug = rtdb_columnar::object_keys::TableSlug::recorded("public$foo").unwrap();
     let input = jobs[0].inputs()[0].trie();
-    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_types::object_keys::published_object_key(name(1)).unwrap());
+    assert_eq!(input.data_key(&slug).unwrap().as_str(), rtdb_columnar::object_keys::published_object_key(name(1)).unwrap());
 }
 
 #[tokio::test]
@@ -133,7 +133,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 
 #[tokio::test]
 async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
     use rtdb_value::position::WireBasis as Basis;
     let group = [5; 16];
@@ -194,9 +194,9 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 /// A child forked at the parent's position `at` of a root whose head is at system time 200, capped at the parent's
 /// cut at position 1, system time 100.
 fn capped_fold(at: u64) -> rtdb_fold_persisted::meta::FoldMeta {
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaLimits};
-    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::kernel::{Cut as KernelCut, ForkEdge}};
+    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::kernel::{Cut as KernelCut, ForkEdge}};
     const PARENT: [u8; 16] = [3; 16];
     let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };

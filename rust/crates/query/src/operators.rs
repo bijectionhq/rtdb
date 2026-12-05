@@ -74,7 +74,7 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
-    use {rtdb_query_columnar::BoxBatchCursor, rtdb_query_columnar::single_batch, rtdb_query_aggregate::sort::BatchSort};
+    use {rtdb_query_columnar::{BoxBatchCursor, single_batch}, rtdb_query_aggregate::sort::BatchSort};
 
     let physical = Arc::clone(runtime.physical());
     match physical.operator() {
@@ -572,7 +572,7 @@ pub(crate) fn build_ordered_columns(
     }))
 }
 
-fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<Arc<rtdb_types::MemoryReservation>> {
+fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<Arc<rtdb_budget::memory::MemoryReservation>> {
     let state_bound = runtime.operators().state_bound(|| {
         let relation = runtime.relation();
         let mut state_bound = rtdb_plan::local_relation_allocation_bound(relation)?;
@@ -973,13 +973,13 @@ impl ApplyReuse {
 struct CompletedApplies {
     reuse: ApplyReuse,
     spans: std::collections::VecDeque<(Option<i64>, std::ops::Range<usize>)>,
-    _reservation: Arc<rtdb_types::MemoryReservation>,
+    _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 impl CompletedApplies {
     const KEYS: usize = 16;
 
-    fn new(reuse: ApplyReuse, memory: &Arc<rtdb_types::MemoryBudget>) -> Option<Self> {
+    fn new(reuse: ApplyReuse, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Option<Self> {
         let reservation = memory.reserve(1024).ok()?;
         Some(Self { reuse, spans: std::collections::VecDeque::with_capacity(Self::KEYS), _reservation: reservation })
     }
@@ -1049,7 +1049,7 @@ impl BatchApplyPlan {
     }
 
     async fn documents(&self, batch: Arc<rtdb_query_columnar::ColumnBatch>, output: &rtdb_plan::Field) -> Result<rtdb_query_columnar::ColumnBatch> {
-        use {rtdb_query_columnar::ApplyPages, rtdb_query_columnar::poll_nested_batch};
+        use rtdb_query_columnar::{ApplyPages, poll_nested_batch};
 
         let context = &self.execution.context;
         let memory = &context.memory;
@@ -1116,7 +1116,7 @@ impl BatchApplyPlan {
     }
 
     async fn joined(&self, batch: &Arc<rtdb_query_columnar::ColumnBatch>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        use {rtdb_query_columnar::ApplyPages, rtdb_query_columnar::poll_nested_batch};
+        use rtdb_query_columnar::{ApplyPages, poll_nested_batch};
         let context = &self.execution.context;
         let mut pages = ApplyPages::new(&context.memory)?;
         let single = matches!(self.kind, ApplyKind::Single | ApplyKind::Scalar);
@@ -1260,7 +1260,7 @@ mod join_page_tests;
 #[cfg(test)]
 mod template_tests {
     use super::*;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_plan::{ColumnId, Field, UnaryOp};
     use rtdb_value::logical::ScalarType;
 

@@ -3,7 +3,10 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::applied_cut::Cut};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_log::applied_cut::Cut,
+};
 
 use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 

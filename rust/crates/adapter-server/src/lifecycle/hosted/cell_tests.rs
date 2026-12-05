@@ -9,7 +9,7 @@ use bytes::Bytes;
 use crate::protocol::{LifecycleBackend, SuspensionRead};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
-use rtdb_types::source::CredentialRef;
+use rtdb_format::source::CredentialRef;
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::{Registers};
 use rtdb_store::{ObjectStore, PutOutcome};
@@ -125,9 +125,9 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
 struct NodeRegisters(Arc<MemoryStore>);
 
 impl NodeRegisters {
-    fn protect(key: &str) -> rtdb_types::store::Result<()> {
+    fn protect(key: &str) -> rtdb_store::error::Result<()> {
         if key.starts_with("route/") || key.starts_with("named/") {
-            return Err(rtdb_types::store::Error::PermissionDenied {
+            return Err(rtdb_store::error::Error::PermissionDenied {
                 key: key.to_owned(), message: "The pool role can only create route and birth records".into(),
             });
         }
@@ -137,29 +137,29 @@ impl NodeRegisters {
 
 #[async_trait::async_trait]
 impl ObjectStore for NodeRegisters {
-    async fn get_tagged(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
+    async fn get_tagged(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
 
-    async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+    async fn put_if(&self, key: &rtdb_store::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> {
         if condition != rtdb_store::Condition::Absent { Self::protect(key.as_str())?; }
         self.0.put_if(key, bytes, condition).await
     }
 
-    async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> {
+    async fn delete(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<()> {
         Self::protect(key.as_str())?;
         self.0.delete(key).await
     }
 
-    async fn delete_tagged(&self, key: &rtdb_types::store::ObjectKey, tag: &rtdb_store::Tag) -> rtdb_types::store::Result<bool> {
+    async fn delete_tagged(&self, key: &rtdb_store::key::ObjectKey, tag: &rtdb_store::Tag) -> rtdb_store::error::Result<bool> {
         Self::protect(key.as_str())?;
         self.0.delete_tagged(key, tag).await
     }
 
-    async fn list(&self, prefix: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> {
+    async fn list(&self, prefix: Option<&rtdb_store::key::ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> {
         self.0.list(prefix).await
     }
-    async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.0.head(key).await }
-    async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> { self.0.read_object(key, read).await }
-    async fn put_file(&self, key: &rtdb_types::store::ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.0.put_file(key, file).await }
+    async fn head(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.0.head(key).await }
+    async fn read_object(&self, key: &rtdb_store::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> { self.0.read_object(key, read).await }
+    async fn put_file(&self, key: &rtdb_store::key::ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.0.put_file(key, file).await }
 }
 
 /// [`local`], with the storage double its node writes through.
@@ -481,7 +481,7 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     let sealed = marker.exact.as_ref().unwrap().sealed.as_ref().unwrap();
     let (genesis, batch) = crate::protocol::seal_evidence::decode(sealed, None).unwrap();
     assert_eq!(genesis.base.0, at);
-    assert_eq!(rtdb_types::writer_seal::VerifiedSeal::verify(&genesis, &batch.unwrap()).unwrap().seal().last.0, at);
+    assert_eq!(rtdb_log::writer_seal::VerifiedSeal::verify(&genesis, &batch.unwrap()).unwrap().seal().last.0, at);
 
     let unwritten = scoped_restore(db, after.version.0, at + 1, 3);
     assert_eq!(backend.restore(unwritten.clone()).await, Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: unwritten.to })));
@@ -640,7 +640,7 @@ async fn a_fired_deadline_publishes_due_without_waking_and_its_role_can_be_reuse
     use logkeeper_contract::{BoxFuture, DbRef};
     use proto::edit_deadline_request::Edit;
     use rtdb_log::head_feed::{ChangeKind, DeadlineDue, FeedRegisters, HeadFeed};
-    use rtdb_types::feed_key::FeedInterval;
+    use rtdb_log::feed_key::FeedInterval;
     use rtdb_cell::registers::due::DueKind;
 
     struct Feed(MemoryRegisters);
@@ -708,7 +708,7 @@ async fn bind_source_and_unbind_source_reach_the_databases_writer() {
     };
     let bound = backend.bind_source(bind.clone()).await.expect("bind");
     assert_eq!(bound.database_id, created.database_id);
-    let at = rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 7 });
+    let at = rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 7 });
     assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
     assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retried bind answers its recorded outcome");
 
@@ -1615,7 +1615,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let Some(proto::terminal_sealed::Evidence::Exact(exact)) = &sealed.evidence else { panic!("split receipt has Exact evidence"); };
     let (genesis, batch) = seal_evidence::decode(exact, None).unwrap();
     assert_eq!(genesis.db.db.0, parent.0.as_u128());
-    assert!(rtdb_types::writer_seal::VerifiedSeal::verify(&genesis, &batch.unwrap()).unwrap().holds(advanced));
+    assert!(rtdb_log::writer_seal::VerifiedSeal::verify(&genesis, &batch.unwrap()).unwrap().holds(advanced));
 
     let log = local.node.db(parent);
     let ended = log.head().await.unwrap();

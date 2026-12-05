@@ -3,7 +3,7 @@ use rtdb_store::directory::{Db, Pool};
 use crate::registers::due::{DueKind, DueMarker};
 use crate::registers::name::NameRecord;
 use rtdb_log::{log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
-use rtdb_types::log_address;
+use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::{self, Outcome, Place};
@@ -88,7 +88,7 @@ impl CellLifecycle {
                     })?;
                     if !witness.genesis.db.same_database(&log.db)
                         || !witness.seal.is_some_and(|seal| seal.holds(logkeeper_contract::Lsn(floor.position))
-                            && rtdb_types::writer_seal::VerifiedSeal::verify(&witness.genesis, &seal).is_ok())
+                            && rtdb_log::writer_seal::VerifiedSeal::verify(&witness.genesis, &seal).is_ok())
                     {
                         return Err(log_error(Refusal::InvalidBasis));
                     }

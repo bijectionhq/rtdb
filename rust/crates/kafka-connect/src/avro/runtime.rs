@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::Result;
 use rtdb_java_date::java_text::JavaText;
 use super::{AvroDatumPlan, ConversionContext, InputBuffers, SchemaStringFactory, SourcePolicy, error};

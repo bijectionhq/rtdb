@@ -3,23 +3,23 @@ use std::{net::SocketAddr, ops::Range, path::Path, sync::atomic::{AtomicUsize, O
 
 use async_trait::async_trait;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_unit_store::read_tiers::ReadTiers;
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::store::{ObjectKey, Result};
+use rtdb_store::{key::ObjectKey, error::Result};
 use rtdb_unit_store::ReservedReads;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ObjectRead, StoredObject, ExpectedObject, sha256};
-use rtdb_types::store::Error;
+use rtdb_store::error::Error;
 use rtdb_unit_store::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}};
 use rtdb_testkit::keyrings::ManualClock;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_keys::{keyrings::UnitKeyrings, unit::UnitHeader};
+use rtdb_unit_store::{keyrings::UnitKeyrings, unit::UnitHeader};
 
-const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
+const LINEAGE: rtdb_budget::kernel::LineageId = rtdb_budget::kernel::LineageId([6; 16]);
 
 /// A provider that counts its requests, heads included.
 #[derive(Default)]
@@ -56,8 +56,8 @@ impl rtdb_store::ObjectStore for Provider {
 
 #[async_trait]
 impl ObjectStore for Provider {
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]
@@ -120,7 +120,7 @@ impl Domain {
     async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
         let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
         let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-        node.units.untagged_publication(LINEAGE).put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+        node.units.untagged_publication(LINEAGE).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
         let digest = sha256(&body);
         (key, body, digest)
     }
@@ -143,7 +143,7 @@ async fn a_second_read_of_a_data_file_is_served_by_the_local_cache_and_a_delete_
     let node = domain.node().await;
     let key = ObjectKey::new("~objects/a/0").unwrap();
     let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-    node.units.untagged_publication(LINEAGE).put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+    node.units.untagged_publication(LINEAGE).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
 
     assert_eq!(node.units.read_object(&key, ObjectRead::Whole).await.unwrap(), body);
     let first = domain.provider.reads();
@@ -177,7 +177,7 @@ async fn a_cold_node_reads_a_page_from_a_warm_peer() {
 async fn data_file(domain: &Domain, node: &Node, length: u32) -> (ObjectKey, Bytes, ExpectedObject) {
     let key = ObjectKey::new("~objects/aa/0000000000000002").unwrap();
     let body: Bytes = (0..length).map(|byte| (byte * 7) as u8).collect();
-    let stored = node.units.untagged_publication(LINEAGE).put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
+    let stored = node.units.untagged_publication(LINEAGE).put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
     let at_rest = domain.provider.inner.read_object(&key, ObjectRead::Whole).await.unwrap();
     let header = UnitHeader::parse(&key, &at_rest).unwrap();
     assert_eq!((stored.sha256, header.sealed_length()), (sha256(&at_rest), at_rest.len() as u64));

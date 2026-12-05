@@ -5,8 +5,8 @@ use std::{
 
 use rtdb_log::SignedTime;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
-use rtdb_types::store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreWatchReceiver};
-use rtdb_types::store_watch_drain::Proof;
+use rtdb_store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreWatchReceiver};
+use rtdb_store::store_watch_drain::Proof;
 
 pub(in crate::multi) const MAX_LEASE_MICROS: i64 = 3_600_000_000;
 type LeaseId = [u8; 16];

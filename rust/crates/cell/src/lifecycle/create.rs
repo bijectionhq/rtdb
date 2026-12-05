@@ -58,7 +58,7 @@ impl CellLifecycle {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
         }
-        rtdb_types::lineage::validate_deployment_name(name)?;
+        crate::deployment_name::validate_deployment_name(name)?;
         let db = planned.map_or_else(|| Db(uuid::Uuid::new_v4()), Planned::db);
         let claimed = matches!(planned, Some(Planned::Claimed(_)));
         // A decided create answers before anything reads where its head is: wherever a retry finds the head awake, the
@@ -151,7 +151,7 @@ impl CellLifecycle {
         let provisioned_name = if name.is_none() {
             self.registers.shared().named_records().binding(self.cell(), db).await?
                 .filter(|named| named.provisioned.as_ref().is_some_and(|provisioned| {
-                    matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Granted { .. })
+                    matches!(provisioned.access, rtdb_store::directory::registers::named::TenantAccess::Granted { .. })
                 }))
                 .map(|named| named.name)
         } else {

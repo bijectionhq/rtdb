@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::kernel::Digest};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::kernel::Digest};
 use sha2::{Digest as _, Sha256};
 
 pub fn staged_file_sha256(path: &Path) -> Result<Digest> {

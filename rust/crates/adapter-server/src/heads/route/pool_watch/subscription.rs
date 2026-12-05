@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use prost::Message;
 use crate::protocol::Subscription;
-use rtdb_types::feed_key::MAX_FEED_KEY;
+use rtdb_log::feed_key::MAX_FEED_KEY;
 use rtdb_value::error::AnomalyCategory;
 
 use super::*;
@@ -28,8 +28,8 @@ struct Subscriber {
     scope: Option<proto::ServingScope>,
     pending: VecDeque<proto::SubscriptionEvent>,
     ended: bool,
-    memory: Arc<rtdb_types::MemoryBudget>,
-    retained: Option<Arc<rtdb_types::MemoryReservation>>,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    retained: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
     signal: rtdb_cell::head_access::FeedSignal,
     catch_up: bool,
 }
@@ -50,7 +50,7 @@ impl PoolWatch {
     }
 
     pub(in crate::heads::route) async fn subscribe(
-        &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>,
+        &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Subscription> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| invalid("Invalid subscription database id"))?;
@@ -268,7 +268,7 @@ mod tests {
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
-            memory: rtdb_types::MemoryBudget::new(1 << 20), retained: None, signal, catch_up: true,
+            memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, signal, catch_up: true,
         };
 
         host.lifecycle.park(db).await.unwrap();

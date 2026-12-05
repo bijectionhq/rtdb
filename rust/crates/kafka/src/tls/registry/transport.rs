@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_tls::{IssuerNames, KeyStore};
 use rtdb_value::error::Result;
 use openssl::{asn1::Asn1Time, x509::{X509, store::{X509Store, X509StoreBuilder}}};
@@ -95,7 +95,7 @@ impl ResolvesClientCert for ClientKeys {
 #[cfg(test)]
 mod client_usage_tests {
     use super::*;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_tls::{StoreFormat, StoreUse};
 
     #[test]
@@ -173,7 +173,7 @@ fn certificate_error(cause: impl std::fmt::Display) -> rustls::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_tls::{StoreFormat, StoreUse};
     #[test]
     fn registry_default_roots_match_the_pinned_java_store_and_explicit_empty_trust_wins() {

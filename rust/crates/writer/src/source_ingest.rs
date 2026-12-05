@@ -6,7 +6,7 @@ use std::{sync::Arc, time::{Duration, Instant}};
 use async_trait::async_trait;
 use crate::WritePipeline;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_types::source::SourceCursor;
+use rtdb_format::source::SourceCursor;
 use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -14,13 +14,13 @@ use uuid::Uuid;
 /// The writer's ingest port as one running source sees it, which remembers when it last committed a batch: a database
 /// whose source still commits is not idle, so it parks only once upstream has gone quiet.
 pub struct IngestActivity {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     writes: Arc<WritePipeline>,
     committed: std::sync::Mutex<Option<Instant>>,
 }
 
 impl IngestActivity {
-    pub fn new(writes: Arc<WritePipeline>, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
+    pub fn new(writes: Arc<WritePipeline>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Arc<Self> { Arc::new(Self { writes, clock, committed: Default::default() }) }
 
     /// Whether no batch committed in the last `after`.
     pub fn quiet_for(&self, after: Duration) -> bool {

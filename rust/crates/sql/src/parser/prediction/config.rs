@@ -1,5 +1,5 @@
 use std::marker::PhantomData;
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use crate::parser::grammar::{Decision, Grammar, State, StateKindView};
 use super::{ContextKey, MergeMode, MergeRound, PredictionContexts, PredictionError, Problem, Result, Semantic};
 use super::context::{ContextId, ContextStore, EqualityPolicy, finish_hash, update_hash};

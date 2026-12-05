@@ -1,16 +1,14 @@
 use arrow_array::{Array, RecordBatch};
 use rtdb_columnar::{ColumnReader, read_value};
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, position::{TxId, TransactionKey}, timestamp::Timestamp, value::Value}, rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, position::{TxId, TransactionKey}, timestamp::Timestamp, value::Value},
+    rtdb_format::transaction_metadata::PLACED_ATTEMPT_OUTCOME_TABLE,
+};
 use sha2::{Digest, Sha256};
 
 use rtdb_format::PlacedAttempt;
-use rtdb_tx::{
-    OrderedClockEvidence,
-    RECEIPT_WINDOW_MICROS,
-    bounded_retry::bounded_receipts_table,
-    replay_submission::{ReplaySubmission, duplicate_replay, replay_table},
-};
-use rtdb_types::transaction_api::submission::UserMetadata;
+use rtdb_tx::{OrderedClockEvidence, RECEIPT_WINDOW_MICROS, bounded_retry::bounded_receipts_table, replay_submission::{ReplaySubmission, duplicate_replay, replay_table}};
+use rtdb_tx::transaction_api::submission::UserMetadata;
 use rtdb_format::transaction_result::TransactionResult;
 
 use super::{
@@ -314,7 +312,7 @@ impl TransactionReceipts<'_, '_> {
             |metadata| metadata.value().logical_type().maybe(),
         );
         if let Some(metadata) = metadata {
-            use rtdb_types::transaction_api::submission::MetadataErasureUnit;
+            use rtdb_tx::transaction_api::submission::MetadataErasureUnit;
 
             let unit = metadata.erasure_unit()?;
             let linked = match &unit {
@@ -372,7 +370,7 @@ impl TransactionReceipts<'_, '_> {
     }
 }
 
-fn receipt_erasure_iid(iids: &rtdb_types::TableIids, reader: &ColumnReader<'_>, ids: &dyn Array, row: usize) -> Result<Iid> {
+fn receipt_erasure_iid(iids: &rtdb_keys::lineage::TableIids, reader: &ColumnReader<'_>, ids: &dyn Array, row: usize) -> Result<Iid> {
     match reader.read_entity_id(ids, row) {
         Ok(Some(id)) => Ok(id.iid_in(iids)),
         _ => Ok(iids.of(&reader.read(ids, row)?.entity_id()?)),

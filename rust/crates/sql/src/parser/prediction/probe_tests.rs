@@ -1,5 +1,5 @@
 use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use super::*;
 use super::super::with_prediction_contexts;
 

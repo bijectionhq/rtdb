@@ -36,7 +36,7 @@ pub trait Clock: Send + Sync {
     }
 }
 
-impl Clock for &dyn rtdb_types::HostClock {
+impl Clock for &dyn rtdb_budget::runtime::HostClock {
     fn now(&self) -> SystemTime { self.wall_now() }
 }
 

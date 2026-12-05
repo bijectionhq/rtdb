@@ -1,6 +1,6 @@
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::TransactionKey, value::Value};
 
-use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, UserMetadata};
+use crate::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, UserMetadata};
 
 const RECEIPT_TABLE: &str = "bounded_retry_receipts";
 const DUPLICATE: &str = "rtdb/idempotency-bounded-duplicate";

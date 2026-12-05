@@ -1,5 +1,5 @@
 use rtdb_log::scoped_head::restoring;
-use rtdb_types::applied_cut::RestoreScopeChange;
+use rtdb_format::log_record::restore::RestoreScopeChange;
 use rtdb_writer::RecordedRestore;
 use sha2::{Digest, Sha256};
 use rtdb_store::directory::{Cell, Db, Pool};

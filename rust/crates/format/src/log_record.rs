@@ -2,13 +2,13 @@
 
 mod wire;
 
-use rtdb_types::catalog::DroppedSketches;
-use rtdb_types::object_keys::{ObjectId, ObjectKind};
+use crate::catalog::entry::DroppedSketches;
+use rtdb_columnar::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
-use rtdb_types::applied_cut::RestoreScopeChange;
+use crate::log_record::restore::RestoreScopeChange;
 use rtdb_value::lineage::ForkFilter;
-use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_types::kernel};
+use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_budget::kernel};
 use uuid::Uuid;
 
 use crate::PublishRecord;
@@ -233,3 +233,5 @@ mod tests;
 
 #[cfg(test)]
 mod fuzz;
+
+pub mod restore;

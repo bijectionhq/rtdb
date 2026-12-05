@@ -1,5 +1,5 @@
 use rtdb_plan::{Identifier, SourceSpan};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use std::{ops::ControlFlow, sync::Arc};
 use sqlparser::ast::VisitMut;
 use sqlparser::{ast as ast, parser::{Parser, ParserError}, tokenizer::{Location, Span, Token, TokenWithSpan, TokenizeBufferError, Tokenizer}};
@@ -423,7 +423,7 @@ pub fn parse(sql: &str) -> Result<Vec<ParsedStatement<'_>>> {
 
 /// Parses statements while charging reached inline XTQL raw metadata to the existing caller budget.
 /// Allocation/admission errors propagate when the parsed statements resolve their parameters.
-pub fn parse_in<'input>(sql: &'input str, memory: &'input std::sync::Arc<rtdb_types::MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
+pub fn parse_in<'input>(sql: &'input str, memory: &'input std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
     parse_with(sql, crate::bind::FormAllocation::Tracked(memory))
 }
 

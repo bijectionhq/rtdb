@@ -272,7 +272,7 @@ impl SeatLifecycle<'_> {
         let clock = self.database.runtime_clock();
         self.database.db_log = self.database.db_log.seated(LogSeat {
             log, writer: Arc::new(SeatWriter::new(writer, tail, move || clock.runtime_now())
-                .with_archive_limit(rtdb_types::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
+                .with_archive_limit(rtdb_log::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.database.seat.witnessed),
         });
         self.database.seat.seating = Seating::Seated(WriterSeat { version, opened });
@@ -314,7 +314,7 @@ impl SeatLifecycle<'_> {
             };
             let child = self.database.options.database;
             let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
-            self.database.db_log.set_fork_birth(rtdb_types::frame_header::ForkBirthCut {
+            self.database.db_log.set_fork_birth(rtdb_log::frame_header::ForkBirthCut {
                 child, parent: fork.parent,
                 position: fork.filtered.as_ref().map_or(position, |selection| selection.position),
                 time_micros: fork.filtered.as_ref().map(|selection| selection.time.0).or(time_micros),
@@ -326,7 +326,7 @@ impl SeatLifecycle<'_> {
                 let child = self.database.options.database;
                 let filter = self.database.options.domain_storage.open_staged_fork_filter(child, &fork).await?;
                 if filter.is_none() && fork.filtered_child(fork.parent, child).is_some() {
-                    return Err(rtdb_types::seal_pack::malformed());
+                    return Err(rtdb_log::seal_pack::malformed());
                 }
                 Some(rtdb_format::log_record::Record::Forked {
                     parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,

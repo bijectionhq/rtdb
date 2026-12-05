@@ -133,3 +133,5 @@ pub mod inherit;
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests;
+
+pub mod settlement;

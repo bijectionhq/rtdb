@@ -43,7 +43,7 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::An
 }
 
 pub fn expression_value(
-    column: &rtdb_query_columnar::Column, row: usize, admit_dates: bool, allocation: Option<&rtdb_expr::EvaluationScope>,
+    column: &rtdb_query_columnar::Column, row: usize, admit_dates: bool, allocation: Option<&rtdb_budget::allocation::AllocationScope>,
 ) -> rtdb_value::error::Result<rtdb_value::value::Value> {
     if let Some(scope) = allocation { scope.reserve(column.bound(row)?)?; }
     column.execution_value(row, admit_dates)

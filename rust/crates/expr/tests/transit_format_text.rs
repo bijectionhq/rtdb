@@ -1,6 +1,6 @@
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{encode_json, encode_msgpack}};
 use rtdb_plan::{Expr,Schema};
 use rtdb_value::value::Value as V;
 

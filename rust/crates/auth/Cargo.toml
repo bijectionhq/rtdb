@@ -7,6 +7,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-store.workspace = true
+rtdb-budget.workspace = true
+rtdb-identity.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-tx.workspace = true
+rtdb-log.workspace = true
 rtdb-value.workspace = true
 argon2 = "=0.5.3"
 async-trait.workspace = true
@@ -17,7 +23,6 @@ rand_core = { version = "0.6.4", features = ["getrandom"] }
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "form", "json"] }
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
-rtdb-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

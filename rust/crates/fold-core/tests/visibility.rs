@@ -1,5 +1,5 @@
 use rtdb_fold_core::temporal::{HistoryResolver, Rectangle, ResolvedImage, resolve_ordered, visibility};
-use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
+use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use std::sync::Arc;
 
 struct Seeded(u64);
@@ -243,11 +243,7 @@ fn exact_point_cell_masks_erasure_between_cut_and_admission_head() {
 
 #[test]
 fn recency_at_cut_keeps_history_visible_to_a_read_with_a_later_clock() {
-    use rtdb_fold_core::temporal::{
-        Resolver,
-        basis::{Basis, Selector, query_clock, window},
-        resolve_ordered_at_basis,
-    };
+    use rtdb_fold_core::temporal::{Resolver, basis::{Basis, Selector, query_clock, window}, resolve_ordered_at_basis};
 
     let old = EventHeader {
         position: None,

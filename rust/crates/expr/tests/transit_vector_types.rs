@@ -1,6 +1,6 @@
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext,EvaluationScope,evaluate,sql_eq,strict_eq};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, evaluate, sql_eq, strict_eq}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_json, encode_msgpack}};
 use rtdb_plan::{BinaryOp,Expr,Schema,field_type};
 use rtdb_value::{error::{AnomalyCategory, Result}, value::Value as V};
 

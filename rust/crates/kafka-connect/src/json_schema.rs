@@ -62,7 +62,7 @@ mod tests {
     #[test]
     fn recursive_json_schema_values_keep_local_document_references() {
         let plan = JsonPlan::parse(r##"{"type":"object","title":"Node","properties":{"value":{"type":"integer"},"next":{"oneOf":[{"type":"null"},{"$ref":"#"}]}}}"##, &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(value) = plan.decode(br#"{"value":1,"next":{"value":2,"next":null}}"#, &mut context).unwrap().value else { panic!("expected Struct") };
         assert_eq!(value["next"], Value::Struct(StructFields::from([("value".into(), Value::I64(2)), ("next".into(), Value::Null)])));
         let next = plan.schema.field("next").unwrap().schema; drop(plan);
@@ -74,7 +74,7 @@ mod tests {
         let options = BTreeMap::from([("generalized.sum.type.support".into(), "true".into()), ("flatten.singleton.unions".into(), "false".into())]);
         let plan = JsonPlan::parse(r#"{"oneOf":[{"type":"null"},{"type":"integer"},{"type":"string"}]}"#, &BTreeMap::new(), &options).unwrap();
         assert_eq!(plan.schema.parameters["org.apache.kafka.connect.data.Union"], "connect_union_0");
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(b"42", &mut context).unwrap().value, Value::Struct(StructFields::from([("connect_union_field_0".into(), Value::I64(42)), ("connect_union_field_1".into(), Value::Null)])));
         let singleton = JsonPlan::parse(r#"{"oneOf":[{"type":"string"}]}"#, &BTreeMap::new(), &options).unwrap();
         assert_eq!(singleton.decode(br#""text""#, &mut context).unwrap().value, Value::Struct(StructFields::from([("connect_union_field_0".into(), Value::Utf8("text".into()))])));
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn json_union_candidates_distinguish_integral_numbers_binary_nodes_and_map_arrays() {
         let options = BTreeMap::from([("generalized.sum.type.support".into(), "true".into())]);
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let numbers = JsonPlan::parse(r#"{"oneOf":[{"type":"integer"},{"type":"number"}]}"#, &BTreeMap::new(), &options).unwrap();
         assert_eq!(numbers.decode(b"1.5", &mut context).unwrap().value, Value::Struct(StructFields::from([("connect_union_field_0".into(), Value::Null), ("connect_union_field_1".into(), Value::F64(1.5))])));
         let text = JsonPlan::parse(r#"{"oneOf":[{"type":"string","connect.type":"bytes"},{"type":"string"}]}"#, &BTreeMap::new(), &options).unwrap();
@@ -95,7 +95,7 @@ mod tests {
     }
     #[test]
     fn registry_big_integer_conversion_and_union_selection_retain_integral_nodes() {
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let integer = JsonPlan::parse(r#"{"type":"integer","default":18446744073709551617}"#, &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert_eq!(integer.decode(b"18446744073709551617", &mut context).unwrap().value, Value::I64(1));
         assert_eq!(integer.decode(b"null", &mut context).unwrap().value, Value::I64(1));
@@ -111,7 +111,7 @@ mod tests {
     }
     #[test]
     fn registry_decimal_conversion_and_defaults_use_big_decimal_accessors() {
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let plan = JsonPlan::parse(r#"{"type":"integer","default":18446744073709551617.99}"#, &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert_eq!(plan.decode(b"18446744073709551617.99", &mut context).unwrap().value, Value::I64(1));
         assert_eq!(plan.decode(b"null", &mut context).unwrap().value, Value::I64(1));
@@ -120,7 +120,7 @@ mod tests {
     }
     #[test]
     fn lossless_json_admission_precedes_parsing_and_retains_the_record_charge() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let mut limited = ConversionContext::with_limit(Arc::clone(&memory), 1);
         assert!(JsonDatum::decode(b"18446744073709551617", &mut limited).is_err());
         assert_eq!(memory.used_bytes(), 0);
@@ -134,7 +134,7 @@ mod tests {
     fn json_union_struct_matching_includes_nested_properties() {
         let schema = r#"{"oneOf":[{"type":"object","properties":{"child":{"type":"object","properties":{"a":{"type":"integer"}}}}},{"type":"object","properties":{"child":{"type":"object","properties":{"b":{"type":"integer"}}}}}]}"#;
         let plan = JsonPlan::parse(schema, &BTreeMap::new(), &BTreeMap::from([("generalized.sum.type.support".into(), "true".into())])).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(value) = plan.decode(br#"{"child":{"b":2}}"#, &mut context).unwrap().value else { panic!("expected union Struct") };
         assert_eq!(value["connect_union_field_0"], Value::Null);
         assert_eq!(value["connect_union_field_1"], Value::Struct(StructFields::from([("child".into(), Value::Struct(StructFields::from([("b".into(), Value::I64(2))])))])));
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn json_parent_defaults_observe_completed_child_defaults() {
         let plan = JsonPlan::parse(r#"{"type":"object","default":{},"properties":{"child":{"type":"string","default":"x"}}}"#, &BTreeMap::new(), &BTreeMap::new()).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(b"null", &mut context).unwrap().value, Value::Struct(StructFields::from([("child".into(), Value::Utf8("x".into()))])));
     }
     #[test]
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn json_schema_payload_validation_is_disabled_by_default() {
         let schema = r#"{"type":"integer","minimum":10}"#;
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let permissive = JsonPlan::parse(schema, &BTreeMap::new(), &BTreeMap::new()).unwrap();
         assert_eq!(permissive.decode(b"1", &mut context).unwrap().value, Value::I64(1));
         let strict = JsonPlan::parse(schema, &BTreeMap::new(), &BTreeMap::from([("json.fail.invalid.schema".into(), "true".into())])).unwrap();
@@ -164,7 +164,7 @@ mod tests {
     fn json_schema_titles_select_connect_logical_types_and_format_only_remains_text() {
         let schema = r#"{"type":"object","properties":{"when":{"type":"integer","title":"org.apache.kafka.connect.data.Timestamp"},"day":{"type":"string","format":"date"},"optional":{"type":["null","string"]}}}"#;
         let plan = JsonPlan::parse(schema, &BTreeMap::new(), &BTreeMap::from([("json.fail.invalid.schema".into(), "true".into())])).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(values) = plan.decode(br#"{"when":1234,"day":"2024-06-08","optional":null}"#, &mut context).unwrap().value else { panic!("expected Struct") };
         assert_eq!(values["when"], Value::Timestamp { value: 1234, unit: TimeUnit::Millisecond, timezone: Some("UTC".into()) });
         assert_eq!(values["day"], Value::Utf8("2024-06-08".into())); assert_eq!(values["optional"], Value::Null);
@@ -175,7 +175,7 @@ mod tests {
         let schema = r#"{"type":"object","properties":{"value":{"$ref":"nested.json"},"missing":{"type":"integer"}}}"#;
         let references = BTreeMap::from([("nested.json".into(), r#"{"type":"string"}"#.into())]);
         let plan = JsonPlan::parse(schema, &references, &BTreeMap::new()).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(values) = plan.decode(br#"{"value":"text"}"#, &mut context).unwrap().value else { panic!("expected Struct") };
         assert_eq!(values["missing"], Value::Null); assert_eq!(values["value"], Value::Utf8("text".into()));
     }

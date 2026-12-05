@@ -50,7 +50,7 @@ impl<P: Send + Sync + 'static> ScheduledWrite for ScheduledOperation<P> {
 #[cfg(test)]
 #[test]
 fn coalescing_adopts_the_prepared_plan_without_reordering_arguments() {
-    use {rtdb_types::MemoryBudget, rtdb_value::value::Value};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_value::value::Value};
 
     let memory = MemoryBudget::new(1 << 20);
     let args = |value| SqlArguments::from_rows(vec![vec![Value::I64(value)]], &memory).unwrap();

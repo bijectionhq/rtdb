@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReclaimObserver, ReplicaRecordKind};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
     ExecutionTimer::SourceAppend, ExecutionTimer::ResolveSource, ExecutionTimer::ReplicaAppend, ExecutionTimer::ReadBackApply];
@@ -330,7 +330,7 @@ fn metric_bytes(metric: &CatalogMetric) -> Result<usize> {
 pub fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/allocation-overflow", "Metric allocation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 pub struct ProcessClock;
 
-impl rtdb_types::HostClock for ProcessClock {
+impl rtdb_budget::runtime::HostClock for ProcessClock {
     fn runtime_now(&self) -> std::time::Instant { tokio::time::Instant::now().into_std() }
     fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
     fn wall_now(&self) -> SystemTime { SystemTime::now() }

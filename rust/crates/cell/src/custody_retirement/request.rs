@@ -1,7 +1,7 @@
 use serde::Deserialize;
 
 use super::{ClosureProposal, EpochRetirementProposal, FactRetirementProposal, RetirementRoutes};
-use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
+use rtdb_fold_persisted::custody_release::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
 
 use super::{DerivativeEnrollmentSeal, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest};
 

@@ -14,14 +14,14 @@ struct RootAdmin(Arc<ControlPlane>);
 
 #[async_trait::async_trait]
 impl GrantRootAdmin for RootAdmin {
-    async fn edit(&self, pool: &str, version: u64, edit: rtdb_types::capability::RootEdit) -> Result<()> {
+    async fn edit(&self, pool: &str, version: u64, edit: rtdb_identity::capability::RootEdit) -> Result<()> {
         self.0.edit_grant_root(pool, version, edit).await
     }
 }
 
 /// Runs the operator API under the control pool's identity.
 pub async fn run_control(
-    identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
+    identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, clock: &'static dyn rtdb_budget::runtime::HostClock, cancellation: CancellationToken,
 ) -> Result<()> {
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));

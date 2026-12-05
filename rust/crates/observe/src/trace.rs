@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant, SystemTime};
 
-use rtdb_types::HostClock;
+use rtdb_budget::runtime::HostClock;
 
 pub struct CursorPull {
     clock: &'static dyn HostClock,

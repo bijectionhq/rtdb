@@ -73,7 +73,7 @@
         "rust/crates/writer/src/multi/obligation_sink.rs"
       ],
       "require": {
-        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_types::custody_release::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
+        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_fold_persisted::custody_release::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
       }
     },
     {

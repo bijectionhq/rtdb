@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::lexer::{ScanError, StreamError};
 use crate::parser::grammar::{OwnedGrammar, TransitionView};
 use super::*;

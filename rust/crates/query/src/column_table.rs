@@ -1,4 +1,7 @@
-use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans}, rtdb_query_columnar::single_batch, crate::context::Execution};
+use {
+    crate::{QueryContext, invalid, context::Execution},
+    rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans, single_batch},
+};
 use arrow_array::{
     Array, ArrayRef, NullArray,
     builder::{
@@ -10,7 +13,7 @@ use arrow_array::{
 };
 use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::Expr;
 use rtdb_value::{logical::LogicalType, error::Result};
 use std::sync::Arc;
@@ -46,7 +49,7 @@ pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Optio
 
 fn list_parameter_batch(
     cell: FundedArrowCell<'_>,
-    parameter_type: &LogicalType, memory: &Arc<rtdb_types::MemoryBudget>,
+    parameter_type: &LogicalType, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
     let FundedArrowCell { array, field, owner, row, .. } = cell;
     let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(rtdb_query_columnar::size_error)?)?;
@@ -98,7 +101,7 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
         let lease = Arc::get_mut(&mut inventory).expect("column table owns its page inventory");
         lease.grow_to(lease.bytes().checked_add(256).ok_or_else(size_error)?)?;
         pages.push(batch);
-        rtdb_types::runtime::yield_now().await;
+        rtdb_budget::runtime::yield_now().await;
     }
     drop(input);
     context.check_cancelled()?;
@@ -110,7 +113,7 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
         let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context).await? {
             output
         } else if let Some(output) = retain_list_spans(&pages, &context.memory, || async {
-            rtdb_types::runtime::yield_now().await;
+            rtdb_budget::runtime::yield_now().await;
             context.check_cancelled()
         }).await? {
             output
@@ -149,7 +152,7 @@ async fn assemble_flat_pages(
     let mut payload = 0usize;
     for (index, page) in pages.iter().enumerate() {
         if index % 1024 == 0 {
-            rtdb_types::runtime::yield_now().await;
+            rtdb_budget::runtime::yield_now().await;
             context.check_cancelled()?;
         }
         let [Column::Arrow { array, field: other, logical: other_type }] = page.columns.as_slice() else { return Ok(None); };
@@ -237,7 +240,7 @@ async fn build_spans<B: ArrayBuilder>(
             start += count;
             remaining -= count;
             if remaining == 0 {
-                rtdb_types::runtime::yield_now().await;
+                rtdb_budget::runtime::yield_now().await;
                 context.check_cancelled()?;
                 remaining = 1024;
             }

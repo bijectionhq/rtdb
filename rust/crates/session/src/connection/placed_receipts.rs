@@ -1,4 +1,4 @@
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::ReplicaPosition};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::position::ReplicaPosition};
 use rtdb_format::PlacedAttemptScope;
 
 

@@ -1,9 +1,9 @@
 use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::kernel::{ErasureProfile, RetirementGrant}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::{ErasureProfile, RetirementGrant}};
 
-use crate::crypt::{DataKey, ServiceGeneration, aead, invalid_envelope};
+use {crate::crypt::{DataKey, aead, invalid_envelope}, rtdb_budget::kernel::KeyName as ServiceGeneration};
 
 /// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

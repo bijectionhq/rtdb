@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::source::SourceBinding};
-use serde::{Deserialize, Serialize};
+use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::{Db, Tagged, cas_at, component, decode_at, read_at};
 use crate::directory::{Pool, RegisterObjects};
@@ -32,24 +32,27 @@ impl SourceWatchIndex {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
-struct Checkpoint {
+#[derive(Deserialize, Serialize)]
+struct Checkpoint<T> {
     generation: u64,
     revision: u64,
     observed: u64,
-    demand: Demand,
+    demand: Demand<T>,
 }
 
-#[derive(Default, Deserialize, Serialize)]
-enum Demand {
-    #[default]
+impl<T> Default for Checkpoint<T> {
+    fn default() -> Self { Self { generation: 0, revision: 0, observed: 0, demand: Demand::Vacant } }
+}
+
+#[derive(Deserialize, Serialize)]
+enum Demand<T> {
     Vacant,
-    Open(SourceBinding),
-    Closing(SourceBinding),
+    Open(T),
+    Closing(T),
 }
 
-pub struct SourceSample {
-    pub binding: SourceBinding,
+pub struct SourceSample<T> {
+    pub binding: T,
     pub observed: u64,
     pub first: SourceWait,
 }
@@ -84,14 +87,14 @@ fn database_wait(pool: &Pool, stream: &SourceStream, db: Db, epoch: u64, cursor:
 }
 
 impl SourceWatchRegisters<'_> {
-    pub async fn subscribe(
-        &self, pool: &Pool, name: &str, binding: &SourceBinding, db: Db, epoch: u64, cursor: u64,
+    pub async fn subscribe<T: Clone + Serialize + DeserializeOwned>(
+        &self, pool: &Pool, name: &str, binding: &T, db: Db, epoch: u64, cursor: u64,
     ) -> Result<()> {
         component("pool", pool.as_str())?;
         component("source stream", name)?;
         let key = checkpoint(pool, name);
         loop {
-            let (mut value, tag) = self.read_checkpoint(&key).await?;
+            let (mut value, tag) = self.read_checkpoint::<T>(&key).await?;
             if matches!(value.demand, Demand::Vacant) {
                 value.generation = next(value.generation)?;
                 self.edit_index(pool, name, value.generation, true).await?;
@@ -109,13 +112,13 @@ impl SourceWatchRegisters<'_> {
             cas_at(self.store, &wait.by_db, None, &(), SOURCE_WATCH_FORMAT).await?;
             cas_at(self.store, &wait.key, None, &(), SOURCE_WATCH_FORMAT).await?;
             loop {
-                let (current, _) = self.read_checkpoint(&key).await?;
+                let (current, _) = self.read_checkpoint::<T>(&key).await?;
                 if current.generation != stream.generation || matches!(current.demand, Demand::Vacant) {
                     self.clear(wait).await?;
                     break;
                 }
                 if matches!(current.demand, Demand::Open(_)) { return Ok(()); }
-                self.sample(pool, &stream).await?;
+                self.sample::<T>(pool, &stream).await?;
             }
         }
     }
@@ -155,20 +158,20 @@ impl SourceWatchRegisters<'_> {
         }
     }
 
-    async fn read_checkpoint(&self, key: &str) -> Result<(Checkpoint, Option<crate::Tag>)> {
-        Ok(read_at::<Checkpoint>(self.store, key, SOURCE_WATCH_FORMAT).await?
+    async fn read_checkpoint<T: DeserializeOwned>(&self, key: &str) -> Result<(Checkpoint<T>, Option<crate::Tag>)> {
+        Ok(read_at::<Checkpoint<T>>(self.store, key, SOURCE_WATCH_FORMAT).await?
             .map_or_else(|| (Checkpoint::default(), None), |entry| (entry.value, Some(entry.tag))))
     }
 
-    async fn write_checkpoint(&self, key: &str, tag: Option<&crate::Tag>, mut value: Checkpoint) -> Result<bool> {
+    async fn write_checkpoint<T: Serialize>(&self, key: &str, tag: Option<&crate::Tag>, mut value: Checkpoint<T>) -> Result<bool> {
         value.revision = next(value.revision)?;
         Ok(matches!(cas_at(self.store, key, tag, &value, SOURCE_WATCH_FORMAT).await?, PutOutcome::Applied(_)))
     }
 
-    pub async fn sample(&self, pool: &Pool, stream: &SourceStream) -> Result<Option<SourceSample>> {
+    pub async fn sample<T: Serialize + DeserializeOwned>(&self, pool: &Pool, stream: &SourceStream) -> Result<Option<SourceSample<T>>> {
         let key = checkpoint(pool, &stream.name);
         loop {
-            let (mut value, tag) = self.read_checkpoint(&key).await?;
+            let (mut value, tag) = self.read_checkpoint::<T>(&key).await?;
             if value.generation < stream.generation && matches!(value.demand, Demand::Vacant) {
                 // A failed opener may have published the index before claiming the generation.
                 value.generation = stream.generation;
@@ -193,10 +196,10 @@ impl SourceWatchRegisters<'_> {
         }
     }
 
-    pub async fn advance(&self, pool: &Pool, stream: &SourceStream, offset: u64) -> Result<Option<u64>> {
+    pub async fn advance<T: Serialize + DeserializeOwned>(&self, pool: &Pool, stream: &SourceStream, offset: u64) -> Result<Option<u64>> {
         let key = checkpoint(pool, &stream.name);
         loop {
-            let (mut value, tag) = self.read_checkpoint(&key).await?;
+            let (mut value, tag) = self.read_checkpoint::<T>(&key).await?;
             if value.generation != stream.generation || matches!(value.demand, Demand::Vacant) { return Ok(None); }
             if value.observed >= offset { return Ok(Some(value.observed)); }
             value.observed = offset;
@@ -255,14 +258,13 @@ fn next(version: u64) -> Result<u64> {
 mod tests {
     use super::*;
     use crate::{Condition, directory::{registers::encode_at, test_store::MemoryStore}};
-    use rtdb_types::source::CredentialRef;
     use std::sync::Arc;
 
-    fn binding(owner: Db) -> SourceBinding {
-        SourceBinding {
-            owner: *owner.0.as_bytes(), kind: "kafka".into(), settings: Vec::new(),
-            credential: CredentialRef::new("source").unwrap(), rewound: false, bound_at: 1, snapshot_until: None,
-        }
+    #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+    struct Binding { owner: [u8; 16], settings: Vec<u8> }
+
+    fn binding(owner: Db) -> Binding {
+        Binding { owner: *owner.0.as_bytes(), settings: vec![3] }
     }
 
     #[tokio::test]
@@ -272,7 +274,7 @@ mod tests {
         let pool = Pool::new("p");
         let source = "example";
         let db = Db(uuid::Uuid::from_u128(1));
-        store.put_if(&checkpoint(&pool, source), encode_at(2, &Checkpoint::default()).unwrap(), Condition::Absent).await.unwrap();
+        store.put_if(&checkpoint(&pool, source), encode_at(2, &Checkpoint::<Binding>::default()).unwrap(), Condition::Absent).await.unwrap();
         let error = watches.subscribe(&pool, source, &binding(db), db, 1, 0).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
 
@@ -313,19 +315,19 @@ mod tests {
         let mut index = None;
         watches.refresh_index(&pool, shard(source), &mut index).await.unwrap();
         let old = index.as_ref().unwrap().streams().next().unwrap();
-        assert_eq!(watches.advance(&pool, &old, 4).await.unwrap(), Some(4));
-        let wait = watches.sample(&pool, &old).await.unwrap().unwrap().first;
+        assert_eq!(watches.advance::<Binding>(&pool, &old, 4).await.unwrap(), Some(4));
+        let wait = watches.sample::<Binding>(&pool, &old).await.unwrap().unwrap().first;
         watches.clear(wait).await.unwrap();
-        assert!(watches.sample(&pool, &old).await.unwrap().is_none());
-        assert!(matches!(watches.read_checkpoint(&checkpoint(&pool, source)).await.unwrap().0.demand, Demand::Vacant));
+        assert!(watches.sample::<Binding>(&pool, &old).await.unwrap().is_none());
+        assert!(matches!(watches.read_checkpoint::<Binding>(&checkpoint(&pool, source)).await.unwrap().0.demand, Demand::Vacant));
 
         watches.subscribe(&pool, source, &binding(db), db, 2, 4).await.unwrap();
-        assert!(watches.sample(&pool, &old).await.unwrap().is_none());
-        assert_eq!(watches.advance(&pool, &old, 5).await.unwrap(), None);
+        assert!(watches.sample::<Binding>(&pool, &old).await.unwrap().is_none());
+        assert_eq!(watches.advance::<Binding>(&pool, &old, 5).await.unwrap(), None);
         watches.refresh_index(&pool, shard(source), &mut index).await.unwrap();
         let new = index.as_ref().unwrap().streams().next().unwrap();
         assert_ne!(old, new);
-        assert_eq!(watches.sample(&pool, &new).await.unwrap().unwrap().observed, 4);
+        assert_eq!(watches.sample::<Binding>(&pool, &new).await.unwrap().unwrap().observed, 4);
     }
 
     #[tokio::test]
@@ -337,14 +339,14 @@ mod tests {
         let db = Db(uuid::Uuid::from_u128(1));
         watches.subscribe(&pool, source, &binding(db), db, 1, 0).await.unwrap();
         let key = checkpoint(&pool, source);
-        let (mut value, tag) = watches.read_checkpoint(&key).await.unwrap();
+        let (mut value, tag) = watches.read_checkpoint::<Binding>(&key).await.unwrap();
         let stream = SourceStream { name: source.into(), generation: value.generation };
-        watches.clear(watches.sample(&pool, &stream).await.unwrap().unwrap().first).await.unwrap();
+        watches.clear(watches.sample::<Binding>(&pool, &stream).await.unwrap().unwrap().first).await.unwrap();
         value.demand = Demand::Closing(binding(db));
         assert!(watches.write_checkpoint(&key, tag.as_ref(), value).await.unwrap());
 
         watches.subscribe(&pool, source, &binding(db), db, 2, 5).await.unwrap();
-        let next = watches.sample(&pool, &stream).await.unwrap().unwrap();
+        let next = watches.sample::<Binding>(&pool, &stream).await.unwrap().unwrap();
         assert_eq!(next.first.epoch, 2);
     }
 
@@ -358,7 +360,7 @@ mod tests {
         let mut index = None;
         watches.refresh_index(&pool, shard(source), &mut index).await.unwrap();
         let abandoned = index.as_ref().unwrap().streams().next().unwrap();
-        assert!(watches.sample(&pool, &abandoned).await.unwrap().is_none());
+        assert!(watches.sample::<Binding>(&pool, &abandoned).await.unwrap().is_none());
         watches.refresh_index(&pool, shard(source), &mut index).await.unwrap();
         assert_eq!(index.as_ref().unwrap().streams().count(), 0);
 
@@ -367,6 +369,19 @@ mod tests {
         watches.refresh_index(&pool, shard(source), &mut index).await.unwrap();
         let new = index.as_ref().unwrap().streams().next().unwrap();
         assert_ne!(abandoned, new);
-        assert!(watches.sample(&pool, &new).await.unwrap().is_some());
+        assert!(watches.sample::<Binding>(&pool, &new).await.unwrap().is_some());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_source_watch_keeps_the_callers_payload_under_the_same_demand_arm() {
+    let binding = serde_json::json!({"kind": "fixture", "cursor": {"next": 7}});
+    let value = Checkpoint { generation: 1, revision: 2, observed: 3, demand: Demand::Open(binding.clone()) };
+    let encoded = super::encode_at(SOURCE_WATCH_FORMAT, &value).unwrap();
+    let wire: serde_json::Value = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(wire["format"], SOURCE_WATCH_FORMAT);
+    assert_eq!(wire["value"]["demand"]["Open"], binding);
+    let decoded: Checkpoint<serde_json::Value> = decode_at(SOURCE_WATCH_FORMAT, &encoded).unwrap();
+    assert!(matches!(decoded.demand, Demand::Open(value) if value == binding));
 }

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_conformance::faults::{Action, EventKind, FaultSchedule, FaultStore, GateDecision, KeyMatch, Operation, Phase, Rule};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::StoredObject;
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use rtdb_unit_store::{ObjectStore, object_store::ReadReservation};
 use std::{future::{Future, pending, poll_fn}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll};
 
@@ -87,8 +87,8 @@ impl rtdb_store::ObjectStore for PendingRead {
 
 #[async_trait]
 impl ObjectStore for PendingRead {
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_unit_store::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_store::error::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
 }
 
 impl ReservedReads for PendingRead {}

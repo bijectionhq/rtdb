@@ -6,13 +6,13 @@ use arrow_schema::{DataType, Field as ArrowField};
 #[cfg(test)]
 use async_trait::async_trait;
 use rtdb_columnar::{OwnedBatch, ResultArrayFunding, copy_array_refs, copy_nullable_cells, estimate_builder_bytes_refs, estimate_copy_cell_bytes, retain_result_array};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_plan::{BoxCursor, OwnedRow, row_bytes};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
-use rtdb_types::rtdb_v1::ClaimFootprint;
+use rtdb_keys::claims::ClaimFootprint;
 
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_columnar::result::{ResultArrowSchema, cached_column_batch, check_output_width};

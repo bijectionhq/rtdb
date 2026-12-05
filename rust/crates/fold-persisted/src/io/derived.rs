@@ -2,13 +2,13 @@
 //! tries by a derived publication through the log.
 
 use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
-use rtdb_types::object_keys::{TrieKey, published_object_key};
-use rtdb_types::store::ObjectKey;
+use rtdb_columnar::object_keys::{TrieKey, published_object_key};
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::{ObjectStore, allocation::ObjectAllocator};
-use rtdb_keys::UnitName;
-use rtdb_types::catalog::TableEntry;
+use rtdb_unit_store::unit_name::UnitName;
+use rtdb_format::catalog::entry::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_types::kernel::ObjectName};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_budget::kernel::ObjectName};
 use crate::artefact_contracts::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use crate::table_catalog::Decision;
@@ -124,9 +124,9 @@ mod tests {
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use rtdb_format::PublishRecord;
-    use rtdb_types::object_keys::PhysicalObjectName;
+    use rtdb_columnar::object_keys::PhysicalObjectName;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::{position::Pos, timestamp::Timestamp}, rtdb_types::kernel::ObjectName};
+    use {rtdb_value::{position::Pos, timestamp::Timestamp}, rtdb_budget::kernel::ObjectName};
 
     use super::*;
     use crate::inventory::{CatalogTrie, TrieCatalog};
@@ -181,7 +181,7 @@ mod tests {
         let mut extended = descriptor.clone();
         extended.artefacts.push(artefact.clone());
         let trie = CatalogTrie::published(&extended).unwrap();
-        let slug = rtdb_types::object_keys::TableSlug::recorded("docs").unwrap();
+        let slug = rtdb_columnar::object_keys::TableSlug::recorded("docs").unwrap();
         assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
@@ -227,7 +227,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let entry = TableEntry::new(7, table.clone()).unwrap();
         let publisher = Recording::default();
-        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_types::object_keys::ArtefactId::new(16_390, "f3"), version: 1 };
+        let retirement = Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version: 1 };
         assert_eq!(retire_derived(&publisher, &entry, Pos(3), vec![retirement.clone()]).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.is_derived());

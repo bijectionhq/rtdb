@@ -9,12 +9,12 @@
 
 use std::sync::Arc;
 
-use rtdb_types::applied_cut::{FeedBound, RestoreMark, RestoreScopeChange};
+use {rtdb_log::applied_cut::{FeedBound, RestoreMark}, rtdb_format::log_record::restore::RestoreScopeChange};
 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use rtdb_types::source::SourceBinding;
+use rtdb_format::source::SourceBinding;
 
 use super::{Definitions, FoldMeta, ForkCap, Head, Map, custody::Custody, lineage::Lineage, source::Source};
 
@@ -205,7 +205,7 @@ impl Lineage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
     use rtdb_value::position::WireBasis as Basis;
 
     fn at(position: u64, time: i64) -> FoldMeta {
@@ -256,14 +256,14 @@ mod tests {
     #[test]
     fn a_restore_stops_the_source_until_it_is_bound_again() -> Result<()> {
         let binding = SourceBinding { owner: [1; 16], kind: "xtdb.postgres.proto.PostgresSourceConfig".into(), settings: Vec::new(),
-            credential: rtdb_types::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
-        let cursor = rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 40 });
+            credential: rtdb_format::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
+        let cursor = rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 40 });
         let bound = at(9, 900).apply(super::super::FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
         let restored = bound.restored(restore(300))?;
         assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
         assert_eq!(restored.source().cursor(), Some(&cursor));
         let rebound = restored.apply(super::super::FoldMetaEffect::BindSource {
-            binding, cursor: Some(rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 12 })) })?;
+            binding, cursor: Some(rtdb_format::source::SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 12 })) })?;
         assert!(rebound.running_source().is_some());
         Ok(())
     }
@@ -283,7 +283,7 @@ mod tests {
         assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
         assert_eq!(restored.lineage().inherited_cap(rtdb_value::position::Pos(11)), None, "a file admitted after the restore is its own");
         assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
-        assert_eq!(restored.lineage().id(), rtdb_types::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
+        assert_eq!(restored.lineage().id(), rtdb_budget::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
         Ok(())
     }

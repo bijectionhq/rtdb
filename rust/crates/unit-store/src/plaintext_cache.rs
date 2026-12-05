@@ -22,10 +22,10 @@ use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     rand::{SecureRandom, SystemRandom},
 };
-use rtdb_types::{MemoryBudget, MemoryReservation, kernel::LineageId};
+use rtdb_budget::{memory::MemoryBudget, memory::MemoryReservation, kernel::LineageId};
 
 use rtdb_store::sha256;
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 
 /// What an entry's plaintext was opened under, which decides when it must go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

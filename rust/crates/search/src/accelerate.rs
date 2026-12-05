@@ -10,14 +10,14 @@ use std::sync::Arc;
 use arrow_schema::DataType;
 use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::object_keys::ArtefactOwner;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::object_keys::ArtefactOwner;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as IndexNarrowing, RankedNarrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_text::Query;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventOp, TemporalBounds}, id::{Iid, TableRef}, timestamp::Timestamp};
 use rtdb_value::error::AnomalyKind;
@@ -315,7 +315,7 @@ impl SearchAccelerator {
 enum TrieFiles { Complete(Found), Partial(Found) }
 
 /// A partition's search files, and the recorded tries left unopened because no lifespan section of theirs meets the bounds.
-struct Found { files: Vec<TrieFile>, skipped: Vec<rtdb_types::object_keys::TrieKey> }
+struct Found { files: Vec<TrieFile>, skipped: Vec<rtdb_columnar::object_keys::TrieKey> }
 
 /// Whether the scan's other sources leave a file's document visible in the query's bounds, and whether that is exact.
 enum Judged { Hidden, Visible { exact: bool } }
@@ -324,7 +324,7 @@ enum Judged { Hidden, Visible { exact: bool } }
 /// A trie left unopened may still hold an event that cuts, a delete say, so a document whose entity it covers is no longer exact.
 struct Cutter<'a> {
     files: &'a [TrieFile],
-    skipped: &'a [rtdb_types::object_keys::TrieKey],
+    skipped: &'a [rtdb_columnar::object_keys::TrieKey],
     segments: Vec<&'a Arc<rtdb_fold_persisted::live::LiveTable>>,
     /// The read's erases of the table: a document's versions they erase are no version of it.
     erased: Option<&'a rtdb_fold_core::erase_mask::ErasedIids>,
@@ -334,7 +334,7 @@ struct Cutter<'a> {
 }
 
 impl<'a> Cutter<'a> {
-    fn new(files: &'a [TrieFile], skipped: &'a [rtdb_types::object_keys::TrieKey], request: &'a ScanRequest<'_>) -> Self {
+    fn new(files: &'a [TrieFile], skipped: &'a [rtdb_columnar::object_keys::TrieKey], request: &'a ScanRequest<'_>) -> Self {
         let table = &request.scan.table.name.table;
         Self { files, skipped, segments: request.snapshot.iter_segments(table).collect(),
             erased: request.snapshot.lineage_erasures().table(table), bounds: request.bounds, memory: request.memory, cancellation: request.cancellation }
@@ -496,7 +496,7 @@ impl SearchAccelerator {
     /// The search files of the partition's live tries that can hold a visible event: every such trie's, its recorded one or one this node builds from its data file, unless the tries the lane should have indexed but has not exceed max_unindexed_bytes.
     /// The lane never indexes level 0, the partial level-1 current trie, or history for a definition that excludes it, so those do not count.
     async fn trie_files(
-        &self, request: &ScanRequest<'_>, definition: &SearchDefinition, column: &str, queries: &[&Query], load: LoadSearch, exclude: Option<&BTreeSet<rtdb_types::object_keys::TrieKey>>,
+        &self, request: &ScanRequest<'_>, definition: &SearchDefinition, column: &str, queries: &[&Query], load: LoadSearch, exclude: Option<&BTreeSet<rtdb_columnar::object_keys::TrieKey>>,
     ) -> Result<TrieFiles> {
         let snapshot = request.snapshot;
         let bounds = request.bounds;
@@ -583,7 +583,7 @@ struct Recorded {
     key: ObjectKey,
     owner: ArtefactOwner,
     member: u32,
-    artefact_id: rtdb_types::object_keys::ArtefactId,
+    artefact_id: rtdb_columnar::object_keys::ArtefactId,
     format: i32,
     locator: Option<crate::file::FooterLocator>,
     tree: Option<crate::file::TreeLocator>,
@@ -656,7 +656,7 @@ struct Candidates<'a> {
     seen: BTreeSet<Iid>,
     scored: usize,
     max_candidates: usize,
-    scratch: Arc<rtdb_types::MemoryReservation>,
+    scratch: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 /// Counts only distinct IIDs already nominated by the ranker.
@@ -664,7 +664,7 @@ fn exceeds_retry_limit(
     seen: &BTreeSet<Iid>,
     pending: &std::collections::BinaryHeap<Pending>,
     limit: usize,
-    memory: &Arc<rtdb_types::MemoryBudget>,
+    memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> bool {
     let Some(remaining) = limit.checked_sub(seen.len()) else { return true };
     if remaining >= pending.len() { return false; }
@@ -732,7 +732,7 @@ pub(crate) fn search_cancelled() -> Anomaly {
     Anomaly::new(AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search query cancelled")
 }
 
-fn reserve_ranking(reservation: &mut Arc<rtdb_types::MemoryReservation>, candidates: usize) -> Result<()> {
+fn reserve_ranking(reservation: &mut Arc<rtdb_budget::memory::MemoryReservation>, candidates: usize) -> Result<()> {
     let bytes = 4096usize.saturating_add(candidates.saturating_mul(128));
     let reservation = Arc::get_mut(reservation).expect("Ranking owns its allocation");
     if reservation.bytes() < bytes { reservation.grow_to(bytes)?; }
@@ -928,13 +928,13 @@ mod tests {
         let mut pending = std::collections::BinaryHeap::from([
             pending_event(1.0, iid(1)), pending_event(0.5, iid(2)), pending_event(0.25, iid(2)),
         ]);
-        let memory = rtdb_types::MemoryBudget::new(1024);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1024);
         assert!(!exceeds_retry_limit(&seen, &pending, 2, &memory));
         pending.push(pending_event(1.0, iid(3)));
         assert!(exceeds_retry_limit(&seen, &pending, 2, &memory));
-        assert!(!exceeds_retry_limit(&seen, &pending, 2, &rtdb_types::MemoryBudget::new(1)));
+        assert!(!exceeds_retry_limit(&seen, &pending, 2, &rtdb_budget::memory::MemoryBudget::new(1)));
         let seen = BTreeSet::from([iid(1), iid(2), iid(3)]);
-        assert!(exceeds_retry_limit(&seen, &pending, 2, &rtdb_types::MemoryBudget::new(1)));
+        assert!(exceeds_retry_limit(&seen, &pending, 2, &rtdb_budget::memory::MemoryBudget::new(1)));
     }
 
     #[tokio::test]
@@ -972,7 +972,7 @@ mod tests {
         let mut candidates = Candidates {
             files: vec![(BTreeMap::from([(1, 0)]), ranked)], cutter,
             pending: Default::default(), seen: BTreeSet::new(), scored: 0, max_candidates: 10,
-            scratch: rtdb_types::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
+            scratch: rtdb_budget::memory::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
         };
         assert_eq!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().map(|row| row.iid), Some(Iid([64; 16])));
         assert!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().is_none());
@@ -1068,18 +1068,18 @@ mod tests {
 
     #[test]
     fn ranked_file_errors_decline_only_for_budget_missing_or_corrupt_files() {
-        let budget = Anomaly::from(rtdb_types::store::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
+        let budget = Anomaly::from(rtdb_store::error::Error::MemoryLimit { requested: 16, limit: 8, retained: 8 });
         assert!(matches!(classify_ranked_file_error(budget), RankedFileAction::ReleaseCacheAndDecline));
 
-        let missing = Anomaly::from(rtdb_types::store::Error::MissingObject("search/missing".into()));
+        let missing = Anomaly::from(rtdb_store::error::Error::MissingObject("search/missing".into()));
         assert!(matches!(classify_ranked_file_error(missing), RankedFileAction::RepairAndDecline));
 
         let corrupt = crate::runtime::corrupt_file("bad footer");
         assert!(matches!(classify_ranked_file_error(corrupt), RankedFileAction::RepairAndDecline));
 
         for propagated in [
-            Anomaly::from(rtdb_types::store::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
-            Anomaly::from(rtdb_types::store::Error::ErasedUnderView),
+            Anomaly::from(rtdb_store::error::Error::PermissionDenied { key: "k".into(), message: "denied".into() }),
+            Anomaly::from(rtdb_store::error::Error::ErasedUnderView),
             Anomaly::fault("rtdb.search/corrupt-file", "untyped error"),
             search_cancelled(),
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.storage/io", "transient io"),

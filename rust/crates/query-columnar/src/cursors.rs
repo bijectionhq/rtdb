@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 
 use crate::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch, size_error};
@@ -68,7 +68,7 @@ impl BatchProject {
 #[async_trait::async_trait]
 impl BatchCursor for BatchProject {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        rtdb_types::runtime::consume_budget().await;
+        rtdb_budget::runtime::consume_budget().await;
         let Some(batch) = poll_nested_batch(self.input.as_mut()).await? else { return Ok(None) };
         batch.project(&self.positions, &self.memory).map(Some)
     }

@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
@@ -117,7 +117,7 @@ impl DatabaseSnapshot {
     }
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
-    pub fn iids(&self, table: &TableRef) -> Result<rtdb_types::TableIids> {
+    pub fn iids(&self, table: &TableRef) -> Result<rtdb_keys::lineage::TableIids> {
         self.partitions.first()
             .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))?
             .id_iids(table)
@@ -246,7 +246,7 @@ impl CatalogSnapshot {
     }
     /// Provider requests for this catalog's files begin only while the lease admits them.
     pub fn with_read_lease(mut self, lease: Arc<rtdb_unit_store::ReadLease>) -> Self { self.read_lease = Some(lease); self }
-    pub(crate) fn host_clock(&self) -> &'static dyn rtdb_types::HostClock {
+    pub(crate) fn host_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock {
         self.databases[&self.default_database].snapshot().storage.host_clock()
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
@@ -422,7 +422,7 @@ impl CatalogSnapshot {
             if !snapshot.contains_table(table) { continue; }
             include_table_oid(&mut oid, snapshot, table)?;
             let next = snapshot.column_types(table);
-            columns = Some(match columns { Some(previous) => rtdb_types::merge_column_types(&previous, &next), None => next });
+            columns = Some(match columns { Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &next), None => next });
         }
         let mut columns = columns.unwrap_or_default();
         if self.admits_archive_history(&binding.name) {
@@ -491,7 +491,7 @@ impl CatalogSnapshot {
 }
 
 impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
-    fn relations(&self, allocation: &rtdb_expr::EvaluationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
+    fn relations(&self, allocation: &rtdb_budget::allocation::AllocationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
             let mut bytes = rtdb_query_operators::system::allocation_bound(name)?;
             for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid("catalog-size", "Relation lookup exceeds addressable memory"))?; }
@@ -503,7 +503,7 @@ impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
 
     // Both lookups read the catalog's current snapshots on each call, as the enumeration does; a later database's
     // relation of the same identity answers over an earlier one's.
-    fn relation_name(&self, oid: i32, allocation: &rtdb_expr::EvaluationScope) -> Result<Option<String>> {
+    fn relation_name(&self, oid: i32, allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<String>> {
         let mut found = None;
         for (database, snapshot) in self.database_snapshots() {
             for (schema, table) in self.table_name_sources(database)? {
@@ -514,7 +514,7 @@ impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
         found.map(|table| rtdb_expr::format_relation_name(&table, allocation)).transpose()
     }
 
-    fn relation_oid(&self, schema: Option<&str>, table: &str, allocation: &rtdb_expr::EvaluationScope) -> Result<Option<i32>> {
+    fn relation_oid(&self, schema: Option<&str>, table: &str, allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<i32>> {
         let find = |schema: &str| -> Result<Option<i32>> {
             allocation.reserve(schema.len().saturating_add(table.len()).saturating_add(256))?;
             let table = TableRef::new(schema, table);
@@ -551,7 +551,7 @@ pub struct QueryOptions {
     /// SQL GENERATE_SERIES excludes its endpoint when the process compatibility setting is enabled.
     pub generate_series_end_exclusive: bool,
     /// Stable object-index algorithm for sort runs and complete percentile groups.
-    pub object_sort: rtdb_types::ObjectSort,
+    pub object_sort: rtdb_query_aggregate::object_sort::ObjectSort,
 }
 impl QueryOptions {
     /// The spill limit that refuses no bytes: every node's default, embedded or server.
@@ -563,7 +563,7 @@ impl Default for QueryOptions {
             batch_rows: 1024, list_batch_rows: 1024, sort_memory_bytes: 64 << 20, top_k_rows: 12_800,
             join_build_rows: 100_000, spill_limit_bytes: Self::UNLIMITED_SPILL, materialized_spill_rows: 100_000,
             materialized_memory_bytes: 64 << 20, bypass_temporal_pruning: false, generate_series_end_exclusive: false,
-            object_sort: rtdb_types::ObjectSort::default(),
+            object_sort: rtdb_query_aggregate::object_sort::ObjectSort::default(),
         }
     }
 }
@@ -574,7 +574,7 @@ pub(crate) struct QueryTracing {
     pub observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub parent: Option<rtdb_observe::SpanContext>,
-    pub application_name: Option<(Arc<str>, Arc<rtdb_types::MemoryReservation>)>,
+    pub application_name: Option<(Arc<str>, Arc<rtdb_budget::memory::MemoryReservation>)>,
 }
 
 impl QueryTracing {
@@ -609,7 +609,7 @@ pub struct QueryContext {
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::plaintext_delivery::ReleasePermit>> {
         self.check(cancellation).await?;
         Ok(None)
     }
@@ -906,7 +906,7 @@ impl rtdb_query_columnar::BatchWork for QueryContext {
 
 impl rtdb_query_columnar::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
-    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }
@@ -1028,26 +1028,26 @@ impl Execution {
     pub fn expressions(&self) -> ExpressionExecution {
         ExpressionExecution { context: self.context.clone(), parameters: Arc::clone(&self.parameters), outer: Arc::clone(&self.outer) }
     }
-    pub fn scope(&self) -> Result<rtdb_expr::EvaluationScope> { rtdb_expr::EvaluationScope::new(&self.context.memory) }
-    pub fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<LogicalType> {
+    pub fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(&self.context.memory) }
+    pub fn expression_type(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<LogicalType> {
         self.expressions().expression_type(scope, expression, schema)
     }
-    pub async fn evaluate(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, row: &[Value]) -> Result<Value> {
+    pub async fn evaluate(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate(scope, expression, schema, row).await
     }
-    pub fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, scope: &rtdb_expr::EvaluationScope) -> Result<rtdb_expr::ExpressionInvocation<'a>> {
+    pub fn prepare_expression<'a>(&self, expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, scope: &rtdb_budget::allocation::AllocationScope) -> Result<rtdb_expr::ExpressionInvocation<'a>> {
         self.expressions().prepare_expression(expression, schema, scope)
     }
-    pub async fn evaluate_invocation(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: &[Value]) -> Result<Value> {
+    pub async fn evaluate_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: &[Value]) -> Result<Value> {
         self.expressions().evaluate_invocation(scope, invocation, row).await
     }
     pub async fn evaluate_invocation_row(
-        &self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
+        &self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
         row: rtdb_expr::ExpressionRow<'_>,
     ) -> Result<Value> {
         self.expressions().evaluate_invocation_row(scope, invocation, row).await
     }
-    pub async fn evaluate_list_invocation(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: rtdb_expr::ExpressionRow<'_>) -> Result<rtdb_expr::EvaluatedList> {
+    pub async fn evaluate_list_invocation(&self, scope: &rtdb_budget::allocation::AllocationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>, row: rtdb_expr::ExpressionRow<'_>) -> Result<rtdb_expr::EvaluatedList> {
         self.expressions().evaluate_list_invocation(scope, invocation, row).await
     }
     pub async fn open_list(&self, expression: rtdb_plan::Expr, page_rows: Option<std::num::NonZeroUsize>) -> Result<crate::list::ListCursor> {
@@ -1276,7 +1276,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
 
 #[cfg(test)]
 mod accelerator_tests {
-    use rtdb_types::object_keys::TrieKey;
+    use rtdb_columnar::object_keys::TrieKey;
     use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_value::position::Pos;

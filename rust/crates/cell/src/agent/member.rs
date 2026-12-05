@@ -4,7 +4,7 @@ use std::time::Duration;
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Domain, NodeId, Pool};
-use {rtdb_value::error::{AnomalyCategory, Result}, rtdb_types::HostClock};
+use {rtdb_value::error::{AnomalyCategory, Result}, rtdb_budget::runtime::HostClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{

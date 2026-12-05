@@ -4,7 +4,7 @@ use std::sync::Arc;
 use prost::Message;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::AppointmentAccess;
-use rtdb_types::transaction_api::workload::denied as workload_denied;
+use rtdb_tx::transaction_api::workload::denied as workload_denied;
 use rtdb_value::timestamp::Timestamp;
 use tonic::Status;
 

@@ -3,7 +3,7 @@ use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_P
 use futures::StreamExt;
 use reqwest::{Url, header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION}};
 use crate::transport::{BrokerTransport, HttpClient, RegistryHttp};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_value::error::Result;
 use serde_json::Value as Json;
 use super::super::{ConversionContext, error};
@@ -198,7 +198,7 @@ mod tests {
             let mut config = BTreeMap::from([("bearer.auth.credentials.source".into(), source.into()), ("bearer.auth.client.id".into(), "client".into()), ("bearer.auth.client.secret".into(), "secret".into()), ("bearer.auth.issuer.endpoint.url".into(), format!("http://{address}/token")), ("bearer.auth.scope".into(), "read write".into()), ("bearer.auth.logical.cluster".into(), "registry".into())]);
             if let Some(provider) = provider { config.insert("bearer.auth.custom.provider.class".into(), provider.into()); }
             config.insert("sasl.jaas.config".into(), "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required clientId=client clientSecret=secret extension_identityPoolId=pool;".into());
-            let memory = rtdb_types::MemoryBudget::new(1 << 27); let mut context = ConversionContext::new(Arc::clone(&memory));
+            let memory = rtdb_budget::memory::MemoryBudget::new(1 << 27); let mut context = ConversionContext::new(Arc::clone(&memory));
             let mut security = open(&config).unwrap(); let url = Url::parse("http://registry.invalid").unwrap();
             let first = security.headers(&url, &mut context).await.unwrap();
             let (request, form) = server.await.unwrap(); assert!(request.starts_with("POST /token ")); assert!(request.to_ascii_lowercase().contains("authorization: basic y2xpzw50onnly3jlda==")); assert_eq!(form, "grant_type=client_credentials&scope=read+write");
@@ -238,7 +238,7 @@ mod custom_bearer_tests {
 
     #[tokio::test]
     async fn custom_static_provider_preserves_token_bytes_and_target_headers() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         for prefix in ["", "schema.registry."] {
             let options = [
                 ("bearer.auth.credentials.source", "CUSTOM"),

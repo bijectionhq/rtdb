@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_types::transaction_api::submission::allocation_overflow;
-use {rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use rtdb_budget::allocation::allocation_overflow;
+use {rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 #[derive(Clone, Debug)]
 pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }

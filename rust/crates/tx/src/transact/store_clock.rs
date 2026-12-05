@@ -36,7 +36,7 @@ pub(crate) fn judge_store_clock(
 #[cfg(not(verus_keep_ghost))]
 pub async fn sample_store_clock(
     clock: &(dyn Fn() -> rtdb_value::timestamp::Timestamp + Sync),
-    runtime_clock: &dyn rtdb_types::HostClock,
+    runtime_clock: &dyn rtdb_budget::runtime::HostClock,
     floor: Option<rtdb_value::timestamp::Timestamp>,
     skew_micros: i64,
 ) -> rtdb_value::timestamp::Timestamp {
@@ -72,7 +72,7 @@ mod tests {
         let clock = AtomicI64::new(98);
         let read = || Timestamp(clock.fetch_add(1, Ordering::Relaxed));
         struct Samples(AtomicUsize);
-        impl rtdb_types::HostClock for Samples {
+        impl rtdb_budget::runtime::HostClock for Samples {
             fn runtime_now(&self) -> std::time::Instant {
                 self.0.fetch_add(1, Ordering::Relaxed);
                 tokio::time::Instant::now().into_std()

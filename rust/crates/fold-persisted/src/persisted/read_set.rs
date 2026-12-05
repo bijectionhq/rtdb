@@ -6,10 +6,14 @@ use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event};
 use crate::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use crate::table_catalog::Admission;
-use rtdb_types::applied_cut::Cut;
+use rtdb_log::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
-use {rtdb_value::{error::{Anomaly, AnomalyKind, OverloadCause, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::{ErasePredicate, MemoryBudget, MemoryReservation, kernel::LabelScope}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyKind, OverloadCause, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    crate::erase_predicate::ErasePredicate,
+    rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, kernel::LabelScope},
+};
 use rtdb_value::lineage::ForkFilter;
 use tokio_util::sync::CancellationToken;
 

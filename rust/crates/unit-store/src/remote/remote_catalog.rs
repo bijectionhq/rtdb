@@ -2,10 +2,10 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use object_store::{Error as ProviderError, ObjectStore as ProviderStore, ObjectStoreExt, PutMode, PutOptions, UpdateVersion, path::Path};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::CatalogCut};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::position::CatalogCut};
 
 use crate::{IoRegion, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 
 const MAX_LEDGER_BYTES: usize = 1024 * 1024;
 
@@ -107,7 +107,7 @@ fn unavailable(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use object_store::memory::InMemory;
-    use rtdb_types::{ReplicaPosition, StorageEpoch, StorageVersion};
+    use rtdb_budget::position::{ReplicaPosition, StorageEpoch, StorageVersion};
 
     use super::*;
 

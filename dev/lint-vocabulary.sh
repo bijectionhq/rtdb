@@ -179,21 +179,21 @@ fi
 # a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx types value columnar format plan sql query spatial expr keys metrics fold-core fold-persisted maintenance)
+positional_crates=(tx budget value columnar format plan sql query spatial expr keys unit-store metrics fold-core fold-persisted maintenance)
 self_describing_skips=(
   'rust/crates/fold-persisted/src/ledger/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'
   'rust/crates/fold-persisted/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_writer_fences|succeeds_loss|witnessed_lo)'
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
-  'rust/crates/fold-core/src/store_writer.rs:claim'
+  'rust/crates/fold-persisted/src/store_writer.rs:claim'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The binary record writes a receipt through `record_receipt`, which leaves these two out.
   'rust/crates/tx/src/transact.rs:(adapter|store_reading)'
   'rust/crates/tx/src/transact/address_close.rs:(audit|log_erasure)'
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|timed_store|workload|workload_digest)'
-  'rust/crates/types/src/transaction_api/workload.rs:authoring_controls'
-  'rust/crates/types/src/transaction_api/workload.rs:clear_source_tables'
+  'rust/crates/tx/src/transaction_api/workload.rs:authoring_controls'
+  'rust/crates/tx/src/transaction_api/workload.rs:clear_source_tables'
 )
 skip_roots=("${positional_crates[@]/#/rust/crates/}")
 skip_roots=("${skip_roots[@]/%//src}")

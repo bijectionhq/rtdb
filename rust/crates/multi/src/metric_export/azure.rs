@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
 use rtdb_value::error::{Anomaly, Result};
 use serde_json::{Value, json};

@@ -1,6 +1,6 @@
 use std::time::Duration;
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, error::Result, value::Value as V};
 

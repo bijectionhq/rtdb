@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use super::{DateEnvironment, DateEnvironmentInput};
 
 pub(super) fn test_environment(language: &str,region: &str,timezone: &str) -> Arc<DateEnvironment> {

@@ -5,7 +5,7 @@ use logkeeper_contract::{
 
 use logkeeper_testkit::TestIdentities;
 use rtdb_log::segment_continuity::SegmentContinuation;
-use rtdb_types::writer_seal::BatchEnd;
+use rtdb_log::writer_seal::BatchEnd;
 
 use super::*;
 
@@ -169,8 +169,7 @@ fn the_genesis_before_feed_keys_is_refused() {
 pub(crate) fn birth_evidence(
     child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_value::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
-    use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest},
-        sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_log::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
@@ -197,7 +196,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
     assert_eq!((*cut.child.as_bytes(), *cut.parent.as_bytes(), cut.position, cut.time_micros), ([6; 16], [8; 16], 21, Some(77)));
     let mut edited = receipt.clone();
     let frame = edited.frame.as_mut().unwrap();
-    let mut header = rtdb_types::frame_header::FrameHeader::decode(&frame.header).unwrap();
+    let mut header = rtdb_log::frame_header::FrameHeader::decode(&frame.header).unwrap();
     header.recorded_micros += 1;
     frame.header = header.encode().unwrap().into();
     assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));

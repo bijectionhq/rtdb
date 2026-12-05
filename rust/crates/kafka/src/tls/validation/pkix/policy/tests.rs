@@ -1,6 +1,6 @@
 use super::*;
 use openssl::{asn1::{Asn1Object, Asn1OctetString, Asn1Time}, bn::BigNum, hash::MessageDigest, pkey::{PKey, Private}, rsa::Rsa, x509::{X509, X509Extension, X509NameBuilder, extension::{BasicConstraints, KeyUsage}}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 const P: &[u8] = &[0x2a, 3, 4];
 const Q: &[u8] = &[0x2a, 3, 5];

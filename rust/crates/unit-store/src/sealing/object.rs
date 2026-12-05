@@ -9,13 +9,13 @@ use std::{
     path::PathBuf,
 };
 
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use ring::digest::{Context, SHA256, digest};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use rtdb_keys::{Cipher, SEALED_OVERHEAD};
+use crate::cipher::{Cipher, SEALED_OVERHEAD};
 
 pub const FRAME_BYTES: usize = 64 * 1024;
 const FRAME_STRIDE: usize = FRAME_BYTES + SEALED_OVERHEAD;
@@ -26,10 +26,10 @@ pub fn framed(key: &ObjectKey) -> bool {
     let key = key.as_str();
     primary_data(key)
         || run_index(key)
-        || key.parse::<rtdb_types::object_keys::PhysicalObjectName>().is_ok()
-        || rtdb_types::object_keys::is_ranged_artefact(key)
-        || rtdb_types::object_keys::is_ranged_spatial_artefact(key)
-        || rtdb_types::object_keys::table_page_digest(key, rtdb_types::object_keys::TERM_DIRECTORY_PAGE_OWNER).is_some()
+        || key.parse::<rtdb_columnar::object_keys::PhysicalObjectName>().is_ok()
+        || rtdb_columnar::object_keys::is_ranged_artefact(key)
+        || rtdb_columnar::object_keys::is_ranged_spatial_artefact(key)
+        || rtdb_columnar::object_keys::table_page_digest(key, rtdb_columnar::object_keys::TERM_DIRECTORY_PAGE_OWNER).is_some()
 }
 
 pub(crate) fn primary_data(key: &str) -> bool {
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn shared_history_and_allocated_search_runs_admit_framed_ranges() {
         use super::framed;
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
 
         let key = |name: &str| ObjectKey::new(format!("tables/public$docs/{name}")).unwrap();
         assert!(framed(&key(
@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn ranged_spatial_postings_use_authenticated_frames() {
-        use rtdb_types::object_keys::{ArtefactId, SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
+        use rtdb_columnar::object_keys::{ArtefactId, SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
 
         let table = TableSlug::for_oid(16_384);
         let trie = "l00-rc-b00".parse().unwrap();

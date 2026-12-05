@@ -1,10 +1,10 @@
-use {rtdb_types::kernel::Op, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Op, rtdb_value::position::Pos};
 use super::{PPM, arm_timely, rearm_due};
 use super::state::{Erase, ErasureState, Scope};
 use super::rotation::Rotation;
 use super::clip::ClippedErase;
 use super::receipt::CommittedReceipt;
-use rtdb_types::kernel::DatabaseId as HistoryDatabaseId;
+use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
 
 pub const DEFAULT_ERASURE_DELAY_MICROS: i64 = 120_000_000;
 
@@ -178,8 +178,8 @@ pub struct CommittedErase {
 pub fn committed_batch_erase<V>(
     database_id: HistoryDatabaseId,
     position: Pos,
-    stored_digest: crate::Digest,
-    batch: &rtdb_types::kernel::Batch<V>,
+    stored_digest: rtdb_budget::kernel::Digest,
+    batch: &rtdb_budget::kernel::Batch<V>,
 ) -> Result<Option<(Erase, CommittedErase)>, ArmRefusal> {
     let mut operations = batch.ops.iter().filter_map(|operation| match operation {
         Op::Erase { scope, bound } => Some((scope, *bound)),
@@ -376,7 +376,7 @@ pub enum LedgerArm {
 pub fn arm_in_ledger(
     installed: crate::Installed<'_>,
     state: &ErasureState,
-    producer: crate::DatabaseId,
+    producer: rtdb_budget::kernel::DatabaseId,
     recorded: RecordedErase,
     erase: Erase,
     readback: CommittedErase,
@@ -466,9 +466,9 @@ pub fn admit_erase_recorded(
     at: u64,
     ledger_at: u64,
     masked_through: u64,
-    pending: Option<(u64, Option<rtdb_types::transaction_api::settlement::Erasure>)>,
+    pending: Option<(u64, Option<crate::erase::settlement::Erasure>)>,
 ) -> Result<RecordedErase, RecordEraseRefusal> {
-    use rtdb_types::transaction_api::settlement::Erasure;
+    use crate::erase::settlement::Erasure;
 
     match pending {
         Some((position, Some(Erasure::Pending))) if position == at => {

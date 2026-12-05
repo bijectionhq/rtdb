@@ -1,5 +1,8 @@
-use {rtdb_value::transit_value::TransitValue as V, rtdb_format::transit::decode_anomaly, rtdb_format::transit::decode_msgpack, rtdb_format::transit::decode_msgpack_in, rtdb_format::transit::encode_anomaly, rtdb_format::transit::encode_msgpack, rtdb_value::transit_value::from_json_value, rtdb_value::transit_value::to_json_value};
-use {rtdb_value::error::Anomaly, rtdb_types::MemoryBudget};
+use {
+    rtdb_value::transit_value::{TransitValue as V, from_json_value, to_json_value},
+    rtdb_format::transit::{decode_anomaly, decode_msgpack, decode_msgpack_in, encode_anomaly, encode_msgpack},
+};
+use {rtdb_value::error::Anomaly, rtdb_budget::memory::MemoryBudget};
 
 #[test]
 fn keyword_and_symbol_cache_references_preserve_their_types() {
@@ -180,7 +183,7 @@ fn legacy_exception_info_normalizes_to_the_public_unknown_fault() {
 
 #[test]
 fn transit_json_wire_quotes_scalars_and_preserves_large_integer_map_keys() {
-    use {rtdb_format::transit::encode_json, rtdb_format::transit::decode_json, rtdb_value::transit_value::TransitValue as T};
+    use {rtdb_format::transit::{encode_json, decode_json}, rtdb_value::transit_value::TransitValue as T};
     assert_eq!(encode_json(&T::String("~escape".into())).unwrap(), br#"["~#'","~~escape"]"#);
     assert_eq!(encode_json(&T::Integer(i64::MAX)).unwrap(), br#"["~#'","~i9223372036854775807"]"#);
     let value = T::Map(vec![(T::Null, T::Bool(true)), (T::Integer(7), T::Bytes(vec![0, 255])), (T::Bool(false), T::Keyword("kind".into()))]);
@@ -191,14 +194,14 @@ fn transit_json_wire_quotes_scalars_and_preserves_large_integer_map_keys() {
 
 #[test]
 fn transit_json_composite_map_and_tagged_values_round_trip() {
-    use {rtdb_format::transit::encode_json, rtdb_format::transit::decode_json, rtdb_value::transit_value::TransitValue as T};
+    use {rtdb_format::transit::{encode_json, decode_json}, rtdb_value::transit_value::TransitValue as T};
     let value = T::Map(vec![(T::Array(vec![T::Integer(1)]), T::Tagged { tag: "xt/custom".into(), representation: Box::new(T::String("^literal".into())) })]);
     assert_eq!(decode_json(&encode_json(&value).unwrap()).unwrap(), value);
 }
 
 #[test]
 fn transit_sequences_reset_cache_per_top_level_and_reject_partial_tail() {
-    use {rtdb_format::transit::decode_json_sequence, rtdb_format::transit::decode_msgpack_sequence, rtdb_format::transit::encode_msgpack, rtdb_value::transit_value::TransitValue as T};
+    use {rtdb_format::transit::{decode_json_sequence, decode_msgpack_sequence, encode_msgpack}, rtdb_value::transit_value::TransitValue as T};
     let values = vec![T::Array(vec![T::Keyword("alpha".into()), T::Keyword("alpha".into())]), T::Array(vec![T::Keyword("bravo".into()), T::Keyword("bravo".into())])];
     assert_eq!(decode_json_sequence(br#"["~:alpha","^0"] ["~:bravo","^0"]"#).unwrap(), values);
     let mut bytes = encode_msgpack(&values[0]).unwrap(); bytes.extend(encode_msgpack(&values[1]).unwrap());

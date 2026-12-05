@@ -1,6 +1,6 @@
 use bytes::Bytes;
-use rtdb_types::adapter as tx;
-use {rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_types::kernel::Digest};
+use rtdb_tx::adapter_request as tx;
+use {rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_budget::kernel::Digest};
 use tonic::Status;
 
 use crate::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
@@ -88,9 +88,9 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 /// A receipt from another database or without an adapter outcome leaves the outcome unknown.
 pub fn receipt_submit(
     database: DatabaseId,
-    receipt: &rtdb_types::adapter::AdapterReceipt,
+    receipt: &rtdb_tx::adapter_request::AdapterReceipt,
 ) -> Outcome<SubmitResult> {
-    use {rtdb_types::kernel::Cut, rtdb_value::position::Pos};
+    use {rtdb_budget::kernel::Cut, rtdb_value::position::Pos};
 
     let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
     if receipt.basis.database_id() != database.0 {

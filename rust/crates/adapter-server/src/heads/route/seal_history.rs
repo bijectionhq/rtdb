@@ -2,7 +2,7 @@ use rtdb_auth::GrantKind;
 use logkeeper_contract::{Lsn, SegmentId};
 use rtdb_cell::seal_history::{HistoryError, HistoryStart, SealHistory};
 use rtdb_auth::{Clock, ServingGrantRoute, VerifiedWorkloadGrant};
-use rtdb_types::{feed_key, writer_seal::WriterSeal};
+use rtdb_log::{feed_key, writer_seal::WriterSeal};
 
 use super::*;
 

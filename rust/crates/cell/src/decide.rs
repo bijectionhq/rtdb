@@ -17,7 +17,7 @@ use logkeeper_contract::{
     Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
-use rtdb_types::log_address;
+use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::pool_of;

@@ -20,7 +20,7 @@ pub(super) const FEATURE: &str = "query.exact-scope";
 const MAX_TTL_MILLIS: u32 = 2_000;
 
 pub(crate) struct ExactRead {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub(crate) session: String,
     database: Arc<Database>,
     pub(super) basis: Basis,

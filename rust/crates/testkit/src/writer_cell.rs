@@ -8,7 +8,7 @@ macro_rules! writer_cell_fixture {
         use logkeeper_contract::Lsn;
         use rtdb_unit_store::crypt::StorageDomain;
         use rtdb_fold_persisted::table_catalog::Limits;
-        use rtdb_keys::keyrings::UnitKeyrings;
+        use rtdb_unit_store::keyrings::UnitKeyrings;
         use $crate::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
         use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
         use uuid::Uuid;
@@ -57,7 +57,7 @@ macro_rules! writer_cell_fixture {
 
         #[async_trait::async_trait]
         impl rtdb_store::ObjectStore for Marks {
-            async fn get_tagged(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            async fn get_tagged(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
                 if key.as_str().starts_with("masking-mark/") {
                     self.reads.fetch_add(1, Ordering::SeqCst);
                 }
@@ -66,17 +66,17 @@ macro_rules! writer_cell_fixture {
                 }
                 self.inner.get_tagged(key).await
             }
-            async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+            async fn put_if(&self, key: &rtdb_store::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> {
                 if self.failing.load(Ordering::SeqCst) {
-                    return Err(rtdb_types::store::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
+                    return Err(rtdb_store::error::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
                 }
                 self.inner.put_if(key, bytes, condition).await
             }
-            async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
-            async fn list(&self, prefix: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
-            async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
-            async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
-            async fn put_file(&self, key: &rtdb_types::store::ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, file).await }
+            async fn delete(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<()> { self.inner.delete(key).await }
+            async fn list(&self, prefix: Option<&rtdb_store::key::ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
+            async fn head(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+            async fn read_object(&self, key: &rtdb_store::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
+            async fn put_file(&self, key: &rtdb_store::key::ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.inner.put_file(key, file).await }
         }
 
         /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -138,7 +138,7 @@ macro_rules! writer_cell_fixture {
             }
 
             /// A cell whose databases read their lineage secrets from `secrets`.
-            pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
+            pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>) -> Self {
                 let lease = Arc::new(ManualClock::default());
                 Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
                     rtdb_fold_persisted::meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
@@ -153,18 +153,18 @@ macro_rules! writer_cell_fixture {
 
             /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
             pub fn past_lease(&self) {
-                self.lease.advance(rtdb_keys::keyrings::L_KEY);
+                self.lease.advance(rtdb_unit_store::keyrings::L_KEY);
             }
 
             fn with_secrets(
                 limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
-                lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
+                lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
             ) -> Self {
                 let store = Arc::new(MemoryStore::default());
                 let time = Arc::new(AtomicI64::new(10));
                 let clock = Arc::clone(&time);
                 let time_witnesses = Arc::new(Witnesses::default());
-                let memory = rtdb_types::MemoryBudget::new(64 << 20);
+                let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
                 let options = DomainOptions {
                     runtime_clock: &$crate::TestHostClock,
                     drift_micros: 5,

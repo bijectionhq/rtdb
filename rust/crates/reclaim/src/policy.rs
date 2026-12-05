@@ -1,8 +1,8 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
-use {rtdb_value::id::TableRef, rtdb_types::kernel::{HistoryFloor, Time}};
+use {rtdb_value::id::TableRef, rtdb_budget::kernel::{HistoryFloor, Time}};
 
-use crate::{DatabaseId, Owner, Position, Reason, Refusal, State};
+use {rtdb_budget::kernel::DatabaseId, crate::{Owner, Position, Reason, Refusal, State}};
 
 /// Both lookups use the same authenticated, applied prefix of the named database id.
 pub trait FeedHoldHistory {

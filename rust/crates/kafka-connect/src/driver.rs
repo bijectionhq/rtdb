@@ -1,14 +1,14 @@
 use std::{collections::BTreeMap, fmt, ops::Deref, sync::Arc, time::Duration};
 use rdkafka::{Message, Offset, TopicPartitionList, client::ClientContext, consumer::{BaseConsumer, Consumer, ConsumerContext}, error::KafkaError, message::{Headers, Timestamp as KafkaTimestamp}, statistics::Statistics};
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::source::{SourceCursor, SourcePosition};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::source::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
-use {rtdb_types::AllocationScope, rtdb_value::error::{Anomaly, Result}};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::error::{Anomaly, Result}};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use super::{ConnectConfig, ConversionContext, Converter, DateEnvironment, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, error};
 use rtdb_java_date::jvm_number::signed_integer;
-use rtdb_types::source::KafkaClusterConfig;
+use crate::cluster::KafkaClusterConfig;
 use crate::transport::BrokerTransport;
 mod native_account;
 
@@ -274,7 +274,7 @@ pub async fn watermarks(broker: BrokerTransport, cluster: &KafkaClusterConfig, s
 }
 
 fn consumer_configuration(broker: BrokerTransport, cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudget>, options: &mut SourceOptions) -> Result<ConsumerConfiguration> {
-    let (mut properties, allocation) = (broker.source_properties)(cluster, memory)?;
+    let (mut properties, allocation) = (broker.source_properties)(&cluster.bootstrap_servers, &cluster.properties_map, cluster.properties_file.as_deref(), memory)?;
     if let Some(maximum) = properties.remove("max.poll.records") {
         let maximum = signed_integer(&maximum).and_then(|value| i32::try_from(value).ok()).filter(|value| *value > 0)
             .ok_or_else(|| error("invalid-config", "max.poll.records must be a positive signed integer"))?;
@@ -347,7 +347,7 @@ mod tests {
         let cursor = SourceCursor::Partitions(BTreeMap::from([(0, 9)]));
         assert_eq!(resume_offset(Some(&cursor), 0, 4).unwrap(), 9);
         assert_eq!(resume_offset(Some(&cursor), 1, 4).unwrap(), 4);
-        let pg = SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 1 });
+        let pg = SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 1 });
         assert!(resume_offset(Some(&pg), 0, 4).unwrap_err().code.ends_with("invalid-cursor"));
     }
 }

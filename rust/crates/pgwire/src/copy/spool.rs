@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use memmap2::{Mmap, MmapOptions};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 
 use super::{COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES};
 

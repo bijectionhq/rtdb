@@ -1,6 +1,6 @@
 use std::{mem::size_of, sync::Arc};
 
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transact::{ClosureRoute, FactCloseRetirementRequest, NativeClosureCoverage, OriginalFactClose};
 use super::{AuthenticatedFactClose, NativeCoverage};
 use rtdb_value::{error::Result, position::WireBasis as Basis};

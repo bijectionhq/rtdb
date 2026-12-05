@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::id::{Iid, TableRef};
-use rtdb_types::kernel::{ErasureProfile, KeyName};
+use rtdb_budget::kernel::{ErasureProfile, KeyName};
 use super::arm::{ArmedErase, DeadlineImage};
 use super::rotation::Rotation;
 use super::clip::{ClippedErase, predecessor_generations};
 use super::receipt::CommittedReceipt;
 use super::disposal::{ArmedDisposal, DisposalArmImage, DisposalRecord, disposal_inventory_matches, disposal_receipt};
 use super::inherit::InheritedErase;
-use rtdb_types::kernel::DatabaseId as HistoryDatabaseId;
+use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Scope {
@@ -51,8 +51,8 @@ pub struct ErasureState {
 
 pub type ErasureIdentity = HistoryDatabaseId;
 
-pub(super) fn key_name(domain: HistoryDatabaseId, generation: u64) -> crate::Name {
-    crate::Name::Key(KeyName { domain, generation })
+pub(super) fn key_name(domain: HistoryDatabaseId, generation: u64) -> rtdb_budget::kernel::Name {
+    rtdb_budget::kernel::Name::Key(KeyName { domain, generation })
 }
 
 impl ErasureState {

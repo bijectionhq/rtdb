@@ -8,16 +8,13 @@ use arrow_array::{Array, ArrayRef, ListArray, RecordBatch, builder::StringBuilde
 use arrow_buffer::OffsetBuffer;
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::read_value;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use sha2::{Digest, Sha256};
 
-use rtdb_tx::footprint_grant::{
-    self, GrantWriter, GrantProposalVerdict, TransferVerdict,
-    WaiterEntry, WriterKind,
-};
+use rtdb_tx::footprint_grant::{self, GrantWriter, GrantProposalVerdict, TransferVerdict, WaiterEntry, WriterKind};
 use rtdb_tx::FootprintGrantOp;
-use rtdb_types::transaction_api::FootprintGrantOptions;
+use rtdb_tx::transaction_api::FootprintGrantOptions;
 
 use super::{
     interval, overflow, positioned_control::{ControlCell, control_record},
@@ -784,7 +781,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 24);
         let context = grant_test_context(&memory);
-        let options = rtdb_types::transaction_api::submission::SubmitOptions::default();
+        let options = rtdb_tx::transaction_api::submission::SubmitOptions::default();
         let base = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let prior = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
@@ -833,7 +830,7 @@ mod tests {
 
         let table = ss8_footprint_grants_table();
         let base = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
-        let options = rtdb_types::transaction_api::submission::SubmitOptions::default();
+        let options = rtdb_tx::transaction_api::submission::SubmitOptions::default();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut waiter = DurableGrantRow {
             work_key: "waiter".into(), work_age: 2, writer_attempt: 1, reopened_cut: key.tx_id.0, progress_step: 0,
@@ -866,7 +863,7 @@ mod tests {
         use tokio_util::sync::CancellationToken;
 
         struct AllowRoles;
-        impl rtdb_types::transaction_api::TransactionAuthorization for AllowRoles {
+        impl rtdb_tx::transaction_api::TransactionAuthorization for AllowRoles {
             fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) }
         }
 

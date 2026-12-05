@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Instant};
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_cell::database_handle::delivery::DeliveryGrant;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
 use rtdb_sql::DeferredStatementSyntax;
@@ -149,7 +149,7 @@ impl StatementRead {
 
     pub fn table_binding(
         &self, database: &str, table: TableRef, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<(TableBinding, Arc<rtdb_types::MemoryReservation>)>> {
+    ) -> Result<Option<(TableBinding, Arc<rtdb_budget::memory::MemoryReservation>)>> {
         let name = QualifiedTable { database: database.into(), table };
         self.0.catalog.table_binding_reserved(&name, memory)
     }
@@ -191,7 +191,7 @@ impl StatementRead {
 
     pub fn reserve_rewrite(
         original_bytes: usize, rewritten_bytes: usize, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Arc<rtdb_types::MemoryReservation>>> {
+    ) -> Result<Option<Arc<rtdb_budget::memory::MemoryReservation>>> {
         if rewritten_bytes <= original_bytes {
             return Ok(None);
         }

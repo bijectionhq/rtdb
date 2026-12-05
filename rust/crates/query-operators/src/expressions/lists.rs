@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::Array;
 use arrow_schema::Field;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, primitive_numeric, stable_read_layout};
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, list_value::ListBuilder, logical::LogicalType, value::Value};

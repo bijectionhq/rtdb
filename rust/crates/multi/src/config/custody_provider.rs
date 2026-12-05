@@ -5,8 +5,8 @@ use rtdb_cell::custody_retirement::OriginalWriterPoint;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_auth::Secret;
 use rtdb_session::custody::release::CustodyProviderInstallation;
-use rtdb_types::custody_release::CustodyCarrierAuthority;
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp}, rtdb_types::MemoryBudget};
+use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use url::Url;
 
 #[derive(Clone, Debug)]

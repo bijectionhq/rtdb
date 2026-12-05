@@ -441,7 +441,7 @@ impl RangeBins {
         Value::Struct(StructFields::from([("_from".into(),timestamp(from,U::Microsecond,Some("UTC".into()))),("_to".into(),timestamp(to,U::Microsecond,Some("UTC".into()))),("_weight".into(),Value::F64(weight))]))
     }
 
-    pub(crate) fn arrow_column(self, length: usize, scope: &crate::EvaluationScope)
+    pub(crate) fn arrow_column(self, length: usize, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<(arrow_schema::FieldRef, arrow_array::ArrayRef)>
     {
         use std::sync::Arc;
@@ -469,7 +469,7 @@ impl RangeBins {
     }
     pub(crate) async fn materialize_async(self,context: &EvalContext<'_>) -> Result<Value> {
         let mut out = self.reserve(context)?;
-        for index in 0..self.len()? { out.push(self.nth(index));if index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; } }
+        for index in 0..self.len()? { out.push(self.nth(index));if index % 1024 == 1023 { rtdb_budget::runtime::yield_now().await; } }
         Ok(Value::list(out))
     }
 }

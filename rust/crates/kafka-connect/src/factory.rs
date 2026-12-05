@@ -2,11 +2,11 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use prost::Message;
 use prost_types::Any;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::source::{SourceBinding, SourceCursor};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::source::{SourceBinding, SourceCursor};
 use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
-use rtdb_types::source::KafkaClusterConfig;
+use crate::cluster::KafkaClusterConfig;
 use crate::transport::BrokerTransport;
 use crate::{DateClock, DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
@@ -90,7 +90,7 @@ impl KafkaConnectSourceFactory {
     /// `binding`'s settings and the cluster connection its credential holds.
     async fn connection(&self, binding: &SourceBinding) -> Result<(SourceConfig, KafkaClusterConfig)> {
         let source = self.configuration(&binding.settings)?;
-        let remote = KafkaCredential::of(&self.credentials.dereference(&binding.credential).await?)?;
+        let remote = KafkaCredential::of(&self.credentials.dereference(binding.credential.key_home_name()).await?)?;
         Ok((source, remote))
     }
     fn remote_bound(&self, remote: &KafkaClusterConfig) -> Result<usize> {
@@ -170,7 +170,7 @@ fn invalid_credential(message: impl Into<String>) -> Anomaly { Anomaly::incorrec
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use rtdb_types::source::CredentialRef;
+    use rtdb_format::source::CredentialRef;
     use rtdb_tx::external_source::SourceWrite;
     use crate::{DateEnvironmentInput, SinkRecord};
     struct Indexer;
@@ -188,8 +188,8 @@ mod tests {
     struct Credentials(BTreeMap<String, Vec<u8>>);
     #[async_trait]
     impl SourceCredentials for Credentials {
-        async fn dereference(&self, credential: &CredentialRef) -> Result<SourceSecret> {
-            self.0.get(credential.key_home_name()).map(|secret| SourceSecret::new(secret.clone()))
+        async fn dereference(&self, credential: &str) -> Result<SourceSecret> {
+            self.0.get(credential).map(|secret| SourceSecret::new(secret.clone()))
                 .ok_or_else(|| Anomaly::incorrect("rtdb/source-credential", "The credential names no key-home entry"))
         }
     }

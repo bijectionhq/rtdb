@@ -2,7 +2,7 @@ use super::*;
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_plan::{OwnedRow, PageBuilder};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
@@ -47,7 +47,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
     use arrow_array::{Array, ListArray, StringArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
+    use rtdb_query_columnar::{Column, single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -103,7 +103,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
 async fn computed_unnest_interleaves_compatible_text_columns_into_one_child_vector() {
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field as ArrowField};
-    use {rtdb_query_columnar::Column, rtdb_query_columnar::single_batch};
+    use rtdb_query_columnar::{Column, single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;

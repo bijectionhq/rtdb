@@ -2,12 +2,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use prost::{Message, bytes::Bytes};
-use rtdb_format::envelope::{
-    ReplicaBody, ReplicaEnvelope, ReplicaFrame, SourceBody, SourceMessage, replica_uses_extension, source_uses_extension,
-};
+use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, SourceBody, SourceMessage, replica_uses_extension, source_uses_extension};
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
-use rtdb_types::{StorageEpoch, StorageVersion, Term, TermSequence};
+use {rtdb_budget::position::{StorageEpoch, StorageVersion}, rtdb_format::term::{Term, TermSequence}};
 
 const LOG_PROTO: &str = include_str!("../proto/xtdb/log/proto/log.proto");
 const REPLICA_PROTO: &str = include_str!("../proto/xtdb/log/proto/replica-log.proto");

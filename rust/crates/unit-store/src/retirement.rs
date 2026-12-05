@@ -1,7 +1,7 @@
 use async_trait::async_trait;
-use rtdb_types::kernel::Settled;
+use rtdb_budget::kernel::Settled;
 
-use rtdb_types::store::{ObjectKey, Result};
+use rtdb_store::{key::ObjectKey, error::Result};
 use crate::ledger::Ledger;
 
 pub type DeletionObserver = Box<dyn FnOnce(Settled) + Send>;

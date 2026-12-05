@@ -1,5 +1,5 @@
 use std::{collections::BTreeSet,sync::Arc};
-use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::{error::Result, zone::timezone_names}};
+use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::{error::Result, zone::timezone_names}};
 use crate::LegacyTimeZone;
 use super::{date_locale::LocaleData,date_names::insensitive_prefix,locale_data::{self,Family,LocaleValue},error};
 

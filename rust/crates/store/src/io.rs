@@ -3,7 +3,7 @@ use std::path::Path;
 use async_trait::async_trait;
 use bytes::Bytes;
 
-use rtdb_types::store::{Error, ObjectKey, Result};
+use crate::{error::Error, key::ObjectKey, error::Result};
 
 use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, digest_mismatch, wrong_size};
 

@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use crate::crypt::{database_keys::DatabaseKeys, tokens::{TokenKey, TokenKeys}};
 use bytes::Bytes;
 use rtdb_store::{ObjectObservation, ObjectVersionHold};
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use crate::{ObjectStore, sealing::Passthrough};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectVersion}, rtdb_types::kernel::{DatabaseId, KeyName}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectVersion}, rtdb_budget::kernel::{DatabaseId, KeyName}};
 
 pub struct StoredTokenKeys {
     store: Arc<dyn ObjectStore>,

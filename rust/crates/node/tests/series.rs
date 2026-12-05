@@ -12,10 +12,10 @@ use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_tx::transact::{Cell, Op, Row, ValidTime, ValidTimeBound};
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]
@@ -450,8 +450,8 @@ async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open
     fixture.insert("docs", &["_id", "v"], vec![vec![Value::I64(7), Value::I64(77)]]).await;
     fixture.flush().await;
     let table = TableRef::new("public", "docs");
-    assert!(fixture.placed.trie_catalog("xtdb").await.current_tries(&table).iter().all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
-        &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_none()));
+    assert!(fixture.placed.trie_catalog("xtdb").await.current_tries(&table).iter().all(|trie| trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
+        &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION).is_none()));
     for compacted in [false, true] {
         if compacted { fixture.compact().await; }
         for id in [5, 6, 7, 8, 1_999, 2_000] {

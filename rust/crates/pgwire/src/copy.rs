@@ -7,12 +7,12 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, EncodedData, IpcD
 use arrow_ipc::MetadataVersion;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, OwnedBatch};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::connection::NativeSessionHost;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::{connection::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus}};
 use rtdb_pg_codec::Format;
-use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
+use rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat};
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use rtdb_value::error::AnomalyKind;

@@ -1,9 +1,9 @@
 use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use rtdb_format::data::StoredEvent;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::TransactionKey, value::Value}, rtdb_types::TableIids};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::TransactionKey, value::Value}, rtdb_keys::lineage::TableIids};
 
-use rtdb_types::transaction_api::submission::UserMetadata;
+use crate::transaction_api::submission::UserMetadata;
 
 pub struct WriterPublication<'a> {
     pub clock: &'a (dyn Fn() -> Timestamp + Send + Sync),

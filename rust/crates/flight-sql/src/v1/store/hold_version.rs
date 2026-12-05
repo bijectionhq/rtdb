@@ -3,10 +3,10 @@ use rtdb_native_api::error;
 use std::sync::Arc;
 
 use prost::Message;
-use rtdb_types::store_watch_drain::Proof as WatchDrainProof;
+use rtdb_store::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 use sha2::{Digest, Sha256};
 use tonic::Status;
@@ -53,12 +53,12 @@ pub(super) fn encode_key(key: StoreVersionHoldKey) -> proto::HeldVersionKey {
 
 pub(super) fn retained_receiver(
     call: &Call, database_id: [u8; 16],
-) -> Result<([u8; 32], rtdb_types::store::hold::StoreWatchReceiver), Status> {
+) -> Result<([u8; 32], rtdb_store::hold::StoreWatchReceiver), Status> {
     call.require_retained_store_transport()?;
     let reader = reader_identity(database_id, reader_account(call)?);
     let session = uuid::Uuid::parse_str(&call.session.id)
         .map_err(|_| Status::internal("The Store session has no receiver identity"))?;
-    Ok((reader, rtdb_types::store::hold::StoreWatchReceiver {
+    Ok((reader, rtdb_store::hold::StoreWatchReceiver {
         session: *session.as_bytes(),
         drain_key: call.store_watch_public_key()?,
     }))

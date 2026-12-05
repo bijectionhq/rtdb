@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use super::*;
 use super::super::{FixedBytesLimit, TokenBuffer, TokenRecycler};
 use crate::registry::reader_symbols::{FactoryProfile, Profile, SymbolName};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::value::Value;
 use std::sync::Mutex;
 

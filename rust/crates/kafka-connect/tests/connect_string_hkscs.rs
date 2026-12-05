@@ -1,4 +1,4 @@
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, Converter, PluginRegistry, PluginSpec, SchemaKind};
 use rtdb_value::value::Value;
 

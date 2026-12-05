@@ -2,17 +2,17 @@ use std::sync::Arc;
 
 use subtle::ConstantTimeEq;
 
-use rtdb_types::custody_release::CustodyCarrierAuthority;
-use rtdb_types::capability::{Chain, Confirmation, RootSet, Target};
+use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
+use rtdb_identity::capability::{Chain, Confirmation, RootSet, Target};
 
 mod roots;
 pub use roots::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_types::feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
-use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_log::feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
+use rtdb_tx::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use rtdb_types::store::scope::StoreScope;
+use rtdb_store::scope::StoreScope;
 use crate::{Clock, Method, MethodRule, Principal, forbidden};
 
 pub(super) const CLAIM: &str = "rtdb_workload_grant";
@@ -729,14 +729,14 @@ pub(super) fn invalid_grant() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-    use rtdb_types::transaction_api::workload::{Applied, Fence, Writer, Placement};
+    use rtdb_tx::transaction_api::workload::{Applied, Fence, Writer, Placement};
     use rtdb_value::position::WireBasis as Basis;
     use serde_json::json;
 
     use super::*;
 
     fn due_chain(cell: &str, pool: &str, database_id: [u8; 16]) -> Chain {
-        rtdb_types::capability::DueSigner::new(1, &[5; 32])
+        rtdb_identity::capability::DueSigner::new(1, &[5; 32])
             .issue(cell, pool, database_id, [7; 32], Timestamp(0)).unwrap()
     }
 
@@ -973,7 +973,7 @@ mod tests {
     struct ObservedScope(CurrentWorkloadScope);
 
     struct HostTime;
-    impl rtdb_types::HostClock for HostTime {
+    impl rtdb_budget::runtime::HostClock for HostTime {
         fn runtime_now(&self) -> std::time::Instant { self.steady_now() }
         fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
         fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
@@ -996,9 +996,9 @@ mod tests {
         async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<CapabilityRoots>> {
             let clock = &HostTime;
             assert_eq!((cell, pool, version), ("cell", "pool", 1));
-            let signer = rtdb_types::capability::DueSigner::new(1, &[5; 32]);
+            let signer = rtdb_identity::capability::DueSigner::new(1, &[5; 32]);
             let roots = CapabilityRoots::new(clock);
-            roots.install(rtdb_types::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
+            roots.install(rtdb_identity::capability::RootSet::default().replace_due(signer.root()).unwrap(), std::time::Instant::now());
             Ok(Arc::new(roots))
         }
     }
@@ -1015,7 +1015,7 @@ mod tests {
                 verify_serving(&serving_claim(provisioning, ops), &serving_config()).unwrap(),
             )),
             static_grants: None,
-            _reservation: rtdb_types::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
+            _reservation: rtdb_budget::memory::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
         }
     }
 
@@ -1028,7 +1028,7 @@ mod tests {
         let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
         let authenticator = crate::Authenticator {
             authentication: crate::Authentication::SingleRootUser { password: None },
-            memory: rtdb_types::MemoryBudget::new(1 << 20),
+            memory: rtdb_budget::memory::MemoryBudget::new(1 << 20),
         };
         let authenticate = |raw: &[u8], certificate| authenticator.authenticate_capability_chain(raw, certificate, now.now());
         let direct = authenticate(&raw, Some([7; 32])).unwrap();

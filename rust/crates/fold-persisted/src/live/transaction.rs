@@ -10,15 +10,18 @@ use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
 use rtdb_columnar::{
     BatchBuilder, EntityIdRef, OwnedBatch, copy_event_cells,
 };
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value}, rtdb_types::TableIids};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
+    rtdb_keys::lineage::TableIids,
+};
 
 use crate::live::{IndexBatch, LiveTable, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};
-use rtdb_types::{declare_column_types, merge_column_types};
+use rtdb_format::relation_types::{declare_column_types, merge_column_types};
 
 #[derive(Default)]
 struct PendingTable {
@@ -147,7 +150,7 @@ struct WritePosition { events: usize, batches: usize }
 
 pub trait TransactionBase: Clone {
     fn tx_basis(&self) -> Option<TransactionKey>;
-    fn lineage_keys(&self) -> &rtdb_types::LineageKeys;
+    fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys;
     fn contains_table(&self, table: &TableRef) -> bool;
     fn with_transaction_segments(
         &self, key: TransactionKey, segments: &BTreeMap<TableRef, Arc<LiveTable>>,
@@ -172,7 +175,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
     /// The key of the database this transaction writes.
-    pub fn lineage_keys(&self) -> &rtdb_types::LineageKeys { self.base.lineage_keys() }
+    pub fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { self.base.lineage_keys() }
 
     /// The iids of `table` in the database this transaction writes.
     pub fn iids(&self, table: &TableRef) -> TableIids { self.base.lineage_keys().table(table) }
@@ -485,7 +488,7 @@ mod differential_tests;
 #[cfg(test)]
 #[derive(Clone)]
 struct TestBase {
-    lineage: rtdb_types::LineageKeys,
+    lineage: rtdb_keys::lineage::LineageKeys,
     basis: Option<TransactionKey>,
     segments: BTreeMap<TableRef, Arc<LiveTable>>,
 }
@@ -500,7 +503,7 @@ impl TestBase {
 #[cfg(test)]
 impl TransactionBase for TestBase {
     fn tx_basis(&self) -> Option<TransactionKey> { self.basis }
-    fn lineage_keys(&self) -> &rtdb_types::LineageKeys { &self.lineage }
+    fn lineage_keys(&self) -> &rtdb_keys::lineage::LineageKeys { &self.lineage }
     fn contains_table(&self, table: &TableRef) -> bool { self.segments.contains_key(table) }
 
     fn with_transaction_segments(
@@ -699,7 +702,7 @@ fn iids_are_canonical_only_under_the_lineage_and_table_they_were_derived_in() {
         .append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap())), Timestamp(1))
         .unwrap();
     assert!(live.has_canonical_entity_iids(&iids));
-    let other_lineage = rtdb_types::LineageKeys::derive(&[1; 32]).unwrap().table(&docs);
+    let other_lineage = rtdb_keys::lineage::LineageKeys::derive(&[1; 32]).unwrap().table(&docs);
     assert!(!live.has_canonical_entity_iids(&other_lineage));
     let other_table = rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "other"));
     assert!(!live.has_canonical_entity_iids(&other_table));
@@ -901,7 +904,7 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
         let (column_types, declarations) = expected.last().unwrap();
         let column_types = merge_column_types(column_types, write.column_types());
         let mut declarations = declarations.clone();
-        rtdb_types::add_declarations(&mut declarations, write.declared_columns());
+        rtdb_format::relation_types::add_declarations(&mut declarations, write.declared_columns());
         if identical_types(&column_types, previous.column_types()) {
             assert!(std::ptr::eq(next.column_types(), previous.column_types()));
         }

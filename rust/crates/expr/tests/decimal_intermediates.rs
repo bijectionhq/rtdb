@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch};
 use rtdb_columnar::{copy_array, read_value, to_field};
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{
-    ArrowParameterCell, CompiledExpr, EvalContext, EvaluationScope, ExpressionInvocation,
-    ExpressionRow, RowInput, evaluate_batch, evaluate_projection,
+use rtdb_budget::memory::MemoryBudget;
+use {
+    rtdb_expr::{ArrowParameterCell, CompiledExpr, EvalContext, ExpressionInvocation, ExpressionRow, RowInput, evaluate_batch, evaluate_projection},
+    rtdb_budget::allocation::AllocationScope as EvaluationScope,
 };
 use rtdb_plan::{
     BinaryOp as B, CastTarget, ColumnId, Expr, Field, Schema,

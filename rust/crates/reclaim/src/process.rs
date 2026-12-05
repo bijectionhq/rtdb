@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Cuts, DatabaseId, Owner, Position, State, Target};
+use {crate::{Cuts, Owner, Position, State, Target}, rtdb_budget::kernel::DatabaseId};
 
 pub type Age = u64;
 

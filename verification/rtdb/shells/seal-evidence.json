@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/writer_seal.rs"
+        "rust/crates/log/src/writer_seal.rs"
       ],
       "require": {
         "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "if\\s+!seal\\.verifies_batch\\(\\&genesis\\.header\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSignature\\);\\s+\\}\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSpan\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+segment:\\s+genesis\\.id\\(\\),\\s+seal:\\s+\\*seal\\s+\\}\\)",
@@ -106,7 +106,7 @@
         "rust/crates/unit-store/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_keys::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = crate::unit_name::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_store::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/erasure/src/passes/erase_progress.rs"
       ],
       "require": {
-        "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "an erase seal is create only and preserves a racing winner": "put_unit\\(sealing,\\s+seal_key\\(domain,\\s+issuer,\\s+key\\)\\?,\\s+seal\\)\\.await\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\|\\s+Err\\(rtdb_store::error::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -123,7 +123,7 @@
       ],
       "require": {
         "a fresh erase faults rather than replying without evidence": "if\\s+fresh\\s+\\&\\&\\s+seal\\s+==\\s+EraseSeal::Unavailable\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb\\.adapter/erase\\-unsealed\",",
-        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+rtdb_types::writer_seal::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?super::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
+        "an erase retries from its kept seal and returns the winning bytes": "if\\s+let\\s+Some\\(kept\\)\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+rtdb_log::writer_seal::WriterSeal::decode\\(\\&kept\\)\\.map\\(EraseSeal::Exact\\)[\\s\\S]*?self\\.db\\.write_view\\(\\)\\.exact_seal\\(position\\)\\.await\\?[\\s\\S]*?super::erase_progress::record_seal\\(publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+key,\\s+bytes::Bytes::from\\(bytes\\)\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+super::erase_progress::seal\\(store,\\s+domain,\\s+database,\\s+key\\)\\.await\\?"
       }
     },
     {
@@ -227,7 +227,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/fence_backed.rs"
+        "rust/crates/log/src/fence_backed.rs"
       ],
       "require": {
         "fence-backed evidence verifies the bound checkpoint under trusted keeper identities": "let\\s+checkpoint\\s+=\\s+self\\.checkpoint_for\\(database,\\s+writer_epoch,\\s+through,\\s+chain\\)\\?;\\s+checkpoint\\.verify_evidence\\(verifier\\)\\.ok\\(\\)\\?;",
@@ -279,7 +279,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/seal_pack.rs"
+        "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
         "archived Exact evidence requires the frame signed batch": "!batch\\.span_valid\\(genesis\\.base\\) \\|\\| batch\\.last\\.0 > header\\.last \\|\\| !batch\\.verifies_batch\\(&genesis\\.header\\(\\)\\)[\\s\\S]*?map_or_else\\(\\|\\| batch\\.holds\\(Lsn\\(position\\)\\), \\|before\\| batch\\.links_onto\\(before\\)\\)"

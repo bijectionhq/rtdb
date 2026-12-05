@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{ArrowCell, arrow_relayout_bound, from_field, leg_name, relayout_arrow_column};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::LogicalType, ordered::OrderedSet, error::Result};
 
 pub(crate) fn selectable(field: &Field) -> bool {

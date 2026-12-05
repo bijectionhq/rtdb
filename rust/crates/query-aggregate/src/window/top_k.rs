@@ -8,9 +8,9 @@ use std::{
 
 use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, Schema, SortExpr, WindowExpr, WindowFunction};
-use {rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_types::ObjectSort};
+use {rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value}, crate::object_sort::ObjectSort};
 
 use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
 use rtdb_query_columnar::keys::KeyWork;
@@ -241,7 +241,7 @@ impl TopKWindow {
             })?;
             if !compatible { return Ok(None); }
             seen = next;
-            rtdb_types::runtime::consume_budget().await;
+            rtdb_budget::runtime::consume_budget().await;
         }
         drop((input, partitions));
 
@@ -265,7 +265,7 @@ impl TopKWindow {
             admit(&mut output_inventory, 2 * size_of::<ColumnBatch>(), self.options.memory_bytes)?;
             output.push_back(batch);
             page.clear();
-            rtdb_types::runtime::consume_budget().await;
+            rtdb_budget::runtime::consume_budget().await;
         }
         Ok(Some(State::Selected { batches: output, _inventory: output_inventory }))
     }

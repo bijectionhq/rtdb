@@ -3,7 +3,7 @@
 
 use logkeeper_contract::{EndCause, Head, Lsn};
 use crate::directory::{Cell, Db, Registers, registers::terminal::TerminalDropped};
-use rtdb_types::lost_end::LostEnd;
+use rtdb_log::lost_end::LostEnd;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -103,7 +103,7 @@ mod tests {
         registers::terminal::{TerminalCut, TerminalDecision, TerminalRecord},
     };
 
-    use rtdb_types::terminal_memo::TerminalMemo;
+    use rtdb_log::terminal_memo::TerminalMemo;
     use super::*;
 
     fn end(cause: EndCause) -> Head {

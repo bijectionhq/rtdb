@@ -53,7 +53,7 @@ struct Input {
 impl Input {
     async fn message(
         &mut self, call: &Call,
-    ) -> Result<(proto::timed_append_input::Message, Arc<rtdb_types::MemoryReservation>), Status> {
+    ) -> Result<(proto::timed_append_input::Message, Arc<rtdb_budget::memory::MemoryReservation>), Status> {
         let frame = self.stream.message().await?
             .ok_or_else(|| error::incorrect("The timed Store exchange ended before its next message"))?;
         if frame.flight_descriptor.is_some() || !frame.data_header.is_empty() || !frame.app_metadata.is_empty()

@@ -6,8 +6,7 @@ use arrow_array::{Array, ArrayRef, Int32Array, MapArray, NullArray, TimestampMic
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer, ScalarBuffer};
 use arrow_data::{ArrayData, transform::MutableArrayData};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_columnar::{BatchBuilder, ColumnPresence, FundedColumn, EXTENSION_NAME_KEY, copy_event_cells, estimate_event_copy_cell_bytes,
-    estimate_event_null_cell_bytes, from_field, pack_runs};
+use rtdb_columnar::{BatchBuilder, ColumnPresence, FundedColumn, EXTENSION_NAME_KEY, copy_event_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
 use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use super::{EncodedEvent, PutColumn, event_size};
@@ -81,7 +80,7 @@ pub(super) fn column<E: EncodedEvent>(
         Anomaly::incorrect("rtdb/column-type-mismatch", message)
     };
     // Without room for the gather plan the caller takes its per-cell path, so a refusal yields `None`.
-    enum Plan { Funded(Option<Arc<rtdb_types::MemoryReservation>>), Unfunded }
+    enum Plan { Funded(Option<Arc<rtdb_budget::memory::MemoryReservation>>), Unfunded }
     let reserve_plan = |bytes| match builder.as_deref() {
         None => Plan::Funded(None),
         Some(builder) => builder.try_reserve_scratch(bytes).map_or(Plan::Unfunded, |charge| Plan::Funded(Some(charge))),
@@ -822,7 +821,7 @@ fn same_cell(left: Cell<'_>, right: Cell<'_>) -> bool {
 mod tests {
     use super::*;
     use rtdb_columnar::{copy_array, to_field};
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_value::{time::{EventHeader, EventOp, Interval}, id::Iid, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
     use crate::{data::{StoredEvent, StoredOperation, copy_encoded_batch_with_recency,
         copy_compaction_batch, copy_event_batch_with_recency}, ipc::write_stream};

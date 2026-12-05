@@ -2,7 +2,7 @@ use std::{collections::VecDeque, future::Future, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::DbRef;
-use rtdb_types::feed_key::FeedInterval;
+use rtdb_log::feed_key::FeedInterval;
 
 use super::{HeadChange, HeadFeedPage, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchPage};
 

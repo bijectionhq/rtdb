@@ -1,5 +1,5 @@
 use std::{fmt, sync::Arc};
-use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType as L, ScalarType as S}, value::Value}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType as L, ScalarType as S}, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use ::serde::{Deserialize,Serialize};
 
 mod view;

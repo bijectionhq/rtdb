@@ -2,14 +2,18 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::ObjectStore;
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId, Pos, WireBasis as Basis}}, rtdb_types::{LineageKeys, kernel::{DatabaseId, ObjectRef}}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId, Pos, WireBasis as Basis}},
+    rtdb_keys::lineage::LineageKeys,
+    rtdb_budget::kernel::{DatabaseId, ObjectRef},
+};
 
 use crate::inventory::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use crate::live::LiveIndex;
 use crate::table_catalog::TableCatalog;
-use rtdb_types::applied_cut::Cut;
+use rtdb_log::applied_cut::Cut;
 use crate::meta::{FoldMeta, FoldMetaLimits, RestoreRecord};
 
 mod sketches;
@@ -104,7 +108,7 @@ impl HeadState {
 
     /// This head taking from `root`, which the `RootPublish` it is about to fold names, each sketch page it does not hold
     /// as stored: see [`BoundedCatalog::with_adopted_sketches`].
-    pub async fn with_adopted_sketches(&self, root: rtdb_types::kernel::ObjectRef) -> Result<Self> {
+    pub async fn with_adopted_sketches(&self, root: rtdb_budget::kernel::ObjectRef) -> Result<Self> {
         if !self.catalog.adopts_sketches() { return Ok(self.clone()); }
         Ok(self.with_statistics_of(self.catalog.with_adopted_sketches(root).await?))
     }
@@ -394,11 +398,14 @@ mod tests {
     use rtdb_store::ObjectRead;
     use std::collections::BTreeMap;
 
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
-    use rtdb_types::object_keys::TrieKey;
+    use rtdb_columnar::object_keys::TrieKey;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, position::Pos}, rtdb_types::kernel::{ObjectName, ObjectRef, Publication}};
+    use {
+        rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, position::Pos},
+        rtdb_budget::kernel::{ObjectName, ObjectRef, Publication},
+    };
 
     use super::*;
     use crate::live::{StagedWrite, TableWrite};
@@ -618,7 +625,7 @@ mod tests {
 
     /// The `Publish` of a rewrite of `docs`' flushed file that masks the erase at 5, whose one output holds the rows
     /// `ids`, with the output's sealed meta file stored under its key; and that key.
-    async fn masked_rewrite(store: &Arc<dyn ObjectStore>, ids: &[i64]) -> (CatalogEvent, rtdb_types::store::ObjectKey) {
+    async fn masked_rewrite(store: &Arc<dyn ObjectStore>, ids: &[i64]) -> (CatalogEvent, rtdb_store::key::ObjectKey) {
         use sha2::Digest as _;
 
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
@@ -628,7 +635,7 @@ mod tests {
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish().unwrap().0.write().unwrap();
         let (data, meta) = (allocated(20), allocated(21));
-        let key = rtdb_types::store::ObjectKey::new(rtdb_types::object_keys::published_object_key(meta).unwrap()).unwrap();
+        let key = rtdb_store::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(meta).unwrap()).unwrap();
         let digest: [u8; 32] = sha2::Sha256::digest(&bytes).into();
         let length = bytes.len() as u64;
         store.put(&key, bytes.into()).await.unwrap();
@@ -722,7 +729,7 @@ mod tests {
         assert_eq!(descendant.snapshot.column_sketches(&docs()), None);
 
         let oid = descendant.catalog.table_catalog().entry(&docs()).unwrap().oid;
-        let drop = CatalogEvent::DropSketches(vec![rtdb_types::catalog::DroppedSketches { oid, through: 5 }]);
+        let drop = CatalogEvent::DropSketches(vec![rtdb_format::catalog::entry::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Pos(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
         assert_eq!(meta.sketches_dropped, Some(crate::table_catalog::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));

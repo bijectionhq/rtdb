@@ -5,7 +5,7 @@ use crate::compare::{nullish,sql_eq_scoped,sql_not_eq_scoped};
 use crate::numeric::{inapplicable, overflow};
 use arrow_array::RecordBatch;
 use rtdb_columnar::{OwnedBatch, copy_array, estimate_builder_bytes, to_field};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
 use rtdb_value::{error::{Anomaly, Result}, list_value::ListValue, logical::LogicalType, value::Value};
 use rtdb_value::instant_text::Instant;
@@ -20,7 +20,7 @@ pub use invocation::ExpressionInvocation;
 /// Performs expression admission without reading row payloads; temporary metadata uses a call-local scope and the returned type is charged to the caller's scope.
 pub fn expression_type(expr: &Expr,schema: &Schema,context: &EvalContext<'_>) -> Result<LogicalType> {
     let Some(allocation) = context.allocation else { return reader::expression_type(expr,schema,context); };
-    let scratch = crate::EvaluationScope::new(allocation.memory_budget())?;
+    let scratch = rtdb_budget::allocation::AllocationScope::new(allocation.memory_budget())?;
     let result = reader::expression_type(expr,schema,&context.with_allocation(&scratch))?;
     context.reserve(result.retained_bytes()?)?;
     Ok(result)
@@ -34,8 +34,8 @@ pub trait ParameterLookup: Sync {
     fn known_value(&self, index: usize) -> Option<&Value>;
     fn arrow_cell(&self, index: usize) -> Option<ArrowParameterCell<'_>>;
     /// The backing charge of the corresponding Arrow cell, when available.
-    fn arrow_backing(&self, _index: usize) -> Option<&Arc<rtdb_types::MemoryReservation>> { None }
-    fn correlated_value(&self, _depth: usize, _position: usize, _scope: Option<&crate::EvaluationScope>) -> Result<Option<Value>> {
+    fn arrow_backing(&self, _index: usize) -> Option<&Arc<rtdb_budget::memory::MemoryReservation>> { None }
+    fn correlated_value(&self, _depth: usize, _position: usize, _scope: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
         Ok(None)
     }
 }
@@ -62,7 +62,7 @@ impl<'a> Parameters<'a> {
         match self { Self::Values(_) => None, Self::Lookup(lookup) => lookup.arrow_cell(index) }
     }
 
-    fn arrow_backing(self, index: usize) -> Option<&'a Arc<rtdb_types::MemoryReservation>> {
+    fn arrow_backing(self, index: usize) -> Option<&'a Arc<rtdb_budget::memory::MemoryReservation>> {
         match self { Self::Values(_) => None, Self::Lookup(lookup) => lookup.arrow_backing(index) }
     }
 }
@@ -81,7 +81,7 @@ pub struct EvalContext<'a> {
     pub timezone: &'a str,
     pub outer_rows: &'a [OuterRow<'a>],
     pub snapshot_token: Option<&'a str>,
-    pub allocation: Option<&'a crate::EvaluationScope>,
+    pub allocation: Option<&'a rtdb_budget::allocation::AllocationScope>,
     pub catalog: Option<&'a dyn crate::PgCatalogLookup>,
 }
 
@@ -90,7 +90,7 @@ impl Default for EvalContext<'_> {
 }
 
 impl EvalContext<'_> {
-    fn with_allocation<'a>(&'a self, allocation: &'a crate::EvaluationScope) -> EvalContext<'a> {
+    fn with_allocation<'a>(&'a self, allocation: &'a rtdb_budget::allocation::AllocationScope) -> EvalContext<'a> {
         EvalContext { parameters: self.parameters, parameter_types: self.parameter_types, current_time: self.current_time, timezone: self.timezone,
             outer_rows: self.outer_rows, snapshot_token: self.snapshot_token, allocation: Some(allocation), catalog: self.catalog }
     }
@@ -126,15 +126,15 @@ enum ListEvent {
 /// A completed list slice retaining all cell evaluation charges until it is dropped.
 pub struct ListBatch {
     values: rtdb_value::list_value::ListValue,
-    scope: crate::EvaluationScope,
-    backing: Option<Arc<rtdb_types::MemoryReservation>>,
+    scope: rtdb_budget::allocation::AllocationScope,
+    backing: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 impl ListBatch {
     pub fn values(&self) -> &rtdb_value::list_value::ListValue { &self.values }
-    pub fn backing(&self) -> Option<&Arc<rtdb_types::MemoryReservation>> { self.backing.as_ref() }
+    pub fn backing(&self) -> Option<&Arc<rtdb_budget::memory::MemoryReservation>> { self.backing.as_ref() }
 
     /// Transfers the Arrow column and page grant. Shared buffers carry their source grant.
-    pub fn into_packed_column(self) -> Result<(Arc<arrow_schema::Field>, arrow_array::ArrayRef, Arc<rtdb_types::MemoryReservation>)> {
+    pub fn into_packed_column(self) -> Result<(Arc<arrow_schema::Field>, arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let Self { values, scope, .. } = self;
         let (field, array) = values.packed_column()
             .ok_or_else(|| Anomaly::fault("rtdb.expr/list-state", "A packed list page requires an Arrow column"))?;
@@ -182,7 +182,7 @@ pub struct IndexedListBatches {
     series: crate::series::IntegerSeries,
     position: usize,
     rows_per_batch: usize,
-    memory: std::sync::Arc<rtdb_types::MemoryBudget>,
+    memory: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
 }
 
 impl IndexedListBatches {
@@ -198,7 +198,7 @@ impl IndexedListBatches {
     pub fn next_batch(&mut self) -> Result<Option<ListBatch>> {
         let count = (self.series.len() - self.position).min(self.rows_per_batch);
         if count == 0 { return Ok(None); }
-        let scope = crate::EvaluationScope::new(&self.memory)?;
+        let scope = rtdb_budget::allocation::AllocationScope::new(&self.memory)?;
         scope.reserve(count.checked_mul(std::mem::size_of::<i64>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?)?;
         let end = self.position + count;
         let array = arrow_array::Int64Array::from_iter_values((self.position..end).map(|index| self.series.at(index)));
@@ -215,13 +215,13 @@ enum ListStorage { Integer(crate::series::IntegerSeries), Bins { reader: crate::
 /// Retain the evaluation scope until the result is dropped or its `retained_bytes` charge is transferred.
 pub struct EvaluatedList {
     storage: ListStorage,
-    backing: Option<Arc<rtdb_types::MemoryReservation>>,
+    backing: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
 }
 impl EvaluatedList {
     pub fn len(&self) -> usize { match &self.storage { ListStorage::Integer(series) => series.len(), ListStorage::Bins { length,.. } => *length, ListStorage::List(list) => list.len(), ListStorage::Values(values) => values.len() } }
     pub fn is_empty(&self) -> bool { self.len() == 0 }
     /// The source grant for shared Arrow buffers.
-    pub fn backing(&self) -> Option<&Arc<rtdb_types::MemoryReservation>> { self.backing.as_ref() }
+    pub fn backing(&self) -> Option<&Arc<rtdb_budget::memory::MemoryReservation>> { self.backing.as_ref() }
     /// Borrows scalar cells if present, and returns an empty slice for an empty packed list.
     pub fn scalar_values(&self) -> Option<&[Value]> {
         match &self.storage {
@@ -233,7 +233,7 @@ impl EvaluatedList {
 
     /// Exposes packed list cells or writes a generated list directly into Arrow.
     /// Keep the evaluation scope until the returned column is dropped or admitted separately.
-    pub fn arrow_column(&self, scope: &crate::EvaluationScope) -> Result<Option<(arrow_schema::FieldRef, arrow_array::ArrayRef)>> {
+    pub fn arrow_column(&self, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<(arrow_schema::FieldRef, arrow_array::ArrayRef)>> {
         use arrow_array::{ArrayRef, Int64Array};
         use arrow_schema::{DataType, Field};
         Ok(match &self.storage {
@@ -356,10 +356,10 @@ fn binary_value(op: BinaryOp, left: Value, right: Value, context: &EvalContext<'
 
 /// An input provider for the current expression row. Values are decoded only when demanded.
 pub trait RowInput: Sync {
-    fn value(&self, index: usize, allocation: Option<&crate::EvaluationScope>) -> Result<Option<Value>>;
+    fn value(&self, index: usize, allocation: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>>;
     fn arrow_cell(&self, _index: usize) -> Option<ArrowParameterCell<'_>> { None }
     /// The backing charge of the corresponding Arrow cell, when available.
-    fn arrow_backing(&self, _index: usize) -> Option<&Arc<rtdb_types::MemoryReservation>> { None }
+    fn arrow_backing(&self, _index: usize) -> Option<&Arc<rtdb_budget::memory::MemoryReservation>> { None }
 }
 
 #[derive(Clone, Copy)]
@@ -376,7 +376,7 @@ impl<'a> ExpressionRow<'a> {
         }
     }
 
-    fn arrow_backing(self, index: usize) -> Option<&'a Arc<rtdb_types::MemoryReservation>> {
+    fn arrow_backing(self, index: usize) -> Option<&'a Arc<rtdb_budget::memory::MemoryReservation>> {
         match self {
             Self::Values(_) => None,
             Self::Borrowed(row) => row.arrow_backing(index),
@@ -641,7 +641,7 @@ pub fn evaluate_batch(expr: &CompiledExpr, batch: &RecordBatch, context: &EvalCo
             return Err(Anomaly::fault("rtdb.expr/input-schema", format!("Input type differs from bound column {}", expected.name)));
         }
     }
-    let container_bytes = batch.num_rows().checked_mul(std::mem::size_of::<Value>() + std::mem::size_of::<Arc<rtdb_types::MemoryReservation>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
+    let container_bytes = batch.num_rows().checked_mul(std::mem::size_of::<Value>() + std::mem::size_of::<Arc<rtdb_budget::memory::MemoryReservation>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
     let _containers = budget.reserve(container_bytes)?;
     let normalized = if let Parameters::Values(values) = context.parameters {
         let bytes = values.iter().try_fold(256usize, |bytes, value| bytes.checked_add(value.retained_bytes()?).ok_or_else(overflow))?;
@@ -651,13 +651,13 @@ pub fn evaluate_batch(expr: &CompiledExpr, batch: &RecordBatch, context: &EvalCo
         Some((values, reservation))
     } else { None };
     let parameters = normalized.as_ref().map_or(context.parameters, |(values, _)| Parameters::Values(values));
-    let preparation = crate::EvaluationScope::new(budget)?;
+    let preparation = rtdb_budget::allocation::AllocationScope::new(budget)?;
     let preparation_context = EvalContext { parameters,parameter_types: context.parameter_types,current_time: context.current_time,timezone: context.timezone,outer_rows: context.outer_rows,snapshot_token: context.snapshot_token,allocation: Some(&preparation),catalog: context.catalog };
     let invocation = ExpressionInvocation::prepare(&expr.expr,&expr.schema,&preparation_context)?;
     let mut values = Vec::with_capacity(batch.num_rows());
     let mut scratch = Vec::with_capacity(batch.num_rows());
     for index in 0..batch.num_rows() {
-        let scope = crate::EvaluationScope::new(budget)?;
+        let scope = rtdb_budget::allocation::AllocationScope::new(budget)?;
         let context = EvalContext { parameters, parameter_types: context.parameter_types, current_time: context.current_time, timezone: context.timezone, outer_rows: context.outer_rows, snapshot_token: context.snapshot_token, allocation: Some(&scope), catalog: context.catalog };
         let _decimal_validation = budget.reserve(4096)?;
         scope.reserve(batch.columns().iter().zip(batch.schema().fields()).try_fold(0usize, |bytes, (array, field)| bytes.checked_add(rtdb_columnar::estimate_read_value_bytes(field, array.as_ref(), index)?).ok_or_else(overflow))?)?;

@@ -1,5 +1,5 @@
 use std::{borrow::Cow, sync::Arc};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::external_source::SourceWrite;
 use rtdb_value::{list_value::ListValue, error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 use super::{ConnectSchema, SchemaKind, SinkRecord, error};

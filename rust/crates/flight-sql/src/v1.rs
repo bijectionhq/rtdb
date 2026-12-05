@@ -1,12 +1,4 @@
-use rtdb_native_api::{
-    action::{
-        CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, MANAGED_WORKLOAD, OPEN_EXACT_READ,
-        RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body,
-    },
-    error,
-    transact::{self, check_key, require_main_source},
-    v1 as proto,
-};
+use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, MANAGED_WORKLOAD, OPEN_EXACT_READ, RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body}, error, transact::{self, check_key, require_main_source}, v1 as proto};
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData};
@@ -16,8 +8,8 @@ use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, ROW_VISIBILITY};
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, GrantKind, Verb};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
-use rtdb_types::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
-use {rtdb_value::timestamp::Timestamp, rtdb_types::rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
+use rtdb_tx::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
+use {rtdb_value::timestamp::Timestamp, rtdb_native_api::capability_names::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};
@@ -72,7 +64,7 @@ impl Service {
         action: flight::Action,
     ) -> Result<Response<Output<flight::Result>>, Status> {
         if action.r#type == CUSTODY_RELEASE {
-            return rtdb_types::boxed(|| self.custody_release_action(call, &action.body)).await;
+            return rtdb_budget::future::boxed(|| self.custody_release_action(call, &action.body)).await;
         }
         // Each arm boxes its own future, so a call allocates its arm's state rather than the
         // largest arm's.
@@ -93,7 +85,7 @@ impl Service {
                 };
                 if !custody_reader {
                     features.extend(["query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS,
-                        rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS]);
+                        rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS]);
                 }
                 Ok(proto::CapabilitiesResponse {
                     api: API.into(),
@@ -133,7 +125,7 @@ impl Service {
                         features.splice(0..0, attachment.write().features().iter()
                             .filter(|&&feature| feature != ROW_CUSTODY).map(|feature| (*feature).to_owned()));
                         features.extend([
-                            "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
+                            "query.track", "query.page", rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS,
                             "query.linearizable", "transact", "tx-status", CLEAR_RANK_INPUT,
                             "sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window",
                             "sql.spatial-predicates",
@@ -154,7 +146,7 @@ impl Service {
                     });
                     features.retain(|feature| admitted && matches!(feature.as_str(), ROW_VISIBILITY | "query" |
                         "query.track" | "query.page" | "query.linearizable" | "changes" | "transact" |
-                        TIMED_TRANSACT | TRANSACT_REQUIRES | PHYSICAL_ERASURE | rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS | "tx-status" | "sql.history"));
+                        TIMED_TRANSACT | TRANSACT_REQUIRES | PHYSICAL_ERASURE | rtdb_native_api::capability_names::QUERY_WRITTEN_BASIS | "tx-status" | "sql.history"));
                     if admitted {
                         features.push(scoped_hold::FEATURE.into());
                     }
@@ -177,21 +169,21 @@ impl Service {
                 .encode_to_vec())
             }).await,
             OPEN_EXACT_READ => match decode_action_body(action.body) {
-                Ok(request) => rtdb_types::boxed(|| self.open_exact_read(&call, request)).await.map(|reply| reply.encode_to_vec()),
+                Ok(request) => rtdb_budget::future::boxed(|| self.open_exact_read(&call, request)).await.map(|reply| reply.encode_to_vec()),
                 Err(status) => Err(status),
             },
             CLOSE_EXACT_READ => decode_action_body::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
-            SCOPED_HOLD => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
-            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_types::transaction_api::branches_retired())),
-            TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
-            MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
+            SCOPED_HOLD => rtdb_budget::future::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
+            name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transaction_api::branches_retired())),
+            TRANSACT => rtdb_budget::future::boxed(|| self.v1_transact(&call, action.body)).await,
+            MANAGED_WORKLOAD => rtdb_budget::future::boxed(|| self.managed_workload_action(&call, action.body)).await,
             TX_STATUS => match decode_action_body(action.body) {
-                Ok(request) => rtdb_types::boxed(|| self.v1_tx_status(&call, request)).await,
+                Ok(request) => rtdb_budget::future::boxed(|| self.v1_tx_status(&call, request)).await,
                 Err(status) => Err(status),
             },
             #[cfg(feature = "multi")]
-            name if rtdb_native_api::deployment::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.admin_action(&call, name, action.body)).await,
+            name if rtdb_native_api::deployment::ACTIONS.contains(&name) => rtdb_budget::future::boxed(|| self.admin_action(&call, name, action.body)).await,
             _ => Err(error::unsupported("admin")),
         };
         self.action_body_response(call, outcome)

@@ -7,7 +7,7 @@ use bytes::Bytes;
 use object_store::{ObjectStore as Provider, RetryConfig};
 use rtdb_unit_store::remote::RemoteStore;
 use rtdb_store::{Condition, ObjectStore, PutOutcome};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 

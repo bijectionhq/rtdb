@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::connection::QueryBasis;
 use rtdb_value::{error::Anomaly, position::TimeBasis, timestamp::Timestamp};
 use rtdb_value::instant_text::Instant;

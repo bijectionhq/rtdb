@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_types::kernel::{ErasureProfile, Op, Receipt};
+use rtdb_budget::kernel::{ErasureProfile, Op, Receipt};
 use super::state::{ErasureState, key_name};
 use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, DEFAULT_ERASURE_DELAY_MICROS, Deadline, DeadlineImage};
 use super::clip::{ClipOp, ClipRoot, EraseProgressError, key_generations};
 use super::receipt::settlement_versions;
-use rtdb_types::kernel::DatabaseId as HistoryDatabaseId;
+use rtdb_budget::kernel::DatabaseId as HistoryDatabaseId;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DisposalPlan {
@@ -38,7 +38,7 @@ impl DisposalPlan {
     pub fn disposal_op<V>(
         &self,
         database_id: HistoryDatabaseId,
-        digest: impl FnOnce(&[u8]) -> crate::Digest,
+        digest: impl FnOnce(&[u8]) -> rtdb_budget::kernel::Digest,
     ) -> Op<V> {
         Op::Receipt(Receipt::DisposalPlan {
             database_id,
@@ -52,16 +52,16 @@ pub struct DisposalRecord {
     pub(super) plan: DisposalPlan,
     pub(super) database_id: HistoryDatabaseId,
     pub(super) position: u64,
-    pub(super) digest: crate::Digest,
+    pub(super) digest: rtdb_budget::kernel::Digest,
 }
 
 impl DisposalRecord {
     pub fn from_readback<V>(
         plan: DisposalPlan,
         position: u64,
-        record_digest: crate::Digest,
+        record_digest: rtdb_budget::kernel::Digest,
         operation: &Op<V>,
-        digest: impl FnOnce(&[u8]) -> crate::Digest,
+        digest: impl FnOnce(&[u8]) -> rtdb_budget::kernel::Digest,
     ) -> Option<Self> {
         let Op::Receipt(Receipt::DisposalPlan {
             database_id,
@@ -114,7 +114,7 @@ impl ArmedDisposal {
 pub struct DisposalArmImage {
     pub plan: DisposalPlan,
     pub plan_record_position: u64,
-    pub plan_record_digest: crate::Digest,
+    pub plan_record_digest: rtdb_budget::kernel::Digest,
     pub terminal: TerminalReadback,
     pub deadline: DeadlineImage,
 }
@@ -337,7 +337,7 @@ fn due_disposal<'a>(
 pub struct DisposalCompletion {
     pub plan: DisposalPlan,
     pub final_database_position: u64,
-    pub terminal_digest: crate::Digest,
+    pub terminal_digest: rtdb_budget::kernel::Digest,
     pub deadline: i64,
     pub settlement_versions: BTreeMap<u64, u64>,
     pub qualified: bool,
@@ -347,7 +347,7 @@ pub fn disposal_completion(
     state: &ErasureState,
     ledger: &crate::State,
     now_micros: i64,
-    settlement_version: impl FnMut(crate::Name) -> Option<u64>,
+    settlement_version: impl FnMut(rtdb_budget::kernel::Name) -> Option<u64>,
 ) -> Option<DisposalCompletion> {
     let (disposal, deadline) = due_disposal(state, ledger, now_micros)?;
     if ledger

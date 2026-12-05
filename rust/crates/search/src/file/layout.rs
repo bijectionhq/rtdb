@@ -8,7 +8,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_ipc::{Block, MetadataVersion, convert::fb_to_schema, reader::{FileDecoder, read_footer_length}, writer::FileWriter};
 use arrow_schema::{DataType as T, Field, FieldRef, Fields, Schema, SchemaRef};
 use futures::{StreamExt, TryStreamExt};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
@@ -393,7 +393,7 @@ impl AuthenticatedPage {
     }
 
     pub fn decode_admitted(mut self, decoder: &FileDecoder,
-        reserve: impl Fn(usize) -> Result<Arc<rtdb_types::MemoryReservation>>, detach: bool,
+        reserve: impl Fn(usize) -> Result<Arc<rtdb_budget::memory::MemoryReservation>>, detach: bool,
     ) -> Result<RecordBatch> {
         let bound = self.decode_bound()?;
         let wire = self.bytes.len();

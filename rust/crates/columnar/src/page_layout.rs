@@ -10,7 +10,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use arrow_schema::{DataType, Field, UnionMode};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::page_layout::{Chunk, ChunkOf, PageLayout}};
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 
@@ -180,7 +180,7 @@ mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
     use arrow_schema::Schema;
 
-    use rtdb_types::page_layout::FIXED_PAGE_BYTES;
+    use rtdb_budget::page_layout::FIXED_PAGE_BYTES;
 
     use super::*;
 

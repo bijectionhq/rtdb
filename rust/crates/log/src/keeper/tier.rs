@@ -15,7 +15,6 @@ use logkeeper::{
     KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, RegisterStore,
 };
 use logkeeper_contract::{CellId, IdentityVerifier, Member, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE, Zone};
-use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 
 use crate::scoped_head::{CutCodec, ScopedHeadRegisters};
 
@@ -63,26 +62,6 @@ impl Zones {
     pub fn names(&self) -> &[Zone] {
         &self.0
     }
-}
-
-/// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
-/// and its peer TLS chain to. A reply verifies only under a certificate those anchors issued in the `keepers` pool,
-/// naming the replying keeper, valid when the keeper signed it.
-pub fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
-    Arc::new(CaIdentityVerifier::new(trust.root_store()))
-}
-
-/// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
-/// the caller's key and `{cell, pool}` from it; [`renew`] swaps the chain in place.
-pub fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<dyn Discovery>) -> io::Result<Arc<dyn Transport>> {
-    Ok(logkeeper_net::connect(super::transport_identity(identity)?, discovery))
-}
-
-/// SPEC P6: installs a renewed certificate over the same key into the keepers' transport. Calls in flight finish on
-/// their connections; new connections present the renewed chain. Writer state is untouched, because the key digest,
-/// node and scope keepers derive are unchanged.
-pub fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) -> io::Result<()> {
-    transport.renew(super::transport_identity(identity)?)
 }
 
 /// How the tier places new segments across its pool clients.

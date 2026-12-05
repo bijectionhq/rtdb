@@ -9,6 +9,13 @@ publish.workspace = true
 multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
+rtdb-store.workspace = true
+rtdb-budget.workspace = true
+rtdb-identity.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-tx.workspace = true
+rtdb-log.workspace = true
+rtdb-keys.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-cell.workspace = true
 rtdb-observe.workspace = true
@@ -19,7 +26,6 @@ rtdb-session.workspace = true
 anyhow = "1"
 store.workspace = true
 async-trait.workspace = true
-rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 rtdb-format.workspace = true
 arrow-array.workspace = true
@@ -49,11 +55,6 @@ zeroize = "=1.9.1"
 
 [dev-dependencies]
 rcgen = "=0.14.10"
-rtdb-tx.workspace = true
-rtdb-fold-persisted.workspace = true
-rtdb-log.workspace = true
-rtdb-store.workspace = true
-rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter-server.workspace = true

@@ -1,7 +1,7 @@
 disallowed-methods = [
     "std::time::SystemTime::now",
     "std::time::Instant::now",
-    { path = "rtdb_types::Timestamp::now", allow-invalid = true },
+    { path = "rtdb_value::timestamp::Timestamp::now", allow-invalid = true },
     "chrono::Utc::now",
     "chrono::Local::now",
     "rand::random",

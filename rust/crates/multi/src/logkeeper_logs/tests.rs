@@ -131,7 +131,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let directory = Arc::new(logkeeper::KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(), rtdb_log::keeper::Scale::default().node_buckets, [],
     ).unwrap());
-    let transport = rtdb_log::keeper::connect(&identity, directory.discovery().clone()).unwrap();
+    let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let logs = super::LogkeeperLogs::over(&identity, transport, directory, zones, port, store, LIMITS,
         rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
@@ -214,7 +214,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, PoolId::new("pool").unwrap());
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
-    let transport = rtdb_log::keeper::connect(&identity, directory.discovery().clone()).unwrap();
+    let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let refused = super::LogkeeperLogs::over(&identity, transport, directory, zones(&["a", "b", "c"]), port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);

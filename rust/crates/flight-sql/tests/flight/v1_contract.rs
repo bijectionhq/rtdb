@@ -7,7 +7,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
     use rtdb_auth::CapabilityRoots;
-    use rtdb_types::capability::{DueSigner, RootSet};
+    use rtdb_identity::capability::{DueSigner, RootSet};
     use rtdb_store_api::v1 as store;
     use serde_json::{Value, json};
     use tonic::Code;
@@ -28,7 +28,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         }
     }
 
-    struct ObservedScope { database_id: [u8; 16], epoch: u64, clock: &'static dyn rtdb_types::HostClock }
+    struct ObservedScope { database_id: [u8; 16], epoch: u64, clock: &'static dyn rtdb_budget::runtime::HostClock }
     impl std::fmt::Debug for ObservedScope {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("ObservedScope") }
     }
@@ -84,7 +84,7 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         },
     });
     let config = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap()
-        .with_assignment(rtdb_types::transaction_api::workload::Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap());
+        .with_assignment(rtdb_tx::transaction_api::workload::Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap());
     let memory = MemoryBudget::new(8 << 20);
     let auth = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
         issuer_url: "https://issuer.example".parse().unwrap(),
@@ -800,7 +800,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             }
             if let Some(number) = generation
                 && self.keys.destroyed(fixture_generation(self.database, number)).await? {
-                return Err(rtdb_types::custody_release::erased_under_view());
+                return Err(rtdb_keys::plaintext_delivery::erased_under_view());
             }
             Ok(())
         }
@@ -1908,7 +1908,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 #[tokio::test]
 async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
-    use {rtdb_value::id::TableRef, rtdb_types::rtdb_v1::{Claim, ClaimRegion}};
+    use {rtdb_value::id::TableRef, rtdb_keys::claims::{Claim, ClaimRegion}};
 
     let running = Running::start(Some("secret"), FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
@@ -2218,7 +2218,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
 
 #[tokio::test]
 async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::rtdb_v1::{Claim, ClaimRegion}};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_keys::claims::{Claim, ClaimRegion}};
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.
@@ -2541,14 +2541,12 @@ async fn rtdb_v1_remote_consumer() {
 
 struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
-fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_unit_store::crypt::ServiceGeneration {
-    rtdb_unit_store::crypt::ServiceGeneration { domain: rtdb_types::object_keys::legacy_database_id(database), generation }
+fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_budget::kernel::KeyName {
+    rtdb_budget::kernel::KeyName { domain: rtdb_columnar::object_keys::legacy_database_id(database), generation }
 }
 
-fn condemn(generation: rtdb_unit_store::crypt::ServiceGeneration) -> rtdb_reclaim::erase::clip::CondemnedKey {
-    use rtdb_reclaim::{
-        EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
-    };
+fn condemn(generation: rtdb_budget::kernel::KeyName) -> rtdb_reclaim::erase::clip::CondemnedKey {
+    use {rtdb_reclaim::{EdgeSet, Edges, Position, SourcePosition, SourceWatermarks, State, grant, install, release_allocation}, rtdb_budget::kernel::{Name, Src}};
     struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
     impl SourceWatermarks for Empty {
         fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> { None }
@@ -2559,7 +2557,7 @@ fn condemn(generation: rtdb_unit_store::crypt::ServiceGeneration) -> rtdb_reclai
         fn source(&self, _: &Src, _: std::ops::RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
         fn source_heads(&self) -> Option<&std::collections::BTreeMap<Src, SourcePosition>> { Some(&self.0) }
     }
-    let producer = rtdb_types::kernel::DatabaseId([99; 32]);
+    let producer = rtdb_budget::kernel::DatabaseId([99; 32]);
     let name = Name::Key(generation);
     let initial = install(&State::new(generation.domain), 1).unwrap();
     let allocated = initial.allocate_key(initial.require_installed(1).unwrap(), producer, generation.domain, generation.generation)
@@ -2728,7 +2726,7 @@ async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let mut client = Client::connect(&running.server, None).await;
     let response = client.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap();
     let capabilities = v1::CapabilitiesResponse::decode(response[0].body.as_ref()).unwrap();
-    let readiness = rtdb_types::rtdb_v1::RANKED_ARTEFACT_READINESS;
+    let readiness = rtdb_native_api::capability_names::RANKED_ARTEFACT_READINESS;
     assert!(!capabilities.features.iter().any(|feature| feature == readiness));
     let request = v1::QueryRequest {
         source: Some(v1::Source { branch: "main".into(), layer: v1::Layer::Merged as i32, at: None }),
@@ -2953,20 +2951,20 @@ struct CustodyMountObservations(std::sync::OnceLock<rtdb_cell::custody_retiremen
 #[async_trait]
 impl rtdb_cell::custody_retirement::OriginalCarrierObservations for CustodyMountObservations {
     async fn confirmed_writer(
-        &self, _: rtdb_types::custody_release::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
+        &self, _: rtdb_fold_persisted::custody_release::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_cell::custody_retirement::OriginalReceipt> {
         self.0.get().cloned().ok_or_else(|| rtdb_value::error::Anomaly::unsupported("test/no-writer", "The fixture writer is not confirmed"))
     }
 
     async fn registered_response(
-        &self, _: rtdb_types::custody_release::CustodyCarrierAuthority, _: rtdb_types::custody_release::CustodyResponsePart,
+        &self, _: rtdb_fold_persisted::custody_release::CustodyCarrierAuthority, _: rtdb_fold_persisted::custody_release::CustodyResponsePart,
         _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_cell::custody_retirement::RegisteredCustodyResponse> {
         Err(rtdb_value::error::Anomaly::unsupported("test/no-response", "This fixture only mounts the original writer"))
     }
 
     async fn registered_carrier(
-        &self, _: rtdb_types::custody_release::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
+        &self, _: rtdb_fold_persisted::custody_release::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_cell::custody_retirement::OriginalCarrierReceipt> {
         Err(rtdb_value::error::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
     }
@@ -2974,7 +2972,7 @@ impl rtdb_cell::custody_retirement::OriginalCarrierObservations for CustodyMount
 
 #[tokio::test]
 async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
-    use rtdb_types::custody_release::CustodyCarrierAuthority;
+    use rtdb_fold_persisted::custody_release::CustodyCarrierAuthority;
     use rtdb_session::custody::release::{CustodyProviderInstallation, CustodyResponseOwner};
     use rtdb_cell::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
     use rtdb_value::position::WireBasis as Basis;
@@ -3032,6 +3030,6 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     assert!(CustodyResponseOwner::acquire(catalog, "xtdb").is_ok());
     let capabilities = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
     let capabilities = v1::CapabilitiesResponse::decode(capabilities[0].body.clone()).unwrap();
-    assert!(!capabilities.features.iter().any(|feature| feature == rtdb_types::transaction_api::ROW_CUSTODY));
+    assert!(!capabilities.features.iter().any(|feature| feature == rtdb_tx::transaction_api::ROW_CUSTODY));
     running.stop().await;
 }

@@ -1,20 +1,20 @@
-use rtdb_types::source::CredentialRef;
-use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
+use rtdb_format::source::CredentialRef;
+use rtdb_format::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestRow, SourceStart, SourceWrite};
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use super::*;
 
 rtdb_testkit::replay_source_fixture!();
 
 #[tokio::test]
 async fn a_replay_below_a_predicate_erase_drops_the_rows_it_matched_and_keeps_those_that_arrived_after() {
-    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
+    use rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants;
     let string = |id: &str| EntityId::String(id.into());
     let rows = vec![doc_of(0, string("sa"), "text", "a"), doc_of(1, string("sb"), "text", "b"), doc_of(2, string("x"), "text", "x")];
     let erase_s = async |parent: &mut MultiDatabase| {
         parent.apply_transaction(&erasable(8)).await.unwrap();
-        let predicate = rtdb_types::adapter_erase::EraseRows {
-            selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+        let predicate = rtdb_tx::adapter_erase::EraseRows {
+            selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
         crate::passes::adapter_erase::erase_rows(parent, predicate).await.unwrap();

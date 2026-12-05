@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32Array, cast::AsArray, types::{Int32Type, Int64Type, UInt32Type}};
 use arrow_buffer::{Buffer, MutableBuffer};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{time::{EventHeader, Interval}, id::Iid, error::Result, timestamp::Timestamp}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{time::{EventHeader, Interval}, id::Iid, error::Result, timestamp::Timestamp}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use sha2::{Digest, Sha256};
 use crate::rank_windows::{document_range, window_of};
 use crate::term_directory::TermSummaries;
@@ -796,7 +796,7 @@ impl TreeFile {
         Ok(())
     }
 
-    pub(crate) async fn erases(&self, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<(BTreeMap<Iid, super::SearchPosition>, Arc<rtdb_types::MemoryReservation>)> {
+    pub(crate) async fn erases(&self, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<(BTreeMap<Iid, super::SearchPosition>, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let mut erases = BTreeMap::new();
         let mut charge = memory.reserve(4096)?;
         for batch in self.all(ERASES).await? {
@@ -864,7 +864,7 @@ mod tests {
     use super::*;
     use super::super::FileSpec;
     use rtdb_format::log::proto::SearchRun;
-    use rtdb_types::object_keys::TableSlug;
+    use rtdb_columnar::object_keys::TableSlug;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::{ObjectStore};
     use rtdb_text::{Query, Scorer};
@@ -905,7 +905,7 @@ mod tests {
         run.digest = Some(Sha256::digest(&bytes).to_vec());
         run.file_size = Some(encoded.length as i64);
         run.locator = Some(encoded.text.into_bytes());
-        let producer: rtdb_types::object_keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let producer: rtdb_columnar::object_keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         run.object = Some(producer.history_name().into());
         Ok((slug, run, bytes, range.start as usize..range.end as usize))
     }

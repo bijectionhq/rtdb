@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use regex::Regex;
 use rtdb_columnar::{estimate_read_value_bytes, read_value};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_session::connection::NativeSessionService;
 use rtdb_cell::PlacementAt;
@@ -13,7 +13,7 @@ use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_plan::{Catalog, CatalogUser, CatalogUsers, Identifier, QualifiedTable, Statement, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::PreparedQuery;
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{Documents, TxOp};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use serde_json::{Value as Json, json};

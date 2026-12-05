@@ -3,7 +3,7 @@ use crate::parser::grammar::OwnedGrammar;
 use crate::parser::prediction::dfa::{Candidate, DfaTarget};
 use crate::parser::prediction::runtime::{CapturedClassPolicy, ParserEnvironment, with_parser_session};
 use crate::parser::prediction::{MergeMode, PredictionStorage};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use std::sync::Arc;
 
 fn fixture<R>(

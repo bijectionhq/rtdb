@@ -1,7 +1,7 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{catalog_authority::CatalogAuthority, retirement::Retirement};
 use rtdb_unit_store::remote::RemoteStore;
 use std::sync::Arc;
@@ -55,7 +55,7 @@ async fn remote_namespaces_share_a_provider_without_aliasing() {
 
 #[tokio::test]
 async fn remote_collection_advances_the_floor_without_waiting_for_any_reader() {
-    use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
+    use rtdb_budget::position::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
     let provider = Arc::new(object_store::memory::InMemory::new());
     let root = ObjectKey::new("db/v06").unwrap();

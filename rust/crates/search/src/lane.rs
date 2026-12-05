@@ -5,10 +5,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
-use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
+use rtdb_columnar::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_fold_persisted::{PartitionValue, read::Read};
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
@@ -17,10 +17,10 @@ use rtdb_unit_store::artefact_io::{ArtefactStager, StagingDirectory, stage_block
 use rtdb_fold_persisted::artefact_contracts::ArtefactBuilder;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::{Anomaly, Result}, time::EventOp, position::Pos}, rtdb_types::kernel::Digest};
+use {rtdb_value::{error::{Anomaly, Result}, time::EventOp, position::Pos}, rtdb_budget::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
@@ -165,7 +165,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
     }
 
     async fn maintain_independent(&self, snapshots: &dyn rtdb_fold_persisted::artefact_contracts::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold_persisted::artefact_contracts::ArtefactPublisher,
-        _storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
+        _storage: (rtdb_budget::position::StorageVersion, rtdb_budget::position::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
             let before = snapshots.snapshot();
             self.unmergeable.lock().retain_active(before.trie_catalog());

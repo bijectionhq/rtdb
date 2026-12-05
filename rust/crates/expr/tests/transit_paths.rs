@@ -1,12 +1,12 @@
 use rtdb_expr::{EvalContext,evaluate};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_json, encode_msgpack}};
 use rtdb_plan::{Expr,Schema,field_type};
 use rtdb_value::{error::Result, value::Value as V};
 
 fn tag(name: &str,value: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(value) } }
 fn path(text: &str) -> T { tag("xtdb/path",T::String(text.into())) }
 fn field(object: T,json: bool) -> Result<V> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let bytes = if json { encode_json(&object)? } else { encode_msgpack(&object)? };
     let source = Expr::Literal(V::Transit(bytes));
     evaluate(&Expr::Field { data_type: field_type(&source.data_type(),"chosen"),expr: Box::new(source),name: "chosen".into() },&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() })
@@ -57,9 +57,9 @@ fn path_text_calls_use_the_registered_provider_and_print_policy() {
     use rtdb_expr::{cast, scalar_call};
     use rtdb_value::logical::{LogicalType, ScalarType};
 
-    let memory = rtdb_types::MemoryBudget::new(8 << 20);
+    let memory = rtdb_budget::memory::MemoryBudget::new(8 << 20);
     {
-        let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+        let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
         let context = EvalContext { allocation: Some(&scope), ..Default::default() };
         let (input, display, printed) = if cfg!(windows) {
             ("file:///C:/group%20dir/a//", r"C:\group dir\a", r#"#xt/path "C:\\group dir\\a""#)

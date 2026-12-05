@@ -1,7 +1,8 @@
 use crate::PlacedAttemptScope;
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::FUNDED_RECEIPTS_TABLE};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 pub const AUTHORITY: &str = "bj_installation";
+pub const FUNDED_RECEIPTS_TABLE: &str = "bj_fact_root_receipts";
 pub const ADMISSION: &str = "bj_fact_root_admission";
 const SEAT: &str = "funded_mutation_seat:v1";
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_types::AllocationScope, rtdb_value::{error::Result, value::Value}};
+use {rtdb_budget::allocation::AllocationScope, rtdb_value::{error::Result, value::Value}};
 
 use crate::BatchWork;
 

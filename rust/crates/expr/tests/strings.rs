@@ -1,5 +1,5 @@
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, evaluate, scalar_call};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, evaluate, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 

@@ -3,7 +3,7 @@
 Encodes and decodes PostgreSQL values for the server and source.
 Its band is `serve`.
 
-`rtdb-pg-codec` supplies native PostgreSQL text and binary conversions for the `rtdb-types::PgType` registry.
+`rtdb-pg-codec` supplies native PostgreSQL text and binary conversions for the `rtdb_value::pg::PgType` registry.
 The frontend and PostgreSQL CDC source share the text decoder.
 No source or test in this crate has been compiled or executed during Phase 1.
 

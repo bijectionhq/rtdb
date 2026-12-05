@@ -1,6 +1,6 @@
 use async_trait::async_trait;
-use rtdb_types::applied_cut::Cut;
-use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::adapter_erase::{EraseRows, ErasedRows}};
+use rtdb_log::applied_cut::Cut;
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_tx::adapter_erase::{EraseRows, ErasedRows}};
 use tokio_util::sync::CancellationToken;
 
 /// The attachment operations that maintain an adapter feed and its protected rows.

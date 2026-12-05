@@ -1,11 +1,11 @@
-use rtdb_types::transaction_api::submission::is_reserved_write_schema;
+use rtdb_tx::transaction_api::submission::is_reserved_write_schema;
 use rtdb_value::transit_value::AnomalyTransitContext;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 #[cfg(test)]
 use rtdb_format::decision_clock::DecisionObservation;
@@ -17,12 +17,15 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::Interval, id::TableRef, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value}, rtdb_types::SourcePosition};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::Interval, id::TableRef, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value},
+    rtdb_budget::position::SourcePosition,
+};
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::transaction_api::FootprintGrantOptions;
+use rtdb_tx::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::FootprintGrantOptions;
 use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, tx_id};
 use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
 use rtdb_tx::source_failure::{self, SourceFailure};
@@ -31,7 +34,7 @@ use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, Wri
 #[cfg(test)]
 use rtdb_tx::TxResolver;
 use rtdb_tx::{ArrowDocumentWrite, TxOp, overflow, source::{Operation, SourceTransaction, decode_arguments, table_name}};
-use rtdb_types::transaction_api::submission::SubmitOptions;
+use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::TransactionResult;
 
 mod mutation_encoding;
@@ -468,7 +471,7 @@ impl WriteTransaction for OpenTransaction<'_> {
         self.writes.tx_key()
     }
 
-    fn iids(&self, table: &TableRef) -> rtdb_types::TableIids {
+    fn iids(&self, table: &TableRef) -> rtdb_keys::lineage::TableIids {
         self.writes.iids(table)
     }
 
@@ -563,7 +566,7 @@ impl<'a> OpenTransaction<'a> {
         };
         let parent = self.reads.trace_parent;
         self.reads.trace_parent = span.as_ref().map(|span| span.context()).or(parent);
-        let result = rtdb_types::boxed_with(&mut *self, |this| this.apply_inner(operation)).await;
+        let result = rtdb_budget::future::boxed_with(&mut *self, |this| this.apply_inner(operation)).await;
         self.reads.trace_parent = parent;
         result
     }
@@ -651,9 +654,9 @@ impl<'a> OpenTransaction<'a> {
             if head != *frontier {
                 let exact = match region.as_deref() {
                     None => Ok(false),
-                    Some(rtdb_types::range_evidence::RangeEvidence::FixedPath(evidence)) =>
+                    Some(rtdb_fold_persisted::range_evidence::RangeEvidence::FixedPath(evidence)) =>
                         rtdb_query::verify_owned_fixed_range(&context, &base, owner, relation, *basis, *frontier, head, evidence).await,
-                    Some(rtdb_types::range_evidence::RangeEvidence::Entity { anchor, region }) =>
+                    Some(rtdb_fold_persisted::range_evidence::RangeEvidence::Entity { anchor, region }) =>
                         rtdb_query::verify_owned_entity_region(&context, &base, owner, relation, *basis, *frontier, head, *anchor, region).await,
                 };
                 require_unchanged_range(exact)?;
@@ -724,7 +727,7 @@ mod tests {
         let stale = require_unchanged_range(Ok(false)).unwrap_err();
         assert_eq!((stale.category, stale.code.as_str()), (AnomalyCategory::Conflict, "rtdb.owned/stale-range"));
 
-        let exhausted = rtdb_types::MemoryBudget::new(0).reserve(1).err().expect("an empty budget refuses a byte");
+        let exhausted = rtdb_budget::memory::MemoryBudget::new(0).reserve(1).err().expect("an empty budget refuses a byte");
         for failure in [
             Anomaly::new(AnomalyCategory::Interrupted, "xtdb/cancelled", "cancelled"),
             Anomaly::fault("rtdb.storage/io", "read failed"),
@@ -747,7 +750,7 @@ mod tests {
 
     struct CapturingWriter {
         store: Arc<dyn rtdb_unit_store::catalog_authority::CatalogAuthority>,
-        proposed_floor: rtdb_types::CatalogCut,
+        proposed_floor: rtdb_budget::position::CatalogCut,
         cursor: Option<Box<dyn WriteQueryCursor>>,
     }
 
@@ -764,7 +767,7 @@ mod tests {
 
     #[tokio::test]
     async fn transaction_resolution_registers_no_catalog_with_storage() {
-        use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
+        use rtdb_budget::position::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
         let directory = tempfile::tempdir().unwrap();
         let open = || Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
@@ -781,7 +784,7 @@ mod tests {
         };
         let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let cut = CatalogCut { through: ReplicaPosition(0), ..writer.proposed_floor };
-        state.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
+        state.publish_catalog_cut(cut, rtdb_budget::position::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,

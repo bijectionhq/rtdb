@@ -114,7 +114,7 @@ fn after_string(text: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use super::super::{json_admission, references};
 
     #[test]

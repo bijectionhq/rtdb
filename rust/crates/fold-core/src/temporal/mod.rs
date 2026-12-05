@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp},
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+};
 use serde::{Deserialize, Serialize};
 
 use basis::{Admission, Basis};

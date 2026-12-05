@@ -51,8 +51,8 @@ pub trait FileMatches: Send + Sync {
 pub struct MatchAnswers { files: std::collections::BTreeMap<String, Arc<dyn FileMatches>> }
 
 impl MatchAnswers {
-    pub fn insert(&mut self, data_file: &rtdb_types::store::ObjectKey, matches: Arc<dyn FileMatches>) { self.files.insert(data_file.as_str().to_string(), matches); }
-    pub fn file(&self, data_file: &rtdb_types::store::ObjectKey) -> Option<&Arc<dyn FileMatches>> { self.files.get(data_file.as_str()) }
+    pub fn insert(&mut self, data_file: &rtdb_store::key::ObjectKey, matches: Arc<dyn FileMatches>) { self.files.insert(data_file.as_str().to_string(), matches); }
+    pub fn file(&self, data_file: &rtdb_store::key::ObjectKey) -> Option<&Arc<dyn FileMatches>> { self.files.get(data_file.as_str()) }
     pub fn is_empty(&self) -> bool { self.files.is_empty() }
     pub fn iter(&self) -> impl Iterator<Item = (&str, &Arc<dyn FileMatches>)> { self.files.iter().map(|(key, matches)| (key.as_str(), matches)) }
 }

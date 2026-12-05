@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
+use rtdb_fold_persisted::custody_release::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
 use crate::custody_retirement::{
     CarrierObservation, ClosureSurvivorAttestation, ClosureSurvivorRequest,
     EpochDerivativePage, EpochDerivativePageRequest,
@@ -10,7 +10,7 @@ use crate::custody_retirement::{
     PredecessorEpochDerivativePageRequest, PredecessorEpochInventory, PredecessorEpochInventoryRequest,
     RegisteredCustodyResponse, RetiredEpochDerivativePageRequest, same_original_installation,
 };
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::memory::MemoryBudget};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio_util::sync::CancellationToken;
 use url::Url;

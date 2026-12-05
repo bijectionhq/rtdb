@@ -1,7 +1,10 @@
 use rtdb_value::ordered::StructFields;
 use std::{sync::Arc, time::Duration};
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext,EvaluationScope,ExpressionInvocation,ExpressionRow,ParameterLookup,Parameters,RowInput,evaluate,evaluate_async};
+use rtdb_budget::memory::MemoryBudget;
+use {
+    rtdb_expr::{EvalContext, ExpressionInvocation, ExpressionRow, ParameterLookup, Parameters, RowInput, evaluate, evaluate_async},
+    rtdb_budget::allocation::AllocationScope as EvaluationScope,
+};
 use rtdb_plan::{BinaryOp,CastTarget,ColumnId,Expr,Field,Schema,UnaryOp};
 use rtdb_value::calendar::{CivilDate, DateUnit};
 use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};

@@ -1,14 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use rtdb_types::kernel::{Edge, ErasureProfile, Settled};
-use rtdb_reclaim::erase::{
-    arm::{Arm, ArmPolicy, ArmSample},
-    disposal::{DisposalRecord, TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory},
-    state::{EraseRestoreError, ErasureState},
-};
+use rtdb_budget::kernel::{Edge, ErasureProfile, Settled};
+use rtdb_reclaim::erase::{arm::{Arm, ArmPolicy, ArmSample}, disposal::{DisposalRecord, TerminalReadback, arm_disposal, authorize_disposal, confirm_disposal, disposal_inventory}, state::{EraseRestoreError, ErasureState}};
 use rtdb_reclaim::*;
-use {rtdb_types::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName}, rtdb_value::position::Pos};
 
 const DATABASE: DatabaseId = DatabaseId([10; 32]);
 const PRODUCER: DatabaseId = DatabaseId([11; 32]);
@@ -920,7 +916,7 @@ fn shared_names_preserve_full_database_ids_and_external_source_ids() {
     let coordinate = SourcePosition::from_parts(-1, u64::MAX);
     let next_time = SourcePosition::from_parts(0, 0);
     assert_eq!(
-        SourcePosition::from(rtdb_types::kernel::Coord::from(coordinate)),
+        SourcePosition::from(rtdb_budget::kernel::Coord::from(coordinate)),
         coordinate
     );
     assert!(coordinate < next_time);

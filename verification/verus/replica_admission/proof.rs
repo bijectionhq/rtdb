@@ -3,7 +3,7 @@
 mod kernel_laws;
 #[path = "../../../rust/crates/fold-core/src/kafka.rs"]
 mod kernel;
-#[path = "../../../rust/crates/types/src/term.rs"]
+#[path = "../../../rust/crates/format/src/term.rs"]
 mod term_types;
 
 pub struct Anomaly;

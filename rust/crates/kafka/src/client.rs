@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rdkafka::ClientConfig;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::{Anomaly, Result};
 use crate::tls::NativeTls;
 pub mod material;

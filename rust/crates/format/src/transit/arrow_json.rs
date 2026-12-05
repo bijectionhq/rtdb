@@ -4,7 +4,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use base64::write::EncoderWriter;
 use rtdb_columnar::ArrowCell;
-use {rtdb_value::{logical::{ListKind, TimeUnit}, error::Result}, rtdb_types::MemoryBudget};
+use {rtdb_value::{logical::{ListKind, TimeUnit}, error::Result}, rtdb_budget::memory::MemoryBudget};
 
 use super::{MAX_DEPTH, STANDARD, TransitValue as T, invalid, stringable, value_to_transit};
 use crate::temporal_text::{TimestampText, date_text, interval_text, nanos, time_text, timestamp_text};

@@ -102,7 +102,7 @@ pub struct Agent {
 }
 
 pub struct AgentParts {
-    pub clock: &'static dyn rtdb_types::HostClock,
+    pub clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub identity: NodeIdentity,
     pub registers: Registers,
     pub logs: crate::lifecycle::LifecycleLogs,

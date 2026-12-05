@@ -1,6 +1,6 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use rtdb_types::transaction_api::branches_retired;
+use crate::transaction_api::branches_retired;
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
 use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
@@ -696,7 +696,7 @@ fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval
 }
 
 fn validate_table(table: &TableRef) -> Result<()> {
-    if rtdb_types::transaction_api::submission::is_reserved_write_schema(&table.schema) {
+    if crate::transaction_api::submission::is_reserved_write_schema(&table.schema) {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/system-table", "System tables cannot be written by Transact"));
     }
     if table.schema.is_empty() || table.table.is_empty() {

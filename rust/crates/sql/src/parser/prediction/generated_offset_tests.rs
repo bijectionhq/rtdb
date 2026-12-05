@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use crate::parser::grammar::{ExpectedSymbol, OwnedGrammar};
 use crate::parser::prediction::PredictionStorage;
 use crate::parser::prediction::closure::{ClosureOptions, LoopEntryOption, SourceAssertions};

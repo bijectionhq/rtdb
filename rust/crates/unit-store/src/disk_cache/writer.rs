@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 
 use super::{Shared, index::{Hot, Queued}, region::{HEADER, Log, Placed, Record, Region, TRAILER}};
 use crate::{ReadReservation, RetainedBytes};
-use rtdb_types::store::Result;
+use rtdb_store::error::Result;
 
 /// Tombstones appended since the file was last rewritten, before the writer rewrites it.
 const TOMBSTONE_REWRITE: usize = 4096;
@@ -29,7 +29,7 @@ impl Writer {
         let thread = std::thread::Builder::new().name("rtdb-disk-cache-writer".into()).spawn(move || {
             Thread { shared, open: HashMap::new(), pending: VecDeque::new(), stranded: false }.run(commands);
             let _ = finished.send(());
-        }).map_err(|error| rtdb_types::store::Error::Task(error.to_string()))?;
+        }).map_err(|error| rtdb_store::error::Error::Task(error.to_string()))?;
         Ok(Self { sender: Mutex::new(Some(sender)), stopped: Mutex::new(Some(stopped)), thread: Mutex::new(Some(thread)) })
     }
 
@@ -100,7 +100,7 @@ impl Thread {
         if !self.open.get(&log).is_some_and(fits) {
             self.seal(log)?;
             if HEADER + needed + record.header_len() + 8 + TRAILER > self.shared.region_bytes || !self.make_room(self.shared.region_bytes) {
-                return Err(rtdb_types::store::Error::Task("Disk cache has no room for another region".into()));
+                return Err(rtdb_store::error::Error::Task("Disk cache has no room for another region".into()));
             }
             let region = self.shared.index.lock().open_region(&self.shared.regions, log)?;
             self.open.insert(log, Open { region, length: HEADER, placed: Vec::new() });
@@ -153,7 +153,7 @@ impl Thread {
     fn rewrite_tombstones(&self) {
         let mut tombstones = self.shared.tombstones.lock();
         if self.stranded || tombstones.appended() < TOMBSTONE_REWRITE { return; }
-        let kept = crate::sync_directory(&self.shared.regions, crate::AppleSync::default()).map_err(|error| rtdb_types::store::Error::io(&self.shared.regions, error))
+        let kept = crate::sync_directory(&self.shared.regions, crate::AppleSync::default()).map_err(|error| rtdb_store::error::Error::io(&self.shared.regions, error))
             .and_then(|()| tombstones.retain_newer_than(self.shared.index.lock().oldest_record()));
         if let Err(error) = kept { tracing::warn!(target: "rtdb_cache::disk_cache::writer", "Disk cache kept its tombstones: {error}"); }
     }

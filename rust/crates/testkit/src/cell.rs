@@ -33,11 +33,11 @@ use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_fold_persisted::meta::Restore;
-use rtdb_types::applied_cut::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_types::writer_seal::WriterSeal;
+use rtdb_format::log_record::restore::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
+use rtdb_log::writer_seal::WriterSeal;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use rtdb_types::log_address;
+use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
@@ -47,12 +47,7 @@ use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_cell::seam::{
-    BirthStorage, ChildWindow, DisposalStorage, DisposalWriter, Durable, ForkAt, ForkPoint, ForkSelection,
-    ForkStorage, ForkWriter, Fut, LifecycleStorage, LossStorage, Owed, ParkWriter, ParkedStorage, PreparedPark,
-    ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, RestoreStorage, RestoreWriter, SeatStorage,
-    SeatWriter, SettledHead, SourceDeclaration, SourceWriter, SuspensionWriter, WriterPorts,
-};
+use rtdb_cell::seam::{BirthStorage, ChildWindow, DisposalStorage, DisposalWriter, Durable, ForkAt, ForkPoint, ForkSelection, ForkStorage, ForkWriter, Fut, LifecycleStorage, LossStorage, Owed, ParkWriter, ParkedStorage, PreparedPark, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, RestoreStorage, RestoreWriter, SeatStorage, SeatWriter, SettledHead, SourceDeclaration, SourceWriter, SuspensionWriter, WriterPorts};
 use rtdb_cell::lifecycle::DueTimers;
 use rtdb_cell::PoolLogs;
 
@@ -133,7 +128,7 @@ pub struct SuspendedReads {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoundSource {
     pub source: SourceDeclaration,
-    pub cursor: Option<rtdb_types::source::SourceCursor>,
+    pub cursor: Option<rtdb_format::source::SourceCursor>,
 }
 
 /// What the databases' folds hold of their sources, as the writer double appends source commands: each database's
@@ -235,7 +230,7 @@ async fn born_child(
     let filtered = selection.map(|selection| {
         Ok::<_, Anomaly>(rtdb_fold_persisted::placed_roots::FilteredFork {
             owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_value::timestamp::Timestamp(selection.time_micros),
-            filter_digest: rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?,
+            filter_digest: rtdb_log::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?,
             sealed_filter: Bytes::from_static(b"fixture ciphertext"), parent_root: root_at(cap),
         })
     }).transpose()?;
@@ -269,7 +264,7 @@ impl FakeWriter {
                 Some(seal) => Some(seal),
                 None => self.log.segments.seal_holding(&segment, at).await.ok(),
             };
-            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
+            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_log::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
         })
     }
 
@@ -428,7 +423,7 @@ impl DisposalWriter for FakeWriter {
 }
 
 impl SourceWriter for FakeWriter {
-    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_types::source::SourceCursor>) -> Fut<'_, u64> {
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_format::source::SourceCursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
             if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_tx::external_source::unknown_source_kind(&source.kind)); }
@@ -648,7 +643,7 @@ impl SeatStorage for FakeStorage {
             if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&previous)
                 && let rtdb_fold_persisted::placed_roots::ColdRoot::Fork(root) = cold.decode()?
             {
-                use rtdb_types::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening};
+                use rtdb_log::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening};
                 let selected = root.filtered_child(root.parent, db.0);
                 let position = selected.map_or(root.at, |image| image.position);
                 let birth = ForkBirth {
@@ -708,7 +703,7 @@ impl ForkStorage for FakeStorage {
         Box::pin(async move {
             use rtdb_fold_persisted::placed_roots::{ColdRoot, birth_object};
             let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
-            let filter_digest = rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
+            let filter_digest = rtdb_log::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
             if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
                 && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
                     && image.time.0 == selection.time_micros && image.filter_digest == filter_digest))

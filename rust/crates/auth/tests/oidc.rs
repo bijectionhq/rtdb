@@ -3,7 +3,7 @@ use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_auth::*;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_auth::{Clock, SessionIdentity};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde_json::{Value, json};
@@ -313,7 +313,7 @@ async fn principals_and_device_requests_keep_response_payloads_charged_until_the
 
 #[tokio::test]
 async fn assignment_recovery_uses_a_distinct_bounded_authority() {
-    use rtdb_types::transaction_api::workload::{Authority, Family, Point};
+    use rtdb_tx::transaction_api::workload::{Authority, Family, Point};
 
     let database_id = [7; 16];
     let original_namespace = [8; 32];

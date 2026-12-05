@@ -10,7 +10,7 @@ use rtdb_columnar::{TextCell, from_field, text_cell};
 use rtdb_expr::Parameters;
 use rtdb_plan::{Expr, Schema};
 use rtdb_text::{Query, Scorer, stored_length};
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value}, rtdb_types::text_pair_fingerprint};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value}, rtdb_text::text_fingerprint::text_pair_fingerprint};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_query_columnar::BatchWork;
@@ -258,7 +258,7 @@ pub fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Paramet
 }
 
 pub fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: Parameters<'_>, context: &dyn BatchWork)
-    -> Result<Option<(Column, Arc<rtdb_types::MemoryReservation>)>> {
+    -> Result<Option<(Column, Arc<rtdb_budget::memory::MemoryReservation>)>> {
     let Expr::Call { name, args, .. } = expr else { return Ok(None) };
     let Some(function) = Function::of(name, args.len()) else { return Ok(None) };
     let analyzer = rtdb_plan::call_analyzer(name, args)?;
@@ -399,16 +399,16 @@ mod tests {
     use super::*;
     use rtdb_value::logical::ScalarType;
 
-    struct Work(Arc<rtdb_types::MemoryBudget>);
+    struct Work(Arc<rtdb_budget::memory::MemoryBudget>);
 
     impl BatchWork for Work {
-        fn memory(&self) -> &Arc<rtdb_types::MemoryBudget> { &self.0 }
+        fn memory(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> { &self.0 }
         fn check_cancelled(&self) -> Result<()> { Ok(()) }
     }
 
     #[test]
     fn arrow_search_scoring_borrows_arrow_text_and_produces_a_nullable_arrow_score() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 24);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 24);
         let context = Work(Arc::clone(&memory));
         let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
         let field = rtdb_plan::Field {

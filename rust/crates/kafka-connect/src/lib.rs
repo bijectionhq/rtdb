@@ -41,3 +41,5 @@ pub use plugins::{ConversionContext, Converter, ConverterFactory, PluginRegistry
 fn error(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
 }
+
+pub mod cluster;

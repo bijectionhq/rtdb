@@ -1,5 +1,5 @@
 use rtdb_expr::{EvalContext,evaluate};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_msgpack}};
 use rtdb_plan::{Expr,Schema,field_type};
 use rtdb_value::{error::Result, value::Value as V};
 
@@ -9,7 +9,7 @@ fn field(value: T) -> Result<V> {
     field_bytes(encode_msgpack(&value)?)
 }
 fn field_bytes(bytes: Vec<u8>) -> Result<V> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let value = Expr::Literal(V::Transit(bytes));
     evaluate(&Expr::Field { data_type: field_type(&value.data_type(),"chosen"),expr: Box::new(value),name: "chosen".into() },&Schema::default(),&[],&EvalContext { allocation: Some(&default_allocation),..Default::default() })
 }

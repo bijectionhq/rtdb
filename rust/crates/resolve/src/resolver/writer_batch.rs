@@ -6,13 +6,13 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_keys::claim_reads::ClaimReads;
 use rtdb_fold_persisted::table_catalog::Admission;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}}, rtdb_types::rtdb_v1::{ClaimEvidence, claim_scope}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}}, rtdb_keys::claims::{ClaimEvidence, claim_scope}};
 
 use super::{OpenTransaction, SqlResolve};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::{TxOp, transact::{Op, session_ops, unnamed_entities}};
-use rtdb_types::transaction_api::submission::SubmitOptions;
+use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_tx::session_write::{WriteBatch, WriteResolver};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.

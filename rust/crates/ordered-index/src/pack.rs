@@ -9,13 +9,13 @@ use rtdb_store::ObjectRead;
 use std::{collections::BTreeMap, io::Write, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::log::proto::ArtefactRecord;
-use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
+use rtdb_columnar::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
 use rtdb_fold_persisted::inventory::TrieCatalog;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use {rtdb_value::error::Result, rtdb_types::kernel::ObjectName};
+use {rtdb_value::error::Result, rtdb_budget::kernel::ObjectName};
 
 use super::{CacheSynchronization, Definition, Exclusive, Memo, format_error};
 
@@ -313,8 +313,8 @@ impl PackPages {
 
 #[cfg(test)]
 fn test_name(sequence: u64) -> ObjectName {
-    let producer: rtdb_types::object_keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().expect("a producer name");
-    rtdb_types::object_keys::PhysicalObjectName { sequence, ..producer }.history_name()
+    let producer: rtdb_columnar::object_keys::PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().expect("a producer name");
+    rtdb_columnar::object_keys::PhysicalObjectName { sequence, ..producer }.history_name()
 }
 
 #[cfg(test)]

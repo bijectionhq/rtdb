@@ -1,7 +1,7 @@
 use std::sync::Arc;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::MemoryReservation};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryReservation};
 use crate::java_text::{JavaString, JavaText};
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use super::{overflow, reserve};
 
 #[derive(Debug)]

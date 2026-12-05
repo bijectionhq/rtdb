@@ -12,7 +12,7 @@ use super::fetch::{Completion, Fetch};
 use super::index::{Index, ReadSource};
 use super::writer::Command;
 use rtdb_store::FrameRange;
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoClass, IoRegion, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]
@@ -54,7 +54,7 @@ pub(super) struct ScanObject {
     pub length: u64,
     pub version: Option<PhysicalObjectVersion>,
     pub remote: super::ReadProvider,
-    pub query_memory: Option<Arc<rtdb_types::MemoryBudget>>,
+    pub query_memory: Option<Arc<rtdb_budget::memory::MemoryBudget>>,
     pub frames: Vec<FrameRange>,
     pub exact: bool,
 }
@@ -119,7 +119,7 @@ impl VerifyFrames {
         let is_complete = range.end == frame.range.end;
         self.pending.push((range, bytes));
         if is_complete {
-            let actual = rtdb_types::frame_digest(self.pending.iter().map(|(_, bytes)| bytes.as_slice()));
+            let actual = rtdb_columnar::frame_digest::frame_digest(self.pending.iter().map(|(_, bytes)| bytes.as_slice()));
             if actual != frame.digest {
                 return Err(Error::Remote { key: self.key.to_string(), message: "Arrow frame differs from its published digest".into() });
             }
@@ -136,7 +136,7 @@ impl VerifyFrames {
         for frame in &self.frames {
             if frame.range.start != next { return Ok(false); }
             let within = (frame.range.start - range.start) as usize..(frame.range.end - range.start) as usize;
-            if rtdb_types::frame_digest([&bytes.as_slice()[within]]) != frame.digest { return Ok(false); }
+            if rtdb_columnar::frame_digest::frame_digest([&bytes.as_slice()[within]]) != frame.digest { return Ok(false); }
             next = frame.range.end;
         }
         if next != range.end || self.frames.is_empty() { return Ok(false); }

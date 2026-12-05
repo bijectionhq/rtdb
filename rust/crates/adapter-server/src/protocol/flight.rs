@@ -19,7 +19,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
-use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
+use rtdb_budget::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 
 use crate::protocol::DatabaseId;
 use std::time::Duration;
@@ -342,7 +342,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
     /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
-    async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
+    async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
         Err(rtdb_value::error::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
@@ -360,7 +360,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
 impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
-    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
+    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
         (**self).subscribe(request, memory).await
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
@@ -385,7 +385,7 @@ pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend +
 /// The selected change feed on one authenticated database route.
 #[async_trait::async_trait]
 pub trait ChangesBackend: Send + Sync + 'static {
-    fn clock(&self) -> &dyn rtdb_types::HostClock;
+    fn clock(&self) -> &dyn rtdb_budget::runtime::HostClock;
 
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
@@ -568,7 +568,7 @@ struct WatchRegistration {
     id: u64,
     database: Bytes,
     events: futures::future::Abortable<Subscription>,
-    _memory: Arc<rtdb_types::MemoryReservation>,
+    _memory: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 impl WatchRegistration {
@@ -578,7 +578,7 @@ impl WatchRegistration {
     }
 }
 
-pub(crate) fn watch_memory(node: &Arc<rtdb_types::MemoryBudget>) -> Arc<rtdb_types::MemoryBudget> {
+pub(crate) fn watch_memory(node: &Arc<rtdb_budget::memory::MemoryBudget>) -> Arc<rtdb_budget::memory::MemoryBudget> {
     node.scope_with_limit(WATCH_SESSION_BYTES)
 }
 
@@ -591,12 +591,12 @@ pub(crate) fn watch_bytes_refusal() -> proto::refusal::Reason {
 pub(crate) fn watch_session_exchange<F, Admit>(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-    memory: Arc<rtdb_types::MemoryBudget>,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
     mut subscribe: Admit,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status>
 where
     F: Future<Output = Outcome<Subscription>> + Send,
-    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_types::MemoryBudget>) -> F + Send + 'static,
+    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_budget::memory::MemoryBudget>) -> F + Send + 'static,
 {
     use futures::{future::AbortHandle, stream::FuturesUnordered};
     use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};

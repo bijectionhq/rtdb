@@ -2,17 +2,15 @@ use std::{sync::{Arc, Weak}, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, Lsn, Versioned, Writer as LogWriter};
-use rtdb_fold_persisted::{
-    persisted::history::ForkFrom,
-    placed_roots::{ColdImage, ColdRoot, recovery::{ResealRefused, Withdrawn, Won}},
-};
+use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::{ColdImage, ColdRoot, recovery::{ResealRefused, Withdrawn, Won}}};
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
-use rtdb_store::directory::{Db, Millis, Pool, registers::{
-    named::SurvivingCut, suspension::WriterAdmission, terminal::TerminalCut,
-}};
+use rtdb_store::directory::{Db, Millis, Pool, registers::{named::SurvivingCut, suspension::WriterAdmission, terminal::TerminalCut}};
 use rtdb_tx::external_source::SourceFactories;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, lineage::LineageDbId}, rtdb_types::{applied_cut::RestoreScopeChange, source::{SourceBinding, SourceCursor}}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, lineage::LineageDbId},
+    rtdb_format::{log_record::restore::RestoreScopeChange, source::{SourceBinding, SourceCursor}},
+};
 use rtdb_writer::{DomainStorage, RecordedRestore, Roll};
 
 use crate::{
@@ -37,7 +35,7 @@ pub(super) async fn loss_declared(pool_log: &PoolLog, db: Db, lost_parent: Optio
         return Ok(observed.checked_loss_basis(&log.db).map_err(log_error)?
             .is_some_and(|(_, proof)| proof.predecessor == parent.into_bytes()));
     }
-    Ok(pool_log.lost_end(parent).await?.map(rtdb_types::lost_end::LostEnd::successor) == Some(db.0))
+    Ok(pool_log.lost_end(parent).await?.map(rtdb_log::lost_end::LostEnd::successor) == Some(db.0))
 }
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
@@ -73,8 +71,8 @@ async fn prepared_filtered_fork(
     Err(Anomaly::new(AnomalyCategory::Forbidden, crate::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
 }
 
-fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_types::applied_cut::Cut {
-    rtdb_types::applied_cut::Cut {
+fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_log::applied_cut::Cut {
+    rtdb_log::applied_cut::Cut {
         basis: rtdb_value::position::WireBasis::new(*parent.0.as_bytes(), selection.position),
         system_time: Timestamp(selection.time_micros),
     }
@@ -85,7 +83,7 @@ async fn publish_fork_birth(
     at: ForkAt, selection: Option<ForkSelection>,
 ) -> Result<ForkPoint> {
     let cold = if let ForkAt::Exact { position, time_micros } = at {
-        let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(rtdb_types::seal_pack::malformed()); };
+        let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(rtdb_log::seal_pack::malformed()); };
         fork.cut = rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time: Timestamp(time_micros), cap: fork.as_of() };
         rtdb_fold_persisted::placed_roots::ColdImage::of(&ColdRoot::Fork(fork), cold.basis)?
     } else { cold };
@@ -306,7 +304,7 @@ impl SourceWatch for NodeStorage {
 }
 
 impl RetainedForkSeals for NodeStorage {
-    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
+    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_log::writer_seal::WriterSeal>> {
         Box::pin(async move {
             let storage = self.databases.storage();
             let kept = rtdb_writer::read_kept_cut(storage.buffers().object_store().as_ref(), storage.domain_name(), db.0, Lsn(position)).await?;

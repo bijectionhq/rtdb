@@ -1,7 +1,7 @@
 use super::*;
 use openssl::{asn1::{Asn1Object, Asn1OctetString, Asn1Time}, bn::BigNum, hash::MessageDigest, pkey::{PKey, Private}, rsa::Rsa,
     x509::{X509Extension, X509Name, X509NameBuilder, extension::{BasicConstraints, KeyUsage}}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 
 const VALID: (i64, i64) = (1_600_000_000, 2_000_000_000);
 fn key() -> PKey<Private> { PKey::from_rsa(Rsa::generate(1024).unwrap()).unwrap() }

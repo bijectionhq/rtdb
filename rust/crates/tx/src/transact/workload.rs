@@ -2,9 +2,9 @@ use rtdb_fold_persisted::meta::FoldMetaView;
 use super::*;
 use super::state::View;
 use rtdb_fold_persisted::meta::Addresses;
-use rtdb_types::transaction_api::workload::{Applied, Authority, Evidence, Family, Fence, FundedAppointmentScope, Placement, Point, Predecessor, PredecessorEvidence, Previous, Writer, denied};
+use crate::transaction_api::workload::{Applied, Authority, Evidence, Family, Fence, FundedAppointmentScope, Placement, Point, Predecessor, PredecessorEvidence, Previous, Writer, denied};
 #[cfg(test)]
-use rtdb_types::transaction_api::workload::LineProvision;
+use crate::transaction_api::workload::LineProvision;
 
 mod appointment;
 pub use appointment::ManagedAppointment;
@@ -92,7 +92,7 @@ fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>
 
 impl Request {
     /// The first-round reads of [`Self::prepare`]: the point's row and the receipts its evidence names.
-    pub fn read_keys(&self, lineage_keys: &rtdb_types::LineageKeys) -> BTreeSet<ReadKey> {
+    pub fn read_keys(&self, lineage_keys: &rtdb_keys::lineage::LineageKeys) -> BTreeSet<ReadKey> {
         let mut keys = BTreeSet::from([db_writer::point(lineage_keys, &self.point.table, &self.point.id), placement_marker_key()]);
         let mut evidence = Vec::new();
         match &self.operation {

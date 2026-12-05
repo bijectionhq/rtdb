@@ -4,10 +4,10 @@ use std::{mem::size_of, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
 use crate::sort::{legacy_sort, select_prefix, sort_size_error, timsort};
-use {rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::ObjectSort};
+use {rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value}, crate::object_sort::ObjectSort};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey, ordered_keys::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
@@ -183,7 +183,7 @@ impl BatchSort {
                     )?;
                 }
             }
-            rtdb_types::runtime::consume_budget().await;
+            rtdb_budget::runtime::consume_budget().await;
         }
         drop(input);
         if let Some(page_rows) = &mut self.semantic_page_rows {
@@ -229,7 +229,7 @@ impl BatchSort {
                     }
                     merged.push(file)?;
                 }
-                rtdb_types::runtime::yield_now().await;
+                rtdb_budget::runtime::yield_now().await;
             }
             runs = merged;
         }
@@ -248,7 +248,7 @@ impl BatchSort {
         let mut writer = plan.work.create_run()?;
         while let Some(batch) = run.next(plan, projection, plan.work.options().batch_rows)? {
             writer.write_columns(&batch, &plan.schema)?;
-            rtdb_types::runtime::consume_budget().await;
+            rtdb_budget::runtime::consume_budget().await;
         }
         writer.finish()
     }
@@ -353,7 +353,7 @@ impl BatchSort {
             }
             remaining -= batch.len as u64;
             writer.write_columns(&batch, &plan.schema)?;
-            rtdb_types::runtime::consume_budget().await;
+            rtdb_budget::runtime::consume_budget().await;
         }
         writer.finish()
     }
@@ -1270,7 +1270,7 @@ impl rtdb_query_columnar::BatchWork for TestWork {
 #[cfg(test)]
 impl rtdb_query_columnar::keys::KeyWork for TestWork {
     fn timezone(&self) -> &str { "UTC" }
-    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_budget::allocation::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }

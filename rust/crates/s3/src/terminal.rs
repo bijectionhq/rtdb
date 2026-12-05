@@ -4,7 +4,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use object_store::path::Path;
 use ring::signature::{ED25519, UnparsedPublicKey};
-use rtdb_types::store::{Error, ObjectKey};
+use rtdb_store::{error::Error, key::ObjectKey};
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::RemoteStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::S3ObjectNamespace};
@@ -248,7 +248,7 @@ mod tests {
                 store.put(&release, Bytes::from_static(b"installed release")).await.unwrap();
                 let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
                 let matched = inventory.terminal_release_targets(&object, &release, &publication).await.unwrap().unwrap();
-                assert_eq!(matched[0].condition, rtdb_types::S3TombstoneCondition::Matches(publication.etag.clone()));
+                assert_eq!(matched[0].condition, crate::tombstone_target::S3TombstoneCondition::Matches(publication.etag.clone()));
                 let foreign = rtdb_value::position::TerminalObjectPublication { allocation: Uuid::new_v4(), ..publication.clone() };
                 assert!(inventory.terminal_release_targets(&object, &release, &foreign).await.unwrap().is_none());
                 let stale = rtdb_value::position::TerminalObjectPublication { etag: "\"old\"".into(), ..publication };

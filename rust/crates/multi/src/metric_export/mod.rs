@@ -5,7 +5,7 @@ mod points;
 
 use std::{sync::Arc, time::{Duration, UNIX_EPOCH}};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_value::error::{Anomaly, Result};
 use tokio::time::{Instant, MissedTickBehavior};
@@ -29,13 +29,13 @@ impl MetricExportHandle {
 }
 
 pub struct MetricsExporter {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     handle: MetricExportHandle, metrics: Arc<dyn CatalogMetrics>, publishers: Vec<Publisher>,
     _reservation: Arc<MemoryReservation>,
 }
 impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
-    pub async fn open(modules: &[ModuleSettings], metrics: Arc<dyn CatalogMetrics>, memory: Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> Result<Option<(MetricExportHandle, Self)>> {
+    pub async fn open(modules: &[ModuleSettings], metrics: Arc<dyn CatalogMetrics>, memory: Arc<MemoryBudget>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Option<(MetricExportHandle, Self)>> {
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let mut publishers = Vec::with_capacity(modules.len());
@@ -97,14 +97,14 @@ impl MetricsExporter {
 }
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
 
-fn publish(index: usize, publisher: Arc<dyn MetricPublisher>, metrics: Arc<dyn CatalogMetrics>, clock: &'static dyn rtdb_types::HostClock) -> BoxFuture<'static, (usize, Result<()>)> {
+fn publish(index: usize, publisher: Arc<dyn MetricPublisher>, metrics: Arc<dyn CatalogMetrics>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> BoxFuture<'static, (usize, Result<()>)> {
     async move {
         let work = async { let rows = metrics.sample_step().await?; publisher.publish(rows.rows(), wall_time_millis(clock)).await };
         let result = tokio::time::timeout(Duration::from_secs(60), work).await.unwrap_or_else(|_| Err(invalid("Metric publication deadline expired")));
         (index, result)
     }.boxed()
 }
-fn wall_time_millis(clock: &dyn rtdb_types::HostClock) -> i64 { clock.wall_now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis().min(i64::MAX as u128) as i64).unwrap_or(0) }
+fn wall_time_millis(clock: &dyn rtdb_budget::runtime::HostClock) -> i64 { clock.wall_now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis().min(i64::MAX as u128) as i64).unwrap_or(0) }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.metrics/export", message) }
 fn report(result: Result<()>) { if let Err(error) = result { ::tracing::warn!("Metric export failed: {error}"); } }
 

@@ -2,10 +2,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_types::applied_cut::Cut;
+use rtdb_log::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_types::MemoryBudget};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_budget::memory::MemoryBudget};
 
 #[cfg(test)]
 mod tests {
@@ -17,17 +17,17 @@ mod tests {
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
     /// batches 5 and 6 wrote, each flush published at the two positions after it, with the later file's data object deleted from the store both share.
     async fn head_without_the_later_docs_file() -> (HeadState, DatabaseFiles) {
-        use rtdb_types::object_keys::published_object_key;
+        use rtdb_columnar::object_keys::published_object_key;
         use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, PageCache};
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_fold_persisted::live::IndexBatch;
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_fold_persisted::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::store::ObjectKey;
+        use rtdb_store::key::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         use rtdb_format::trie::TrieConfig;
-        use {rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}}, rtdb_types::kernel::DatabaseId};
+        use {rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}}, rtdb_budget::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 22);
@@ -86,7 +86,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_change_page_from_the_cap_reports_the_marker_with_no_selected_batch_and_ending_exactly_at_the_record() {
-        let mark = rtdb_types::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
+        let mark = rtdb_log::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let page = page_from_the_cap(10).await;
         assert!(page.groups.is_empty(), "no batch past the record is selected");
         assert_eq!((page.restored, page.through.position()), (Some(mark), 10), "the marker comes with the page that crosses the record");
@@ -103,7 +103,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let labels = rtdb_types::kernel::LabelScope::default();
+        let labels = rtdb_budget::kernel::LabelScope::default();
         let database_id = head.cut().basis.database_id();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
@@ -115,7 +115,7 @@ mod tests {
         };
         let page = scope.changes(source, &request).await.unwrap();
         assert!(page.groups.is_empty(), "the head lies below the record, so no batch past it is read");
-        assert_eq!(page.restored, Some(rtdb_types::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 }));
+        assert_eq!(page.restored, Some(rtdb_log::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 }));
         assert_eq!(page.through, cap, "the reader stands at the cap with the marker, never inside the undone interval");
     }
 
@@ -125,7 +125,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let labels = rtdb_types::kernel::LabelScope::default();
+        let labels = rtdb_budget::kernel::LabelScope::default();
         let tip = head.cut();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();
@@ -143,7 +143,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let mark = rtdb_types::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
+        let mark = rtdb_log::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let tip = head.cut().basis;
         let at = |position| Basis::new(tip.database_id(), position);
 
@@ -153,7 +153,7 @@ mod tests {
         let below = store_touches(&head, &storage, &memory, at(1), tip).await.unwrap();
         assert_eq!((below.restored, below.through), (None, at(2)), "a watch from below the cap stops at the cap");
 
-        let ranges = || vec![rtdb_types::store::read::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        let ranges = || vec![rtdb_store::read::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let from_cap = StoreChanges::new(ranges(), at(2), tip, None, 10).unwrap();
         let page = changed_store_keys(&head, &storage, &memory, &from_cap, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)));

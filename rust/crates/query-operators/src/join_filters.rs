@@ -1,12 +1,12 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
-use {rtdb_value::{id::{Iid, StatsSeed}, logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::TableIids};
-use {rtdb_query_columnar::{Column, ColumnBatch}, crate::invalid, rtdb_query_columnar::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
+use {rtdb_value::{id::{Iid, StatsSeed}, logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_keys::lineage::TableIids};
+use {rtdb_query_columnar::{Column, ColumnBatch, keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}}, crate::invalid};
 use rtdb_query_columnar::nonnull;
 use rtdb_query_columnar::{BatchWork, ScalarKey};
 
@@ -99,7 +99,7 @@ impl IidCandidates<IidEntries> {
         }
     }
 
-    fn insert(&mut self, value: &Value, scope: &rtdb_expr::EvaluationScope, memory: &Arc<MemoryBudget>) -> Result<bool> {
+    fn insert(&mut self, value: &Value, scope: &rtdb_budget::allocation::AllocationScope, memory: &Arc<MemoryBudget>) -> Result<bool> {
         let (iid, entries) = match self {
             Self::LimitExceeded(_) => return Ok(true),
             Self::Raw(entries) => {
@@ -433,7 +433,7 @@ impl PushdownBuilder {
                 }
                 continue;
             }
-            let scope = rtdb_expr::EvaluationScope::new(memory)?;
+            let scope = rtdb_budget::allocation::AllocationScope::new(memory)?;
             if let Some((xxhash, murmur3)) = decimal_bloom_hashes(column, row, seed, &scope)? {
                 key.add(rtdb_format::bloom::hashes(xxhash, murmur3));
                 key.filter.iids = key.filter.iids.take().filter(|iids| matches!(iids, IidCandidates::LimitExceeded(_)));
@@ -472,7 +472,7 @@ impl PushdownBuilder {
     }
 }
 
-fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_expr::EvaluationScope) -> Result<Option<(i32, i32)>> {
+fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Option<(i32, i32)>> {
     let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { return Ok(None); };
     if !field.data_type().is_decimal() || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
         return Ok(None);
@@ -512,7 +512,7 @@ mod tests {
         SortedIidProbe, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
     use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
-    use {rtdb_value::{id::EntityId, ordered::StructFields}, rtdb_types::TableIids};
+    use {rtdb_value::{id::EntityId, ordered::StructFields}, rtdb_keys::lineage::TableIids};
 
     fn seed() -> StatsSeed { rtdb_testkit::keys::stats_seed() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
@@ -614,7 +614,7 @@ mod tests {
             let value = batch.columns[0].value(0).unwrap();
             let mut expected = BloomFilter::default();
             expected.insert_value(&value, seed()).unwrap();
-            let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+            let scope = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
             assert_eq!(super::decimal_bloom_hashes(&batch.columns[0], 0, seed(), &scope).unwrap(), Some((
                 rtdb_columnar::hash_value(&value, seed().bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed().bloom.1).unwrap(),
             )));

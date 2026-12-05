@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_types::kernel::ErasureProfile;
+use rtdb_budget::kernel::ErasureProfile;
 use crate::{
     State,
     erase::{
@@ -12,7 +12,7 @@ use crate::{
         inherit::{InheritedErase, InheritedOp},
     },
 };
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, position::Pos}, rtdb_types::kernel::{Digest, DatabaseId, Op, Receipt}};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, position::Pos}, rtdb_budget::kernel::{Digest, DatabaseId, Op, Receipt}};
 use serde::{Deserialize, Serialize};
 
 use super::ReclamationSnapshot;
@@ -370,7 +370,7 @@ mod tests {
 
         use crate::ledger::ReclamationLedger;
         use rtdb_unit_store::ledger::Ledger;
-        use rtdb_keys::Cipher;
+        use rtdb_unit_store::cipher::Cipher;
 
         let (_, identity, state, _) = fixture();
         let ledger = ReclamationLedger::new(

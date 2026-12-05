@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use rtdb_types::kernel::DatabaseId;
+use rtdb_budget::kernel::DatabaseId;
 
 mod authenticated;
 pub mod allocate;

@@ -1,5 +1,5 @@
 use std::{alloc::Layout, marker::PhantomData, sync::Arc};
-use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::Anomaly};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::error::Anomaly};
 use rtdb_java_date::java_text::JavaText;
 use crate::lexer::{IndexedLexeme, StreamError, TokenStream};
 use crate::parser::grammar::{Grammar, GrammarError, OwnedGrammar, State, StateKindView, TokenSet, TokenType, TransitionView};

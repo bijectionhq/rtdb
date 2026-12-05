@@ -2,7 +2,7 @@ use rtdb_erasure::{ByReachability, Collected, Reclamation};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors};
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_testkit::WriterCollectionStorage;
-use rtdb_types::adapter_erase::{EraseRows, ErasedRows};
+use rtdb_tx::adapter_erase::{EraseRows, ErasedRows};
 
 use crate::domain::{AdapterErasure, Collection, DisposalStep};
 

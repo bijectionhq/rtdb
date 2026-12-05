@@ -9,7 +9,7 @@ fn environment() -> std::sync::Arc<rtdb_kafka_connect::DateEnvironment> {
     DateEnvironment::from_inputs(DateEnvironmentInput {
         language: "en".into(),script: String::new(),region: "US".into(),variant: String::new(),unicode: BTreeMap::new(),timezone: "UTC".into(),
         initialized_at: 1_600_000_000_000,observed_at: 1_600_000_000_000,constructed_at: 1_600_000_000_000,
-    },&rtdb_types::MemoryBudget::new(256 << 20)).unwrap()
+    },&rtdb_budget::memory::MemoryBudget::new(256 << 20)).unwrap()
 }
 fn properties() -> BTreeMap<String, String> { BTreeMap::from([
     ("key.converter".into(), "org.apache.kafka.connect.storage.StringConverter".into()),
@@ -233,11 +233,11 @@ fn header_from_moves_fields_and_insert_field_preserves_source_metadata() {
     assert_eq!(record.value.value, Value::Map { entries: vec![(Value::Utf8("offset".into()), Value::I64(17))], sorted: false });
 }
 
-fn context() -> rtdb_kafka_connect::ConversionContext { rtdb_kafka_connect::ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 30)) }
+fn context() -> rtdb_kafka_connect::ConversionContext { rtdb_kafka_connect::ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 30)) }
 
 #[test]
 fn converter_limit_counts_all_charges_and_shared_owners_once() {
-    let memory = rtdb_types::MemoryBudget::new(4096); let mut context = rtdb_kafka_connect::ConversionContext::with_limit(memory, 1024);
+    let memory = rtdb_budget::memory::MemoryBudget::new(4096); let mut context = rtdb_kafka_connect::ConversionContext::with_limit(memory, 1024);
     let charge = context.reserve(768).unwrap(); context.retain(charge).unwrap();
     assert!(context.reserve(257).unwrap_err().code.ends_with("batch-too-large"));
     context.reserve(256).unwrap();

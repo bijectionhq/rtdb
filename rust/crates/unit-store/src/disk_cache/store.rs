@@ -8,7 +8,7 @@ use bytes::Bytes;
 
 use super::{DiskCache, cache_closed};
 use rtdb_store::{FrameRange, ObjectRead, ObservedRead, StoredObject};
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes, object_store::ScanRange};
 use crate::ReservedReads;
 
@@ -67,7 +67,7 @@ impl CachedStore {
         for ScanRange { range, reservation, .. } in &read.ranges {
             reservation.check_range(range)?;
             if range.end > read.length {
-                return Err(rtdb_types::store::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
+                return Err(rtdb_store::error::Error::InvalidRange { key: read.key.to_string(), start: range.start, end: range.end, length: read.length });
             }
         }
         let object = Arc::new(super::ranges::ScanObject {
@@ -196,8 +196,8 @@ impl rtdb_store::ObjectStore for CachedStore {
 
 #[async_trait]
 impl ObjectStore for CachedStore {
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]

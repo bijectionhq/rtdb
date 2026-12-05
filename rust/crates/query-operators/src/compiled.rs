@@ -2,7 +2,7 @@ use rtdb_plan::EmissionMode;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
 use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType as L};
 

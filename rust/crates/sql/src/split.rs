@@ -1,6 +1,6 @@
 use std::{alloc::Layout, borrow::Borrow, sync::Arc};
 use rtdb_plan::SourceSpan;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use sqlparser::tokenizer::{Span, Token, TokenWithSpan};
 
 /// Statement byte ranges retaining their storage reservation until dropped.
@@ -112,7 +112,7 @@ fn split_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/split-size", "SQL spli
 mod tests {
     use std::sync::Arc;
 
-    use {rtdb_types::MemoryBudget, rtdb_value::error::Result};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_value::error::Result};
 
     fn split_ranges_fixture(source: &str, memory: &Arc<MemoryBudget>) -> Result<super::SplitStatements> {
         let mut tokens = crate::parse::tokenize(source, None)?;
@@ -136,7 +136,7 @@ mod tests {
             ("BEGIN READ WRITE WITH (ASYNC = true); COPY foo FROM STDIN WITH (FORMAT 'arrow-stream');", vec!["BEGIN READ WRITE WITH (ASYNC = true)", "COPY foo FROM STDIN WITH (FORMAT 'arrow-stream')"]),
             ("SELECT 1 -- trailing\n; SELECT 2 /* trailing */", vec!["SELECT 1", "SELECT 2"]),
         ] {
-            let memory = rtdb_types::MemoryBudget::new(4096);
+            let memory = rtdb_budget::memory::MemoryBudget::new(4096);
             let charged = split_ranges_fixture(source, &memory).unwrap();
             assert_eq!(charged.as_slice(), super::split_statements(source).unwrap().as_slice());
             let text: Vec<_> = charged.as_slice().iter().map(|span| &source[span.start..span.end]).collect();
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn empty_split_groups_need_no_span_reservation() {
-        let memory = rtdb_types::MemoryBudget::new(0);
+        let memory = rtdb_budget::memory::MemoryBudget::new(0);
         for source in ["", "; ; ;", " -- idle\n /* outer /* ; */ end */ ; "] {
             let charged = split_ranges_fixture(source, &memory).unwrap();
             assert!(charged.is_empty());
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn lexical_errors_precede_span_admission_and_later_tokenizer_errors() {
-        let memory = rtdb_types::MemoryBudget::new(0);
+        let memory = rtdb_budget::memory::MemoryBudget::new(0);
         for (source, first) in [
             ("SELECT 1 AS \"bad/name\"; SELECT 'unterminated", '"'),
             ("SELECT a <@ b; SELECT 'unterminated", '@'),
@@ -180,12 +180,12 @@ mod tests {
     fn span_storage_admits_nonempty_groups_at_the_exact_budget() {
         let source = "; ; SELECT 1; -- ignored\n ; /* ; */ SELECT 2; ; SELECT 3; ;";
         let bytes = 3 * std::mem::size_of::<rtdb_plan::SourceSpan>() + 256;
-        let short = rtdb_types::MemoryBudget::new(bytes - 1);
+        let short = rtdb_budget::memory::MemoryBudget::new(bytes - 1);
         let Err(error) = split_ranges_fixture(source, &short) else { panic!("expected span admission to fail"); };
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(short.used_bytes(), 0);
         assert_eq!(short.peak_bytes(), 0);
-        let exact = rtdb_types::MemoryBudget::new(bytes);
+        let exact = rtdb_budget::memory::MemoryBudget::new(bytes);
         let charged = split_ranges_fixture(source, &exact).unwrap();
         assert_eq!(charged.as_slice().len(), 3);
         assert_eq!(exact.used_bytes(), bytes);
@@ -198,7 +198,7 @@ mod tests {
     fn cancelling_a_suspended_owner_releases_span_storage() {
         use std::{future::Future, task::{Context, Waker}};
         let bytes = 2 * std::mem::size_of::<rtdb_plan::SourceSpan>() + 256;
-        let memory = rtdb_types::MemoryBudget::new(bytes);
+        let memory = rtdb_budget::memory::MemoryBudget::new(bytes);
         let charged = split_ranges_fixture("SELECT 1; SELECT 2", &memory).unwrap();
         let mut suspended = Box::pin(async move {
             std::future::pending::<()>().await;
@@ -318,7 +318,7 @@ mod boundary_line_comment_tests {
     use std::alloc::Layout;
 
     use rtdb_plan::SourceSpan;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use sqlparser::tokenizer::{Location, Span, Token, TokenWithSpan, Whitespace};
 
     use super::{SplitTokens, split_statements, split_statements_in};
@@ -445,7 +445,7 @@ mod boundary_block_comment_tests {
     use std::alloc::Layout;
 
     use rtdb_plan::SourceSpan;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use sqlparser::tokenizer::{Location, Span, Token, TokenWithSpan, Whitespace};
 
     use super::{SplitTokens, split_statements, split_statements_in};

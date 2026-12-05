@@ -1,6 +1,6 @@
 use std::{io, net::{IpAddr, SocketAddr, ToSocketAddrs}, sync::Arc};
 
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use tokio::task::JoinHandle;
 
 use super::Error;

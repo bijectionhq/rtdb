@@ -1,4 +1,4 @@
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::{connection::{control_schema, transaction_settings}};
 use rtdb_session::{connection::{AccessSettings, OptionUpdate}};
 use rtdb_plan::{ControlStatement, Schema};
@@ -21,7 +21,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
 async fn xtdb_transaction_options_resolve_timezone_before_system_time_even_when_listed_last() {
     let ControlStatement::Begin(options) = parse("BEGIN READ WRITE WITH (SYSTEM_TIME TIMESTAMP '2024-01-01 00:00:00', TIMEZONE 'America/New_York')") else { panic!() };
     let memory = MemoryBudget::new(1_000_000);
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let settings = transaction_settings(&options, &[], "UTC", "UTC", Timestamp(0), &memory, &allocation, None).await.unwrap();
     let Some(AccessSettings::ReadWrite(settings)) = settings.access else { panic!() };
     assert!(matches!(settings.system_time, OptionUpdate::Set(Timestamp(1_704_085_200_000_000))));
@@ -31,7 +31,7 @@ async fn xtdb_transaction_options_resolve_timezone_before_system_time_even_when_
 async fn write_metadata_resolves_timezone_even_when_listed_last() {
     let ControlStatement::Begin(options) = parse("BEGIN READ WRITE WITH (METADATA {sample: CAST(TIMESTAMP '2024-01-01 00:00:00' AS TIMESTAMPTZ)}, TIMEZONE 'America/New_York')") else { panic!() };
     let memory = MemoryBudget::new(1_000_000);
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let settings = transaction_settings(&options, &[], "UTC", "UTC", Timestamp(0), &memory, &allocation, None).await.unwrap();
     let Some(AccessSettings::ReadWrite(settings)) = settings.access else { panic!() };
     let OptionUpdate::Set(metadata) = settings.user_metadata else { panic!() };
@@ -46,7 +46,7 @@ async fn write_metadata_resolves_timezone_even_when_listed_last() {
 async fn xtdb_transaction_default_timezone_uses_session_value_and_null_clears_options() {
     let ControlStatement::SetTransaction(options) = parse("SET TRANSACTION READ ONLY, CLOCK_TIME TIMESTAMP '2024-01-01 00:00:00', TIMEZONE DEFAULT, SNAPSHOT_TOKEN ?, AWAIT_TOKEN DEFAULT") else { panic!() };
     let memory = MemoryBudget::new(1_000_000);
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let settings = transaction_settings(&options, &[Value::Null], "America/New_York", "Europe/Paris", Timestamp(0), &memory, &allocation, None).await.unwrap();
     assert!(matches!(settings.timezone, OptionUpdate::Clear));
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
@@ -60,12 +60,12 @@ async fn xtdb_transaction_default_timezone_uses_session_value_and_null_clears_op
 async fn xtdb_transaction_metadata_retains_its_budget_and_async_requires_boolean() {
     let ControlStatement::Begin(options) = parse("BEGIN READ WRITE WITH (METADATA ?)") else { panic!() };
     let memory = MemoryBudget::new(100_000);
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let settings = transaction_settings(&options, &[Value::Struct([("trace".into(), Value::Utf8("request-1".into()))].into())], "UTC", "UTC", Timestamp(0), &memory, &allocation, None).await.unwrap();
     assert!(memory.used_bytes() > 0);
     drop(settings); drop(allocation); assert_eq!(memory.used_bytes(), 0);
     let ControlStatement::Begin(options) = parse("BEGIN READ WRITE, ASYNC 1") else { panic!() };
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     assert!(transaction_settings(&options, &[], "UTC", "UTC", Timestamp(0), &memory, &allocation, None).await.is_err());
 }
 
@@ -93,7 +93,7 @@ fn xtdb_show_prepared_schema_does_not_require_a_live_connection() {
 #[tokio::test]
 async fn clock_literal_is_resolved_after_timezone_without_arrow_microsecond_admission() {
     let memory = MemoryBudget::new(1_000_000);
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME +(TIMESTAMP '1970-01-01T01:00:00.000000999'), TIMEZONE '+01:00')") else { panic!() };
     let settings = transaction_settings(&options,&[],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
@@ -108,7 +108,7 @@ async fn clock_literal_is_resolved_after_timezone_without_arrow_microsecond_admi
 #[tokio::test]
 async fn clock_string_date_fallback_differs_from_a_typed_timestamp_literal() {
     let memory = MemoryBudget::new(1_000_000);
-    let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
+    let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
     for (value,expected) in [("'1970-01-01T12:00:00.000000999'",rtdb_value::instant_text::Instant::default()),("TIMESTAMP '1970-01-01T12:00:00.000000999'",rtdb_value::instant_text::Instant::new(43_200,999).unwrap())] {
         let ControlStatement::Begin(options) = parse(&format!("BEGIN READ ONLY WITH (CLOCK_TIME {value})")) else { panic!() };
         let settings = transaction_settings(&options,&[],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();

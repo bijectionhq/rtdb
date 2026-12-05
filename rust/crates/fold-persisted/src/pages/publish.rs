@@ -7,12 +7,9 @@ use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use crate::table_catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
-use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_budget::kernel::{DatabaseId, ObjectName}};
 
-use rtdb_fold_core::publish_step::{
-    attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan,
-    input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input,
-};
+use rtdb_fold_core::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan, input_available, output_excludes_revoked_group, revocation_carried, revocation_witness_covers_input};
 use super::Revocation;
 
 /// When a file was admitted, the lowest position of the rows it may hold, the database id whose catalog admitted it,
@@ -106,7 +103,7 @@ pub enum CatalogEvent {
     /// Advances the ordered cursor without changing any table.
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
-    DropSketches(Vec<rtdb_types::catalog::DroppedSketches>),
+    DropSketches(Vec<rtdb_format::catalog::entry::DroppedSketches>),
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
 }
@@ -407,7 +404,7 @@ impl TableCat {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::kernel::{DatabaseId, ObjectRef, Publication};
+    use rtdb_budget::kernel::{DatabaseId, ObjectRef, Publication};
 
     use super::*;
 
@@ -420,7 +417,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()
@@ -629,7 +626,7 @@ mod tests {
         let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
         catalog.last_erase = Some(Pos(8));
         let mut pack = derived(1, 50, 1);
-        pack.metadata.as_mut().unwrap().kind = Some(rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
+        pack.metadata.as_mut().unwrap().kind = Some(rtdb_columnar::object_keys::ORDERED_INDEX_ARTEFACT_KIND.into());
         let build = derive(9, &[(1, pack)]);
         let witnessed = |erase| {
             let mut wire = rtdb_format::log::proto::Publication::from(&build);
@@ -667,7 +664,7 @@ mod tests {
         file
     }
     fn retirement(version: u64) -> rtdb_format::Retirement {
-        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_types::object_keys::ArtefactId::new(16_390, "f3"), version }
+        rtdb_format::Retirement::Version { kind: "spatial".into(), definition: rtdb_columnar::object_keys::ArtefactId::new(16_390, "f3"), version }
     }
     fn retire(base: u64, version: u64, extends: &[(u64, publication::DerivedFile)]) -> PublishRecord {
         rtdb_format::derived_retirement(TABLE, Pos(base), vec![retirement(version)],

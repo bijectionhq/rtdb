@@ -1227,7 +1227,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_residence_rejects_sealing_outside_the_discovered_lineage(self):
-        confinement = "units: self.units.clone().confined_to(rtdb_types::kernel::LineageId(founder.into_bytes())),"
+        confinement = "units: self.units.clone().confined_to(rtdb_budget::kernel::LineageId(founder.into_bytes())),"
         self.check_rejected_replacements(
             "view-cache", "the domain opens a residence under its discovered fork family",
             confinement, (confinement.replace("founder", "db_id"),),

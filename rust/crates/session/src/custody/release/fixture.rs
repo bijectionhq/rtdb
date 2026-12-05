@@ -9,10 +9,10 @@ pub(super) async fn apply_test_transaction(
     storage: &Arc<BufferPool>,
     request: &rtdb_tx::transact::Transact,
     now: Timestamp,
-    claims: &rtdb_types::rtdb_v1::ClaimSealer,
+    claims: &rtdb_keys::claims::ClaimSealer,
 ) -> Result<(rtdb_tx::transact::Receipt, bool)> {
     use rtdb_tx::transact::{Lookup, Resolved, TransactionRecord, read_until};
-    use rtdb_types::transaction_api::{ROW_CUSTODY, TRANSACT_REQUIRES};
+    use rtdb_tx::transaction_api::{ROW_CUSTODY, TRANSACT_REQUIRES};
 
     let head = state.head();
     let position = head.cut().basis.position() + 1;

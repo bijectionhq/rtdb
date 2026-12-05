@@ -1,7 +1,7 @@
 use rtdb_conformance::{ObservationReceipt, Outcome};
 use rtdb_format::envelope::ReplicaEnvelope;
 use rtdb_fold_core::temporal::{Polygon, Resolver};
-use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
+use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_budget::memory::MemoryBudget};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};

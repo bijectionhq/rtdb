@@ -1,8 +1,8 @@
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::envelope::SourceMessage;
 use rtdb_resolve::prepare_submission;
 use rtdb_tx::*;
-use rtdb_types::transaction_api::submission::SubmitOptions;
+use rtdb_tx::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::{RetainedBytes, RetainedAnomaly, TransactionResult};
 use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::SourceTransaction;
@@ -14,7 +14,7 @@ fn submitted_sql_admits_temporary_syntax_before_lexing() {
         prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: None }], SubmitOptions::default(), "xtdb", memory)
     };
     let calibration = MemoryBudget::new(1 << 20);
-    let scope = rtdb_expr::EvaluationScope::new(&calibration).unwrap();
+    let scope = rtdb_budget::allocation::AllocationScope::new(&calibration).unwrap();
     let scope_bytes = calibration.used_bytes();
     drop(scope);
 

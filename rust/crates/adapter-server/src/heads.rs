@@ -48,7 +48,7 @@ fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::erro
             (0, None, Evidence::Genesis(genesis))
         }
         FloorEvidence::Fork(birth) => {
-            let cut = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?.cut;
+            let cut = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_log::seal_pack::malformed)?.cut;
             (cut.position, cut.time_micros, Evidence::ForkBirth(fork_birth(&birth)?))
         }
         FloorEvidence::DeclaredLoss { floor, proof } => {
@@ -60,7 +60,7 @@ fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::erro
 }
 
 pub(crate) fn declared_loss_evidence(
-    position: u64, time_micros: Option<i64>, proof: &rtdb_types::applied_cut::DeclaredLossBasis,
+    position: u64, time_micros: Option<i64>, proof: &rtdb_log::applied_cut::DeclaredLossBasis,
 ) -> proto::DeclaredLossFloor {
     let surviving_prefix = proto::Cut {
         database_id: Bytes::copy_from_slice(&proof.predecessor), position, time_micros,

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_auth::Authenticator;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_auth::{Clock, DatabaseAccess, GrantKind, Permit, SessionIdentity, Verb};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
@@ -24,7 +24,7 @@ use store_drain::{REQUEST_STORE_DRAIN_HEADER, STORE_DRAIN_PROOF_HEADER};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
-fn routed_answer_deadline(grant: Option<DeliveryCutoff>, streaming: bool, clock: &'static dyn rtdb_types::HostClock) -> Option<DeliveryCutoff> {
+fn routed_answer_deadline(grant: Option<DeliveryCutoff>, streaming: bool, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Option<DeliveryCutoff> {
     if !streaming { return grant; }
     // Later batches may load encrypted objects whose delivery grants last only one answer window.
     let window = DeliveryCutoff::answer_window(clock);
@@ -168,7 +168,7 @@ impl Drop for Call {
     fn drop(&mut self) { self.cancellation.cancel(); self._lease.take(); }
 }
 impl Call {
-    pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.service.0.node.runtime_clock() }
+    pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.service.0.node.runtime_clock() }
     pub(crate) fn hold_attachment(&mut self, database: &rtdb_session::node_runtime::Database) {
         if self._active_call.is_none() {
             self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
@@ -302,7 +302,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
     }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
-    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.call.runtime_clock() }
+    fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.call.runtime_clock() }
     fn memory(&self) -> &Arc<MemoryBudget> { self.call.memory() }
 
     fn attachment(&mut self) -> Result<Arc<rtdb_session::node_runtime::Database>, Status> {
@@ -989,14 +989,14 @@ impl FlightService for Service {
                     Some(_) => return Err(Status::invalid_argument("Invalid watch-session header")),
                 }
             };
-            let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, kind)).await?;
+            let call = rtdb_budget::future::boxed(|| self.call_with_kind(&request, 0, kind)).await?;
             let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
                 rtdb_native_api::flight::exchange::RequestOrigin {
                     certificate: transport.client_certificate, remote: transport.peer.remote_addr(), relayed: transport.relayed,
                 }
             }).unwrap_or_default();
             let context = AdapterExchangeCall { service: self.clone(), call, origin };
-            return rtdb_types::boxed(|| adapter.exchange(Box::new(context), request)).await;
+            return rtdb_budget::future::boxed(|| adapter.exchange(Box::new(context), request)).await;
         }
         let call = self.call(&request, 0).await?;
         Err(call.error(unsupported()))
@@ -1026,8 +1026,8 @@ impl FlightService for Service {
         let descriptor = request.into_inner(); let cmd = command(&descriptor.cmd).map_err(|error| call.error(error))?;
         let work = async {
             let (schema, ticket) = match cmd {
-                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; rtdb_types::boxed(|| self.query_info(&call, connection, command.transaction_id.as_ref(), &command.query, None, None)).await? }
-                Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let params = prepared.params.lock().expect("parameters lock").clone(); let connection = self.scoped(&call, &prepared.scope).await?; let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None }; rtdb_types::boxed(|| self.query_info(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params)).await? }
+                Command::CommandStatementQuery(command) => { let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?; rtdb_budget::future::boxed(|| self.query_info(&call, connection, command.transaction_id.as_ref(), &command.query, None, None)).await? }
+                Command::CommandPreparedStatementQuery(command) => { let prepared = self.prepared(&call, &command.prepared_statement_handle)?; let params = prepared.params.lock().expect("parameters lock").clone(); let connection = self.scoped(&call, &prepared.scope).await?; let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None }; rtdb_budget::future::boxed(|| self.query_info(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params)).await? }
                 command => (self.metadata_schema(&command)?, command.into_any().encode_to_vec().into()),
             };
             Ok::<_, Status>(flight::FlightInfo { schema: wire::schema_message(&schema, self.memory())?, flight_descriptor: Some(descriptor), endpoint: vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }], total_records: -1, total_bytes: -1, ordered: false, app_metadata: Bytes::new() })
@@ -1066,13 +1066,13 @@ impl FlightService for Service {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
         let command = command(&request.into_inner().ticket).map_err(|error| call.error(error))?;
         match command {
-            Command::TicketStatementQuery(ticket) => rtdb_types::boxed(|| self.query_stream(call, ticket.statement_handle)).await,
+            Command::TicketStatementQuery(ticket) => rtdb_budget::future::boxed(|| self.query_stream(call, ticket.statement_handle)).await,
             command => self.metadata_stream(call, command).await,
         }
     }
     async fn do_put(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoPutStream>, Status> {
         let call = self.call(&request, 0).await?;
-        rtdb_types::boxed(|| self.upload(call, request.into_inner())).await
+        rtdb_budget::future::boxed(|| self.upload(call, request.into_inner())).await
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
@@ -1102,12 +1102,12 @@ impl FlightService for Service {
                 .await.map_err(|status| kind.v1_admission_status(status))?;
             let action = request.into_inner();
             if store {
-                return rtdb_types::boxed(|| self.serve_store_action(call, action)).await;
+                return rtdb_budget::future::boxed(|| self.serve_store_action(call, action)).await;
             }
-            return rtdb_types::boxed(|| self.v1_action(call, action)).await;
+            return rtdb_budget::future::boxed(|| self.v1_action(call, action)).await;
         }
         let kind = CallKind::action(name);
-        let admitted = rtdb_types::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await;
+        let admitted = rtdb_budget::future::boxed(|| self.call_with_kind(&request, request.get_ref().encoded_len(), kind)).await;
         let call = match admitted {
             Ok(call) => call,
             Err(error) => {
@@ -1119,7 +1119,7 @@ impl FlightService for Service {
                 return Err(error);
             }
         };
-        rtdb_types::boxed(|| self.action(call, request.into_inner())).await
+        rtdb_budget::future::boxed(|| self.action(call, request.into_inner())).await
     }
 }
 

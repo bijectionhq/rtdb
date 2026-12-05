@@ -1,7 +1,7 @@
 use std::{ptr, sync::Arc};
 use foreign_types::ForeignTypeRef;
 use openssl::{ssl::SslRef, stack::StackRef, x509::{X509Name, X509NameRef, X509Ref}};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tls::DistinguishedName;
 use rtdb_value::error::Result;
 use super::{TlsConfigError, TlsConfigResult, invalid};

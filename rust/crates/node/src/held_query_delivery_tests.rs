@@ -8,7 +8,7 @@ use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 struct Placed;
-impl rtdb_types::transaction_api::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
+impl rtdb_tx::transaction_api::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
 impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_value::id::TableRef>, _: &Anomaly) {} }
 impl rtdb_plan::CatalogUsers for Placed {
     fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
@@ -79,7 +79,7 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admit(&caller, &database, Verb::Query, &node, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
-    let source = rtdb_session::cut::QuerySource::new(rtdb_types::rtdb_v1::At::Latest, rtdb_session::cut::Reads::Unknown);
+    let source = rtdb_session::cut::QuerySource::new(rtdb_log::selection::At::Latest, rtdb_session::cut::Reads::Unknown);
     let view = admitted.query(source, true, node.now()).await.unwrap();
     assert!(view.claim.is_none());
 

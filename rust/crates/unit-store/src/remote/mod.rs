@@ -4,9 +4,9 @@ use rtdb_store::ObjectStore as _;
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
 use crate::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
-use rtdb_types::kernel::Settled;
+use rtdb_budget::kernel::Settled;
 use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject};
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
 use crate::provider_publication::ProviderPublication as _;
@@ -513,8 +513,8 @@ impl rtdb_store::ObjectStore for RemoteStore {
 #[async_trait]
 impl ObjectStore for RemoteStore {
 
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::error::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &crate::unit_name::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::error::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait]
@@ -532,7 +532,7 @@ impl crate::ledger::LedgerRevisionSource for RemoteStore {
 
 #[async_trait::async_trait]
 impl crate::catalog_authority::CatalogAuthority for RemoteStore {
-    async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_value::error::Result<bool> {
+    async fn advance_catalog_floor(&self, cut: rtdb_budget::position::CatalogCut) -> rtdb_value::error::Result<bool> {
         let Some(ledger) = self.catalog.clone() else { return Ok(true); };
         self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
     }

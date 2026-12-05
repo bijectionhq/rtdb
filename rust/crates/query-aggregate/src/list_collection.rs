@@ -2,11 +2,8 @@ use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, ListArray};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_query_columnar::{
-    Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, pack_evaluated_column,
-    scalar_layout, size_error, stable_read_layout,
-};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_query_columnar::{Column, ColumnBatch, can_interleave_layout, distinct_charges, gather_column_cells, pack_evaluated_column, scalar_layout, size_error, stable_read_layout};
 use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::invalid;

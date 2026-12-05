@@ -1,6 +1,6 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_columnar::{OwnedBatch, build_array, estimate_builder_bytes, to_field};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
@@ -147,12 +147,12 @@ fn selected_list_bound_uses_its_offsets_and_rejects_unknown_extensions() {
 
 #[test]
 fn columnar_and_foundation_budgets_share_the_same_lease_type_and_charge() {
-    let budget: Arc<rtdb_types::MemoryBudget> = MemoryBudget::new(1 << 20);
+    let budget: Arc<rtdb_budget::memory::MemoryBudget> = MemoryBudget::new(1 << 20);
     let array = std::sync::Arc::new(arrow_array::Int64Array::from(vec![1, 2]));
     let schema = Arc::new(Schema::new(vec![arrow_schema::Field::new("v", arrow_schema::DataType::Int64, false)]));
     let raw = RecordBatch::try_new(schema, vec![array]).unwrap();
     let bytes = raw.get_array_memory_size();
-    let reservation: Arc<rtdb_types::MemoryReservation> = budget.reserve(bytes).unwrap();
+    let reservation: Arc<rtdb_budget::memory::MemoryReservation> = budget.reserve(bytes).unwrap();
     let batch = OwnedBatch::with_reservation(raw, reservation).unwrap();
     assert!(Arc::ptr_eq(batch.reservation().budget(), &budget));
     let retained = batch.batch().clone();
@@ -204,7 +204,7 @@ fn interleave_distinct_rows_bounds_reservation_by_selected_rows_not_full_sources
     use arrow_array::{RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
     use rtdb_columnar::OwnedBatch;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
 
     let source_budget = MemoryBudget::new(8 << 20);
     let schema = Arc::new(Schema::new(vec![Field::new("payload", DataType::Utf8, false)]));

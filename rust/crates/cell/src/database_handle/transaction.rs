@@ -6,8 +6,14 @@ pub use custody_command::custody_command;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
-use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{MemoryBudget, MemoryReservation, adapter::Evidence, rtdb_v1::Claim, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}}};
+use {rtdb_reclaim::erase::settlement::Erasure, rtdb_tx::transaction_api::settlement::Outcome};
+use {
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::WireBasis as Basis},
+    rtdb_budget::memory::{MemoryBudget, MemoryReservation},
+    rtdb_tx::{adapter_request::Evidence, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}},
+    rtdb_keys::claims::Claim,
+    rtdb_fold_persisted::scoped_hold::ScopedHoldCommand,
+};
 
 /// The settled transaction observed through the cell's writer port.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,10 +119,10 @@ impl From<Transact> for OrderedTransaction {
 }
 
 impl OrderedTransaction {
-    pub fn from_native(request: rtdb_types::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn from_native(request: rtdb_tx::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
         let transaction = native_transaction(request, memory);
         if transaction.uses_reviewed_custody() {
-            return Err(rtdb_types::transaction_api::branches_retired());
+            return Err(rtdb_tx::transaction_api::branches_retired());
         }
         Ok(Self(transaction))
     }

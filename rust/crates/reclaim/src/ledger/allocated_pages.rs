@@ -2,9 +2,9 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_fold_persisted::cow_tree::{AllocatedPageStore, PageReader};
 use rtdb_format::cow_page::{PageAddress, RootRef, page_children};
-use rtdb_types::object_keys::PhysicalObjectName;
+use rtdb_columnar::object_keys::PhysicalObjectName;
 use crate::{Edges, Position};
-use rtdb_types::kernel::Edge;
+use rtdb_budget::kernel::Edge;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
@@ -93,14 +93,14 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::store::ObjectKey;
+    use rtdb_store::key::ObjectKey;
     use rtdb_unit_store::{ObjectStore, ledger::Ledger};
-    use rtdb_keys::Cipher;
+    use rtdb_unit_store::cipher::Cipher;
     use rtdb_fold_persisted::cow_tree::{self, DigestPageStore, Edit, NoSummary};
     use rtdb_format::cow_page::{MAX_LEAF_ROWS, PageDigest, Row, page_key};
     use super::super::ReclamationLedger;
-    use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
-    use rtdb_types::MemoryBudget;
+    use {crate::{EdgeSet, SourcePosition, SourceWatermarks}, rtdb_budget::kernel::{DatabaseId, Src}};
+    use rtdb_budget::memory::MemoryBudget;
 
     struct StoredPages {
         store: Arc<dyn ObjectStore>,

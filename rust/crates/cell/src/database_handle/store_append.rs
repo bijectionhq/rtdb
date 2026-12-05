@@ -1,8 +1,6 @@
-use rtdb_tx::transact::{
-    Receipt, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
-};
-use rtdb_types::transaction_api::settlement::Outcome;
-use {rtdb_value::error::Result, rtdb_types::store::append::{AppendDecision, AppendError, AppendOutcome, AppendReceipt, AppendRefusal}};
+use rtdb_tx::transact::{Receipt, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE};
+use rtdb_tx::transaction_api::settlement::Outcome;
+use {rtdb_value::error::Result, rtdb_store::append::{AppendDecision, AppendError, AppendOutcome, AppendReceipt, AppendRefusal}};
 
 use super::transaction::OrderedReceipt;
 
@@ -40,13 +38,10 @@ pub(super) fn append_receipt(receipt: Receipt) -> AppendReceipt {
 use std::sync::Arc;
 
 use rtdb_fold_persisted::store::{check_bounds, check_derives, check_placeholders, closure_fence::{EPOCH_INDEX_BACKFILL, PRESENCE_FOLD_REQUEST}};
-use rtdb_tx::transact::{
-    ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, ReadmissionEpochPart, ReadmissionEpochSeed,
-    ReadmissionEpochSeeds, StoreAddressClose, StoreAppend, StoreClose, StoreFactClose, Transact, Window,
-};
-use rtdb_types::{
-    MemoryReservation,
-    store::append::{AdmittedAppend, AppendClose, AppendRoute, AppendWriter, EpochSeeds, StoreAppendPort, StoreBound, StoreWrite},
+use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds, StoreAddressClose, StoreAppend, StoreClose, StoreFactClose, Transact, Window};
+use {
+    rtdb_budget::memory::MemoryReservation,
+    rtdb_store::append::{AdmittedAppend, AppendClose, AppendRoute, AppendWriter, EpochSeeds, StoreAppendPort, StoreBound, StoreWrite},
 };
 
 pub struct PlacedStoreAppend;

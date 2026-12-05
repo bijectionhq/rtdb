@@ -12,8 +12,8 @@ use rtdb_unit_store::crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_store::directory::Registers;
 use rtdb_unit_store::{read_tiers::ReadTiers, cache::BufferPool};
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
-use rtdb_types::store::ObjectKey;
+use rtdb_unit_store::keyrings::{LeaseClock, UnitKeyrings};
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio::net::TcpListener;
@@ -49,11 +49,11 @@ pub struct DomainOptions {
     pub flush_max_age: Duration,
     /// The catalog page cache shared by the domain's opens and job reads on this node.
     pub cache_bytes: u64,
-    pub memory: Arc<rtdb_types::MemoryBudget>,
+    pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     /// The bytes of the buffer pool every database of the domain reads its units through.
     pub buffer_bytes: usize,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    pub runtime_clock: &'static dyn rtdb_types::HostClock,
+    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
@@ -66,7 +66,7 @@ pub struct DomainOptions {
     pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
-    pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
+    pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
     /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
     pub erase_backlog: usize,
     pub adapter_erasure: Arc<dyn AdapterErasure>,
@@ -84,15 +84,15 @@ pub struct DomainOptions {
 }
 
 pub struct PlacedDomainInputs {
-    pub runtime_clock: &'static dyn rtdb_types::HostClock,
-    pub memory: Arc<rtdb_types::MemoryBudget>,
+    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
+    pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
     pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>,
     pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     pub read_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
     pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
-    pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
+    pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
     pub adapter_erasure: Arc<dyn AdapterErasure>,
     pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
 }
@@ -161,7 +161,7 @@ pub struct DomainStorage {
 /// Orders an adapter erase on the database's writer.
 #[async_trait::async_trait]
 pub trait AdapterErasure: Send + Sync {
-    async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_types::adapter_erase::EraseRows) -> Result<rtdb_types::adapter_erase::ErasedRows>;
+    async fn erase(&self, database: &mut crate::MultiDatabase, request: rtdb_tx::adapter_erase::EraseRows) -> Result<rtdb_tx::adapter_erase::ErasedRows>;
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -367,13 +367,13 @@ impl DomainStorage {
     }
 
     /// The key every iid of `db_id` is derived under, from its lineage secret.
-    pub async fn lineage_keys(&self, db_id: Uuid) -> Result<rtdb_types::LineageKeys> {
-        rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await
+    pub async fn lineage_keys(&self, db_id: Uuid) -> Result<rtdb_keys::lineage::LineageKeys> {
+        rtdb_keys::lineage::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await
     }
 
     /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
-    pub async fn object_names(&self, db_id: Uuid) -> Result<rtdb_types::ObjectNameKey> {
-        Ok(rtdb_types::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await?.object_names().clone())
+    pub async fn object_names(&self, db_id: Uuid) -> Result<rtdb_keys::lineage::ObjectNameKey> {
+        Ok(rtdb_keys::lineage::LineageKeys::of(&*self.options.lineage_secrets.of(*db_id.as_bytes())).await?.object_names().clone())
     }
 
     pub fn families(&self) -> &KeyHomeLineageSecrets { &self.families }
@@ -402,7 +402,7 @@ impl DomainStorage {
             memory: Arc::clone(&self.options.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
             time_witnesses: self.time_witnesses.clone(),
-            units: self.units.clone().confined_to(rtdb_types::kernel::LineageId(founder.into_bytes())),
+            units: self.units.clone().confined_to(rtdb_budget::kernel::LineageId(founder.into_bytes())),
             domain: self.domain.as_str().to_owned(),
             obligation_sink: self.obligation_sink.clone(),
             format_gate: self.format_gate.clone(),
@@ -421,8 +421,8 @@ impl DomainStorage {
         MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
     }
 
-    fn log_record_keys(&self, db: Uuid, founder: Uuid) -> rtdb_keys::record_payload::RecordKeys {
-        rtdb_keys::record_payload::RecordKeys::new(Arc::clone(self.units.keys()), rtdb_types::kernel::LineageId(founder.into_bytes()), db)
+    fn log_record_keys(&self, db: Uuid, founder: Uuid) -> rtdb_unit_store::record_payload::RecordKeys {
+        rtdb_unit_store::record_payload::RecordKeys::new(Arc::clone(self.units.keys()), rtdb_budget::kernel::LineageId(founder.into_bytes()), db)
     }
 
     /// A database of `db_id` that writes once [`crate::SeatLifecycle::open_writer`] installs it on a `Hot` head this node's CAS
@@ -449,7 +449,7 @@ impl DomainStorage {
     pub async fn open_staged_fork_filter(
         &self, database: Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
     ) -> Result<Option<rtdb_value::lineage::ForkFilter>> {
-        use rtdb_types::frame_header::fork_filter_digest;
+        use rtdb_log::frame_header::fork_filter_digest;
 
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
@@ -457,12 +457,12 @@ impl DomainStorage {
         let opening = self.log_record_keys(database, founder).open_staged_fork_filter(at.0, &image.sealed_filter).await?;
         let Some(opening) = opening else { return Ok(None); };
         if fork_filter_digest(&opening.salt, &opening.filter)? != image.filter_digest {
-            return Err(rtdb_types::seal_pack::malformed());
+            return Err(rtdb_log::seal_pack::malformed());
         }
         Ok(Some(opening.filter))
     }
 
-    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_types::frame_header::ForkFilterOpening>> {
+    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_log::frame_header::ForkFilterOpening>> {
         let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
         let database = log.database();
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
@@ -474,7 +474,7 @@ impl DomainStorage {
         let Some((payload, rtdb_format::log_record::Record::Forked { filter: Some(filter), .. })) =
             protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
         else { return Ok(None); };
-        let header = frame.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
+        let header = frame.header.birth.as_ref().ok_or_else(rtdb_log::seal_pack::malformed)?;
         payload.fork_filter_opening(filter, header).map(Some)
     }
 

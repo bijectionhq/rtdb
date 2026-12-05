@@ -17,7 +17,7 @@ use rtdb_identity::Clock as _;
 use crate::registers::name::NameRecord;
 use crate::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::lru::Lru};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::lru::Lru};
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, millis};
@@ -54,7 +54,7 @@ struct Cached<T> {
 
 /// The edge's caches over the registers.
 pub struct Edge {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     registers: Registers,
     cell: Cell,
     ttl: Duration,
@@ -74,7 +74,7 @@ struct Ring {
 }
 
 impl Edge {
-    pub fn new(registers: Registers, cell: Cell, ttl: Duration, format: Option<FormatVersion>, clock: &'static dyn rtdb_types::HostClock) -> Self {
+    pub fn new(registers: Registers, cell: Cell, ttl: Duration, format: Option<FormatVersion>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Self {
         Self { registers, cell, ttl, format, clock, routes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
             rings: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)), membership: Arc::default() }
     }

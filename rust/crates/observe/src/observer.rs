@@ -51,7 +51,7 @@ pub trait ExecutionObserver: Send + Sync {
     fn record_replica_block_buffer(&self, _database: &str, _elapsed: Duration, _records: usize) {}
 }
 
-pub trait ThreadCpuClock: rtdb_types::HostClock {
+pub trait ThreadCpuClock: rtdb_budget::runtime::HostClock {
     fn thread_cpu_nanos(&self) -> Option<u64>;
 }
 

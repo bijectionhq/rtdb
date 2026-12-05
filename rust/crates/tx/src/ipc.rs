@@ -6,7 +6,7 @@ use arrow_buffer::Buffer;
 use arrow_schema::Schema;
 use bytes::Bytes;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::OwnedStream;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};

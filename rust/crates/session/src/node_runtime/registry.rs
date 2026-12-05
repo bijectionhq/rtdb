@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 pub trait Leased: Send + Sync {
@@ -16,9 +16,9 @@ enum Entry<V> {
 }
 pub enum Lookup<V> { Found(Arc<V>), Expired(Duration), Unknown }
 /// Leased handles by key; `live` counts the live entries, kept with every transition so the status count is not a scan.
-pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, runtime_clock: &'static dyn rtdb_types::HostClock, memory: Arc<MemoryBudget> }
+pub struct Registry<K, V> { entries: Mutex<BTreeMap<K, Entry<V>>>, live: std::sync::atomic::AtomicUsize, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock, memory: Arc<MemoryBudget> }
 impl<K: Ord + Clone, V: Leased> Registry<K, V> {
-    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, runtime_clock: &'static dyn rtdb_types::HostClock) -> Self {
+    pub fn new(clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, memory: Arc<MemoryBudget>, runtime_clock: &'static dyn rtdb_budget::runtime::HostClock) -> Self {
         Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, runtime_clock, memory }
     }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
@@ -122,7 +122,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
 }
 fn elapsed(since: Timestamp, now: Timestamp) -> Duration { Duration::from_micros(now.0.saturating_sub(since.0).max(0) as u64) }
 /// Expires a live entry at its absolute ceiling or its idle limit.
-fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp, clock: &dyn rtdb_types::HostClock) -> bool {
+fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp, clock: &dyn rtdb_budget::runtime::HostClock) -> bool {
     if let Entry::Live(live) = entry {
         let ceiling_elapsed = live.value.hard_deadline().is_some_and(|deadline| tokio::time::Instant::from_std(clock.runtime_now()) >= deadline);
         if ceiling_elapsed || live.users == 0 && elapsed(live.since, now) >= live.limit {
@@ -167,7 +167,7 @@ mod tests {
         }
     }
     struct NoHardDeadlineClock;
-    impl rtdb_types::HostClock for NoHardDeadlineClock {
+    impl rtdb_budget::runtime::HostClock for NoHardDeadlineClock {
         fn runtime_now(&self) -> std::time::Instant { unreachable!() }
         fn steady_now(&self) -> std::time::Instant { unreachable!() }
         fn wall_now(&self) -> std::time::SystemTime { unreachable!() }
@@ -183,7 +183,7 @@ mod tests {
             fn hard_deadline(&self) -> Option<tokio::time::Instant> { Some(self.1) }
         }
         struct Runtime { origin: tokio::time::Instant, seconds: AtomicUsize }
-        impl rtdb_types::HostClock for Runtime {
+        impl rtdb_budget::runtime::HostClock for Runtime {
             fn runtime_now(&self) -> std::time::Instant {
                 (self.origin + Duration::from_secs(self.seconds.load(Ordering::Relaxed) as u64)).into_std()
             }

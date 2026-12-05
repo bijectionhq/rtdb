@@ -92,7 +92,7 @@ impl CellLifecycle {
                     let Some(reservation) = named.and_then(|named| named.provisioned).filter(|reserved| reserved.is_fork) else {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     };
-                    if reservation.access == rtdb_types::tenant_access::TenantAccess::Hidden {
+                    if reservation.access == rtdb_store::directory::registers::named::TenantAccess::Hidden {
                         let retry = self.registers.retries().retry(&reservation.pool, &reservation.owner).await?;
                         let Some(retry) = retry.filter(|retry| retry.value.planned == Some(*child) && retry.value.request == reservation.request
                             && retry.value.outcome.is_some() && retry.value.fork.is_some())
@@ -127,7 +127,7 @@ impl CellLifecycle {
                     let birth = child_log.fork_birth_evidence(&head.value).await?
                         .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending",
                             "The reserved split child's signed birth is unavailable"))?;
-                    let birth = birth.frame.opening.header.birth.ok_or_else(rtdb_types::seal_pack::malformed)?;
+                    let birth = birth.frame.opening.header.birth.ok_or_else(rtdb_log::seal_pack::malformed)?;
                     if birth.cut.parent != db.0 || birth.cut.child != child.0 {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     }

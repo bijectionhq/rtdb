@@ -1,5 +1,5 @@
 use std::marker::PhantomData;
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use crate::parser::grammar::{Grammar, StateKindView};
 use super::{Alternative, ConfigSetKey, Configurations, PredictionContexts, PredictionError, Problem, Result, Semantic, SetMode, capacity_error};
 use super::config::{ConfigurationStore, SetId};

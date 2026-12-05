@@ -727,7 +727,7 @@ mod reclaim_tests {
     use rtdb_fold_persisted::pages::PageCache;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::{ObjectStore};
-    use rtdb_types::{MemoryBudget, kernel::DatabaseId};
+    use rtdb_budget::{memory::MemoryBudget, kernel::DatabaseId};
 
     use super::*;
 
@@ -765,7 +765,7 @@ mod reclaim_tests {
 
     struct NoClaims;
     impl ClaimVerifier for NoClaims {
-        fn verify(&self, _: &rtdb_types::rtdb_v1::Claim) -> Result<rtdb_types::rtdb_v1::ClaimEvidence> {
+        fn verify(&self, _: &rtdb_keys::claims::Claim) -> Result<rtdb_keys::claims::ClaimEvidence> {
             Err(Anomaly::incorrect("rtdb/claim", "No claims in this test"))
         }
     }

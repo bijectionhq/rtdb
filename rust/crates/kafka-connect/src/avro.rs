@@ -36,7 +36,7 @@ pub(super) struct AvroDatumPlan {
     schema_bytes: usize,
     source: Option<java_schema::AdmittedSource>,
 }
-pub(super) struct AvroPlan { datum: Arc<AvroDatumPlan>, branch: Option<u32>, connect: Arc<ConnectSchema>, projection: projection::Projection, charges: Vec<Arc<rtdb_types::MemoryReservation>> }
+pub(super) struct AvroPlan { datum: Arc<AvroDatumPlan>, branch: Option<u32>, connect: Arc<ConnectSchema>, projection: projection::Projection, charges: Vec<Arc<rtdb_budget::memory::MemoryReservation>> }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum AvroOutput { Writer, Reader { branch: Option<u32> } }
 impl AvroPlan {
@@ -590,7 +590,7 @@ mod tests {
             let plan = AvroPlan::parse_version(schema, &[], &options, None).unwrap();
             assert_eq!(plan.connect.name.as_deref(), Some("connect.name-with spaces"));
             assert_eq!(plan.connect.field("nested").unwrap().schema.resolved().name.as_deref(), Some("1 child"));
-            let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+            let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
             assert_eq!(plan.decode(&[14, 2, b'x'], &mut context).unwrap().value, Value::Struct(StructFields::from([
                 ("field_1".into(), Value::I64(7)),
                 ("nested".into(), Value::Struct(StructFields::from([("_value".into(), Value::Utf8("x".into()))]))),
@@ -600,7 +600,7 @@ mod tests {
     #[test]
     fn recursive_avro_values_and_detached_field_views_keep_schema_definitions() {
         let plan = AvroPlan::parse(r#"{"type":"record","name":"Node","fields":[{"name":"value","type":"long"},{"name":"next","type":["null","Node"],"default":null}]}"#, &[]).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(value) = plan.decode(&[2, 2, 4, 0], &mut context).unwrap().value else { panic!("expected Struct") };
         assert_eq!(value["value"], Value::I64(1));
         assert_eq!(value["next"], Value::Struct(StructFields::from([("value".into(), Value::I64(2)), ("next".into(), Value::Null)])));
@@ -613,7 +613,7 @@ mod tests {
         assert!(AvroPlan::parse(schema, &[]).is_err());
         let plan = AvroPlan::parse_version(schema, &[], &BTreeMap::from([("enhanced.avro.schema.support".into(), "true".into())]), None).unwrap();
         assert!(plan.connect.field("a.Item").is_some()); assert!(plan.connect.field("b.Item").is_some());
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(&[2], &mut context).unwrap().value, Value::Struct(StructFields::from([("a.Item".into(), Value::Null), ("b.Item".into(), Value::Struct(StructFields::new()))])));
     }
     #[test]
@@ -625,7 +625,7 @@ mod tests {
         assert!(first.connect.field("connect_union_field_0").is_none());
         let second = AvroPlan::parse_version_index(r#"["long"]"#, &[], &options, None, &mut index).unwrap();
         assert_eq!(second.connect.name.as_deref(), Some("connect_union_6"));
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(second.decode(&[0, 84], &mut context).unwrap().value, Value::Struct(StructFields::from([("connect_union_field_0".into(), Value::I64(42))])));
         let enumeration = AvroPlan::parse_version(r#"{"type":"enum","name":"Letter","symbols":["A","B"]}"#, &[], &options, None).unwrap();
         assert_eq!(enumeration.connect.parameters["org.apache.kafka.connect.data.Enum.B"], "1");
@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn generalized_avro_null_positions_preserve_reference_field_lookup_failures() {
         let options = BTreeMap::from([("generalized.sum.type.support".into(), "true".into())]);
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let before = AvroPlan::parse_version(r#"["null","int","string"]"#, &[], &options, None).unwrap();
         assert_eq!(before.decode(&[0], &mut context).unwrap().value, Value::Null);
         assert!(before.decode(&[2, 84], &mut context).is_err());
@@ -649,7 +649,7 @@ mod tests {
         let options = BTreeMap::from([("generalized.sum.type.support".into(), "true".into())]);
         let schema = r#"["null",{"type":"enum","name":"Letter","symbols":["A"]},"string"]"#;
         let plan = AvroPlan::parse_version(schema, &[], &options, None).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(&[4, 2, b'x'], &mut context).unwrap().value, Value::Struct(StructFields::from([("connect_union_field_1".into(), Value::Utf8("x".into())), ("connect_union_field_2".into(), Value::Null)])));
         let schema = r#"[{"type":"fixed","name":"A","size":1},"null",{"type":"fixed","name":"B","size":2}]"#;
         let plan = AvroPlan::parse_version(schema, &[], &options, None).unwrap();
@@ -659,12 +659,12 @@ mod tests {
     fn enhanced_avro_fixed_unions_match_full_names_before_converting_values() {
         let schema = r#"[{"type":"fixed","name":"a.Value","size":1},{"type":"fixed","name":"b.Value","size":2}]"#;
         let plan = AvroPlan::parse_version(schema, &[], &BTreeMap::from([("enhanced.avro.schema.support".into(), "true".into())]), None).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(&[2, 7, 8], &mut context).unwrap().value, Value::Struct(StructFields::from([("a.Value".into(), Value::Null), ("b.Value".into(), Value::Binary(vec![7, 8]))])));
     }
     #[test]
     fn avro_narrow_integer_unions_only_convert_when_flattened() {
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         for (annotation, value) in [("int8", Value::I8(1)), ("int16", Value::I16(1))] {
             let member = format!(r#"{{"type":"int","connect.type":"{annotation}"}}"#);
             let singleton = format!("[{member}]");
@@ -700,7 +700,7 @@ mod tests {
             ("day".into(), Avro::Date(20_000)), ("amount".into(), Avro::Decimal(vec![0x30, 0x39].into())),
         ])).unwrap();
         let plan = AvroPlan::parse(schema, &[]).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(values) = plan.decode(&bytes, &mut context).unwrap().value else { panic!("expected Struct") };
         assert_eq!(values["id"], Value::I64(7)); assert_eq!(values["optional"], Value::Utf8("value".into())); assert_eq!(values["day"], super::super::data::date_value(20_000 * 86_400_000));
         let Value::Decimal(amount) = &values["amount"] else { panic!("expected Decimal") };
@@ -711,7 +711,7 @@ mod tests {
         use apache_avro::types::Value as Avro;
         let date = AvroPlan::parse(r#"{"type":"int","logicalType":"date"}"#, &[]).unwrap();
         let time = AvroPlan::parse(r#"{"type":"int","logicalType":"time-millis"}"#, &[]).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         for days in [i32::MIN, -1, 0, i32::MAX] {
             let bytes = apache_avro::to_avro_datum(&Schema::Date, Avro::Date(days)).unwrap();
             assert_eq!(date.decode(&bytes, &mut context).unwrap().value, super::super::data::date_value(i64::from(days) * 86_400_000));
@@ -728,7 +728,7 @@ mod tests {
     #[test]
     fn explicit_avro_date_names_keep_primitive_width_and_time_range_checks() {
         use apache_avro::types::Value as Avro;
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         for text in [
             r#"{"type":"long","connect.name":"org.apache.kafka.connect.data.Date"}"#,
             r#"{"type":"int","connect.name":"org.apache.kafka.connect.data.Timestamp"}"#,
@@ -767,7 +767,7 @@ mod tests {
         let schema = r#"{"type":"record","name":"Container","connect.name":"org.apache.kafka.connect.data.Date","fields":[{"name":"time","type":{"type":"int","connect.name":"org.apache.kafka.connect.data.Time"}}]}"#;
         let parsed = Schema::parse_str(schema).unwrap();
         let plan = AvroPlan::parse(schema, &[]).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         for (time, expected) in [(-1, "Time is outside one day"), (0, "Logical date value has an incompatible primitive representation")] {
             let bytes = apache_avro::to_avro_datum(&parsed, apache_avro::types::Value::Record(vec![("time".into(), apache_avro::types::Value::Int(time))])).unwrap();
             assert!(plan.decode(&bytes, &mut context).unwrap_err().message.as_deref().is_some_and(|message| message.contains(expected)));
@@ -775,7 +775,7 @@ mod tests {
     }
     #[test]
     fn final_decimal_name_uses_schema_scale_and_keeps_default_name_order() {
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         for (scale, expected) in [("2", 2), ("-2147483648", i32::MIN), ("+٢", 2)] {
             let text = format!(r#"{{"type":"bytes","connect.name":"org.apache.kafka.connect.data.Decimal","connect.parameters":{{"scale":"{scale}"}},"connect.default":"\u0001"}}"#);
             let plan = AvroPlan::parse(&text, &[]).unwrap();
@@ -792,7 +792,7 @@ mod tests {
     }
     #[test]
     fn decimal_coefficients_and_children_fail_before_parent_scale_or_representation() {
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let missing_scale = AvroPlan::parse(r#"{"type":"bytes","connect.name":"org.apache.kafka.connect.data.Decimal"}"#, &[]).unwrap();
         assert_eq!(missing_scale.decode(&[], &mut context).unwrap_err().message.as_deref(), Some("Decimal coefficient bytes are empty"));
         assert_eq!(missing_scale.decode(&[1], &mut context).unwrap_err().message.as_deref(), Some("Decimal schema has no scale"));
@@ -808,7 +808,7 @@ mod tests {
     #[test]
     fn confluent_root_bytes_have_no_avro_length_prefix() {
         let plan = AvroPlan::parse(r#""bytes""#, &[]).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 20));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 20));
         assert_eq!(plan.decode(&[255, 0, 3], &mut context).unwrap().value, Value::Binary(vec![255, 0, 3]));
     }
     #[test]
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(plan.connect.field("choice").unwrap().schema.parameters["io.confluent.connect.avro.Enum.B"], "B");
         let parsed = Schema::parse_str(schema).unwrap();
         let bytes = apache_avro::to_avro_datum(&parsed, Avro::Record(vec![("small".into(), Avro::Int(257)), ("fixed".into(), Avro::Fixed(2, vec![0, 1])), ("choice".into(), Avro::Enum(1, "B".into()))])).unwrap();
-        let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         let Value::Struct(values) = plan.decode(&bytes, &mut context).unwrap().value else { panic!("expected Struct") }; assert_eq!(values["small"], Value::I8(1));
     }
     #[test]
@@ -832,7 +832,7 @@ mod tests {
         let schema = r#"{"type":"array","items":{"type":"record","name":"MapEntry","namespace":"io.confluent.connect.avro","fields":[{"name":"key","type":"long"},{"name":"value","type":"string"}]}}"#;
         let parsed = Schema::parse_str(schema).unwrap();
         let bytes = apache_avro::to_avro_datum(&parsed, Avro::Array(vec![Avro::Record(vec![("key".into(), Avro::Long(9)), ("value".into(), Avro::String("nine".into()))])])).unwrap();
-        let plan = AvroPlan::parse(schema, &[]).unwrap(); let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
+        let plan = AvroPlan::parse(schema, &[]).unwrap(); let mut context = ConversionContext::new(rtdb_budget::memory::MemoryBudget::new(1 << 24));
         assert_eq!(plan.decode(&bytes, &mut context).unwrap().value, Value::Map { entries: vec![(Value::I64(9), Value::Utf8("nine".into()))], sorted: false });
     }
     #[test]

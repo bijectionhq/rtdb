@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::Arc;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_java_date::java_text::JavaString;
 
 const PROFILES: [Profile; 2] = [Profile::Jackson216, Profile::Jackson221];

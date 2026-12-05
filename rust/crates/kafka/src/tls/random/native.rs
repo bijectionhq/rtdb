@@ -2,7 +2,7 @@ use std::{ffi::{c_char, c_int, c_long, c_uint, c_void}, ptr, sync::{Arc, Mutex}}
 
 use foreign_types::ForeignType;
 use openssl::{lib_ctx::LibCtx, pkey::{PKey, Private}, provider::Provider, ssl::SslContextBuilder};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 use zeroize::Zeroizing;
 
@@ -139,8 +139,8 @@ pub(super) fn test_independent_streams() {
         fn OSSL_PROVIDER_get0_provider_ctx(provider: *const openssl_sys::OSSL_PROVIDER) -> *mut c_void;
         fn RAND_priv_bytes_ex(context: *mut openssl_sys::OSSL_LIB_CTX, output: *mut u8, length: usize, strength: c_uint) -> c_int;
     }
-    let first = Context::new(Some("SHA1PRNG"), &rtdb_types::MemoryBudget::new(1 << 24)).unwrap();
-    let second = Context::new(Some("SHA1PRNG"), &rtdb_types::MemoryBudget::new(1 << 24)).unwrap();
+    let first = Context::new(Some("SHA1PRNG"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
+    let second = Context::new(Some("SHA1PRNG"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     for context in [&first, &second] {
         let provider = unsafe { OSSL_PROVIDER_get0_provider_ctx(context._random_provider.as_ptr()) };
         let random = unsafe { &*provider.cast::<Mutex<Option<Random>>>() };
@@ -164,7 +164,7 @@ pub(super) fn test_librdkafka_context() {
         unsafe fn library_context(&self) -> *mut c_void { self.0.as_ptr().cast() }
         unsafe fn configure(&self, _: *mut c_void) -> std::result::Result<(), String> { Ok(()) }
     }
-    let context = Context::new(Some("SHA1PRNG"), &rtdb_types::MemoryBudget::new(1 << 24)).unwrap();
+    let context = Context::new(Some("SHA1PRNG"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let provider = unsafe { OSSL_PROVIDER_get0_provider_ctx(context._random_provider.as_ptr()) };
     let random = unsafe { &*provider.cast::<Mutex<Option<Random>>>() };
     let before = match &*random.lock().unwrap() { Some(Random::Sha1(state)) => state.state, _ => unreachable!() };

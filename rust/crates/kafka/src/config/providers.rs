@@ -6,7 +6,7 @@ use std::{
     sync::Arc,
 };
 
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::MemoryBudget};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::MemoryBudget};
 
 mod file_text;
 mod environment;

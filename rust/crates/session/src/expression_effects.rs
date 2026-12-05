@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rand_core::RngCore;
-use rtdb_types::runtime::{ExpressionEffects, RuntimePause};
+use rtdb_budget::runtime::{ExpressionEffects, RuntimePause};
 use rtdb_value::error::{Anomaly, Result};
 
 struct Runtime;
@@ -28,12 +28,12 @@ impl ExpressionEffects for Runtime {
 }
 
 pub fn install_expression_effects() {
-    rtdb_types::runtime::install_expression_effects(&Runtime);
+    rtdb_budget::runtime::install_expression_effects(&Runtime);
 }
 
 
 /// Installs the host locale and clock used by Java-compatible SQL expressions.
-pub fn install_host_expression_environment(clock: &'static dyn rtdb_types::HostClock) {
+pub fn install_host_expression_environment(clock: &'static dyn rtdb_budget::runtime::HostClock) {
     use crate::host_date::{HostDateClock, HostDatePlatform, process_language};
     use std::sync::Arc;
 

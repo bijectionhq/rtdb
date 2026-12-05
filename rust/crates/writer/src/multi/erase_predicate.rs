@@ -7,7 +7,7 @@ use rtdb_unit_store::crypt::{CustodyKeys, CustodyVault};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}}, rtdb_types::ErasePredicate};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}}, rtdb_fold_persisted::erase_predicate::ErasePredicate};
 use uuid::Uuid;
 
 use super::{erasure::ErasureView, flush::Publications};

@@ -1,10 +1,6 @@
-use {rtdb_types::kernel::{Batch, Entry, Framed, DatabaseId}, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::{Batch, Entry, Framed, DatabaseId}, rtdb_value::position::Pos};
 
-use crate::{
-    cursor::{Cursor, Decision, FrameIdentity},
-    digest::Digest,
-    intake::{IntakeDecision, Watermarks},
-};
+use {crate::{cursor::{Cursor, Decision, FrameIdentity}, intake::{IntakeDecision, Watermarks}}, rtdb_budget::kernel::Digest};
 
 pub trait Machine: Sized {
     type Value;
@@ -182,7 +178,7 @@ pub fn step<M: Machine>(
 
 #[cfg(test)]
 mod tests {
-    use {rtdb_value::timestamp::Timestamp, rtdb_types::kernel::{Coord, Header, Intake, Src, StoredEntry}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_budget::kernel::{Coord, Header, Intake, Src, StoredEntry}};
 
     use super::*;
     use crate::{digest::stored_frame_digest, intake::ResumePoint};
@@ -292,7 +288,7 @@ mod tests {
     }
     #[test]
     fn publication_cannot_bind_a_future_or_rewritten_cut() {
-        use rtdb_types::kernel::RootPublish;
+        use rtdb_budget::kernel::RootPublish;
 
         let state = Folded::start(DatabaseId([1; 32]), Resolved::default());
         let root_publish = |through, chain| {

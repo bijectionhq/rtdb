@@ -1,6 +1,6 @@
 use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_kafka_connect::{ConnectConfig, ConnectData, ConnectField, ConnectSchema, ConversionContext, Converter, ConverterFactory, DateEnvironment, DateEnvironmentInput, PluginRegistry, PluginSpec, SchemaKind, SinkRecord, TransformChain};
 use rtdb_value::{logical::TimeUnit, value::Value};
 

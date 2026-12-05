@@ -75,7 +75,7 @@ impl PartialOrd for OrderedHead {
 mod tests {
     use std::collections::BinaryHeap;
 
-    use {rtdb_value::{id::Iid, timestamp::Timestamp}, rtdb_types::kernel::Coord};
+    use {rtdb_value::{id::Iid, timestamp::Timestamp}, rtdb_budget::kernel::Coord};
 
     use super::*;
 

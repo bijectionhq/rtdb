@@ -12,13 +12,13 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_types::{MemoryBudget, MemoryReservation, plaintext_delivery::{PlaintextReleaseCheck, ReleasePermit}};
+use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_keys::plaintext_delivery::{PlaintextReleaseCheck, ReleasePermit}};
 use rtdb_observe::storage_trace::CertifiedRead;
-use rtdb_types::HostClock;
+use rtdb_budget::runtime::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
 use super::{ObjectCipher, UnitOperation};
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::{HeldView, IoRegion, ReadLease};
 
 /// Sample before consulting the key owner. An issuer cannot extend this window

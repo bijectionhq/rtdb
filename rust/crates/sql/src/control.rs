@@ -1,8 +1,8 @@
-use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
+use rtdb_columnar::copy_format::{CopyFormat, CopyOutFormat};
 use std::{collections::BTreeMap, mem::size_of, ops::ControlFlow, sync::Arc};
 
 use rtdb_plan::{AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Identifier, ReadOnlyOptions, ReadWriteOptions, TransactionOptions};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 use sqlparser::{ast, parser::Parser, tokenizer::{Span, Token, TokenWithSpan}};
 use sqlparser::ast::VisitMut;
 
@@ -16,7 +16,7 @@ pub fn parse_control(source: &str, options: &PrepareOptions) -> Result<Option<Co
 
 /// Binds control expressions in the caller's existing budget after parsing the command.
 /// A non-control probe creates no raw owner; native allocation/admission errors propagate.
-pub fn parse_control_in(source: &str, options: &PrepareOptions, memory: &std::sync::Arc<rtdb_types::MemoryBudget>) -> Result<Option<ControlStatement>> {
+pub fn parse_control_in(source: &str, options: &PrepareOptions, memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<ControlStatement>> {
     parse_control_with(source, options, crate::bind::FormAllocation::Tracked(memory))
 }
 
@@ -157,7 +157,7 @@ impl RetainedControlSyntax {
     pub(super) fn span(&self) -> rtdb_plan::SourceSpan { self.span }
 
     pub(super) fn with_input<'input>(
-        &self, input: &'input str, memory: &'input std::sync::Arc<rtdb_types::MemoryBudget>,
+        &self, input: &'input str, memory: &'input std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> ParsedControl<'input> {
         ParsedControl {
             source: StatementSource::bounded(input, self.span),
@@ -168,7 +168,7 @@ impl RetainedControlSyntax {
 }
 
 /// Parses the outer control command and retains its expression syntax for binding.
-pub fn parse_control_syntax_in<'input>(source: &'input str, memory: &'input std::sync::Arc<rtdb_types::MemoryBudget>) -> Result<Option<ParsedControl<'input>>> {
+pub fn parse_control_syntax_in<'input>(source: &'input str, memory: &'input std::sync::Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<ParsedControl<'input>>> {
     parse_control_syntax(source, crate::bind::FormAllocation::Tracked(memory))
 }
 

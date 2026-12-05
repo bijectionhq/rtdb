@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::parser::grammar::{Grammar, TransitionView};
 use super::*;
 use super::super::{Problem, with_configurations, with_prediction_contexts};

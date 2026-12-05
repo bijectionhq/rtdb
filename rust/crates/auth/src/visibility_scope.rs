@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::kernel::LabelScope};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::LabelScope};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 

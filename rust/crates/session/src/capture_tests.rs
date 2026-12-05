@@ -1,9 +1,9 @@
 use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::pages::{CatalogEvent, PageCache};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
@@ -13,7 +13,10 @@ use rtdb_query::StatementResidency;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value}, rtdb_types::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
+use {
+    rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value},
+    rtdb_budget::kernel::{DatabaseId, ObjectName, ObjectRef, Publication},
+};
 
 use crate::{CaptureResidency, LogQueryCapture};
 use crate::QueryHead;

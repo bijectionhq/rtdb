@@ -11,7 +11,7 @@ use rtdb_log::{
 };
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED};
 
-use rtdb_types::writer_seal::WriterSeal;
+use rtdb_log::writer_seal::WriterSeal;
 
 /// How many times a decision re-reads a head that moved under its seal before it answers unavailable.
 const SEAL_ATTEMPTS: usize = 3;
@@ -227,7 +227,7 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
 
 fn fence_matches(
     log: &DatabaseLog, head: &Versioned<Head>, at: Lsn, writer_epoch: u64, chain: [u8; 32],
-    parked: &rtdb_types::fence_backed::FenceBacked,
+    parked: &rtdb_log::fence_backed::FenceBacked,
 ) -> bool {
     let Head::End { end, chain: settled_chain, cause, .. } = &head.value else { return false };
     matches!(cause, EndCause::Terminal { last: None, .. } | EndCause::Split { .. })
@@ -522,7 +522,7 @@ mod tests {
     async fn a_split_at_a_fence_only_cut_replays_the_verified_fence_and_requires_a_later_drop_for_disposal() {
         use rtdb_store::directory::{Pool, registers::{named::{NamedRecord, Provisioned}}};
         use crate::registers::{retry::RetryId, route::Tier};
-        use rtdb_types::tenant_access::TenantAccess;
+        use rtdb_store::directory::registers::named::TenantAccess;
 
         let (x, parked) = fence_only_park().await;
         let checkpoint = parked.value.checkpoint().unwrap();
@@ -559,7 +559,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_terminal_decision_refuses_a_tampered_or_mismatched_parked_checkpoint() {
-        use rtdb_types::fence_backed::FenceBacked;
+        use rtdb_log::fence_backed::FenceBacked;
 
         let (x, parked) = fence_only_park().await;
         let checkpoint = parked.value.checkpoint().unwrap();

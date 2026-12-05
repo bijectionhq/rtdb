@@ -9,7 +9,7 @@ use rtdb_search::{SearchRow, SearchRuntime, build_search_file};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_text::Query;
 
 const DOCUMENTS: usize = 2_000;

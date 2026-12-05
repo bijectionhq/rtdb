@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeSet, io::Write, sync::Arc};
 use arrow_array::{ArrayRef, Float64Array, builder::BinaryBuilder};
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EntityIdRef, estimate_scalar_builder_bytes};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
@@ -45,7 +45,7 @@ impl NativeNearest<'_> {
             return Err(native_uncovered());
         }
         let context = context.with_plaintext();
-        rtdb_types::boxed(|| context.reading(self.rank(&context, query, overlay, mounted))).await
+        rtdb_budget::future::boxed(|| context.reading(self.rank(&context, query, overlay, mounted))).await
     }
 
     async fn rank(
@@ -369,7 +369,7 @@ mod reply_tests {
 
     use arrow_array::{Array, BinaryArray, Float64Array};
     use rtdb_columnar::EntityIdRef;
-    use rtdb_types::MemoryBudget;
+    use rtdb_budget::memory::MemoryBudget;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
     use rtdb_unit_store::sealing::PlaintextDelivery;
     use rtdb_value::{id::{EntityId, Keyword}, error::Result, timestamp::Timestamp, value::Value};

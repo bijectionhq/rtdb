@@ -1,18 +1,14 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::{
-    meta::store_rows::{StoreReads, store_table},
-    persisted::{ReadKey, ReadSet},
-    store::{
-        StoreView, store_watch_window,
-        closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},
-        sizes::{StorageSizes, store_sizes_table},
-        watch::StoreWatchIndex,
-    },
-};
+use rtdb_fold_persisted::{meta::store_rows::{StoreReads, store_table}, persisted::{ReadKey, ReadSet}, store::{StoreView, store_watch_window, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::{StorageSizes, store_sizes_table}, watch::StoreWatchIndex}};
 use rtdb_format::data::StoredEvent;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, position::WireBasis as Basis}, rtdb_types::{MemoryBudget, applied_cut::{Cut, RestoreMark}, store::read::{KeyRange, StorePage, StoreRead}}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, position::WireBasis as Basis},
+    rtdb_budget::memory::MemoryBudget,
+    rtdb_log::applied_cut::{Cut, RestoreMark},
+    rtdb_store::read::{KeyRange, StorePage, StoreRead},
+};
 
 use super::{
     read_capture::CapturedHead,
@@ -111,7 +107,7 @@ pub async fn store_touches(
     let bound = if after.position() <= through.position() {
         head.fold().meta.feed_bound(after.position(), through.position())?
     } else {
-        rtdb_types::applied_cut::FeedBound { restored: None, through: through.position(), stop: None }
+        rtdb_log::applied_cut::FeedBound { restored: None, through: through.position(), stop: None }
     };
     let batches = read_applied_batches(head, storage, memory, &store, after.position(), bound.through).await?;
     Ok(store_touches_from_batches(&batches, Basis::new(through.database_id(), bound.through), bound.restored))
@@ -200,7 +196,7 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
     let ranges = [KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
     let after = Basis::new(database_id, 7);
     let head = Basis::new(database_id, 9);
-    let cut = rtdb_types::applied_cut::Cut { basis: Basis::new(database_id, 10), system_time: rtdb_value::timestamp::Timestamp(0) };
+    let cut = rtdb_log::applied_cut::Cut { basis: Basis::new(database_id, 10), system_time: rtdb_value::timestamp::Timestamp(0) };
     let watches = store_touches_from_batches(&[
         AppliedBatch {
             cut, previous: cut,

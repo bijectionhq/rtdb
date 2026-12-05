@@ -12,12 +12,12 @@ use tokio_util::sync::CancellationToken;
 use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
 use rtdb_format::data::StoredOperation;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
-use rtdb_types::applied_cut::Cut;
+use rtdb_log::applied_cut::Cut;
 use rtdb_cell::database_handle::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
 use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
-use rtdb_types::adapter::Value as AdapterValue;
-use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
+use rtdb_tx::adapter_request::Value as AdapterValue;
+use rtdb_tx::adapter_request::{COUNTER_CELL, VALUE_CELL};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value, position::WireBasis as Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
@@ -88,7 +88,7 @@ pub struct AdapterRows {
     pub cut: Cut,
     pub ranges: Vec<AdapterPage>,
     pub frame_digest: Option<[u8; 32]>,
-    pub exact_seal: Option<rtdb_types::writer_seal::WriterSeal>,
+    pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub work: BTreeMap<TableRef, AdapterWork>,
 }
 
@@ -161,7 +161,7 @@ fn page(mut rows: Vec<AdapterRow>, limit: Option<NonZeroUsize>) -> AdapterPage {
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
 pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<Basis> {
-    match cells.get(rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN)? {
+    match cells.get(rtdb_format::protected_row::WRITTEN_BASIS_COLUMN)? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }

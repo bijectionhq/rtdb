@@ -19,3 +19,5 @@ pub mod transact;
 pub mod action;
 
 pub mod flight;
+
+pub mod capability_names;

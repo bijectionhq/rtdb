@@ -25,7 +25,7 @@ use crate::HeadState;
 use crate::live::TransactionBuffer;
 use crate::snapshot::Snapshot;
 use crate::live::StagedWrite;
-use rtdb_types::applied_cut::{Cut, history_window};
+use rtdb_log::applied_cut::{Cut, history_window};
 use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE};
 use crate::table_catalog::TableCatalog;
 use rtdb_fold_core::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
@@ -201,7 +201,7 @@ mod tests {
 
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::{ObjectStore};
-    use {rtdb_value::{id::Iid, position::WireBasis as Basis}, rtdb_types::kernel::DatabaseId};
+    use {rtdb_value::{id::Iid, position::WireBasis as Basis}, rtdb_budget::kernel::DatabaseId};
 
     use super::*;
     use crate::pages::PageCache;
@@ -210,7 +210,7 @@ mod tests {
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         HeadState::empty(DatabaseId([7; 32]), FoldMeta::new([7; 16]), &store,
-            PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
+            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }

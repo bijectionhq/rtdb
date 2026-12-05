@@ -1,5 +1,5 @@
 use std::{alloc::Layout, mem::size_of, sync::Arc};
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use super::{ConversionContext, Result, allocation_failed, overflow};
 
 pub(in crate::registry) struct Values<T> { values: Vec<T>, _storage: Option<Arc<MemoryReservation>> }

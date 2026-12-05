@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
+use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
     if minimum == 0 || minimum > i32::MAX as usize || !minimum.is_power_of_two() { return Err(invalid("join-partitions","Minimum join partitions must be a positive signed power of two")); }

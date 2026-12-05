@@ -36,7 +36,7 @@ pub async fn put_cold(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &Col
 pub async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     match store.read_object(&root_key(db, image.through)?, ObjectRead::Whole).await {
         Ok(_) => Ok(()),
-        Err(rtdb_types::store::Error::MissingObject(_)) => put_cold(store, db, epoch, image).await,
+        Err(rtdb_store::error::Error::MissingObject(_)) => put_cold(store, db, epoch, image).await,
         Err(error) => Err(error.into()),
     }
 }

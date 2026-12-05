@@ -1,10 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{HeadState, persisted::{ReadKey, ReadSet}, table_catalog::Admission};
-use rtdb_tx::transact::{
-    custody_writer_matches, custody_writer_read_key, Lookup, OriginalEpochClose, OriginalFactClose,
-};
-use {rtdb_types::{MemoryBudget, custody_release::CustodyWriterFence}, rtdb_value::{error::Result, timestamp::Timestamp}};
+use rtdb_tx::transact::{custody_writer_matches, custody_writer_read_key, Lookup, OriginalEpochClose, OriginalFactClose};
+use {rtdb_budget::memory::MemoryBudget, rtdb_fold_persisted::custody_release::CustodyWriterFence, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{custody_retirement::{release_unavailable, AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal, ClosureReadiness, EpochRetirementProposal, FactRetirementProposal, NativeCoverage}, database_handle::{read_capture::CapturedHead, read_files::DatabaseFiles}};

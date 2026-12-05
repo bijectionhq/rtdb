@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionMode};
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_types::TableIids};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_budget::kernel::HandleIids};
 
 use crate::{from_field, to_field};
 
@@ -50,10 +50,10 @@ impl<'a> EntityIdRef<'a> {
     }
 
     /// This id's iid in the table `iids` names.
-    pub fn iid_in(self, iids: &TableIids) -> Iid {
+    pub fn iid_in(self, iids: &impl HandleIids) -> Iid {
         let mut integer = [0; 8];
         let (tag, payload) = self.handle_parts(&mut integer);
-        iids.of_handle(tag, payload)
+        iids.iid_for_handle(tag, payload)
     }
 
     pub fn owned_payload_bytes(self) -> usize {

@@ -7,10 +7,10 @@ use arrow_array::{
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{ArrowCell, OwnedBatch};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::query_arguments::{ParameterTypes, first_query_row, reserve_first_query_row, schema_bound, validate_argument_columns};
 use rtdb_query::{QueryContext, QueryCursor};
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value}, rtdb_types::rtdb_v1::ClaimFootprint};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value}, rtdb_keys::claims::ClaimFootprint};
 
 use crate::{PreparedSql, ResultCursor, SharedPlans, StatementOptions, StatementRead};
 

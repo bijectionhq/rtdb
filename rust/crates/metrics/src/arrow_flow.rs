@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
 use rtdb_columnar::arrow_flow::{self, Measures, Observer, Sample, TraceParent};
-use rtdb_types::HostClock;
+use rtdb_budget::runtime::HostClock;
 
 struct Stderr {
     every: NonZeroU64,

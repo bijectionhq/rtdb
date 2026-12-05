@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_unit_store::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
-use {rtdb_value::error::Anomaly, rtdb_types::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}}};
+use {rtdb_value::error::Anomaly, rtdb_log::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}}};
 
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
@@ -49,7 +49,7 @@ impl SealHistory {
     pub async fn page(
         &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError> {
-        let database = rtdb_types::log_address::database(&log.db);
+        let database = rtdb_log::log_address::database(&log.db);
         let archive = Archive::new(self.store.as_ref(), &self.domain, database);
         let at = match &start {
             HistoryStart::After(after) => batch(after)?.last,

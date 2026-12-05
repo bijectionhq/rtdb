@@ -1,6 +1,6 @@
 use bytes::{BufMut, Bytes};
 use prost::Message;
-use {rtdb_value::{error::Result, position::Pos}, rtdb_types::{Term, TermSequence, kernel::{RootPublish, Header, Removed}}};
+use {rtdb_value::{error::Result, position::Pos}, crate::term::{Term, TermSequence}, rtdb_budget::kernel::{RootPublish, Header, Removed}};
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
@@ -70,7 +70,7 @@ pub enum ChainedBody {
     },
     /// Each table's column sketches are dropped here: from this position every replica's catalog holds none of the
     /// sketches it held before, so the writer's next root names no sketch page it cannot read. Never empty.
-    SketchesDropped(Vec<rtdb_types::catalog::DroppedSketches>),
+    SketchesDropped(Vec<crate::catalog::entry::DroppedSketches>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -255,11 +255,11 @@ impl ChainedReplicaFrame {
     }
 }
 
-fn decode_sketch_drops(dropped: proto::SketchesDropped) -> Result<Vec<rtdb_types::catalog::DroppedSketches>> {
+fn decode_sketch_drops(dropped: proto::SketchesDropped) -> Result<Vec<crate::catalog::entry::DroppedSketches>> {
     if dropped.tables.is_empty() {
         return Err(super::invalid("A chained sketch drop names no table"));
     }
-    dropped.tables.into_iter().map(|table| Ok(rtdb_types::catalog::DroppedSketches {
+    dropped.tables.into_iter().map(|table| Ok(crate::catalog::entry::DroppedSketches {
         oid: table.oid.ok_or_else(|| super::invalid("A chained sketch drop is missing a table's oid"))?,
         through: table.through_micros.ok_or_else(|| super::invalid("A chained sketch drop is missing a table's erase time"))?,
     })).collect()
@@ -347,7 +347,7 @@ fn require_claim_sequence(term: Term, sequence: Option<TermSequence>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::kernel::DatabaseId;
+    use rtdb_budget::kernel::DatabaseId;
 
     use super::*;
     use crate::envelope::ReplicaEnvelope;
@@ -383,15 +383,15 @@ mod tests {
 
     #[test]
     fn envelope_chained_publication_requires_a_writer_sequence() {
-        let output = rtdb_types::kernel::ObjectRef {
-            name: rtdb_types::kernel::ObjectName {
+        let output = rtdb_budget::kernel::ObjectRef {
+            name: rtdb_budget::kernel::ObjectName {
                 database_id: DatabaseId([5; 32]),
                 seq: 3,
             },
             digest: [6; 32],
         };
         let publication = crate::PublishRecord::new(
-            &rtdb_types::kernel::Publication {
+            &rtdb_budget::kernel::Publication {
                 table_oid: 7,
                 base: Pos(12),
                 inputs: vec![],
@@ -408,7 +408,7 @@ mod tests {
                     version: None,
                 }),
                 trie_key: Some(
-                    rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(14))
+                    rtdb_columnar::object_keys::TrieKey::l0(rtdb_value::position::Pos(14))
                         .unwrap()
                         .to_string(),
                 ),
@@ -460,8 +460,8 @@ mod tests {
             term: Term(2),
             sequence: TermSequence(1),
             body: ChainedBody::SketchesDropped(vec![
-                rtdb_types::catalog::DroppedSketches { oid: 3, through: 0 },
-                rtdb_types::catalog::DroppedSketches { oid: 9, through: i64::MAX },
+                crate::catalog::entry::DroppedSketches { oid: 3, through: 0 },
+                crate::catalog::entry::DroppedSketches { oid: 9, through: i64::MAX },
             ]),
         };
         let encoded = frame.clone().encode().unwrap();
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn envelope_chained_sketch_drop_bounds_the_complete_table_list() {
         let tables: Vec<_> = (u32::MAX - 1499..=u32::MAX)
-            .map(|oid| rtdb_types::catalog::DroppedSketches { oid, through: i64::MIN })
+            .map(|oid| crate::catalog::entry::DroppedSketches { oid, through: i64::MIN })
             .collect();
         let bound = sketch_drop_encoded_len_bound(tables.len()).unwrap();
         let frame = ChainedReplicaFrame {

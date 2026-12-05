@@ -5,7 +5,7 @@ use object_store::{ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemor
 use rtdb_unit_store::ObjectStore as _;
 use rtdb_unit_store::ledger::{CasOutcome, LEDGER_KEY, Ledger, RevisionListing};
 use rtdb_store::ObjectStore as _;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::remote::RemoteStore;
 
 async fn competing_ledger_snapshots(first: &Ledger, other: &Ledger) {

@@ -1,10 +1,7 @@
-use {rtdb_value::error::Result, rtdb_types::kernel::DatabaseId};
+use {rtdb_value::error::Result, rtdb_budget::kernel::DatabaseId};
 use zeroize::Zeroizing;
 
-use crate::crypt::{
-    Context, KeyFailure, KeyService, SealedRecord, ServiceGeneration, aad, aead,
-    invalid_envelope,
-};
+use {crate::crypt::{Context, KeyFailure, KeyService, SealedRecord, aad, aead, invalid_envelope}, rtdb_budget::kernel::KeyName as ServiceGeneration};
 
 pub(super) struct Envelope<'a> {
     pub(super) number: u64,

@@ -1,12 +1,12 @@
 use rtdb_expr::{EvalContext,evaluate};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_msgpack, encode_json, encode_msgpack}};
 use rtdb_plan::{Expr,Schema,field_type};
 use rtdb_value::{error::Result, value::Value as V};
 
 fn tag(name: &str,value: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(value) } }
 fn text(value: &str) -> T { T::String(value.into()) }
 fn selected(value: T,json: bool) -> Result<V> {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let object = T::Map(vec![(T::Keyword("chosen".into()),value)]);
     let bytes = if json { encode_json(&object)? } else { encode_msgpack(&object)? };
     let source = Expr::Literal(V::Transit(bytes));

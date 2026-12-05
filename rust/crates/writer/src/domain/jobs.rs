@@ -26,9 +26,12 @@ use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts};
 use rtdb_fold_persisted::artefact_contracts::ArtefactSource;
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
-use rtdb_keys::keyrings::PublicationKeys;
+use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId, Pos}}, rtdb_types::{StorageEpoch, kernel::{LineageId, ObjectRef}}};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId, Pos}},
+    rtdb_budget::{position::StorageEpoch, kernel::{LineageId, ObjectRef}},
+};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -172,7 +175,7 @@ impl DomainStorage {
 
 /// The partition `catalog`, exact at `through`, holds, with `tables` resident, or every table where `None`.
 pub(super) async fn partition_of(
-    catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_types::LineageKeys,
+    catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_keys::lineage::LineageKeys,
     erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     {

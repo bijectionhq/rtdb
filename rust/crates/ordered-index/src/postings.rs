@@ -17,7 +17,7 @@ use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 #[cfg(test)]
 use bytes::Bytes;
 use rtdb_columnar::RetainedArray;
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_format::ipc::RecordSpans;
 use rtdb_value::{id::Iid, error::Result};
 
@@ -670,7 +670,7 @@ impl Postings {
 
     #[cfg(test)]
     fn encode(&self, header: &[u8], suffix: &[u8]) -> Result<Vec<u8>> {
-        let grant = rtdb_types::MemoryBudget::new(32 << 20).reserve(32 << 20)?;
+        let grant = rtdb_budget::memory::MemoryBudget::new(32 << 20).reserve(32 << 20)?;
         let encoding = self.stage(header, suffix.len(), &grant)?;
         let mut bytes = Vec::with_capacity(encoding.encoded_len());
         encoding.append_batch(&mut bytes)?;
@@ -1490,7 +1490,7 @@ mod tests {
     use super::*;
 
     fn encode_keys(keys: &KeyBatch) -> Vec<u8> {
-        let grant = rtdb_types::MemoryBudget::new(32 << 20).reserve(32 << 20).unwrap();
+        let grant = rtdb_budget::memory::MemoryBudget::new(32 << 20).reserve(32 << 20).unwrap();
         let encoding = keys.stage(&[], 0, &grant).unwrap();
         let options = IpcWriteOptions::try_new(ALIGNMENT, false, MetadataVersion::V5).unwrap();
         let (dictionaries, original) = IpcDataGenerator::default().encode(
@@ -1604,7 +1604,7 @@ mod tests {
     #[test]
     fn source_projection_releases_a_nonempty_custom_view_owner() -> Result<()> {
         use arrow_buffer::OffsetBuffer;
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
 
         struct Source {
             bytes: Vec<u8>,

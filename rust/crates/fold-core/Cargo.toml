@@ -7,14 +7,15 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-budget.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 async-trait.workspace = true
-rtdb-types.workspace = true
 serde.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-format.workspace = true
 serde_json.workspace = true
 
 [lints]

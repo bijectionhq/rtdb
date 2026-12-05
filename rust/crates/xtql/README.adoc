@@ -116,7 +116,7 @@ Native session execution passes its current query zone into compilation.
 Tagged timestamp readers use the pinned `Time.asLocalDateTime`, `asZonedDateTime`, `asOffsetDateTime` and `asInstant` SQL grammar, including SMART dates and extended years within the Arrow microsecond range.
 Local tags preserve parsed local fields; offset tags retain the zone's offset at the resolved instant.
 The Clojure `#inst` reader retains its separate four-digit year, optional trailing fields, millisecond truncation, leap-second rollover and GregorianCalendar cutover behavior.
-Calendar and timezone rules come from `rtdb-types`; the source tests cover these parser distinctions and future named-zone transitions without executing the JVM.
+Calendar and timezone rules come from `rtdb-value`; the source tests cover these parser distinctions and future named-zone transitions without executing the JVM.
 Tagged dates retain the full LocalDate calendar range inside expressions, with vector narrowing deferred until the completed expression result.
 
 == Array bounds and trimming

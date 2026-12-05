@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Addresses, Cut, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, entries};
 
-use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
+use crate::custody_release::{CustodyGroupId, CustodyRelease};
 
 /// The database's custody groups, their newest revocation and the high-water mark for new placement IDs.
 #[derive(Clone, Debug, Default)]

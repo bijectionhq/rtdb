@@ -3,7 +3,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use crate::disk_cache::DiskCache;
 use super::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection};
 use rtdb_value::error::Result;
@@ -21,8 +21,8 @@ impl TlsPeerConnector {
 
 #[async_trait]
 impl PeerConnector for TlsPeerConnector {
-    async fn connect(&self, peer: SocketAddr) -> rtdb_types::store::Result<Box<dyn PeerStream>> {
-        let failed = |error: String| rtdb_types::store::Error::Task(format!("Connecting to peer {peer} failed: {error}"));
+    async fn connect(&self, peer: SocketAddr) -> rtdb_store::error::Result<Box<dyn PeerStream>> {
+        let failed = |error: String| rtdb_store::error::Error::Task(format!("Connecting to peer {peer} failed: {error}"));
         let connect = async {
             let stream = TcpStream::connect(peer).await.map_err(|error| failed(error.to_string()))?;
             stream.set_nodelay(true).map_err(|error| failed(error.to_string()))?;
@@ -58,7 +58,7 @@ pub async fn serve_peer_cache(listener: TcpListener, tls: Arc<rustls::ServerConf
                     connections.spawn(async move {
                         let served = async {
                             let mut stream = acceptor.accept(stream).await
-                                .map_err(|error| rtdb_types::store::Error::Task(format!("Peer cache handshake failed: {error}")))?;
+                                .map_err(|error| rtdb_store::error::Error::Task(format!("Peer cache handshake failed: {error}")))?;
                             serve_peer_connection(&mut stream, &cache).await
                         };
                         if let Some(Err(error)) = cancel.run_until_cancelled(served).await {

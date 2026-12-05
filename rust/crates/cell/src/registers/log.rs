@@ -52,7 +52,7 @@ impl RegisterStore for LogRegisters {
 impl rtdb_log::head_feed::FeedRegisters for LogRegisters {
     fn feed_key<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
         Box::pin(async move {
-            let id = rtdb_types::log_address::database(db);
+            let id = rtdb_log::log_address::database(db);
             let registers = rtdb_store::directory::Registers::on(self.0.clone());
             let birth = registers.named_records().named(&rtdb_store::directory::Cell::new(db.cell.as_str()), rtdb_store::directory::Db(id))
                 .await.map_err(register_error)?;

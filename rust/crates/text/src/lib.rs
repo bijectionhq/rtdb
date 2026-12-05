@@ -732,3 +732,5 @@ mod tests {
         assert!(scoring.score(&[1], 1) < 0.0);
     }
 }
+
+pub mod text_fingerprint;

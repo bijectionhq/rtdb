@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_plan::*;
-use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType, id::TableRef, value::Value}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType, id::TableRef, value::Value}, rtdb_budget::memory::MemoryBudget};
 use sqlparser::ast as ast;
 
 use crate::PrepareOptions;

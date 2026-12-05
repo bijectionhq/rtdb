@@ -16,7 +16,7 @@ pub fn process_monotonic_micros() -> i64 {
     static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     i64::try_from(ORIGIN.get_or_init(std::time::Instant::now).elapsed().as_micros()).unwrap_or(i64::MAX)
 }
-impl Clock for &dyn rtdb_types::HostClock {
+impl Clock for &dyn rtdb_budget::runtime::HostClock {
     fn now(&self) -> Timestamp {
         Timestamp(chrono::DateTime::<chrono::Utc>::from(self.wall_now()).timestamp_micros())
     }

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use parking_lot::Mutex;
-use {rtdb_value::id::{Iid, TableRef}, rtdb_types::rtdb_v1::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}};
+use {rtdb_value::id::{Iid, TableRef}, crate::claims::{ClaimFootprint, ClaimRegion, MAX_REGIONS_PER_TABLE}};
 
 /// The bounded union of reads from one transaction's base and its staged overlays.
 pub struct ClaimReads(Mutex<ClaimFootprint>);

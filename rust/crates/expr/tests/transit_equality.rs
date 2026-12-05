@@ -1,7 +1,10 @@
 use rtdb_value::ordered::StructFields;
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, equality_allocation_bound, evaluate, evaluate_async, scalar_call, sql_eq, strict_eq};
-use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
+use rtdb_budget::memory::MemoryBudget;
+use {
+    rtdb_expr::{EvalContext, equality_allocation_bound, evaluate, evaluate_async, scalar_call, sql_eq, strict_eq},
+    rtdb_budget::allocation::AllocationScope as EvaluationScope,
+};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{encode_json, encode_msgpack}};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_value::value::Value as V;
 
@@ -16,7 +19,7 @@ fn call(name: &str, left: V, right: V) -> Expr {
 
 #[tokio::test]
 async fn transit_equality_compares_registered_objects_across_wire_encodings() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let cases = [
         (tag("i8", T::Integer(7)), T::Integer(7)),
         (tag("u", text("1-1-1-1-1")), tag("u", T::Array(vec![T::Integer(0x0000000100010001), T::Integer(0x0001000000000001)]))),
@@ -73,7 +76,7 @@ fn transit_children_use_decoded_equality_inside_native_lists_and_structs() {
 
 #[tokio::test]
 async fn reached_transit_comparisons_construct_the_complete_registered_graph() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let malformed = stored(&T::Map(vec![(text("valid"), T::Integer(1)), (text("invalid"), tag("i8", T::Integer(128)))]), false);
     assert!(sql_eq(&malformed, &malformed, &equality_scope()).is_err());
     assert!(strict_eq(&malformed, &malformed, &equality_scope()).is_err());
@@ -105,7 +108,7 @@ fn scalar_transit_comparisons_admit_decode_scratch_before_parsing() {
 
 #[tokio::test]
 async fn transit_scalars_compare_the_native_emitted_value_and_numeric_category() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     let decimal = rtdb_value::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), 38, 2, 128).unwrap();
     for (object, native, expected) in [
         (T::Integer(7), V::I16(7), true),
@@ -148,7 +151,7 @@ async fn transit_scalars_compare_the_native_emitted_value_and_numeric_category()
 
 #[tokio::test]
 async fn strict_transit_null_reads_objects_while_sql_outer_null_discards_them() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for json in [false, true] {
         let null = stored(&T::Null, json);
         let invalid = stored(&tag("i8", T::Integer(128)), json);
@@ -173,7 +176,7 @@ async fn strict_transit_null_reads_objects_while_sql_outer_null_discards_them() 
 
 #[tokio::test]
 async fn transit_intervals_compare_native_object_fields() {
-    let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
+    let default_allocation = rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
     for (object, native, expected) in [
         (tag("xtdb/interval", text("P1Y")), V::IntervalYearMonth(12), true),
         (tag("xtdb/interval", text("P2DT0.001S")), V::IntervalDayTime { days: 2, milliseconds: 1 }, true),
@@ -210,6 +213,6 @@ fn strict_null_operand_still_admits_the_transit_decode_charge() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-fn equality_scope() -> rtdb_expr::EvaluationScope {
-    rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
+fn equality_scope() -> rtdb_budget::allocation::AllocationScope {
+    rtdb_budget::allocation::AllocationScope::new(&rtdb_budget::memory::MemoryBudget::new(64 * 1024 * 1024)).unwrap()
 }

@@ -4,7 +4,7 @@ use std::sync::{Arc, atomic::Ordering};
 use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_auth::AuthConfig;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
 use rtdb_value::error::{Anomaly, Result};

@@ -21,15 +21,15 @@ use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
-use rtdb_types::object_keys::{TableSlug, published_object_key};
+use rtdb_columnar::object_keys::{TableSlug, published_object_key};
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::Successors;
-use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
+use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_types::store::page_view::{PageView, PatchPage};
-use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::kernel::{ObjectName, UnitSeal}};
+use rtdb_store::page_view::{PageView, PatchPage};
+use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_budget::kernel::{ObjectName, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 
@@ -142,10 +142,10 @@ impl LineageSuccessors {
 
     /// `found`, a leased read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
     /// collected root meets the puncture first; the object's absence is what lets that read restart.
-    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_types::store::Result<T>) -> Result<T> {
+    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_store::error::Result<T>) -> Result<T> {
         match found {
-            Err(punctured @ rtdb_types::store::Error::KeyPunctured { .. }) => match self.store.head(object).await {
-                Err(missing @ rtdb_types::store::Error::MissingObject(_)) => Err(missing.into()),
+            Err(punctured @ rtdb_store::error::Error::KeyPunctured { .. }) => match self.store.head(object).await {
+                Err(missing @ rtdb_store::error::Error::MissingObject(_)) => Err(missing.into()),
                 _ => Err(punctured.into()),
             },
             found => Ok(found?),
@@ -281,14 +281,14 @@ async fn follow_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec
     let mut all = keys.clone();
     let mut pending = keys;
     while let Some(key) = pending.pop() {
-        if !rtdb_keys::is_unit(&key) { continue; }
+        if !rtdb_unit_store::unit_name::is_unit(&key) { continue; }
         let header = match units.header_of(&key).await {
             Ok(header) => header,
-            Err(rtdb_types::store::Error::MissingObject(_)) => continue,
+            Err(rtdb_store::error::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
         let successors = match units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await {
-            Err(rtdb_types::store::Error::UnitKeyMissing { .. }) if historical => continue,
+            Err(rtdb_store::error::Error::UnitKeyMissing { .. }) if historical => continue,
             result => result?,
         };
         for (_, successor) in successors {

@@ -7,15 +7,15 @@ use rtdb_unit_store::crypt::{database_keys::DatabaseKeys, token_keys::StoredToke
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_types::store::read::KeyRange;
-use rtdb_types::applied_cut::Cut;
+use rtdb_store::read::KeyRange;
+use rtdb_log::applied_cut::Cut;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
     Decision, Frame, TransactPipeline, TransactState, TransactionRecord,
 };
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
 use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};
@@ -84,7 +84,7 @@ pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct MultiOptions {
-    pub runtime_clock: &'static dyn rtdb_types::HostClock,
+    pub runtime_clock: &'static dyn rtdb_budget::runtime::HostClock,
     pub database: Uuid,
     /// The bound on this node's clock error, an ordering hint for the Store ordering clock and nothing else.
     /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
@@ -132,7 +132,7 @@ pub struct MultiOptions {
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.
     pub domain_storage: crate::domain::DomainStorage,
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
-    pub lineage_keys: rtdb_types::LineageKeys,
+    pub lineage_keys: rtdb_keys::lineage::LineageKeys,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -344,12 +344,12 @@ impl MultiDatabase {
 
     pub fn supports_row_custody(&self) -> bool { self.custody.holds_rows() }
 
-    pub async fn erase_rows(&mut self, request: rtdb_types::adapter_erase::EraseRows) -> Result<rtdb_types::adapter_erase::ErasedRows> {
+    pub async fn erase_rows(&mut self, request: rtdb_tx::adapter_erase::EraseRows) -> Result<rtdb_tx::adapter_erase::ErasedRows> {
         let erasure = Arc::clone(&self.options.domain_storage.options().adapter_erasure);
         erasure.erase(self, request).await
     }
 
-    pub fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.options.runtime_clock }
+    pub fn runtime_clock(&self) -> &'static dyn rtdb_budget::runtime::HostClock { self.options.runtime_clock }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
@@ -414,8 +414,8 @@ impl MultiDatabase {
                     && registers.fork_birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
                 {
                     let segment = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
-                        .ok_or_else(rtdb_types::seal_pack::malformed)?;
-                    let birth = rtdb_types::sealed_frame::SealedBirth::from_batch(seat.log.frame_batch(&segment, at).await?)?;
+                        .ok_or_else(rtdb_log::seal_pack::malformed)?;
+                    let birth = rtdb_log::sealed_frame::SealedBirth::from_batch(seat.log.frame_batch(&segment, at).await?)?;
                     registers.publish_fork_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
                 }
             }

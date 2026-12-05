@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_value::error::Result;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use crate::transport::BrokerTransport;
 use super::{ConnectConfig, ConnectData, PluginSpec, SinkRecord, error};
 

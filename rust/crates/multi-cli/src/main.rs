@@ -13,10 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_cell::agent::AgentOptions;
-use rtdb_host::command::{
-    Arguments, HELP, StartedNode, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port,
-    registers, seconds, start_node, usage,
-};
+use rtdb_host::command::{Arguments, HELP, StartedNode, configuration, execution_memory, identity, io, local_process_arguments, peer_cache_port, registers, seconds, start_node, usage};
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_cell::peer::{Answer, Dialer, Request, parse_db_id};
 use rtdb_host::process::{self, IngressSettings};
@@ -53,11 +50,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         #[derive(serde::Serialize)]
         struct BuildInfo {
             #[serde(flatten)]
-            provenance: rtdb_types::BuildInfo,
+            provenance: rtdb_budget::version::BuildInfo,
             local_process_protocol: u32,
         }
         return print(&BuildInfo {
-            provenance: rtdb_types::compiled_build_info(),
+            provenance: rtdb_budget::version::compiled_build_info(),
             local_process_protocol: LOCAL_PROCESS_PROTOCOL,
         });
     }
@@ -105,7 +102,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 }
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
-async fn node(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
+async fn node(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
     let ready = local_ready_file(arguments)?;
     let configuration = configuration(arguments, "peer", clock)?;
     let cancellation = process_cancellation(arguments)?;
@@ -159,7 +156,7 @@ async fn publish_local_node(
     }))
 }
 
-async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
+async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
     let mut configuration = configuration(arguments, "listen", clock)?;
     let (identity, _standing, _renewal) = identity(arguments, clock).await?;
     let registers = registers(arguments.required("registers")?, clock).await?;
@@ -212,7 +209,7 @@ async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock
 const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 
-async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
+async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
     let cell = rtdb_store::directory::Cell::new(arguments.required("cell")?);
     let trust = std::fs::read(arguments.required("trust")?).map_err(io)?;
     let membership_client = rtdb_cell::membership::MembershipClient::from_pem(cell.as_str(), &trust)?;
@@ -234,7 +231,7 @@ async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostCloc
 }
 
 /// `admin`, `move` and `drain`: one request to the process at `--<to>`, answered once.
-async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock, to: &str, request: Request) -> Result<()> {
+async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock, to: &str, request: Request) -> Result<()> {
     let (identity, _standing, _renewal) = identity(arguments, clock).await?;
     let dialer = Dialer::new(identity, rtdb_cell::control::ACT_TIMEOUT, Arc::new(clock))?;
     match dialer.request(arguments.required(to)?, &request).await?.0 {
@@ -254,14 +251,14 @@ fn print(answer: &impl serde::Serialize) -> Result<()> {
 
 
 /// `source-credential`: one credential stored in the storage domain's key home.
-async fn source_credential(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
+async fn source_credential(arguments: &Arguments, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<()> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
     let configuration = if arguments.present("local") { NodeConfiguration::from_local_multi_yaml(&yaml, clock.wall_now())? } else { NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now())? };
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A source credential is kept in the key home of the configuration's domain storage".into()))?;
-    let name = rtdb_types::source::CredentialRef::new(arguments.required("name")?)?;
+    let name = rtdb_format::source::CredentialRef::new(arguments.required("name")?)?;
     let secret = rtdb_unit_store::crypt::source_credentials::SourceSecret::new(std::fs::read(arguments.required("credential-file")?).map_err(io)?);
-    rtdb_host::domain_source_credentials(settings).await?.put(&name, &secret).await
+    rtdb_host::domain_source_credentials(settings).await?.put(name.key_home_name(), &secret).await
 }
 
 

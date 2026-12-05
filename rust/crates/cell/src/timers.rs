@@ -237,7 +237,7 @@ impl Requests for LocalRequests {
 
 impl DueTimers {
     /// Runs passes every `every` until cancelled.
-    pub(crate) async fn run(&self, every: Duration, clock: &dyn rtdb_types::HostClock, membership: &Membership, cancellation: CancellationToken) {
+    pub(crate) async fn run(&self, every: Duration, clock: &dyn rtdb_budget::runtime::HostClock, membership: &Membership, cancellation: CancellationToken) {
         loop {
             if let Err(error) = self.pass(membership, clock.unix_millis()).await {
                 tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");

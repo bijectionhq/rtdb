@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
@@ -86,7 +86,7 @@ impl JoinLayout {
 }
 
 impl JoinInput {
-    fn resolve_types(&mut self,input: &Schema,execution: &ExpressionExecution,scope: &rtdb_expr::EvaluationScope) -> Result<()> {
+    fn resolve_types(&mut self,input: &Schema,execution: &ExpressionExecution,scope: &rtdb_budget::allocation::AllocationScope) -> Result<()> {
         if self.original.fields().iter().map(|field|field.id).ne(input.fields().iter().map(|field|field.id)) { return Err(invalid("join-schema","Runtime join columns disagree with the planned layout")); }
         let mut fields = input.fields().to_vec();
         for (field,expression) in self.schema.fields()[self.original.len()..].iter().zip(&self.expressions) {

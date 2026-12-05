@@ -5,13 +5,17 @@ use std::any::Any;
 
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, position::{TransactionKey, Pos}}, rtdb_types::{CatalogCheckpoint, CatalogCut, LineageKeys, TableIids}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, position::{TransactionKey, Pos}},
+    rtdb_budget::position::{CatalogCheckpoint, CatalogCut},
+    rtdb_keys::lineage::{LineageKeys, TableIids},
+};
 
 use crate::inventory::{CatalogTrie, TrieCatalog};
 use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
-use rtdb_types::catalog::TableEntry;
+use rtdb_format::catalog::entry::TableEntry;
 use crate::table_catalog::TableCatalog;
-use rtdb_types::absent_type;
+use rtdb_format::relation_types::absent_type;
 
 #[derive(Debug)]
 struct VisibleState {
@@ -244,7 +248,7 @@ impl Snapshot {
     /// refuses `rtdb/history-window`.
     pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
         if let Some(cap) = cap && cap < self.visible.read_floor {
-            return Err(rtdb_types::applied_cut::history_window(self.visible.read_floor));
+            return Err(rtdb_log::applied_cut::history_window(self.visible.read_floor));
         }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
             return Err(Anomaly::incorrect("rtdb.index/future-read-basis", "Query basis exceeds the captured partition head"));
@@ -342,7 +346,7 @@ impl Snapshot {
         let mut declarations = self.visible.table_catalog.metadata(table)
             .map_or_else(StructFields::new, |metadata| metadata.declared_columns.clone());
         for live in self.visible.applied_segments(table) {
-            rtdb_types::add_declarations(&mut declarations, live.declared_columns());
+            rtdb_format::relation_types::add_declarations(&mut declarations, live.declared_columns());
         }
         declarations
     }

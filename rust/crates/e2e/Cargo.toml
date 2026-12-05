@@ -8,6 +8,8 @@ publish = false
 description = "RTDB Multi on Logkeeper, end to end in one process"
 
 [dev-dependencies]
+rtdb-budget.workspace = true
+rtdb-format.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
@@ -32,7 +34,6 @@ rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-session.workspace = true
 rtdb-testkit.workspace = true
 rtdb-tx.workspace = true
-rtdb-types.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-postgres = "0.7"

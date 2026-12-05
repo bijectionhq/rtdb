@@ -15,11 +15,11 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_types::store::Error as StorageError;
+use rtdb_store::error::Error as StorageError;
 use crate::sealing::Passthrough;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use crate::ObjectStore;
-use {rtdb_value::error::Result, rtdb_types::kernel::{KeyringId, LineageId}};
+use {rtdb_value::error::Result, rtdb_budget::kernel::{KeyringId, LineageId}};
 use uuid::Uuid;
 
 const TAGS: &str = "tags";
@@ -29,7 +29,7 @@ const TAGS: &str = "tags";
 /// the keyring `ring` they are sealed under, so collection retires it once it deletes them unpublished.
 #[async_trait]
 pub trait UploadTag: Send + Sync {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_types::store::Result<()>;
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_store::error::Result<()>;
 }
 
 /// The tag every upload for `database` under writer epoch `epoch` carries; with no writer epoch, every upload is refused.
@@ -115,7 +115,7 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
 
 #[async_trait]
 impl UploadTag for WriterUploadTag {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_types::store::Result<()> {
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_store::error::Result<()> {
         let epoch = self.epoch.ok_or_else(|| StorageError::Task(format!("{key} is uploaded only under a writer's epoch")))?;
         put_tag(self.store.as_ref(), &tag_key(self.database, TagWriter::Epoch(epoch), Some(ring), key)?).await
     }
@@ -148,7 +148,7 @@ impl EraseUploads {
 
 #[async_trait]
 impl UploadTag for EraseUploads {
-    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_types::store::Result<()> {
+    async fn tag(&self, key: &ObjectKey, ring: KeyringId) -> rtdb_store::error::Result<()> {
         put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::ErasePending, Some(ring), key)?).await?;
         self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((key.clone(), ring));
         Ok(())

@@ -3,8 +3,8 @@ use std::{io::{Read, Seek, SeekFrom}, ops::Range, path::Path, sync::Arc};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_keys::UnitName;
-use rtdb_types::store::{Error, ObjectKey, Result};
+use crate::unit_name::UnitName;
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 
 use crate::ReservedReads;
 
@@ -20,7 +20,7 @@ pub struct StoredUnit {
 /// The keyring object a unit is sealed as, and its page count: page `p` is that object's leaf `p`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealedPages {
-    pub seal: rtdb_types::kernel::UnitSeal,
+    pub seal: rtdb_budget::kernel::UnitSeal,
     pub pages: u32,
 }
 
@@ -30,7 +30,7 @@ pub struct ObjectReadAllocation {
     pub scratch_bytes: usize,
 }
 
-pub(crate) fn reserve_read(length: usize, allocation: ObjectReadAllocation, reserve: impl Fn(usize) -> Result<Arc<rtdb_types::MemoryReservation>>) -> Result<ReadReservation> {
+pub(crate) fn reserve_read(length: usize, allocation: ObjectReadAllocation, reserve: impl Fn(usize) -> Result<Arc<rtdb_budget::memory::MemoryReservation>>) -> Result<ReadReservation> {
     let retained = reserve(allocation.retained_bytes)?;
     let scratch = (allocation.scratch_bytes > 0).then(|| reserve(allocation.scratch_bytes)).transpose()?;
     Ok(ReadReservation::funded(length, retained, scratch))
@@ -40,7 +40,7 @@ pub struct ReadReservation {
     length: usize,
     retention: Arc<dyn Send + Sync>,
     retained_bytes: usize,
-    scratch: Option<(usize, Arc<rtdb_types::MemoryReservation>)>,
+    scratch: Option<(usize, Arc<rtdb_budget::memory::MemoryReservation>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +61,7 @@ pub struct ScanRead {
     pub length: u64,
     pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
     pub ranges: Vec<ScanRange>,
-    pub query_memory: Option<Arc<rtdb_types::MemoryBudget>>,
+    pub query_memory: Option<Arc<rtdb_budget::memory::MemoryBudget>>,
 }
 
 pub type ScanSink = Box<dyn FnMut(Range<u64>, RetainedBytes) -> Result<()> + Send>;
@@ -100,7 +100,7 @@ impl ReadReservation {
     }
 
     /// Holds separate budget reservations for the returned bytes and temporary buffers.
-    pub fn funded(length: usize, retained: Arc<rtdb_types::MemoryReservation>, scratch: Option<Arc<rtdb_types::MemoryReservation>>) -> Self {
+    pub fn funded(length: usize, retained: Arc<rtdb_budget::memory::MemoryReservation>, scratch: Option<Arc<rtdb_budget::memory::MemoryReservation>>) -> Self {
         let retained_bytes = retained.bytes();
         let scratch = scratch.map(|charge| (charge.bytes(), charge));
         Self { length, retention: retained, retained_bytes, scratch }

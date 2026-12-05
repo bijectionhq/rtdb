@@ -20,7 +20,7 @@ fn log_db(db: Db) -> logkeeper_contract::DbId { logkeeper_contract::DbId(db.0.as
 #[tokio::test]
 async fn a_cold_source_timer_reinstalls_the_watch_at_the_observed_epoch() {
     use rtdb_cell::seam::SourceWatch;
-    use rtdb_types::source::{SourceBinding, SourceCursor};
+    use rtdb_format::source::{SourceBinding, SourceCursor};
 
     #[derive(Default)]
     struct Watch(Mutex<Vec<(Db, u64)>>);
@@ -792,7 +792,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
 /// byte, then JSON.
 async fn lineage_manifest(objects: &crate::memory_store::MemoryStore, db: Db) -> serde_json::Value {
     use rtdb_unit_store::ObjectStore;
-    let prefix = rtdb_types::store::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
+    let prefix = rtdb_store::key::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
     let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
         .expect("a lineage manifest");
     serde_json::from_slice(&objects.read_object(&newest, ObjectRead::Fresh).await.unwrap()[1..]).expect("a lineage manifest body")
@@ -1841,9 +1841,9 @@ mod suspension {
 
     #[async_trait::async_trait]
     impl ObjectStore for LosesASuspensionWrite {
-        async fn get_tagged(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.inner.get_tagged(key).await }
+        async fn get_tagged(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.inner.get_tagged(key).await }
 
-        async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+        async fn put_if(&self, key: &rtdb_store::key::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_store::error::Result<rtdb_store::PutOutcome> {
             if key.as_str().starts_with("suspension/") {
                 let left = self.before_lost.load(Ordering::SeqCst);
                 if left == 0 {
@@ -1855,14 +1855,14 @@ mod suspension {
             self.inner.put_if(key, bytes, condition).await
         }
 
-        async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
+        async fn delete(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<()> { self.inner.delete(key).await }
 
-        async fn list(&self, prefix: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> {
+        async fn list(&self, prefix: Option<&rtdb_store::key::ObjectKey>) -> rtdb_store::error::Result<Vec<rtdb_store::StoredObject>> {
             self.inner.list(prefix).await
         }
-        async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
-        async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
-        async fn put_file(&self, key: &rtdb_types::store::ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, file).await }
+        async fn head(&self, key: &rtdb_store::key::ObjectKey) -> rtdb_store::error::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+        async fn read_object(&self, key: &rtdb_store::key::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_store::error::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
+        async fn put_file(&self, key: &rtdb_store::key::ObjectKey, file: &std::path::Path) -> rtdb_store::error::Result<()> { self.inner.put_file(key, file).await }
     }
 
     async fn suspended_over(registers: Registers) -> Suspended {

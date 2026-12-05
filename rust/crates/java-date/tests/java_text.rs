@@ -1,4 +1,4 @@
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use rtdb_java_date::java_text::{JavaString, JavaText};
 
 #[test]

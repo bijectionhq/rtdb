@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use {rtdb_types::{AllocationScope, MemoryReservation}, rtdb_value::error::Anomaly};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation}, rtdb_value::error::Anomaly};
 use crate::lexer::{ScanError, StreamError};
 use super::{ParserEnvironment, PredictionError, RuntimeError, with_bail_fallback};
 use super::no_viable_report::ListenerDiagnostic;

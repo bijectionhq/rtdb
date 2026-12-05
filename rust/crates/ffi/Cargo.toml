@@ -14,6 +14,8 @@ default = []
 all-backends = ["rtdb-host/all-backends", "rtdb-host/azure", "rtdb-host/gcs"]
 
 [dependencies]
+rtdb-budget.workspace = true
+rtdb-log.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
@@ -21,7 +23,6 @@ rtdb-java-date.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-query.workspace = true
 rtdb-columnar.workspace = true
-rtdb-types.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql.workspace = true
 rtdb-tx.workspace = true

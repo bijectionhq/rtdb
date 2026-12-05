@@ -5,7 +5,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Checkpoint, DbId, IdentityVerifier, Lsn, RootBasis, SegmentGenesis, SegmentId};
-use rtdb_types::{fence_backed::FenceBacked, writer_seal::{SealVerificationError, VerifiedSeal}};
+use rtdb_log::{fence_backed::FenceBacked, writer_seal::SealVerificationError, writer_seal::VerifiedSeal};
 
 use crate::protocol::proto;
 
@@ -144,7 +144,7 @@ pub fn decode(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) ->
 pub(crate) mod tests;
 
 
-pub fn frame_evidence(frame: &rtdb_types::sealed_frame::FrameProof) -> rtdb_value::error::Result<proto::FrameEvidence> {
+pub fn frame_evidence(frame: &rtdb_log::sealed_frame::FrameProof) -> rtdb_value::error::Result<proto::FrameEvidence> {
     Ok(proto::FrameEvidence {
         header: frame.opening.header.encode()?.into(),
         record_leaf: bytes::Bytes::copy_from_slice(&frame.opening.record_leaf),
@@ -153,7 +153,7 @@ pub fn frame_evidence(frame: &rtdb_types::sealed_frame::FrameProof) -> rtdb_valu
     })
 }
 
-pub fn fork_birth(birth: &rtdb_types::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
+pub fn fork_birth(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
@@ -162,8 +162,8 @@ pub fn fork_birth(birth: &rtdb_types::sealed_frame::SealedBirth) -> rtdb_value::
 
 pub fn verify_frame(
     frame: &proto::FrameEvidence, sealed: &proto::SealEvidence, position: Lsn,
-) -> Result<rtdb_types::frame_header::FrameHeader, SealRefused> {
-    use rtdb_types::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::FrameProof, writer_seal::WriterSeal};
+) -> Result<rtdb_log::frame_header::FrameHeader, SealRefused> {
+    use rtdb_log::{frame_header::{FrameHeader, FrameOpening}, sealed_frame::FrameProof, writer_seal::WriterSeal};
 
     let (genesis, seal) = decode(sealed, None)?;
     if sealed.kind() != proto::SealKind::Exact { return Err(SealRefused::Malformed); }
@@ -182,7 +182,7 @@ pub fn verify_frame(
 
 pub fn verify_fork_birth(
     evidence: &proto::ForkBirthEvidence,
-) -> Result<rtdb_types::frame_header::ForkBirth, SealRefused> {
+) -> Result<rtdb_log::frame_header::ForkBirth, SealRefused> {
     let sealed = evidence.sealed.as_ref().ok_or(SealRefused::Malformed)?;
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed, None)?;
@@ -192,14 +192,14 @@ pub fn verify_fork_birth(
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
     let birth = header.birth.ok_or(SealRefused::Malformed)?;
-    if birth.cut.child != rtdb_types::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
+    if birth.cut.child != rtdb_log::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
     Ok(birth)
 }
 
 pub fn verify_fork_filter_opening(
     evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
 ) -> Result<rtdb_value::lineage::ForkFilter, SealRefused> {
-    use {rtdb_types::frame_header::ForkFilterOpening, rtdb_value::lineage::ForkFilter};
+    use {rtdb_log::frame_header::ForkFilterOpening, rtdb_value::lineage::ForkFilter};
 
     let birth = verify_fork_birth(evidence)?;
     let filter = ForkFilter::from_split_bytes(&opening.canonical_filter).map_err(|_| SealRefused::Malformed)?;

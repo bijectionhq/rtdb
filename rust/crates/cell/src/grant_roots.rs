@@ -1,10 +1,14 @@
+use crate::registers::grant_roots::GrantRootRegisters;
 use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_log::head_feed::HeadFeed;
-use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers, registers::grant_roots::GrantRootRegisters};
+use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers};
 use rtdb_store::{ObjectStore};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
+use {
+    rtdb_value::error::{Anomaly, AnomalyCategory, Result},
+    rtdb_identity::capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope},
+};
 
 pub struct GrantRoots {
     registers: Registers,
@@ -28,7 +32,7 @@ impl GrantRoots {
         {
             let db = uuid::Uuid::from_bytes(*database_id);
             birth = self.registers.named_records().named(cell, Db(db)).await?
-                .map(|held| (*database_id, rtdb_types::feed_key::at_birth(&held.value.feed_key, db)));
+                .map(|held| (*database_id, rtdb_log::feed_key::at_birth(&held.value.feed_key, db)));
         }
         let database = birth.as_ref().map(|(id, key)| (*id, key.as_slice()));
         self.publish(pool, condition, current.edit(version, edit, database)).await
@@ -48,7 +52,7 @@ impl GrantRoots {
     }
 
     async fn current(&self, pool: &Pool) -> Result<(RootSet, Condition)> {
-        let held = self.registers.grant_roots().current(pool).await?;
+        let held = GrantRootRegisters::new(self.registers.objects()).current(pool).await?;
         Ok(held.map_or_else(|| (RootSet::default(), Condition::Absent), |held| {
             (held.value, Condition::Matches(Tag(held.tag.entity_tag().expect("Logkeeper registers supply entity tags").to_owned())))
         }))
@@ -71,7 +75,7 @@ impl GrantRoots {
 mod tests {
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use {rtdb_value::timestamp::Timestamp, rtdb_types::capability::{DUE_ROOT_ID, DueSigner, Target}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_identity::capability::{DUE_ROOT_ID, DueSigner, Target}};
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
@@ -100,7 +104,7 @@ mod tests {
         assert!(grants.edit(&cell, &pool, 3, widen(Scope::FeedKey { start: vec![4], end: vec![9] })).await.is_err());
         let wide = Scope::FeedKey { start: vec![2], end: vec![4] };
         grants.edit(&cell, &pool, 3, widen(wide.clone())).await.unwrap();
-        let held = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        let held = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert_eq!(held.roots["custodian"].version, 3);
         assert_eq!(held.roots["custodian"].definition.rule, definition.rule);
         assert_eq!(held.roots["custodian"].definition.maximum_scope, wide);
@@ -110,7 +114,7 @@ mod tests {
             ("custodian".into(), DueSigner::new(4, &[4; 32]).root().definition),
         ])).await.is_err());
         grants.edit(&cell, &pool, 4, remove("custodian")).await.unwrap();
-        let held = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        let held = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert_eq!(held.version, 4);
         assert_eq!(held.roots, BTreeMap::from([(DUE_ROOT_ID.into(), due)]));
         for version in 1..=4 {
@@ -129,12 +133,12 @@ mod tests {
         assert_ne!(one.is_ok(), other.is_ok());
         assert_eq!(grants.feed.roots_rotated_after(&scope, 0).await.unwrap(), Some((1, 1)));
         assert_eq!(grants.feed.roots_rotated_after(&scope, 1).await.unwrap(), None);
-        let installed = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        let installed = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert_eq!(installed.version, 1);
         assert!(grants.replace(&pool, 3, roots(3)).await.is_err());
         grants.replace(&pool, 2, BTreeMap::new()).await.unwrap();
         assert_eq!(grants.feed.roots_rotated_after(&scope, 1).await.unwrap(), Some((2, 2)));
-        assert!(grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value.roots.is_empty());
+        assert!(GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value.roots.is_empty());
     }
 
     #[tokio::test]
@@ -150,12 +154,12 @@ mod tests {
         grants.replace_due(&pool, first.root()).await.unwrap();
         let (cursor, version) = grants.feed.roots_rotated_after(&scope, 0).await.unwrap().unwrap();
         assert_eq!(version, 1);
-        let before = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        let before = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert!(old.admit(&before.roots[DUE_ROOT_ID], target, cert, now).is_some());
 
         grants.replace_due(&pool, second.root()).await.unwrap();
         let (_, version) = grants.feed.roots_rotated_after(&scope, cursor).await.unwrap().unwrap();
-        let after = grants.registers.grant_roots().current(&pool).await.unwrap().unwrap().value;
+        let after = GrantRootRegisters::new(grants.registers.objects()).current(&pool).await.unwrap().unwrap().value;
         assert_eq!(version, 2);
         assert_eq!(after.version, version);
         assert!(old.admit(&after.roots[DUE_ROOT_ID], target, cert, now).is_none());
@@ -178,10 +182,10 @@ impl GrantSource {
 
 impl GrantRootSource for GrantSource {
     async fn current(&self) -> Result<RootSet> {
-        Ok(self.registers.grant_roots().current(&self.pool).await?.map(|held| held.value).unwrap_or_default())
+        Ok(GrantRootRegisters::new(self.registers.objects()).current(&self.pool).await?.map(|held| held.value).unwrap_or_default())
     }
 
-    async fn signer(&self, version: u64) -> Result<rtdb_types::capability::DueSigner> {
+    async fn signer(&self, version: u64) -> Result<rtdb_identity::capability::DueSigner> {
         self.due_keys.open(version).await.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable,
             "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable"))
     }

@@ -114,7 +114,7 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
 async fn puncture_deadline(cell: &Cell) -> i64 {
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let erase_by = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
-    erase_by.0 - i64::try_from(rtdb_keys::keyrings::L_KEY.as_micros()).unwrap()
+    erase_by.0 - i64::try_from(rtdb_unit_store::keyrings::L_KEY.as_micros()).unwrap()
 }
 
 #[tokio::test]
@@ -159,7 +159,7 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
 async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
     let (cell, parent, mut child) = erased_in_a_family().await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_types::transaction_api::settlement::EraseBy::Due(issued) = parent.head().meta.erase_by(position) else {
+    let rtdb_budget::kernel::EraseBy::Due(issued) = parent.head().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let applied = || async {
@@ -204,7 +204,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let backup: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let objects: Vec<String> = unit_names(&cell).await.into_iter().filter(|name| name.starts_with("~objects/")).collect();
     for name in &objects {
-        let key = rtdb_types::store::ObjectKey::new(name.clone()).unwrap();
+        let key = rtdb_store::key::ObjectKey::new(name.clone()).unwrap();
         backup.put(&key, raw.read_object(&key, ObjectRead::Whole).await.unwrap()).await.unwrap();
     }
 
@@ -213,7 +213,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let copies = rtdb_unit_store::unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
     let mut refused = 0;
     for name in objects {
-        if let Err(error) = copies.read_object(&rtdb_types::store::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
+        if let Err(error) = copies.read_object(&rtdb_store::key::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
             assert_eq!(rtdb_value::error::Anomaly::from(error).code, "rtdb/unit-unreadable");
             refused += 1;
         }
@@ -250,7 +250,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
 }
 
 async fn patches(cell: &Cell, issuer: Uuid) -> usize {
-    cell.store.list(Some(&rtdb_types::store::ObjectKey::new(format!("data/test/patches/{}", issuer.simple())).unwrap())).await.unwrap().len()
+    cell.store.list(Some(&rtdb_store::key::ObjectKey::new(format!("data/test/patches/{}", issuer.simple())).unwrap())).await.unwrap().len()
 }
 
 #[tokio::test]
@@ -404,7 +404,7 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
         .expect("the child's flushed trie lacks its entity history");
     let request = artefact(cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap());
     let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
@@ -504,7 +504,7 @@ async fn a_lost_marker_places_no_database_in_a_lineage() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
-    let marker = rtdb_types::store::ObjectKey::new(format!("lost/{}", DATABASE.simple())).unwrap();
+    let marker = rtdb_store::key::ObjectKey::new(format!("lost/{}", DATABASE.simple())).unwrap();
     rtdb_store::ObjectStore::put(cell.store.as_ref(), &marker, bytes::Bytes::copy_from_slice(SIBLING.as_bytes())).await.unwrap();
     cell.at(2_000);
     writer.apply_transaction(&erase(2, 1)).await.unwrap();
@@ -552,10 +552,10 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
 async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_writer_epoch() {
     let (cell, parent, _child) = erased_in_a_family().await;
     let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
-    let key = rtdb_types::store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
+    let key = rtdb_store::key::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let uploads = rtdb_unit_store::upload_tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
     let (_keys, sealing) = cell.storage.units().publication(uploads.clone());
-    sealing.put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;
@@ -859,8 +859,8 @@ fn put_many(key: u8, ids: std::ops::RangeInclusive<i64>) -> Transact {
 
 /// A sealed data object a root publishes, as stored: its key, its seal and its pages.
 struct Stored {
-    key: rtdb_types::store::ObjectKey,
-    seal: rtdb_types::kernel::UnitSeal,
+    key: rtdb_store::key::ObjectKey,
+    seal: rtdb_budget::kernel::UnitSeal,
     pages: u32,
 }
 
@@ -872,8 +872,8 @@ async fn published_data(db: &MultiDatabase) -> Vec<Stored> {
 
 fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stored {
     let sealed = object.sealed.as_ref().unwrap();
-    let name: rtdb_types::kernel::ObjectName = object.name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_types::store::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap();
+    let name: rtdb_budget::kernel::ObjectName = object.name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_store::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap();
     Stored { key, seal: sealed.seal().unwrap(), pages: sealed.page_count() }
 }
 
@@ -886,7 +886,7 @@ async fn opening_pages(cell: &Cell, object: &Stored) -> Vec<bool> {
         let range = header.page_range(page).unwrap();
         opens.push(match units.read_object(&object.key, ObjectRead::Range(range)).await {
             Ok(_) => true,
-            Err(rtdb_types::store::Error::KeyPunctured { .. }) => false,
+            Err(rtdb_store::error::Error::KeyPunctured { .. }) => false,
             Err(error) => panic!("page {page} of {} neither opens nor is punctured: {error}", object.key),
         });
     }
@@ -913,7 +913,7 @@ async fn one_row_of_many_erased() -> (Cell, MultiDatabase, Stored) {
 }
 
 /// The plaintext of each page of the unit `key` names, read through `units`.
-async fn page_bytes(units: &rtdb_unit_store::unit_store::UnitStore, key: &rtdb_types::store::ObjectKey) -> Vec<bytes::Bytes> {
+async fn page_bytes(units: &rtdb_unit_store::unit_store::UnitStore, key: &rtdb_store::key::ObjectKey) -> Vec<bytes::Bytes> {
     let header = units.header_of(key).await.unwrap();
     let mut pages = Vec::new();
     for page in 0..header.page_count() {
@@ -923,7 +923,7 @@ async fn page_bytes(units: &rtdb_unit_store::unit_store::UnitStore, key: &rtdb_t
 }
 
 /// The one file `reader` reads of the table, as it reads it through its successors, and the key its data is read under.
-async fn followed_file(reader: &MultiDatabase) -> (Arc<rtdb_format::log::proto::publication::File>, rtdb_types::store::ObjectKey) {
+async fn followed_file(reader: &MultiDatabase) -> (Arc<rtdb_format::log::proto::publication::File>, rtdb_store::key::ObjectKey) {
     let catalog = reader.head().catalog.clone();
     let tries = catalog.tries(&table()).await.unwrap();
     let [descriptor] = tries.descriptors() else { panic!("one file") };
@@ -981,12 +981,12 @@ async fn a_read_through_the_patched_view_never_returns_the_erased_row() {
 
 /// The metadata `descriptor` names, opened.
 async fn opened_metadata(cell: &Cell, descriptor: &rtdb_format::log::proto::publication::File) -> rtdb_format::metadata::MetadataFile {
-    let name: rtdb_types::kernel::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-    let key = rtdb_types::store::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap();
+    let name: rtdb_budget::kernel::ObjectName = descriptor.metadata.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+    let key = rtdb_store::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap();
     let bytes = cell.units().read_object(&key, ObjectRead::Whole).await.unwrap();
     let length = bytes.len() as u64;
     let run_index = descriptor.run_index.as_ref().map(rtdb_format::run_index::RunIndexRef::from);
-    let memory = rtdb_types::MemoryBudget::new(1 << 26);
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 26);
     rtdb_format::metadata::MetadataFile::read_reserved(std::io::Cursor::new(Arc::<[u8]>::from(bytes.as_ref())),
         run_index.as_ref().map(|index| (index, length)), &memory).unwrap().file
 }
@@ -1047,7 +1047,7 @@ async fn the_issuers_view_follows_the_patch_and_the_completeness_gate_records_co
         .expect("the issuer's catalog view reads the file through its patch");
     let patch = overlay.pages[0].patch.clone().unwrap();
     assert!(patch.starts_with(&format!("data/test/patches/{}/", DATABASE.simple())) && patch.ends_with(".pages"), "{patch}");
-    let parsed = rtdb_types::store::page_view::PageView::parse(&view).unwrap().expect("a page view");
+    let parsed = rtdb_store::page_view::PageView::parse(&view).unwrap().expect("a page view");
     assert_eq!(parsed.base(), &data.key, "the catalog still names the original");
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let covered = crate::passes::erase_progress::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1071,7 +1071,7 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 
 #[tokio::test]
 async fn only_the_issuers_scope_follows_the_successor() {
-    use rtdb_keys::keyrings::KeyringRead;
+    use rtdb_unit_store::keyrings::KeyringRead;
     let (cell, _writer, data) = one_row_of_many_erased().await;
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let lineage = [*DATABASE.as_bytes()];
@@ -1107,7 +1107,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
 
 #[tokio::test]
 async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_a_pass_patches_it() {
-    use rtdb_keys::keyrings::{ObjectErasure, Puncture};
+    use rtdb_unit_store::keyrings::{ObjectErasure, Puncture};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_fold_persisted::ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1138,7 +1138,7 @@ async fn armed_erase(cell: &Cell) -> (MultiDatabase, Receipt) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     let receipt = writer.apply_transaction(&erase(2, 1)).await.unwrap();
-    let rtdb_types::transaction_api::settlement::EraseBy::Due(deadline) = writer.head().meta.erase_by(receipt.basis.position()) else {
+    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.head().meta.erase_by(receipt.basis.position()) else {
         panic!("the erase records its deadline")
     };
     assert_eq!(receipt.erasure, Some(Erasure::Armed { unreadable_by: deadline }));
@@ -1344,7 +1344,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 
 #[tokio::test]
 async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the_audit_finds_none() {
-    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
+    use rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1352,8 +1352,8 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
     writer.apply_transaction(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
     writer.forks().retained_root(None).await.unwrap();
-    let predicate = rtdb_types::adapter_erase::EraseRows {
-        selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
+    let predicate = rtdb_tx::adapter_erase::EraseRows {
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(b"s".to_vec(), Some(b"t".to_vec()))]).unwrap()),
         ..adapter_erase(9, IssuerAndDescendants)
     };
     crate::passes::adapter_erase::erase_rows(&mut writer, predicate).await.unwrap();
@@ -1366,7 +1366,7 @@ async fn a_predicate_erase_over_string_ids_erases_every_row_in_its_range_and_the
 
 #[tokio::test]
 async fn an_adapter_erase_by_key_names_a_string_id_under_its_own_iid() {
-    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
+    use rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1378,15 +1378,15 @@ async fn an_adapter_erase_by_key_names_a_string_id_under_its_own_iid() {
 
 #[tokio::test]
 async fn a_key_range_names_no_id_of_another_type_and_a_key_reports_it_unmatched() {
-    use rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants;
+    use rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants;
     for (kind, matching, kept) in ids_of_every_type().into_iter().filter(|(kind, ..)| *kind != "string") {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
         writer.apply_transaction(&put_ids(1, &[matching, vec![kept]].concat())).await.unwrap();
         writer.apply_transaction(&erasable(2)).await.unwrap();
-        let predicate = rtdb_types::adapter_erase::EraseRows {
-            selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(Vec::new(), Some(vec![0xff]))]).unwrap()),
+        let predicate = rtdb_tx::adapter_erase::EraseRows {
+            selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(Vec::new(), Some(vec![0xff]))]).unwrap()),
             ..adapter_erase(9, IssuerAndDescendants)
         };
         assert_eq!(crate::passes::adapter_erase::erase_rows(&mut writer, predicate).await.unwrap().resolved, 0, "{kind}: a key range names string and binary ids");
@@ -1396,8 +1396,8 @@ async fn a_key_range_names_no_id_of_another_type_and_a_key_reports_it_unmatched(
     }
 }
 
-fn keys_erase(key: u8, keys: Vec<rtdb_types::adapter_erase::EraseKey>) -> rtdb_types::adapter_erase::EraseRows {
-    rtdb_types::adapter_erase::EraseRows { selector: rtdb_types::adapter_erase::EraseSelector::Keys(keys), ..adapter_erase(key, rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants) }
+fn keys_erase(key: u8, keys: Vec<rtdb_tx::adapter_erase::EraseKey>) -> rtdb_tx::adapter_erase::EraseRows {
+    rtdb_tx::adapter_erase::EraseRows { selector: rtdb_tx::adapter_erase::EraseSelector::Keys(keys), ..adapter_erase(key, rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants) }
 }
 
 #[tokio::test]
@@ -1409,8 +1409,8 @@ async fn an_adapter_erase_by_typed_id_erases_every_id_type_reports_what_it_resol
         writer.apply_transaction(&put_ids(1, &[matching.clone(), vec![kept]].concat())).await.unwrap();
         writer.apply_transaction(&erasable(2)).await.unwrap();
         writer.forks().retained_root(None).await.unwrap();
-        let absent = rtdb_types::adapter_erase::EraseKey::Id(EntityId::String("never put".into()));
-        let keys = matching.iter().cloned().map(rtdb_types::adapter_erase::EraseKey::Id).chain([absent.clone()]).collect();
+        let absent = rtdb_tx::adapter_erase::EraseKey::Id(EntityId::String("never put".into()));
+        let keys = matching.iter().cloned().map(rtdb_tx::adapter_erase::EraseKey::Id).chain([absent.clone()]).collect();
 
         let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, keys)).await.unwrap();
         assert_eq!((erased.resolved, erased.unmatched.clone()), (matching.len() as u64, vec![absent]), "{kind}");
@@ -1428,7 +1428,7 @@ async fn a_retry_of_an_adapter_erase_reports_the_counts_its_first_attempt_resolv
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
-    let keys = vec![rtdb_types::adapter_erase::EraseKey::Id(EntityId::Integer(1)), rtdb_types::adapter_erase::EraseKey::Id(EntityId::Integer(3))];
+    let keys = vec![rtdb_tx::adapter_erase::EraseKey::Id(EntityId::Integer(1)), rtdb_tx::adapter_erase::EraseKey::Id(EntityId::Integer(3))];
 
     let first = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, keys.clone())).await.unwrap();
     writer.apply_transaction(&put_ids(3, &[EntityId::Integer(3)])).await.unwrap();
@@ -1444,7 +1444,7 @@ async fn an_adapter_erase_whose_keys_this_database_never_held_reports_none_resol
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put_ids(1, &[EntityId::Integer(1)])).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
-    let keys = vec![rtdb_types::adapter_erase::EraseKey::Id(EntityId::Integer(7)), rtdb_types::adapter_erase::EraseKey::Id(EntityId::Integer(8))];
+    let keys = vec![rtdb_tx::adapter_erase::EraseKey::Id(EntityId::Integer(7)), rtdb_tx::adapter_erase::EraseKey::Id(EntityId::Integer(8))];
 
     let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, keys.clone())).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.clone()), (0, keys.clone()));
@@ -1465,7 +1465,7 @@ async fn an_adapter_erase_by_key_erases_both_the_string_and_the_binary_id_its_by
     put_adapter_key(&mut writer, 3, b"subject").await;
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (2, 1));
 
-    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())])).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"subject".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (1, 0), "only the other row reads");
 }
@@ -1484,7 +1484,7 @@ async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_his
     compact_all(&cell, DATABASE, &mut writer).await;
     assert_eq!(visible_docs_at(&writer, before_the_delete).await, 2, "the deleted row reads as of before its delete");
 
-    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"gone".to_vec())])).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"gone".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (1, 0), "{erased:?}");
     writer.forks().retained_root(None).await.unwrap();
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, before_the_delete).await, 1, "no version of the erased entity reads");
@@ -1510,7 +1510,7 @@ async fn an_adapter_erase_by_a_key_its_issuer_never_held_erases_a_childs_row_und
     assert_eq!(visible_docs(&child).await, 2);
     cell.at(3_000);
 
-    let key = rtdb_types::adapter_erase::EraseKey::Bytes(b"child-only".to_vec());
+    let key = rtdb_tx::adapter_erase::EraseKey::Bytes(b"child-only".to_vec());
     let erased = crate::passes::adapter_erase::erase_rows(&mut parent, keys_erase(9, vec![key.clone()])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched), (0, vec![key]), "the issuer holds none of it");
     parent.forks().retained_root(None).await.unwrap();
@@ -1530,7 +1530,7 @@ async fn a_whole_table_read_of_binary_ids_finds_the_table_written_and_refuses_a_
         table: table(), change: rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() }),
     });
     let receipt = writer.apply_transaction(&declared).await.unwrap();
-    assert!(matches!(&receipt.outcome, rtdb_types::transaction_api::settlement::Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"),
+    assert!(matches!(&receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"),
         "a table holding binary ids is not read as empty: {receipt:?}");
 }
 
@@ -1542,8 +1542,8 @@ async fn an_adapter_erases_recorded_selection_holds_no_id_and_its_retry_echoes_i
     writer.apply_transaction(&put_ids(1, &[EntityId::String("alice@example.com".into()), EntityId::String("carol@example.com".into())])).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
     let keys = vec![
-        rtdb_types::adapter_erase::EraseKey::Id(EntityId::String("alice@example.com".into())),
-        rtdb_types::adapter_erase::EraseKey::Bytes(b"bob@example.com".to_vec()),
+        rtdb_tx::adapter_erase::EraseKey::Id(EntityId::String("alice@example.com".into())),
+        rtdb_tx::adapter_erase::EraseKey::Bytes(b"bob@example.com".to_vec()),
     ];
 
     let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, keys.clone())).await.unwrap();
@@ -1564,7 +1564,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.apply_transaction(&put_ids(1, &[EntityId::String("alice@example.com".into())])).await.unwrap();
     writer.apply_transaction(&erasable(2)).await.unwrap();
-    crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_types::adapter_erase::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
+    crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_tx::adapter_erase::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
     let record = crate::passes::erase_progress::selection_key("test", DATABASE, &[9; 16]).unwrap();
     let copy = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     copy.put(&record, cell.store.read_object(&record, ObjectRead::Whole).await.unwrap()).await.unwrap();
@@ -1578,10 +1578,10 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     assert!(opened().read_object(&record, ObjectRead::Whole).await.is_err(), "the disposal punctured the record with the erase ledger");
 }
 
-fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> rtdb_types::adapter_erase::EraseRows {
-    rtdb_types::adapter_erase::EraseRows {
-        selector: rtdb_types::adapter_erase::EraseSelector::Predicate(rtdb_types::ErasePredicate::over_keys([(lo.to_vec(), Some(hi.to_vec()))]).unwrap()),
-        ..adapter_erase(key, rtdb_types::adapter_erase::EraseReach::IssuerAndDescendants)
+fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> rtdb_tx::adapter_erase::EraseRows {
+    rtdb_tx::adapter_erase::EraseRows {
+        selector: rtdb_tx::adapter_erase::EraseSelector::Predicate(rtdb_fold_persisted::erase_predicate::ErasePredicate::over_keys([(lo.to_vec(), Some(hi.to_vec()))]).unwrap()),
+        ..adapter_erase(key, rtdb_tx::adapter_erase::EraseReach::IssuerAndDescendants)
     }
 }
 
@@ -1628,7 +1628,7 @@ async fn a_predicate_erase_erases_a_row_valid_only_in_the_past() {
     let past = rtdb_value::time::Interval::new(Timestamp(10), Timestamp(20)).unwrap();
     let rows = vec![Row {
         id: EntityId::String("spast".into()),
-        valid: Some(rtdb_types::rtdb_v1::ValidTime::Literal(past)),
+        valid: Some(rtdb_fold_persisted::valid_time::ValidTime::Literal(past)),
         custody_group: None,
         protected_columns: Vec::new(),
         custody_payload: None,
@@ -1943,7 +1943,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 
 #[tokio::test]
 async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issuer_replaced_still_opens() {
-    use rtdb_keys::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+    use rtdb_unit_store::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -1963,7 +1963,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
-    let patch = rtdb_types::store::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
+    let patch = rtdb_store::key::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
     let uploads = rtdb_unit_store::upload_tags::EraseUploads::new(cell.store.clone(), DATABASE);
     let (keys, sealing) = cell.storage.units().publication(uploads);
     let replacement = rtdb_format::log::proto::publication::File {
@@ -1985,7 +1985,7 @@ async fn history_request(cell: &Cell, writer: &MultiDatabase) -> Option<rtdb_mai
     let cancellation = tokio_util::sync::CancellationToken::new();
     cell.storage.artefact_requests(DATABASE, writer.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
-            if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND && *offered == table()))
+            if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND && *offered == table()))
 }
 
 /// Builds the entity history `writer`'s newest root lacks, and has `writer` publish it.
@@ -2000,7 +2000,7 @@ async fn build_history(cell: &Cell, writer: &mut MultiDatabase) {
 
 /// The entity histories `file` carries.
 fn histories(file: &rtdb_format::log::proto::publication::File) -> usize {
-    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_types::object_keys::ENTITY_HISTORY_KIND)).count()
+    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND)).count()
 }
 
 #[tokio::test]
@@ -2056,7 +2056,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
         .expect("the issuer reads the file holding both rows through a patch");
     let [page] = &overlay.pages[..] else { panic!("both rows are on one page: {overlay:?}") };
     let units = rtdb_unit_store::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
-    let key = rtdb_types::store::ObjectKey::new(page.patch.clone().unwrap()).unwrap();
+    let key = rtdb_store::key::ObjectKey::new(page.patch.clone().unwrap()).unwrap();
     let header = units.header_of(&key).await.unwrap();
     let patch = Stored { key, seal: header.seal, pages: header.page_count() };
     assert!(opening_pages(&cell, &patch).await.iter().all(|opens| *opens));
@@ -2097,7 +2097,7 @@ async fn the_audit_reads_a_search_run_its_artefact_names_and_refuses_one_named_n
         ..Default::default()
     };
     let named = publication::PhysicalObject {
-        name: Some(rtdb_types::kernel::ObjectName { database_id: rtdb_types::kernel::DatabaseId([1; 32]), seq: 99 }.into()),
+        name: Some(rtdb_budget::kernel::ObjectName { database_id: rtdb_budget::kernel::DatabaseId([1; 32]), seq: 99 }.into()),
         ..Default::default()
     };
     let read = ErasureAudit::over(&cell.storage).content_file_clean(&table(), &slug, &carrying(Some(named)), &subjects, usize::MAX).await;
@@ -2120,7 +2120,7 @@ async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readabl
     }
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (4, 4));
 
-    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"erased".to_vec())])).await.unwrap();
+    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_tx::adapter_erase::EraseKey::Bytes(b"erased".to_vec())])).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
     assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (3, 3),
         "only the String and Binary rows the erased bytes spell are erased");
@@ -2249,8 +2249,8 @@ async fn two_issuers_racing_on_one_leaf_leave_the_page_their_descendant_reads_ho
 struct Rival {
     keyrings: Arc<UnitKeyrings>,
     ring: String,
-    object: rtdb_types::store::ObjectKey,
-    seal: rtdb_types::kernel::UnitSeal,
+    object: rtdb_store::key::ObjectKey,
+    seal: rtdb_budget::kernel::UnitSeal,
     pages: u32,
     position: u64,
 }
@@ -2285,7 +2285,7 @@ impl keyhome::KeyBucket for ContendingBucket {
         };
         Box::pin(async move {
             if let Some(rival) = racing {
-                use rtdb_keys::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+                use rtdb_unit_store::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
                 self.rivalling.store(true, SeqCst);
                 let n = self.rivals.fetch_add(1, SeqCst);
                 let mut successors = Vec::new();
@@ -2316,7 +2316,7 @@ async fn a_starved_erase() -> (Cell, Timestamp) {
     let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
     let (writer, data) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_types::transaction_api::settlement::EraseBy::Due(deadline) = writer.head().meta.erase_by(position) else {
+    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.head().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     *rival.lock().unwrap() = Some(Arc::new(Rival {
@@ -2333,7 +2333,7 @@ async fn a_pass_that_keeps_losing_its_swap_within_the_margin_of_the_deadline_rai
     cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
     let before = erasure_incidents::pass_contended();
     let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::store::SUCCESSOR_MOVED, "{refused:?}");
+    assert_eq!(refused.code, rtdb_store::error::SUCCESSOR_MOVED, "{refused:?}");
     assert!(erasure_incidents::pass_contended() > before, "a starved pass within the margin pages");
 }
 
@@ -2345,7 +2345,7 @@ async fn a_pass_that_keeps_losing_its_swap_clear_of_the_margin_fails_without_an_
     cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
     let before = erasure_incidents::pass_contended();
     let refused = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::store::SUCCESSOR_MOVED, "{refused:?}");
+    assert_eq!(refused.code, rtdb_store::error::SUCCESSOR_MOVED, "{refused:?}");
     assert_eq!(erasure_incidents::pass_contended(), before, "a starved pass clear of the margin waits for its timer's retry");
 }
 
@@ -2389,7 +2389,7 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_types::transaction_api::settlement::EraseBy::Due(deadline) = writer.head().meta.erase_by(position) else {
+    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.head().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -2422,10 +2422,10 @@ async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_be
     writer.forks().retained_root(None).await.unwrap();
     let positions = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
     let [first, second] = positions.as_slice() else { panic!("two erases in the ledger: {positions:?}") };
-    let rtdb_types::transaction_api::settlement::EraseBy::Due(deadline) = writer.head().meta.erase_by(*second) else {
+    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.head().meta.erase_by(*second) else {
         panic!("the issuer records its erase's deadline")
     };
-    assert!(matches!(writer.head().meta.erase_by(*first), rtdb_types::transaction_api::settlement::EraseBy::Due(earlier) if earlier <= deadline));
+    assert!(matches!(writer.head().meta.erase_by(*first), rtdb_budget::kernel::EraseBy::Due(earlier) if earlier <= deadline));
     let page = rtdb_fold_persisted::ledger::erase_ledger::page_key("test", DATABASE, *second, 0, 0).unwrap();
     cell.store.delete(&page).await.unwrap();
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -2448,7 +2448,7 @@ async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_inciden
     let cell = Cell::new();
     let (writer, _) = erased_from_a_small_file(&cell).await;
     let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_types::transaction_api::settlement::EraseBy::Due(deadline) = writer.head().meta.erase_by(position) else {
+    let rtdb_budget::kernel::EraseBy::Due(deadline) = writer.head().meta.erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let paging_from = deadline.0 - i64::try_from(crate::passes::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -2474,7 +2474,7 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let written = writer.apply_transaction(&put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
-    let written = rtdb_types::applied_cut::Cut { basis: written.basis, system_time: written.system_time };
+    let written = rtdb_log::applied_cut::Cut { basis: written.basis, system_time: written.system_time };
     writer.apply_transaction(&request(2, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
     assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }
@@ -2491,7 +2491,7 @@ async fn collection_retires_the_original_and_its_patches_once_compaction_superse
         collect_all(&cell).await;
     }
     assert_eq!(patches(&cell, DATABASE).await, 0, "no root reaches the patched file, so nothing needs its successors");
-    assert!(matches!(cell.store.head(&data.key).await, Err(rtdb_types::store::Error::MissingObject(_))), "the original goes too");
+    assert!(matches!(cell.store.head(&data.key).await, Err(rtdb_store::error::Error::MissingObject(_))), "the original goes too");
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 4095);
 }
 
@@ -2508,7 +2508,7 @@ async fn a_native_and_an_adapter_erase_reach_the_history_of_a_table_the_issuer_h
 
     writer.apply_transaction(&request(4, Op::Erase { table: table(), ids: vec![EntityId::Integer(2)], permit_digest: None })).await
         .expect("a native erase reaches a dropped table");
-    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_types::adapter_erase::EraseKey::Id(EntityId::String("subject".into()))])).await
+    let erased = crate::passes::adapter_erase::erase_rows(&mut writer, keys_erase(9, vec![rtdb_tx::adapter_erase::EraseKey::Id(EntityId::String("subject".into()))])).await
         .expect("an adapter erase reaches a dropped erasable table");
     assert_eq!(erased.resolved, 1);
     assert_eq!(visible_docs_at(&writer, before_the_drop).await, 1, "neither erased row reads as of before the drop");
@@ -2649,21 +2649,21 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, MultiDatabase, Multi
     child.forks().retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
         .expect("the child's tries lack their entity history");
     let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     (cell, parent, child, request, built)
 }
 
 /// The objects of the entity histories `db` reads of the table, through its successors.
-async fn history_objects(db: &MultiDatabase) -> BTreeSet<rtdb_types::store::ObjectKey> {
+async fn history_objects(db: &MultiDatabase) -> BTreeSet<rtdb_store::key::ObjectKey> {
     let catalog = db.head().catalog.clone();
     let tries = catalog.tries(&table()).await.unwrap();
     tries.descriptors().iter().flat_map(|descriptor| descriptor.artefacts.iter())
-        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
+        .filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
         .map(|artefact| {
-            let name: rtdb_types::kernel::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
-            rtdb_types::store::ObjectKey::new(rtdb_types::object_keys::published_object_key(name).unwrap()).unwrap()
+            let name: rtdb_budget::kernel::ObjectName = artefact.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            rtdb_store::key::ObjectKey::new(rtdb_columnar::object_keys::published_object_key(name).unwrap()).unwrap()
         })
         .collect()
 }
@@ -2685,7 +2685,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
     let position = erased_and_patched(&cell, &mut parent).await;
 
     // The entry out of every listing while the child publishes, as an entry recorded after the publish's last ledger read is.
-    let entry = rtdb_types::store::ObjectKey::new(format!("data/test/erase-ledger/{}/{position:016x}", DATABASE.simple())).unwrap();
+    let entry = rtdb_store::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{position:016x}", DATABASE.simple())).unwrap();
     let recorded = cell.store.read_object(&entry, ObjectRead::Whole).await.unwrap();
     cell.store.delete(&entry).await.unwrap();
     let published = child.flush_writer().publish_derived(built, request.ledger.clone()).await;
@@ -2719,7 +2719,7 @@ async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_n
     child.forks().retained_root(None).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
-        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_types::object_keys::ENTITY_HISTORY_KIND))
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_columnar::object_keys::ENTITY_HISTORY_KIND))
         .expect("the child's tries lack their entity history");
     assert_eq!(request.ledger.newest(*DATABASE.as_bytes()), Some(position), "the job is planned under the erase");
     let built = cell.storage.job_builder().build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");

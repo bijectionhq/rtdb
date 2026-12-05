@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_observe::storage_trace::{QueryStage, StorageTrace};
-use rtdb_types::HostClock;
+use rtdb_budget::runtime::HostClock;
 
 pub(crate) struct PointSample {
     trace: &'static dyn StorageTrace,

@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, InspectionTable, Scan, Schema};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
-use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid};
+use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::{context::Execution, invalid}};
 use rtdb_plan::{OwnedRow, PageBuilder};
 
 #[derive(Clone, Default)]
@@ -24,7 +24,7 @@ impl Constraints {
             _ => (),
         }
     }
-    async fn values(&self, scan: &Scan, name: &str, execution: &Execution, scope: &rtdb_expr::EvaluationScope) -> Result<Vec<(BinaryOp, Value)>> {
+    async fn values(&self, scan: &Scan, name: &str, execution: &Execution, scope: &rtdb_budget::allocation::AllocationScope) -> Result<Vec<(BinaryOp, Value)>> {
         let Some(column) = scan.columns.iter().find(|field| field.name == name) else { return Ok(Vec::new()); };
         let mut values = Vec::new();
         for (op, expression) in self.bounds.get(&column.id).into_iter().flatten() {
@@ -41,7 +41,7 @@ pub(crate) struct InspectionCursor {
     input: Option<Box<dyn CatalogInspection>>,
     rows: VecDeque<OwnedRow>,
     done: bool,
-    _request_reservation: Arc<rtdb_types::MemoryReservation>,
+    _request_reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
 impl InspectionCursor {

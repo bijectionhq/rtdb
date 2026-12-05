@@ -8,7 +8,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use event_listener::Event;
 use parking_lot::Mutex;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::RowVersion};
 use tokio_util::sync::CancellationToken;
 

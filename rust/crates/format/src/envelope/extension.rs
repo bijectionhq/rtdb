@@ -6,7 +6,7 @@
 use rtdb_value::id::TableRef;
 
 use super::{ADMITTED_OFFLOAD_STORAGE, ReplicaBody, SourceBody};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use crate::log::proto::{ResolvedTx, Tx};
 
 /// A source record XTDB would otherwise skip or apply without the feature it carries:
@@ -60,5 +60,5 @@ fn rtdb_only_table(name: &str) -> bool {
 
 /// Transaction-metadata tables and retired RTDB-only namespaces.
 fn rtdb_only_table_ref(table: &TableRef) -> bool {
-    rtdb_types::stores_expiring_transaction_metadata(table) || TableRef::retired_owned_schema(&table.schema)
+    crate::transaction_metadata::stores_expiring_transaction_metadata(table) || TableRef::retired_owned_schema(&table.schema)
 }

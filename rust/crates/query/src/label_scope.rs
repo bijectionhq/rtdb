@@ -2,9 +2,9 @@ use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value}, rtdb_types::kernel::LabelScope};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value}, rtdb_budget::kernel::LabelScope};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::context::Execution};
 use rtdb_plan::ScanCounts;

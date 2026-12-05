@@ -7,10 +7,10 @@
 use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal};
-use rtdb_types::writer_seal::WriterSeal;
+use rtdb_log::writer_seal::WriterSeal;
 use rtdb_tx::transact::{Receipt, Transact};
-use rtdb_types::adapter::AdapterHandoff;
-use rtdb_types::adapter::{self, AdapterWriter};
+use rtdb_tx::adapter_request::AdapterHandoff;
+use rtdb_tx::adapter_request::{self as adapter, AdapterWriter};
 use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 
 

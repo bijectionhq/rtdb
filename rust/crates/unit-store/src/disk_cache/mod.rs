@@ -22,11 +22,11 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use fs2::FileExt;
 use parking_lot::Mutex;
-use rtdb_types::{HostClock, MemoryBudget, MemoryReservation};
+use rtdb_budget::{runtime::HostClock, memory::MemoryBudget, memory::MemoryReservation};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_types::store::{Error, ObjectKey, Result};
+use rtdb_store::{error::Error, key::ObjectKey, error::Result};
 use crate::{IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes};
 use index::{Index, Piece, ReadSource, Stored};
 use crate::peer_cache::PeerFetch;

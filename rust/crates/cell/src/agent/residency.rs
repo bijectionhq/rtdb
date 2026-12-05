@@ -7,7 +7,7 @@ use rtdb_identity::{Clock as _, Standing};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::external_source::SourceFactories;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, lineage::LineageDbId}, rtdb_types::HostClock};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, lineage::LineageDbId}, rtdb_budget::runtime::HostClock};
 use rtdb_writer::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
@@ -230,7 +230,7 @@ pub trait LocalAttachments: Send + Sync {
 
     async fn attach(
         &self, name: String, handle: Arc<DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
-        access: Option<rtdb_types::tenant_access::TenantAccess>, pool: String, feed_key: Vec<u8>,
+        access: Option<rtdb_store::directory::registers::named::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()>;
 
     async fn detach(&self, name: String) -> Result<()>;
@@ -323,9 +323,9 @@ impl Residency {
         self.cell.open_adapter_reader(self.databases.as_ref(), db_id).await
     }
 
-    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_types::tenant_access::TenantAccess>> {
+    async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_store::directory::registers::named::TenantAccess>> {
         use crate::registers::name::NameRecord;
-        use rtdb_types::tenant_access::TenantAccess;
+        use rtdb_store::directory::registers::named::TenantAccess;
         let Some(named) = self.cell.registers().shared().named_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
         let Some(provisioned) = named.provisioned else { return Ok(None); };
         let bound = self.cell.registers().names().name(self.cell.pool(), &named.name).await?
@@ -336,7 +336,7 @@ impl Residency {
     pub async fn wake(&self, db_id: LineageDbId, kind: WakeKind) -> Result<Verdict> {
         let db = Db(db_id.0);
         if matches!(kind, WakeKind::Demand)
-            && matches!(self.tenant_access(db).await?, Some(rtdb_types::tenant_access::TenantAccess::Hidden))
+            && matches!(self.tenant_access(db).await?, Some(rtdb_store::directory::registers::named::TenantAccess::Hidden))
         {
             return Ok(Verdict::Gone { rescope: None });
         }

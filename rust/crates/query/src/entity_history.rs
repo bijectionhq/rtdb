@@ -5,9 +5,9 @@ use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_format::metadata::iid_path::path_contains;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use {rtdb_value::{position::Pos, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_types::MemoryBudget};
+use {rtdb_value::{position::Pos, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
 use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
@@ -83,7 +83,7 @@ async fn read_history(
         while reads.len() < 8 {
             let Some(trie) = sources.next() else { break; };
             let Some(table) = entry else { return Ok(None); };
-            let record = trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND, &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION);
+            let record = trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND, &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION);
             reads.push_back(async move {
                 if request.cancellation.is_cancelled() { return Err(cancelled()); }
                 let mut rows = Vec::new();
@@ -169,7 +169,7 @@ fn same_identity(identities: &mut BTreeMap<Iid, Option<Vec<u8>>>, iid: Iid, key:
     }
 }
 
-pub(crate) fn charge_history(charge: &mut Arc<rtdb_types::MemoryReservation>, count: usize, key_bytes: usize) -> Result<()> {
+pub(crate) fn charge_history(charge: &mut Arc<rtdb_budget::memory::MemoryReservation>, count: usize, key_bytes: usize) -> Result<()> {
     let lease = Arc::get_mut(charge).expect("unpublished histories own their reservation");
     let needed = 4096usize.saturating_add(count.saturating_mul(384)).saturating_add(key_bytes);
     if needed > lease.bytes() { lease.grow_to(needed.max(lease.bytes().saturating_mul(2)))?; }
@@ -184,10 +184,10 @@ pub async fn uncovered_history_iids(request: &ScanRequest<'_>, covered: &BTreeSe
     read_uncovered(request, covered, scope, limit).await
 }
 
-pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_types::object_keys::TableSlug,
+pub(crate) async fn visit_trie_events(request: &ScanRequest<'_>, slug: &rtdb_columnar::object_keys::TableSlug,
     trie: &CatalogTrie, scope: Option<IidScope<'_>>, max_rows: usize,
     mut visit: impl FnMut(LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send) -> Result<Option<usize>> {
-    let Some(record) = trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND, &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION) else {
+    let Some(record) = trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND, &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION) else {
         return crate::scan::primary_point_events(request, slug, trie, scope, max_rows, false, None, visit).await;
     };
     let key = trie.artefact_key(slug, record)?;

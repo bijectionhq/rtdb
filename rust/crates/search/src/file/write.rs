@@ -7,7 +7,7 @@ use arrow_array::{
     Array, ArrayRef, Int32Array, Int64Array, RecordBatch, StringArray, StructArray, UInt8Array, UInt32Array, UInt64Array,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder, StringBuilder},
 };
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::temporal::HistoryResolver;
 use rtdb_text::stored_length;
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid}, time::{EventHeader, EventPosition, Interval, TemporalBounds}};
@@ -682,7 +682,7 @@ mod tests {
         writer.finish()?;
 
         let mut actual = Vec::new();
-        let memory = rtdb_types::MemoryBudget::new(1 << 16);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 16);
         write_group_as(&columns, [[Ok(documents())]], FileSpec { identity: "token-fixture", version: Some(1), ceiling: None, format }, &mut actual, Some(memory.reserve(4096)?), BuildMode::Postings)?;
         assert_eq!(actual, expected);
         Ok(())

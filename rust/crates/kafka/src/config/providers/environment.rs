@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
 
 use super::{EnvironmentPatterns, Values, add, allocation, invalid};
 

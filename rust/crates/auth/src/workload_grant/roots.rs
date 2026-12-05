@@ -1,6 +1,6 @@
 use std::{sync::{Arc, RwLock}, time::{Duration, Instant}};
 
-use {rtdb_types::{HostClock, capability::{Chain, DUE_ROOT_ID, Root, RootSet, Target}}, rtdb_value::{error::Result, timestamp::Timestamp}};
+use {rtdb_budget::runtime::HostClock, rtdb_identity::capability::{Chain, DUE_ROOT_ID, Root, RootSet, Target}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use super::invalid_grant;
 
@@ -103,7 +103,7 @@ impl std::fmt::Debug for CapabilityAdmission {
 mod tests {
     use super::*;
     use std::{collections::BTreeMap, sync::Mutex, time::SystemTime};
-    use rtdb_types::capability::DueSigner;
+    use rtdb_identity::capability::DueSigner;
 
     struct Time(Mutex<Instant>);
     impl HostClock for Time {

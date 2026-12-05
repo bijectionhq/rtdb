@@ -7,12 +7,12 @@ use rtdb_format::log::proto::publication;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::pages::NoSuccessors;
 use crate::footprint::{PageKind, Reach, Site, footprint};
-use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
+use rtdb_store::{key::ObjectKey, error::SUCCESSOR_MOVED};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_types::store::page_view::PageView;
-use rtdb_keys::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_types::kernel::{KeyringId, UnitSeal}};
+use rtdb_store::page_view::PageView;
+use rtdb_unit_store::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_budget::kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 
@@ -284,10 +284,10 @@ impl<'a> EraseSwap<'a> {
             }
         }
         for object in pages {
-            if outside.contains(&object) || !rtdb_keys::is_unit(&object) { continue; }
+            if outside.contains(&object) || !rtdb_unit_store::unit_name::is_unit(&object) { continue; }
             match self.storage.store().read_object(&object, ObjectRead::Whole).await {
                 Ok(_) => {}
-                Err(rtdb_types::store::Error::KeyPunctured { .. }) => continue,
+                Err(rtdb_store::error::Error::KeyPunctured { .. }) => continue,
                 Err(error) => return Err(error.into()),
             }
             let seal = self.storage.units().seal_of(&object).await?;

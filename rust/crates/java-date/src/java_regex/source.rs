@@ -1,6 +1,6 @@
 use rtdb_value::error::Result;
 use crate::java_text::JavaText;
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 use super::{overflow, reserve};
 
 pub(super) struct PatternInput<'a> { pub original: JavaText<'a>, pub points: Vec<u32> }

@@ -3,7 +3,7 @@ use std::ops::Bound::{Excluded, Included, Unbounded};
 use imbl::{OrdMap, OrdSet};
 use rtdb_value::error::Result;
 
-use rtdb_types::store::read::KeyRange;
+use rtdb_store::read::KeyRange;
 
 mod decision;
 mod key_index;

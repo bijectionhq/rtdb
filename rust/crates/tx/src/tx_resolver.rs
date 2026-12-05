@@ -1,9 +1,9 @@
 use std::{collections::VecDeque, sync::Arc};
 
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::PlacedAttempt;
 use rtdb_fold_persisted::read::{Read, Suffix, read};
-use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos}}, rtdb_types::SourcePosition};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos}}, rtdb_budget::position::SourcePosition};
 
 use crate::{
     PredecessorHead, Resolve, ResolveInput, ResolveRequest, control_order, overflow, tx_id,
@@ -133,13 +133,13 @@ impl TxResolver {
     }
 
     pub async fn resolve_source(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_for_writer(durable, at, position, log_time, request, None)).await
+        rtdb_budget::future::boxed_with(self, |this| this.resolve_source_for_writer(durable, at, position, log_time, request, None)).await
     }
 
     pub async fn resolve_source_for_writer(&mut self, durable: Read, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction,
         writer: Option<WriterPublication<'_>>,
     ) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_at(durable, at, position, log_time, request, writer)).await
+        rtdb_budget::future::boxed_with(self, |this| this.resolve_source_at(durable, at, position, log_time, request, writer)).await
             .map_err(Anomaly::from)
     }
 

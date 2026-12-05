@@ -1,12 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::Excluded};
 
 use rtdb_store::directory::{Db, Registers, Tagged, registers::{cas_at, placed_reclaim::placed_reclaim_key, read_at}};
-use rtdb_unit_store::crypt::{Context, KeyService, ServiceGeneration, open_in_generation, seal_with_service};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{kernel::UnitSeal, source::SourceCursor, store::ObjectKey}};
+use {rtdb_unit_store::crypt::{Context, KeyService, open_in_generation, seal_with_service}, rtdb_budget::kernel::KeyName as ServiceGeneration};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::kernel::UnitSeal, rtdb_format::source::SourceCursor, rtdb_store::key::ObjectKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{Digest, erase::arm::RecordedErase};
+use {rtdb_budget::kernel::Digest, crate::erase::arm::RecordedErase};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Coverage {
@@ -131,7 +131,7 @@ impl PlacedHistory {
     }
 
     fn arm(&mut self, acknowledgement: u64, recorded: RecordedErase, digest: Digest) -> Result<()> {
-        let database = rtdb_types::adapter::log_database_id(*self.database.as_bytes());
+        let database = rtdb_budget::kernel::log_database_id(*self.database.as_bytes());
         let Some((receipt, ledger_entry)) = recorded.entry_for(database) else { return Err(inconsistent()); };
         if ledger_entry > receipt || receipt >= acknowledgement || !self.frames.get(&acknowledgement).is_some_and(|frame| frame.digest == digest) {
             return Err(inconsistent());
@@ -237,7 +237,7 @@ impl<'a> PlacedReclaim<'a> {
     fn generation(&self) -> ServiceGeneration {
         let digest = ring::digest::digest(&ring::digest::SHA256, format!("rtdb.placed-reclaim/{}", self.key).as_bytes());
         ServiceGeneration {
-            domain: rtdb_types::kernel::DatabaseId(digest.as_ref().try_into().expect("SHA-256 has 32 bytes")),
+            domain: rtdb_budget::kernel::DatabaseId(digest.as_ref().try_into().expect("SHA-256 has 32 bytes")),
             generation: 0,
         }
     }
@@ -423,11 +423,7 @@ mod tests {
 
     use rtdb_store::directory::registers::decode_at;
     use rtdb_testkit::{local_key_service::LocalKeyService, memory_store::MemoryStore};
-    use rtdb_types::{
-        adapter::log_database_id,
-        kernel::LineageId,
-        transaction_api::settlement::Erasure,
-    };
+    use {rtdb_budget::kernel::{log_database_id, LineageId}, crate::erase::settlement::Erasure};
 
     use super::*;
     use crate::erase::arm::admit_erase_recorded;
@@ -511,7 +507,7 @@ mod tests {
             let checkpoint = (at, digest);
             let inventory = SourceCut::External {
                 binding: 1,
-                read_through: SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: at }),
+                read_through: SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: at }),
             };
             reclaim.record_readback(1, at, &frame(database, at as u8), None, None).await.unwrap();
             reclaim.record_checkpoint(1, at, digest).await.unwrap();
@@ -548,7 +544,7 @@ mod tests {
         reclaim.record_checkpoint(1, checkpoint.0, checkpoint.1).await.unwrap();
         let inventory = SourceCut::External {
             binding: 1,
-            read_through: SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 55 }),
+            read_through: SourceCursor::Pg(rtdb_format::source::PgPosition::Stream { lsn: 55 }),
         };
         reclaim.record_applied(1, 3, Some(&inventory), true).await.unwrap();
         reclaim.record_applied(1, 5, None, true).await.unwrap();

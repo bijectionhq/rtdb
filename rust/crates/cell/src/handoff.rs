@@ -19,7 +19,7 @@ const SEAL_WITHIN: Duration = Duration::from_secs(30);
 /// Asks a handed-off database's `rank` successor in this node's pool to seal over it. A successor that does not seal
 /// leaves the database to the `awake` timer, as a planned move's target that does not take over does.
 pub struct HandToSuccessor {
-    clock: &'static dyn rtdb_types::HostClock,
+    clock: &'static dyn rtdb_budget::runtime::HostClock,
     membership: Arc<Membership>,
     pool: Pool,
     member: MemberNode,
@@ -27,7 +27,7 @@ pub struct HandToSuccessor {
 }
 
 impl HandToSuccessor {
-    pub fn new(identity: &NodeIdentity, membership: Arc<Membership>, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
+    pub fn new(identity: &NodeIdentity, membership: Arc<Membership>, clock: &'static dyn rtdb_budget::runtime::HostClock) -> Result<Self> {
         Ok(Self {
             membership,
             pool: crate::peer::own_pool(&identity.scope())?,

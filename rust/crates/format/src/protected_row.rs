@@ -1,4 +1,4 @@
-use {rtdb_value::{ordered::StructFields, value::Value, position::WireBasis as Basis}, rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN};
+use rtdb_value::{ordered::StructFields, value::Value, position::WireBasis as Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::data::{StoredEvent, StoredOperation};
@@ -39,3 +39,5 @@ pub fn custody_payload(event: &StoredEvent) -> Option<CustodyPayload> {
         envelope: binary(cells, CUSTODY_PAYLOAD_COLUMN)?.to_vec(),
     })
 }
+
+pub const WRITTEN_BASIS_COLUMN: &str = "_rtdb_written_basis";

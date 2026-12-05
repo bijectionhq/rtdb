@@ -1,5 +1,5 @@
-use rtdb_expr::EvaluationScope;
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::allocation::AllocationScope as EvaluationScope;
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 
 #[test]
 fn evaluation_scope_is_the_shared_allocation_owner() {

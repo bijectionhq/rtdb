@@ -1,27 +1,27 @@
-use std::{collections::BTreeMap, fs::File, io::Read, mem::size_of, sync::Arc};
-use {rtdb_types::{AllocationScope, MemoryBudget, source::KafkaClusterConfig}, rtdb_value::error::{Anomaly, Result}};
+use std::{collections::BTreeMap, fs::File, io::Read, mem::size_of, path::Path, sync::Arc};
+use {rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
 use rtdb_java_date::jvm_number::{signed_integer, trim_java};
 
 pub mod providers;
 use crate::client::oauth::{self, OAuthConfig};
 
-pub fn properties(cluster: &KafkaClusterConfig) -> Result<BTreeMap<String, String>> {
-    let mut properties = inline_properties(cluster);
-    if let Some(path) = &cluster.properties_file {
+pub fn properties(bootstrap_servers: &str, properties_map: &BTreeMap<String, String>, properties_file: Option<&Path>) -> Result<BTreeMap<String, String>> {
+    let mut properties = inline_properties(bootstrap_servers, properties_map);
+    if let Some(path) = properties_file {
         properties.extend(parse_properties(&std::fs::read(path).map_err(|error| Anomaly::incorrect("xtdb.kafka/properties-file", error.to_string()))?)?);
     }
     Ok(properties)
 }
 
-pub(crate) fn capture_client_properties(cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudget>) -> Result<ClientProperties> {
-    if cluster.properties_file.is_none() && !providers::configured(&cluster.properties_map) {
-        return Ok(ClientProperties { values: inline_properties(cluster), allocation: None });
+pub(crate) fn capture_client_properties(bootstrap_servers: &str, properties_map: &BTreeMap<String, String>, properties_file: Option<&Path>, memory: &Arc<MemoryBudget>) -> Result<ClientProperties> {
+    if properties_file.is_none() && !providers::configured(properties_map) {
+        return Ok(ClientProperties { values: inline_properties(bootstrap_servers, properties_map), allocation: None });
     }
     let staging = AllocationScope::new(memory)?;
-    staging.reserve(properties_bound(&cluster.properties_map)?.checked_add(cluster.bootstrap_servers.capacity())
+    staging.reserve(properties_bound(properties_map)?.checked_add(bootstrap_servers.len())
         .and_then(|bytes| bytes.checked_add(512)).ok_or_else(property_allocation)?)?;
-    let mut values = inline_properties(cluster);
-    if let Some(path) = &cluster.properties_file {
+    let mut values = inline_properties(bootstrap_servers, properties_map);
+    if let Some(path) = properties_file {
         let input = File::open(path).map_err(property_io)?;
         let bytes = read_allocated(input, &mut |bytes| staging.reserve(bytes), property_io, property_allocation)?;
         let parse = bytes.len().checked_mul(96).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(property_allocation)?;
@@ -33,9 +33,9 @@ pub(crate) fn capture_client_properties(cluster: &KafkaClusterConfig, memory: &A
     Ok(ClientProperties { values, allocation: Some(allocation) })
 }
 
-fn inline_properties(cluster: &KafkaClusterConfig) -> BTreeMap<String, String> {
-    let mut properties = BTreeMap::from([("bootstrap.servers".into(), cluster.bootstrap_servers.clone())]);
-    properties.extend(cluster.properties_map.clone());
+fn inline_properties(bootstrap_servers: &str, properties_map: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut properties = BTreeMap::from([("bootstrap.servers".into(), bootstrap_servers.to_owned())]);
+    properties.extend(properties_map.clone());
     properties
 }
 

@@ -62,7 +62,7 @@ The separate trim admission model assumes a single durable authority that atomic
 At baseline `2f1019b68`, the Rust encoder accepted epoch 32,768 and offset zero, returning `-9223372036854775808` and resume offset `-1` for that same epoch.
 The signed order places that value below the observed epoch-32,767 position `9223090561878065152`.
 The checked epoch domain is 0 through 32,767, with nonnegative 48-bit positions and the before-first sentinel at offset `-1`.
-The model runner rejects weakening the upper limit to admit the sign bit or reducing the spacing between epochs. [Position theorems](../../verification/rtdb/RTDB/Log/MessagePosition.lean) · [Rust harnesses](../../rust/crates/types/tests/proofs.rs) · [JVM tests](../../core/src/test/kotlin/xtdb/util/MsgIdUtilTest.kt)
+The model runner rejects weakening the upper limit to admit the sign bit or reducing the spacing between epochs. [Position theorems](../../verification/rtdb/RTDB/Log/MessagePosition.lean) · [Rust harnesses](../../rust/crates/budget/tests/proofs.rs) · [JVM tests](../../core/src/test/kotlin/xtdb/util/MsgIdUtilTest.kt)
 
 The type join model represents normalized scalar families by kind membership and nullability and applies the field rule at each key of a flat struct.
 The runner rejects intersecting scalar legs and omitting the null contribution for a missing field. [Type join theorems](../../verification/lean/TypeJoin.lean)
@@ -87,7 +87,7 @@ The runner rejects substituting a later basis, writing in a pending read-only tr
 The basis-token model assumes matching partition counts and represents the protobuf timestamp as its seconds and nanoseconds fields.
 An absent time and an explicit Unix epoch use the same default timestamp and decode as absent, as documented and exercised by the Rust codec test.
 The native read-transaction test captures a null partition entry, observes a later write from another session, and retains the same token.
-The runner rejects merging positions by taking the smaller value and treating every timestamp in the first second as absent. [Basis token theorems](../../verification/rtdb/RTDB/Core/Temporal/Basis.lean) · [Temporal proof and controls](../../verification/rtdb/evidence/W4-temporal-laws-audit.md) · [Rust token tests](../../rust/crates/format/tests/persistence.rs) · [Rust partition merge test](../../rust/crates/types/tests/semantics.rs) · [Native query test](../../rust/crates/node/tests/native.rs)
+The runner rejects merging positions by taking the smaller value and treating every timestamp in the first second as absent. [Basis token theorems](../../verification/rtdb/RTDB/Core/Temporal/Basis.lean) · [Temporal proof and controls](../../verification/rtdb/evidence/W4-temporal-laws-audit.md) · [Rust token tests](../../rust/crates/format/tests/persistence.rs) · [Rust partition merge test](../../rust/crates/budget/tests/position.rs) · [Native query test](../../rust/crates/node/tests/native.rs)
 
 At baseline `4cfbe9807`, local native SQL committed inserts into `"a.b"` and `"a$b"` and returned their separate rows before checkpoint synchronization reported `rtdb.storage/immutable-object-conflict` for `tables/public$a$b/data/l00-rc-b00.arrow`.
 The new allocation retains catalog entries with recorded slugs and looks for a free suffix when a fresh table's escaped name is already occupied.

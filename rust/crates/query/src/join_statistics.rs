@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_types::MemoryReservation;
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::QualifiedTable;
 use rtdb_plan::TableStatistics;
 use rtdb_value::error::Result;
@@ -76,7 +76,7 @@ fn table_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &st
         if meta.row_count == 0 { continue; }
         let sketch = partition.column_sketches(&table.table)?.get(column)?;
         combined = Some(match combined {
-            Some(held) => rtdb_types::catalog::combine_hll_registers(&held, sketch).ok()?,
+            Some(held) => rtdb_format::catalog::entry::combine_hll_registers(&held, sketch).ok()?,
             None => sketch.clone(),
         });
     }
@@ -123,7 +123,7 @@ impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {
         table_rows(&self.catalog, table)
     }
 
-    fn table_iids(&self, table: &QualifiedTable) -> Option<rtdb_types::TableIids> {
+    fn table_iids(&self, table: &QualifiedTable) -> Option<rtdb_keys::lineage::TableIids> {
         self.catalog.database(&table.database).ok()?.iids(&table.table).ok()
     }
 

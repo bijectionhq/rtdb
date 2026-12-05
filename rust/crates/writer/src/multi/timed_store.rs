@@ -11,7 +11,7 @@ use rtdb_fold_persisted::persisted::{ReadSet, prefetch};
 use logkeeper_contract::BoxFuture;
 use rtdb_log::LogId;
 use rtdb_tx::transact::{Decision, Receipt, TimedStorePair, Transact, TransactionRecord};
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::TimedLogCutoff, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

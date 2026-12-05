@@ -6,7 +6,7 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use arrow_schema::{DataType, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, OwnedBatch, RetainedArray};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::normalize_stream_slices;
 use rtdb_columnar::query_arguments::{ParameterTypes, validate_argument_columns};
 use rtdb_value::logical::LogicalType;

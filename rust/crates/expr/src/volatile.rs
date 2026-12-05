@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use rtdb_types::runtime::{ExpressionEffects, expression_effects};
+use rtdb_budget::runtime::{ExpressionEffects, expression_effects};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 fn effects() -> Result<&'static dyn ExpressionEffects> {
@@ -57,7 +57,7 @@ mod tests {
 #[cfg(test)]
 pub(crate) fn install_test_effects() {
     use std::sync::atomic::{AtomicU64, Ordering};
-    use rtdb_types::runtime::{RuntimePause, install_expression_effects};
+    use rtdb_budget::runtime::{RuntimePause, install_expression_effects};
 
     struct TestEffects(AtomicU64);
     static TEST: TestEffects = TestEffects(AtomicU64::new(0));

@@ -1,6 +1,6 @@
 use rtdb_plan::{CastTarget, Expr};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::TableRef, value::Value};
-use crate::{EvalContext, EvaluationScope};
+use {crate::EvalContext, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 
 /// Visits relation identities from the captured evaluation catalog.
 /// Reserve enumeration scratch in `allocation` before creating it; borrowed names last only through `visit`.

@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use futures::{FutureExt, TryStreamExt};
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_types::object_keys::TrieKey;
-use rtdb_types::store::ObjectKey;
+use rtdb_columnar::object_keys::TrieKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
@@ -36,7 +36,7 @@ fn arrow_search_live_witness_distinguishes_primary_rows_with_the_same_version() 
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_value::{time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
-    let memory = rtdb_types::MemoryBudget::new(1 << 20);
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let source = |text: &str| {
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(1), valid_time: Interval::ALL, recency: None,
@@ -207,7 +207,7 @@ impl PackedVisibility {
 
 }
 
-fn reserve_events(reservation: &mut Arc<rtdb_types::MemoryReservation>, events: usize) -> Result<()> {
+fn reserve_events(reservation: &mut Arc<rtdb_budget::memory::MemoryReservation>, events: usize) -> Result<()> {
     if events % 64 == 1 {
         let bytes = 4096usize.saturating_add((events + 63).saturating_mul(384));
         let reservation = Arc::get_mut(reservation).expect("visibility planning owns its scratch");

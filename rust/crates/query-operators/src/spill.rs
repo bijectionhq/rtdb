@@ -12,7 +12,7 @@ use arrow_ipc::{
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, SchemaRef};
 use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::RecordSpans;
 use rtdb_value::{logical::LogicalType, error::Result};
 #[cfg(test)]
@@ -20,10 +20,7 @@ use rtdb_value::error::AnomalyKind;
 use rtdb_unit_store::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_query_columnar::{
-    Column, ColumnBatch, FragmentBytes, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector,
-    decode_batches, encode_batch, gather_column_cells, nested_layout, size_error, with_borrowed_record,
-};
+use rtdb_query_columnar::{Column, ColumnBatch, FragmentBytes, PageSpans, RowExpansion, SelectedColumn, SelectedRows, StoredVector, decode_batches, encode_batch, gather_column_cells, nested_layout, size_error, with_borrowed_record};
 use crate::invalid;
 
 const IPC_ALIGNMENT: usize = 64;

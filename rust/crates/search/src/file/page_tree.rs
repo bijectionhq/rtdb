@@ -11,9 +11,9 @@ use arrow_ipc::{MetadataVersion, reader::FileDecoder};
 use async_lock::OnceCell;
 use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
+use {rtdb_budget::memory::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 use rtdb_value::error::AnomalyKind;
 
 use super::{corrupt, fault, layout::{AuthenticatedPage, PageRef, RootSpan, Table, Writer, schema, table}};

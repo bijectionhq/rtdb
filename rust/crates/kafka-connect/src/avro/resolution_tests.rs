@@ -1,7 +1,7 @@
 use rtdb_value::ordered::StructFields;
 use super::*;
 use super::super::{AvroOutput, SchemaKind};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::value::Value;
 
 fn plan(text: &str) -> Arc<AvroDatumPlan> { Arc::new(AvroDatumPlan::parse(text, &[], &BTreeMap::new()).unwrap()) }

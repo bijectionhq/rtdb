@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::read_files::ReadBudget;
 use rtdb_format::protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
-use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_fold_persisted::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::custody_reads::{CustodyReadKeys, ProtectedRows};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
@@ -136,22 +136,23 @@ mod tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_tx::transact::TransactState;
-    use {rtdb_types::{MemoryBudget, rtdb_v1::ClaimSealer}, rtdb_value::timestamp::Timestamp};
+    use {rtdb_budget::memory::MemoryBudget, rtdb_keys::claims::ClaimSealer, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use rtdb_unit_store::crypt::{KeyRetirement, ServiceGeneration};
+    use {rtdb_unit_store::crypt::KeyRetirement, rtdb_budget::kernel::KeyName as ServiceGeneration};
     use rtdb_reclaim::erase::clip::CondemnedKey;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window, prepare_custody as prepare};
-    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::kernel::DatabaseId};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_budget::kernel::DatabaseId};
     use uuid::Uuid;
     use crate::cut::{self, Reads};
 
     fn condemn(generation: ServiceGeneration) -> CondemnedKey {
-        use rtdb_reclaim::{
-            EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
+        use {
+            rtdb_reclaim::{EdgeSet, Edges, Position, SourcePosition, SourceWatermarks, State, grant, install, release_allocation},
+            rtdb_budget::kernel::{Name, Src},
         };
         struct Empty(std::collections::BTreeMap<Src, SourcePosition>);
         impl SourceWatermarks for Empty {
@@ -178,10 +179,10 @@ mod tests {
         storage: &Arc<BufferPool>,
         request: &rtdb_tx::transact::Transact,
         now: Timestamp,
-        claims: &rtdb_types::rtdb_v1::ClaimSealer,
+        claims: &rtdb_keys::claims::ClaimSealer,
     ) -> Result<(rtdb_tx::transact::Receipt, bool)> {
         use rtdb_tx::transact::{Lookup, Resolved, TransactionRecord, read_until};
-    use rtdb_types::transaction_api::{ROW_CUSTODY, TRANSACT_REQUIRES};
+    use rtdb_tx::transaction_api::{ROW_CUSTODY, TRANSACT_REQUIRES};
 
         let head = state.head();
         let position = head.cut().basis.position() + 1;
@@ -312,7 +313,7 @@ mod tests {
         vault.create(GROUP).await.unwrap();
         let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let head = HeadState::empty(
-            rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
+            rtdb_columnar::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
             rtdb_fold_persisted::pages::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),
         );
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));

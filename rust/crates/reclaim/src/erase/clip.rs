@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_types::kernel::KeyName;
+use rtdb_budget::kernel::KeyName;
 use super::state::{ErasureState, key_name};
 
 pub fn clip_cut(state: &ErasureState, erase_at: u64, now_micros: i64) -> Option<u64> {
@@ -98,7 +98,7 @@ pub fn clip_in_ledger(
     plan: EraseClip,
     fork_targets: &BTreeMap<crate::RootId, ForkRetarget>,
 ) -> Result<(crate::State, ErasureState), EraseProgressError> {
-    use crate::{Name, Owner, Reason};
+    use {rtdb_budget::kernel::Name, crate::{Owner, Reason}};
 
     let ledger = installed.state;
     let rotation =
@@ -238,7 +238,7 @@ pub fn key_generations(
         .allocations
         .iter()
         .filter_map(|(name, allocation)| match name {
-            crate::Name::Key(key) if key.domain == ledger.database() => {
+            rtdb_budget::kernel::Name::Key(key) if key.domain == ledger.database() => {
                 Some((key.generation, allocation.status))
             }
             _ => None,
@@ -254,7 +254,7 @@ pub(super) fn predecessor_generations(
         .allocations
         .range(key_name(domain, 0)..key_name(domain, successor))
         .filter_map(|(name, _)| match name {
-            crate::Name::Key(key) => Some(key.generation),
+            rtdb_budget::kernel::Name::Key(key) => Some(key.generation),
             _ => None,
         })
 }
@@ -263,7 +263,7 @@ pub(super) fn predecessor_generations(
 pub fn clipped_key_candidates(
     state: &ErasureState,
     ledger: &crate::State,
-) -> BTreeSet<crate::Name> {
+) -> BTreeSet<rtdb_budget::kernel::Name> {
     if state.identity != ledger.database() {
         return BTreeSet::new();
     }
@@ -290,11 +290,11 @@ pub fn backup_erased(
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CondemnedKey {
     grant: crate::Grant,
-    domain: crate::DatabaseId,
+    domain: rtdb_budget::kernel::DatabaseId,
     generation: u64,
 }
 
-impl rtdb_types::kernel::RetirementGrant for CondemnedKey {
+impl rtdb_budget::kernel::RetirementGrant for CondemnedKey {
     fn condemned_key(&self) -> KeyName {
         KeyName { domain: self.domain, generation: self.generation }
     }
@@ -305,7 +305,7 @@ impl CondemnedKey {
         state: &crate::State,
         grant: crate::Grant,
     ) -> Result<Self, crate::Refusal> {
-        let &crate::Name::Key(KeyName { domain, generation }) = grant.name() else {
+        let &rtdb_budget::kernel::Name::Key(KeyName { domain, generation }) = grant.name() else {
             return Err(crate::Refusal::InvalidGrant);
         };
         if state.retry_grant(grant.name()).as_ref() != Some(&grant) {
@@ -321,7 +321,7 @@ impl CondemnedKey {
     pub fn grant(&self) -> &crate::Grant {
         &self.grant
     }
-    pub fn domain(&self) -> crate::DatabaseId {
+    pub fn domain(&self) -> rtdb_budget::kernel::DatabaseId {
         self.domain
     }
     pub fn generation(&self) -> u64 {

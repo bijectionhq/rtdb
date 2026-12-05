@@ -200,7 +200,7 @@ fn predicate_open_failure_drops_preceding_predicates_in_reverse_opening_order() 
 
 #[test]
 fn remaining_allocation_counts_new_and_retained_charges_without_counting_the_same_owner_twice() {
-    let memory = rtdb_types::MemoryBudget::new(64);
+    let memory = rtdb_budget::memory::MemoryBudget::new(64);
     let mut context = super::ConversionContext::with_limit(Arc::clone(&memory), 32);
     assert_eq!(context.allocation_remaining(), 32);
     let owned = context.reserve(8).unwrap();
@@ -221,7 +221,7 @@ fn remaining_allocation_counts_new_and_retained_charges_without_counting_the_sam
 
 #[test]
 fn a_remaining_record_ceiling_does_not_authorize_an_exhausted_shared_budget() {
-    let memory = rtdb_types::MemoryBudget::new(16);
+    let memory = rtdb_budget::memory::MemoryBudget::new(16);
     let held = memory.reserve(14).unwrap();
     let mut context = super::ConversionContext::with_limit(Arc::clone(&memory), 32);
     assert_eq!(context.allocation_remaining(), 32);

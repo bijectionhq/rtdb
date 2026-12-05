@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_expr::JavaFullMatcher;
+use rtdb_java_date::java_regex::JavaFullMatcher;
 use rtdb_java_date::java_text::JavaText;
 
 pub(super) struct JavaPatterns;
@@ -16,7 +16,7 @@ impl EnvironmentPatterns for JavaPatterns {
 }
 
 #[cfg(unix)]
-use rtdb_types::AllocationScope;
+use rtdb_budget::allocation::AllocationScope;
 
 #[cfg(unix)]
 fn properties(roots: &Path) -> Properties {

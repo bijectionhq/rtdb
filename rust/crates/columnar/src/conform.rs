@@ -6,7 +6,7 @@ use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType as L};
 
 use crate::{OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 mod physical;
 

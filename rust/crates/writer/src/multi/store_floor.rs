@@ -1,11 +1,11 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_log::no_writer;
 use rtdb_format::log_record::{Record, StorePurgeClock};
-use rtdb_types::store::read::KeyRange;
+use rtdb_store::read::KeyRange;
 use rtdb_fold_persisted::store::{StoreView};
 use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_fold_persisted::table_catalog::Admission;
-use rtdb_types::store::writer::StoreWriterClaim;
+use rtdb_store::writer::StoreWriterClaim;
 use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
 

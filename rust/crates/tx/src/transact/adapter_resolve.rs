@@ -7,7 +7,7 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use {rtdb_types::kernel::Cut as KernelCut, rtdb_value::position::Pos};
+use {rtdb_budget::kernel::Cut as KernelCut, rtdb_value::position::Pos};
 
 use super::candidate::Candidate;
 use super::decide::Decision;
@@ -16,7 +16,7 @@ use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, resolve};
-use rtdb_types::adapter::{self, ByteRange, COUNTER_CELL, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
+use crate::adapter_request::{self as adapter, ByteRange, COUNTER_CELL, Change, ChangeError, Evidence, Head, Predecessor, Refusal, RetainedReceipt, Touch, VALUE_CELL};
 
 pub(super) const ADAPTER_SHAPE: &str = "rtdb.adapter/submit-shape";
 pub const ADAPTER_CLOCK_REFUSED: &str = "rtdb.adapter/clock-refused";
@@ -44,7 +44,7 @@ pub(super) fn adapter_shape() -> Anomaly {
 /// The reads a first resolve round of an adapter submission makes beyond its receipt: each key's history, the range of
 /// each unchanged guard and the batch time of its basis, and the counts the written tables constrain.
 pub(super) fn read_keys(
-    lineage_keys: &rtdb_types::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys, submit: &adapter::Submit, keys: &mut BTreeSet<ReadKey>,
 ) {
     for key in submit.keys() {
         keys.insert(point(lineage_keys, &key.table, &entity_id(&key.bytes)));
@@ -149,7 +149,7 @@ impl Predecessor for ViewPredecessor {
 }
 
 /// A stored receipt as the adapter retains it. A receipt whose body was redacted answers only its position.
-fn retained(stored: &StoredReceipt, db_log: rtdb_types::kernel::DatabaseId) -> Result<RetainedReceipt> {
+fn retained(stored: &StoredReceipt, db_log: rtdb_budget::kernel::DatabaseId) -> Result<RetainedReceipt> {
     let receipt = &stored.receipt;
     let position = Pos(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };

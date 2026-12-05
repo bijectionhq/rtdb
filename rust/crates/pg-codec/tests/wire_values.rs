@@ -1,5 +1,5 @@
 use rtdb_value::ordered::StructFields;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_pg_codec::{Format, SessionEnvironment, decode, encode, encode_value, read_text};
 use rtdb_value::{pg::PgType, logical::TimeUnit, value::Value};
 
@@ -148,7 +148,7 @@ fn binary_timestamps_send_the_microsecond_their_text_form_shows() {
 
 #[test]
 fn transit_legacy_dates_accept_epoch_milliseconds_in_json_and_messagepack() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_json, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_json, decode_msgpack, encode_msgpack}};
     use rtdb_pg_codec::from_transit;
 
     let tagged = |representation| T::Tagged { tag: "m".into(), representation: Box::new(representation) };
@@ -301,7 +301,7 @@ fn malformed_arrays_and_unbounded_interval_exponents_are_rejected() {
 
 #[test]
 fn transit_preserves_postgres_reference_types_through_nested_values() {
-    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_json, rtdb_format::transit::encode_json};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::{decode_json, encode_json}};
     let value = Value::list(vec![Value::Oid(-12), Value::RegClass(123), Value::RegProc(i32::MIN)]);
     let bytes = encode_json(&rtdb_pg_codec::to_transit(&value).unwrap()).unwrap();
     assert_eq!(rtdb_pg_codec::from_transit(decode_json(&bytes).unwrap()).unwrap(), value);

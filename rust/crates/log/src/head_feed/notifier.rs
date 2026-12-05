@@ -4,7 +4,7 @@ use std::{
 };
 
 use logkeeper_contract::PoolId;
-use rtdb_types::feed_key::FeedInterval;
+use crate::feed_key::FeedInterval;
 use tokio::sync::watch;
 
 pub trait NoticeRelay: Send + Sync {

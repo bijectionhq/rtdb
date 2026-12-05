@@ -1,6 +1,6 @@
 use super::*;
 use openssl::{asn1::Asn1Time, bn::BigNum, ec::{EcGroup, EcKey}, hash::MessageDigest, nid::Nid, pkey::PKey, x509::{X509, X509Extension, X509NameBuilder, extension::{ExtendedKeyUsage, KeyUsage}}};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 
 fn manager(algorithm: Algorithm) -> KeyManager { KeyManager { algorithm, order: vec![0, 1, 2] } }

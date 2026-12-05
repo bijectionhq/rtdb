@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, time::Duration};
 
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_kafka_connect::{
     ConnectConfig, ConnectData, ConversionContext, Converter, SchemaKind,
 };

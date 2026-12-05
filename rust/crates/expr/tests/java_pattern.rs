@@ -1,5 +1,5 @@
-use rtdb_types::MemoryBudget;
-use rtdb_expr::{EvalContext, EvaluationScope, scalar_call};
+use rtdb_budget::memory::MemoryBudget;
+use {rtdb_expr::{EvalContext, scalar_call}, rtdb_budget::allocation::AllocationScope as EvaluationScope};
 use rtdb_value::value::Value;
 
 fn text(value: &str) -> Value { Value::Utf8(value.into()) }

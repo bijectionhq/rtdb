@@ -1,12 +1,12 @@
 use rtdb_format::log::proto::publication;
-use rtdb_types::object_keys::PhysicalObjectName;
+use rtdb_columnar::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_types::store::ObjectKey;
-use rtdb_keys::UnitName;
+use rtdb_store::key::ObjectKey;
+use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::spill::SpilledFile;
-use rtdb_types::object_keys::legacy_database_id;
+use rtdb_columnar::object_keys::legacy_database_id;
 use rtdb_value::error::Result;
-use rtdb_types::kernel::ObjectName;
+use rtdb_budget::kernel::ObjectName;
 
 use super::SegmentCompactor;
 

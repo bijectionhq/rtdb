@@ -35,7 +35,7 @@ DateMilli text casts and nested objects both use `DateVector.kt`'s truncating mi
 FORMAT prints the primitive reader values of typed dates, times, timestamps and durations.
 STR and text casts produce Java temporal strings for those values.
 `tests/strings.rs` preserves assertions from `test-str`, `test-cast-any-to-text`, `test-trim`, `test-binary-trim`, `test-format`, `test-like-regex`, and `PgFormatTest`, and adds allocation exhaustion and UTF-16 edge cases.
-The shared `rtdb_types::java_f32_text` and `java_f64_text` helpers retain fixed/scientific thresholds, signed zero, special values, and exponent changes in two-digit subnormal spelling.
+The shared `rtdb_value::float_text::java_f32_text` and `java_f64_text` helpers retain fixed/scientific thresholds, signed zero, special values, and exponent changes in two-digit subnormal spelling.
 Shortest floating-point ties, collection order, and FORMAT arguments whose pinned reader prints JVM object identity still require reference qualification.
 Regular-expression syntax and flags use a native adapter; the Java Pattern compatibility corpus is recorded separately from the basic search and replacement assertions.
 RegClass casts and STR resolve names through a borrowed `PgCatalogLookup` over the captured evaluation catalog, using the pinned `pg_catalog, public` search path.
@@ -109,7 +109,7 @@ Materializing a decimal modulo result requires the remainder scale to match its 
 `tests/decimal_scales.rs` covers coefficient bounds, rounding ties, extreme-scale metadata, canonical text, integer conversion, and source-compatible overflow; all assertions remain unexecuted.
 `tests/decimal_precisions.rs` covers signed precision, physical allocation bounds and `DecimalVector.increment` accumulation separately from ordinary writes.
 Text parsing accepts OpenJDK 21's Unicode 15.0 BMP decimal digits in coefficients and exponents, including mixed alphabets, while retaining ASCII signs, points, and exponent markers.
-The shared `rtdb_types::DecimalSpelling` value borrows ASCII input or owns normalized text bounded by input bytes and couples that spelling to its validated signed 32-bit scale.
+The shared `rtdb_value::decimal_text::DecimalSpelling` value borrows ASCII input or owns normalized text bounded by input bytes and couples that spelling to its validated signed 32-bit scale.
 Its range table and `types/tests/fixtures/openjdk21-bmp-decimal-zeroes.txt` follow https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/data/unicodedata/UnicodeData.txt[OpenJDK 21 UnicodeData].
 Supplementary-plane digits are rejected because the reference BigDecimal constructor reads UTF-16 `char` values.
 Temporal lexical formats, time-zone labels, numeric result schemas, and diagnostics require full reference comparison.

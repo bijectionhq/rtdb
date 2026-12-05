@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use rtdb_plan::{Catalog, QualifiedTable, Relation, TableBinding};
-use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use crate::{PrepareOptions, StaticMutation};
 

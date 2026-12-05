@@ -80,7 +80,7 @@ impl tokio::io::AsyncWrite for Rewound {
 pub struct ServerStatus { pub active_connections: usize, pub pending_connections: usize, pub accepted_connections: u64, pub refused_connections: u64, pub startup_probe_overflows: u64, pub stopped: bool }
 
 #[derive(Clone)]
-pub struct ServerHandle { address: SocketAddr, shutdown: CancellationToken, status: watch::Receiver<ServerStatus>, memory: Arc<rtdb_types::MemoryBudget>, registry: Weak<CancellationRegistry> }
+pub struct ServerHandle { address: SocketAddr, shutdown: CancellationToken, status: watch::Receiver<ServerStatus>, memory: Arc<rtdb_budget::memory::MemoryBudget>, registry: Weak<CancellationRegistry> }
 impl ServerHandle {
     pub fn address(&self) -> SocketAddr { self.address }
     pub fn shutdown(&self) { self.shutdown.cancel(); }
@@ -92,7 +92,7 @@ impl ServerHandle {
         Ok(Arc::new(ConnectionMetrics { status: self.status.clone(), registry: self.registry.clone(), memory: Arc::clone(&self.memory), _reservation: reservation }))
     }
 }
-struct ConnectionMetrics { status: watch::Receiver<ServerStatus>, registry: Weak<CancellationRegistry>, memory: Arc<rtdb_types::MemoryBudget>, _reservation: Arc<rtdb_types::MemoryReservation> }
+struct ConnectionMetrics { status: watch::Receiver<ServerStatus>, registry: Weak<CancellationRegistry>, memory: Arc<rtdb_budget::memory::MemoryBudget>, _reservation: Arc<rtdb_budget::memory::MemoryReservation> }
 impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
     fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
         let reservation = self.memory.reserve(2048)?;
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn connection_gauges_count_authenticated_registrations_and_retained_pending_status() {
         use rtdb_observe::CatalogMetrics;
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let registry = Arc::new(CancellationRegistry::default());
         let registration = registry.register(1);
         let (_, status) = watch::channel(ServerStatus { active_connections: 3, pending_connections: 4, ..Default::default() });

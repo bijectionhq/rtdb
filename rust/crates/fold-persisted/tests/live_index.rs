@@ -2,8 +2,8 @@ use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use rtdb_types::MemoryBudget;
-use rtdb_types::object_keys::TrieKey;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_persisted::PartitionState;
 use rtdb_format::data::StoredOperation;
@@ -11,7 +11,10 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{position::{Pos, TransactionKey, TxId}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value}, rtdb_types::LineageKeys};
+use {
+    rtdb_value::{position::{Pos, TransactionKey, TxId}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value},
+    rtdb_keys::lineage::LineageKeys,
+};
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: TxId(id), system_time: Timestamp(100 + id) } }

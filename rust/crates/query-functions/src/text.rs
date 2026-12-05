@@ -6,15 +6,15 @@ use arrow_array::{
     types::{Int8Type, Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::DataType;
-use rtdb_types::MemoryReservation;
-use rtdb_expr::kernels::{
-    identifier_needs_quotes, literal_replace_length, text_overlay_edges,
-    text_substring, text_trim,
-};
+use rtdb_budget::memory::MemoryReservation;
+use rtdb_expr::kernels::{identifier_needs_quotes, literal_replace_length, text_overlay_edges, text_substring, text_trim};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
 use rtdb_value::{error::{AnomalyKind, Result}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
-use {rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar}, super::binary::{Input, SignedInput}, super::concat::operand_count, super::size_error};
+use {
+    rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar},
+    super::{binary::{Input, SignedInput}, concat::operand_count, size_error},
+};
 use rtdb_query_columnar::BatchWork;
 use crate::ProjectionInputs;
 

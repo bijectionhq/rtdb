@@ -8,10 +8,10 @@ use bytes::Bytes;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
-use rtdb_types::source::CredentialRef;
+use rtdb_format::source::CredentialRef;
 use rtdb_value::lineage::ForkFilter;
-use rtdb_types::applied_cut::RestoreScopeChange;
-use rtdb_types::source::{SourceBinding, SourceCursor};
+use rtdb_format::log_record::restore::RestoreScopeChange;
+use rtdb_format::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis};
 use crate::registers::due::DueKind;
 use rtdb_store::directory::registers::named::SurvivingCut;
@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 pub struct SettledHead {
     pub position: u64,
     pub frame: [u8; 32],
-    pub sealed: Option<rtdb_types::writer_seal::WriterSeal>,
+    pub sealed: Option<rtdb_log::writer_seal::WriterSeal>,
 }
 
 /// An external source as the lifecycle API declares it: its kind, its settings with no secret in them, and the name of
@@ -423,7 +423,7 @@ pub trait SourceWatch: Send + Sync {
 }
 
 pub trait RetainedForkSeals: Send + Sync {
-    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>>;
+    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_log::writer_seal::WriterSeal>>;
 }
 
 /// The code of [`DisposalStorage::disposed`] when storage cannot answer whether a database is disposed.

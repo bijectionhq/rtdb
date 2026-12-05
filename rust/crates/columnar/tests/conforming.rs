@@ -6,7 +6,7 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
 use rtdb_columnar::{OwnedBatch, conform_batch, copy_array, read_value, to_field};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]

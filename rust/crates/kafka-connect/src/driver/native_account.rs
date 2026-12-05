@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rdkafka::{ClientConfig, config::NativeClientConfig, native_byte_account::NativeByteAccount};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::error::Result;
 use super::{error, overflow, transport};
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, RunArray, types::Int32Type};
 use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, IidView, OwnedBatch, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::{decimal_text::DecimalValue, id::{Iid, IidReader, Keyword}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }

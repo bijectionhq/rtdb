@@ -9,11 +9,11 @@ use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
 use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Receipt, Row, ValidTime};
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]
@@ -267,7 +267,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     for file in files {
         let [Value::Utf8(key), Value::I64(size)] = file.as_slice() else { panic!("invalid file usage: {file:?}") };
         assert_eq!(expected_files.remove(key), Some(*size));
-        let object = rtdb_types::store::ObjectKey::new(key.clone()).unwrap();
+        let object = rtdb_store::key::ObjectKey::new(key.clone()).unwrap();
         assert_eq!(placed.cell.buffers.object_store().head_fresh(&object).await.unwrap().size, u64::try_from(*size).unwrap());
     }
     assert!(expected_files.is_empty());
@@ -349,7 +349,7 @@ async fn compaction_publishes_each_trie_it_writes_with_its_search_file() {
     let slug = placed.head("xtdb").await.snapshot.table_entry(&docs).unwrap().slug.clone();
     for trie in settled {
         let record = trie.artefacts.iter().find(|record| record.kind() == "search").unwrap_or_else(|| panic!("{} was published without its search file", trie.key));
-        let key = rtdb_types::store::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
+        let key = rtdb_store::key::ObjectKey::new(slug.artefact_key(&trie.key, "search", &record.artefact_id(), record.definition_version()).unwrap()).unwrap();
         assert!(store.head(&key).await.is_ok(), "{key} was uploaded before the trie was published");
     }
     assert_eq!(ids(rows(session.query_sql("SELECT _id FROM docs WHERE MATCH(body, 'overdue')", vec![]).await.unwrap()).await), (0..20).step_by(2).collect::<Vec<_>>());
@@ -402,7 +402,7 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     let recorded = artefacts().await;
     assert!(!recorded.is_empty());
     let format = format!("f{}-v", rtdb_search::FORMAT_VERSION);
-    let stray = rtdb_types::store::ObjectKey::new(recorded[0].as_str().replace(&format, "f0-v")).unwrap();
+    let stray = rtdb_store::key::ObjectKey::new(recorded[0].as_str().replace(&format, "f0-v")).unwrap();
     store.put(&stray, b"uploaded by a builder that failed before publishing".to_vec().into()).await.unwrap();
     placed.compact_all("xtdb").await;
     assert!(artefacts().await.contains(&stray), "the lane looks again only when the table's definitions change");
@@ -480,7 +480,7 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     let table = TableRef::new("public", "docs");
     let entry = snapshot.table_entry(&table).unwrap();
     let history = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.recency().is_some()).unwrap();
-    let key = rtdb_types::store::ObjectKey::new(entry.slug.data_key(&history.key)).unwrap();
+    let key = rtdb_store::key::ObjectKey::new(entry.slug.data_key(&history.key)).unwrap();
     let lease = placed.cell.buffers.get(&key).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let columns = ["body".to_string()];
@@ -759,7 +759,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let (trie, record) = snapshot.trie_catalog().current_tries(&table).into_iter().find_map(|trie| {
         trie.artefacts.iter().find(|record| record.encoding().ends_with("f13")).map(|record| (trie, record))
     }).unwrap();
-    let key = rtdb_types::store::ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap()).unwrap();
+    let key = rtdb_store::key::ObjectKey::new(rtdb_format::artefact_keys::recorded_artefact_key(&slug, &trie.key, record).unwrap()).unwrap();
     let store = placed.cell.buffers.object_store();
     let original = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let trailer = original.len() - 10;
@@ -879,7 +879,7 @@ async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page
     let everything = rows(session.query_sql(query, vec![]).await.unwrap()).await;
     assert_eq!(everything.len(), 900);
 
-    let memory = rtdb_types::MemoryBudget::new(1 << 30);
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
     let mut accelerator = rtdb_search::SearchAccelerator::with_runtime(runtime);
     accelerator.max_candidates = 700;
     let recording = Arc::new(Recording { inner: Arc::new(accelerator), sizes: Default::default(), retained: Default::default() });
@@ -934,7 +934,7 @@ async fn partition_search(
     partitions: &[rtdb_fold_persisted::snapshot::Snapshot], storage: &Arc<rtdb_unit_store::cache::BufferPool>,
     sql: &str, accelerator: Option<Arc<dyn rtdb_query::IndexAccess>>,
 ) -> Vec<Vec<Value>> {
-    let memory = rtdb_types::MemoryBudget::new(1 << 30);
+    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
     let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(),
         rtdb_query::DatabaseSnapshot::new(partitions.to_vec().into_iter().map(rtdb_testkit::snapshot::over_bare_snapshot).collect(), Arc::clone(storage), rtdb_query::open_source),
     )]), false).unwrap();
@@ -1017,7 +1017,7 @@ impl IndexAccess for Answering {
         let Some(Narrowing::Rows(RowNarrowing::Match(answers))) = narrowed else { return Ok(narrowed); };
         let mut counted = rtdb_query_scan::MatchAnswers::default();
         for (key, matches) in answers.iter() {
-            counted.insert(&rtdb_types::store::ObjectKey::new(key).unwrap(), Arc::new(Answered { inner: Arc::clone(matches), count: Arc::clone(&self.answered) }));
+            counted.insert(&rtdb_store::key::ObjectKey::new(key).unwrap(), Arc::new(Answered { inner: Arc::clone(matches), count: Arc::clone(&self.answered) }));
         }
         Ok(Some(Narrowing::Rows(RowNarrowing::Match(counted))))
     }
@@ -1275,11 +1275,11 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
             let plain = TableRef::new("public", "plain_docs");
             let plain_tries = old_catalog.current_tries(&plain);
             assert!(!plain_tries.is_empty());
-            assert!(plain_tries.iter().all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
-                &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_some()));
+            assert!(plain_tries.iter().all(|trie| trie.artefact(rtdb_columnar::object_keys::ENTITY_HISTORY_KIND,
+                &rtdb_columnar::object_keys::entity_history_id(), rtdb_columnar::object_keys::ENTITY_HISTORY_VERSION).is_some()));
             let plain_snapshot = placed.head("xtdb").await.snapshot;
             let plain_entry = plain_snapshot.table_entry(&plain).unwrap();
-            let primary_meta = rtdb_types::store::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();
+            let primary_meta = rtdb_store::key::ObjectKey::new(plain_entry.slug.metadata_key(&plain_tries[0].key)).unwrap();
             let store = placed.cell.buffers.object_store();
             let metadata = store.read_object(&primary_meta, ObjectRead::Whole).await.unwrap();
             placed.cell.buffers.invalidate(&primary_meta).await.unwrap();
@@ -1336,7 +1336,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
 
 #[tokio::test]
 async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and_source_tries() {
-    use rtdb_types::store::ObjectKey;
+    use rtdb_store::key::ObjectKey;
     use rtdb_value::position::Pos;
 
     let settings = options();
@@ -1431,7 +1431,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     assert_eq!(ids(rows(session.query_sql(point, vec![]).await.unwrap()).await), [1]);
     assert_eq!(runtime.logical_run_reads(), reads);
     let slug = placed.head("xtdb").await.snapshot.table_entry(&table).unwrap().slug.clone();
-    let page = rtdb_types::store::ObjectKey::new(rtdb_format::cow_page::page_key(
+    let page = rtdb_store::key::ObjectKey::new(rtdb_format::cow_page::page_key(
         &rtdb_format::term_directory::page_prefix(&slug), root.digest)).unwrap();
     placed.cell.buffers.invalidate(&page).await.unwrap();
     placed.cell.buffers.object_store().delete(&page).await.unwrap();
@@ -1488,13 +1488,13 @@ async fn check_missing_logical_run_repair() {
     let mut runs: Vec<_> = catalog.search_runs(&table).cloned().collect();
     runs.sort_unstable_by_key(|run| std::cmp::Reverse(run.blocks.len()));
     assert_eq!(runs.len(), 2);
-    let missing = rtdb_types::store::ObjectKey::new(runs[0].object_key().unwrap()).unwrap();
+    let missing = rtdb_store::key::ObjectKey::new(runs[0].object_key().unwrap()).unwrap();
     placed.cell.buffers.invalidate(&missing).await.unwrap();
     placed.cell.buffers.object_store().delete(&missing).await.unwrap();
 
     let uuid_table = TableRef::new("public", "uuid_docs");
     let missing_uuid = catalog.search_runs(&uuid_table).next().unwrap().object_key().unwrap();
-    let missing_uuid = rtdb_types::store::ObjectKey::new(missing_uuid).unwrap();
+    let missing_uuid = rtdb_store::key::ObjectKey::new(missing_uuid).unwrap();
     placed.cell.buffers.invalidate(&missing_uuid).await.unwrap();
     placed.cell.buffers.object_store().delete(&missing_uuid).await.unwrap();
 
@@ -1549,7 +1549,7 @@ async fn check_missing_logical_run_repair() {
     assert_ne!(replacement.object_key().unwrap(), runs[0].object_key().unwrap());
     let directory = repaired.term_directory(&table, &replacement.artefact_id(), replacement.definition_version()).unwrap();
     assert_eq!(directory.runs(), active.len() as i64);
-    assert!(placed.cell.buffers.object_store().head(&rtdb_types::store::ObjectKey::new(replacement.object_key().unwrap()).unwrap()).await.is_ok());
+    assert!(placed.cell.buffers.object_store().head(&rtdb_store::key::ObjectKey::new(replacement.object_key().unwrap()).unwrap()).await.is_ok());
     for (accelerated, oracle) in queries {
         assert_eq!(rows(session.query_sql(accelerated, vec![]).await.unwrap()).await, rows(session.query_sql(oracle, vec![]).await.unwrap()).await);
     }

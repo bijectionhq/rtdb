@@ -356,7 +356,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                 if pattern.is_null() { return nil(frame); }
                 deferred(ty,async move {
                     let pattern = pattern.demand().await?;
-                    let scratch = frame.context.allocation.map(crate::EvaluationScope::scratch);
+                    let scratch = frame.context.allocation.map(rtdb_budget::allocation::AllocationScope::scratch);
                     let context = crate::EvalContext { allocation: scratch.as_ref().or(frame.context.allocation), ..*frame.context };
                     let pattern = crate::string::pattern::compile_like(scalar_ref(&pattern)?,*escape,*case_insensitive,&context)?;
                     let input = input.demand().await?;
@@ -627,7 +627,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             let input = arguments.pop().ok_or_else(|| invalid(name))?;
             return deferred(ty, async move {
                 let pattern = pattern.demand().await?;
-                let scratch = frame.context.allocation.map(crate::EvaluationScope::scratch);
+                let scratch = frame.context.allocation.map(rtdb_budget::allocation::AllocationScope::scratch);
                 let context = crate::EvalContext { allocation: scratch.as_ref().or(frame.context.allocation), ..*frame.context };
                 let pattern = crate::string::pattern::compile_like(scalar_ref(&pattern)?, None, case_insensitive, &context)?;
                 let input = input.demand().await?;
@@ -825,7 +825,7 @@ mod tests {
             (index == 0).then_some(self.0)
         }
 
-        fn value(&self, _: usize, _: Option<&crate::EvaluationScope>) -> Result<Option<Value>> {
+        fn value(&self, _: usize, _: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<Option<Value>> {
             Err(Anomaly::fault("test/scalar-read", "Expected an Arrow text cell"))
         }
     }
@@ -949,12 +949,12 @@ mod tests {
         let field = arrow_schema::Field::new("source", DataType::Utf8, true);
         let text = "é😀".repeat(1 << 18);
         let array = StringArray::from(vec![Some(text.as_str()), None]);
-        let memory = rtdb_types::MemoryBudget::new(1 << 18);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 18);
         for (name, size) in [("length", 2 << 18), ("character_length", 2 << 18), ("octet_length", 6 << 18)] {
             let args = vec![Expr::Coalesce(vec![column.clone(), Expr::Literal(Value::Null)])];
             let expr = Expr::call(name.into(), args).unwrap();
             for (row, expected) in [(0, Value::I32(size)), (1, Value::Null)] {
-                let allocation = crate::EvaluationScope::new(&memory).unwrap();
+                let allocation = rtdb_budget::allocation::AllocationScope::new(&memory).unwrap();
                 let context = EvalContext::default();
                 let context = context.with_allocation(&allocation);
                 let input = TextRow(ArrowCell { field: &field, array: &array, row });

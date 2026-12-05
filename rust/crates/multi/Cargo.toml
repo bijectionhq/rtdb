@@ -26,6 +26,8 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
+rtdb-budget.workspace = true
+rtdb-query-aggregate.workspace = true
 rtdb-value.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
@@ -75,7 +77,6 @@ rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-resolve.workspace = true
 rtdb-pgwire.workspace = true
-rtdb-types.workspace = true
 rtdb-tls.workspace = true
 rtdb-format.workspace = true
 rtdb-expr.workspace = true

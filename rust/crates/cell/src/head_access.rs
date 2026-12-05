@@ -5,10 +5,10 @@ use rtdb_log::{DatabaseLog, head_feed::{HeadFeed, notifier::FeedListener}};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_types::sealed_frame::SealedFrames};
-use rtdb_types::frame_header::ForkFilterOpening;
+use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
+use rtdb_log::frame_header::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
-use rtdb_types::feed_key::FeedInterval;
+use rtdb_log::feed_key::FeedInterval;
 use uuid::Uuid;
 
 use crate::PoolLogs;
@@ -138,7 +138,7 @@ impl HeadAccess {
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
         let named = self.registers.shared().named_records().named(&self.cell, Db(database)).await?;
-        Ok(named.map(|record| rtdb_types::feed_key::at_birth(&record.value.feed_key, database)))
+        Ok(named.map(|record| rtdb_log::feed_key::at_birth(&record.value.feed_key, database)))
     }
 
     pub fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
@@ -209,7 +209,7 @@ pub enum SuspensionChange {
 }
 
 pub fn suspension_change(change: &HeadChange) -> Result<Option<SuspensionChange>> {
-    let database = Db(rtdb_types::log_address::database(&change.db));
+    let database = Db(rtdb_log::log_address::database(&change.db));
     Ok(match SuspensionRegisters::decode_feed_change(&change.detail)? {
         SuspensionRecord::Suspended { suspension, .. }
             if change.kind == ChangeKind::Suspended && suspension.scope.database_id == database =>

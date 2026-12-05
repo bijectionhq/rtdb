@@ -2,7 +2,7 @@ use std::{cmp::Ordering, sync::Arc};
 
 use arrow_array::BooleanArray;
 use arrow_buffer::BooleanBufferBuilder;
-use rtdb_types::MemoryBudget;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_expr::Parameters;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
 use rtdb_value::{logical::LogicalType, error::Result, value::Value};

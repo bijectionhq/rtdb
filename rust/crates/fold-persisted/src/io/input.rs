@@ -2,7 +2,7 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{ArrowFile, inspect_file_reserved};
 use rtdb_value::error::Result;
 

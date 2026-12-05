@@ -17,7 +17,7 @@ use rtdb_unit_store::layout::StorageRoot;
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::{CellPublication, CellWrites, PublicationMode, RemoteStore};
 use versioning::S3Versioning;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_value::{error::{Anomaly, Result}, position::S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -521,3 +521,5 @@ mod tests {
         store.close_and_wait().await;
     }
 }
+
+pub mod tombstone_target;

@@ -1,11 +1,11 @@
 use std::collections::VecDeque;
 
-use rtdb_types::kernel::DatabaseId;
+use rtdb_budget::kernel::DatabaseId;
 
 pub use crate::cursor_decision::{ClaimDecision, Decision};
 use crate::cursor_decision::{classify, classify_claim};
 
-use crate::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
+use {rtdb_budget::kernel::Digest, crate::digest::{chain_link, chain_seed, stored_frame_digest}};
 
 pub const CHAIN_WINDOW: usize = 4096;
 

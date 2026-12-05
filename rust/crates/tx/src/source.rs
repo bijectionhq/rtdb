@@ -1,4 +1,4 @@
-use rtdb_types::transaction_api::submission::is_reserved_write_schema;
+use crate::transaction_api::submission::is_reserved_write_schema;
 use rtdb_value::transit_value::AnomalyTransitContext;
 use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
@@ -11,16 +11,19 @@ use bytes::{BufMut, Bytes};
 use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
 use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
 use rtdb_columnar::{ArrowCell, BatchBuilder, OwnedBatch, build_array, copy_array_refs, estimate_builder_bytes, estimate_builder_bytes_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{SourceBody, SourceMessage}};
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::OrderedSet, timestamp::Timestamp, value::Value}, rtdb_types::SourcePosition};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::OrderedSet, timestamp::Timestamp, value::Value},
+    rtdb_budget::position::SourcePosition,
+};
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, TxOp};
-use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
+use crate::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::RetainedBytes;
 use crate::bounded_retry::BoundedRetry;
-use rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY;
+use crate::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY;
 use crate::replay_submission::ReplaySubmission;
 use crate::values::{DecodedDocumentLayout, contains_fixed_size_list};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell, float_field};
@@ -504,11 +507,11 @@ fn operation_value<'a>(
             body.insert("frontier".into(), Value::I64(*frontier));
             body.insert("until".into(), Value::I64(until.0));
             match region.as_deref() {
-                Some(rtdb_types::range_evidence::RangeEvidence::FixedPath(fixed)) => {
+                Some(rtdb_fold_persisted::range_evidence::RangeEvidence::FixedPath(fixed)) => {
                     body.insert("fixed".into(), fixed.to_value());
                     "rtdb-durable-fixed-range-v1"
                 },
-                Some(rtdb_types::range_evidence::RangeEvidence::Entity { anchor, region }) => {
+                Some(rtdb_fold_persisted::range_evidence::RangeEvidence::Entity { anchor, region }) => {
                     body.insert("anchor".into(), Value::I64(*anchor));
                     body.insert("entity".into(), region.id.as_value());
                     body.insert("valid_from".into(), Value::I64(region.valid.lower().0));
@@ -1629,8 +1632,8 @@ impl SourceOperationReader<'_> {
                     scope: rtdb_format::PlacedAttemptScope::decode(&scope)?,
                     frontier, until: Timestamp(until),
                     region: match name.as_str() {
-                        "rtdb-durable-fixed-range-v1" => Some(Arc::new(rtdb_types::range_evidence::RangeEvidence::FixedPath(
-                            rtdb_types::range_evidence::FixedRangeEvidence::from_value(&value("fixed")?)?,
+                        "rtdb-durable-fixed-range-v1" => Some(Arc::new(rtdb_fold_persisted::range_evidence::RangeEvidence::FixedPath(
+                            rtdb_fold_persisted::range_evidence::FixedRangeEvidence::from_value(&value("fixed")?)?,
                         ))),
                         "rtdb-durable-entity-range-v1" => {
                             let (Value::I64(anchor), Value::I64(from), Value::I64(to)) =
@@ -1641,8 +1644,8 @@ impl SourceOperationReader<'_> {
                                 return Err(invalid("Owned entity range witness needs a covered, nonempty region"));
                             }
                             let id = value("entity")?.owned_entity_id()?;
-                            Some(Arc::new(rtdb_types::range_evidence::RangeEvidence::Entity {
-                                anchor, region: rtdb_types::range_evidence::EntityRegion { id, valid },
+                            Some(Arc::new(rtdb_fold_persisted::range_evidence::RangeEvidence::Entity {
+                                anchor, region: rtdb_fold_persisted::range_evidence::EntityRegion { id, valid },
                             }))
                         },
                         _ => None,
@@ -3924,6 +3927,6 @@ mod tests {
 
 
 
-fn range_evidence_bytes(relation: &rtdb_value::id::RangeRelation, region: &Option<Arc<rtdb_types::range_evidence::RangeEvidence>>) -> usize {
+fn range_evidence_bytes(relation: &rtdb_value::id::RangeRelation, region: &Option<Arc<rtdb_fold_persisted::range_evidence::RangeEvidence>>) -> usize {
     relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
 }

@@ -9,7 +9,7 @@
 //! issuing principal, history and storage generation. An XTDB node refuses a sealed token as an invalid basis.
 
 use rtdb_query::QueryContext;
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TimeBasis}, rtdb_types::CatalogCut};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TimeBasis}, rtdb_budget::position::CatalogCut};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -63,7 +63,10 @@ mod tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, SqlSnapshotView};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_types::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion}, rtdb_value::{timestamp::Timestamp, position::{TransactionKey, TxId}}};
+    use {
+        rtdb_budget::position::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion},
+        rtdb_value::{timestamp::Timestamp, position::{TransactionKey, TxId}},
+    };
 
     fn cut() -> CatalogCut {
         CatalogCut { storage_version: StorageVersion(2), storage_epoch: StorageEpoch(7), replica_epoch: StorageEpoch(1), through: ReplicaPosition(20) }
@@ -83,7 +86,7 @@ mod tests {
 
     #[test]
     fn redeeming_caps_the_current_catalog_at_the_issued_times_whenever_it_is_redeemed() {
-        let memory = rtdb_types::MemoryBudget::new(1 << 20);
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let read_at = |times: Option<&[Option<Instant>]>, snapshot: Snapshot| -> Result<Snapshot> {
             let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
             let database = DatabaseSnapshot::from_read(over_bare_snapshot(snapshot), storage, rtdb_query::open_source);

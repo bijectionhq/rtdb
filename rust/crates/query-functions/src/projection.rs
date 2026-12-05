@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, value::Value};
 use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 pub fn byte_run_parameter(
     expr: &Expr,

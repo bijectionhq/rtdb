@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use {rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 use super::steps::{join_connected, separated};
 

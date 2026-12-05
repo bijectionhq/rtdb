@@ -5,7 +5,7 @@ use crate::compare::emitted_byte_buffer;
 use super::{Object, number::Number};
 
 impl Object {
-    pub(crate) fn equivalent_emitted(&self, other: &Value,allocation: &crate::EvaluationScope) -> Result<bool> {
+    pub(crate) fn equivalent_emitted(&self, other: &Value,allocation: &rtdb_budget::allocation::AllocationScope) -> Result<bool> {
         Ok(match (self, other) {
             (Self::Null, Value::Null | Value::Undefined) => true,
             (Self::Bool(left), Value::Bool(right)) => left == right,
@@ -21,7 +21,7 @@ impl Object {
     }
 }
 
-fn emitted_number(value: &Value,allocation: &crate::EvaluationScope) -> Result<Option<Number>> {
+fn emitted_number(value: &Value,allocation: &rtdb_budget::allocation::AllocationScope) -> Result<Option<Number>> {
     Ok(Some(match value {
         Value::I8(value) => Number::Byte(*value), Value::I16(value) => Number::Short(*value),
         Value::I32(value) | Value::DateDay(value) => Number::Int(*value),

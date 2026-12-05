@@ -269,7 +269,7 @@ fn recycler_release_keeps_the_source_version_specific_slot() {
 
 #[test]
 fn retained_tree_owns_final_container_and_text_leases_after_parser_context_and_factory_drop() {
-    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_budget::memory::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let factory = SchemaStringFactory::new_default(profile(Profile::Jackson221), &mut context).unwrap();
     let mut buffers = TokenRecycler::empty(Profile::Jackson221);
@@ -392,7 +392,7 @@ fn native_projection_is_after_source_dangling_and_close_and_rejects_unrepresenta
 
 #[test]
 fn reader_datum_entry_decodes_after_input_factory_recycler_and_context_drop() {
-    let budget = rtdb_types::MemoryBudget::new(usize::MAX);
+    let budget = rtdb_budget::memory::MemoryBudget::new(usize::MAX);
     let mut context = ConversionContext::new(Arc::clone(&budget));
     let factory = crate::avro::SchemaStringFactory::new_default(profile(Profile::Jackson221), &mut context).unwrap();
     let mut buffers = crate::avro::TokenRecycler::empty(Profile::Jackson221);

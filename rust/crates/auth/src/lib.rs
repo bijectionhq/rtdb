@@ -17,8 +17,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_tx::transaction_api::TransactionAuthorization;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

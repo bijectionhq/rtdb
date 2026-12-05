@@ -5,20 +5,20 @@ use std::sync::{Arc, OnceLock};
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field, SchemaRef, UnionMode};
-use rtdb_columnar::{
-    BatchBuilder, OwnedBatch, copy_event_cells,
-    estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column,
-};
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{BatchBuilder, OwnedBatch, copy_event_cells, estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
-use {rtdb_value::{position::{Pos, TransactionKey}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value}, rtdb_types::TableIids};
+use {
+    rtdb_value::{position::{Pos, TransactionKey}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
+    rtdb_keys::lineage::TableIids,
+};
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use crate::search::ServingSearch;
 use crate::table_catalog::TableMeta;
-use rtdb_types::{absent_type, declare_column_types, merge_column_types};
+use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Clone, Debug)]
 pub struct LiveTable {
@@ -275,7 +275,7 @@ impl LiveTable {
     fn append_with_layout(&self, write: &TableWrite, system_time: Timestamp, pack: bool) -> Result<Self> {
         let mut next = self.with_appended_schema(&write.column_types, system_time)?;
         if !write.declared_columns.is_empty() {
-            rtdb_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &write.declared_columns);
+            rtdb_format::relation_types::add_declarations(Arc::make_mut(&mut next.declared_columns), &write.declared_columns);
         }
         if let Some(batch) = &write.batch {
             self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
@@ -644,7 +644,7 @@ pub const DEFINITION_ORDINAL: &str = "ordinal";
 /// Whether `table` holds definition rows, each of whose versions the oid allocator gives an ordinal.
 pub fn holds_definitions(table: &TableRef) -> bool {
     (table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "ranked_indexes" | "vector_indexes"
-        | rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG | rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG | rtdb_types::rtdb_v1::VECTOR_BUILD_CATALOG))
+        | crate::ranked_build::SEARCH_BUILD_CATALOG | crate::ranked_build::SPATIAL_BUILD_CATALOG | crate::ranked_build::VECTOR_BUILD_CATALOG))
 
 }
 

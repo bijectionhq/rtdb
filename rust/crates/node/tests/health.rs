@@ -9,8 +9,8 @@ use rtdb_session::node_runtime::{NodeServices};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::transaction_api::settlement::Outcome;
+use rtdb_tx::transaction_api::TransactionAuthorization;
+use rtdb_tx::transaction_api::settlement::Outcome;
 use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]

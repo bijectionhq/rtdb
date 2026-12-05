@@ -14,7 +14,10 @@
 //! The row is shared by every subject in the group, so an erase cannot puncture it without corrupting the others'
 //! counts; keyed, it neither holds nor confirms the erased value, as the iids of erased rows do not.
 
-use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::LineageKeys};
+use {
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value},
+    rtdb_keys::lineage::LineageKeys,
+};
 use serde::{Deserialize, Serialize};
 
 use super::{BranchTable, Definitions};
@@ -153,7 +156,7 @@ mod tests {
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect, GroupedCount};
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
 
     const DATABASE_ID: [u8; 16] = [3; 16];
 

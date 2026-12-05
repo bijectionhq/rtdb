@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use arrow_array::{BooleanArray, Int64Array};
 use rtdb_columnar::{TextCell, from_field, selected_cell, text_cell, utf8_list};
-use rtdb_types::MemoryBudget;
-use rtdb_types::object_keys::ArtefactId;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_columnar::object_keys::ArtefactId;
 use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
@@ -49,7 +49,7 @@ pub async fn definitions_in(database: &str, read: DatabaseSnapshot, memory: Arc<
 pub(crate) async fn native_build_definitions(
     database: &str, read: DatabaseSnapshot, memory: &Arc<MemoryBudget>, now: Instant, cancellation: &CancellationToken,
 ) -> Result<Vec<SearchDefinition>> {
-    let table = TableRef::new("xt", rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG);
+    let table = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SEARCH_BUILD_CATALOG);
     if !read.partitions().iter().any(|snapshot| snapshot.contains_table(&table)) { return Ok(Vec::new()); }
     let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
     let context = QueryContext::new(catalog, Arc::clone(memory), now, "UTC", QueryOptions::default(), cancellation)?;
@@ -59,13 +59,13 @@ pub(crate) async fn native_build_definitions(
 pub(crate) async fn committed_native_definition(
     context: Arc<QueryContext>, table: &TableRef, name: &str,
 ) -> Result<Option<SearchDefinition>> {
-    let catalog = TableRef::new("xt", rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG);
+    let catalog = TableRef::new("xt", rtdb_fold_persisted::ranked_build::SEARCH_BUILD_CATALOG);
     if !context.catalog.database(context.catalog.default_database())?.partitions().iter()
         .any(|snapshot| snapshot.contains_table(&catalog))
     {
         return Ok(None);
     }
-    let id = rtdb_types::rtdb_v1::ranked_build_id(table, name);
+    let id = rtdb_fold_persisted::ranked_build::ranked_build_id(table, name);
     let mut definitions = read_native_definitions(context, &catalog, Some(id)).await?;
     Ok(definitions.pop().filter(|definition| definitions.is_empty()
         && &definition.table == table && definition.name == format!("{name}~native")))
@@ -150,13 +150,16 @@ mod tests {
     use rtdb_fold_persisted::{HeadState, PartitionState};
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
-    use rtdb_types::applied_cut::Cut;
+    use rtdb_log::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta};
     use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
-    use {rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value}, rtdb_types::kernel::DatabaseId};
+    use {
+        rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value},
+        rtdb_budget::kernel::DatabaseId,
+    };
 
     use super::*;
 

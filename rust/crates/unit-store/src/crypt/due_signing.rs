@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use keyhome::{Error, Key32, KeyBucket, Kms, Precondition, Result};
-use rtdb_types::capability::DueSigner;
+use rtdb_identity::capability::DueSigner;
 
 const FORMAT: &[u8] = b"RDS1";
 const CONTEXT: &[u8] = b"rtdb/keyhome/due-signing/v1\0";

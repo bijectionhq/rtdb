@@ -2,11 +2,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
-use rtdb_types::object_keys::TrieKey;
+use rtdb_columnar::object_keys::TrieKey;
 use rtdb_format::trie::TrieConfig;
-use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}}, rtdb_types::{CatalogCheckpoint, LineageKeys, ReplicaPosition}};
+use {
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}},
+    rtdb_budget::position::{CatalogCheckpoint, ReplicaPosition},
+    rtdb_keys::lineage::LineageKeys,
+};
 
-use rtdb_types::CatalogCut;
+use rtdb_budget::position::CatalogCut;
 use crate::head::HeadState;
 use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::pages::BoundedCatalog;
@@ -109,7 +113,7 @@ impl TrieCollection {
 
     pub fn eligible_receipt_l0(&self, table: &TableRef, as_of: Timestamp) -> impl Iterator<Item = &TrieKey> {
         self.current.trie_catalog().iter_tries(table).filter(move |trie| {
-            rtdb_types::stores_expiring_transaction_metadata(table) && trie.key.level() == 0
+            rtdb_format::transaction_metadata::stores_expiring_transaction_metadata(table) && trie.key.level() == 0
                 && matches!(trie.state, TrieState::Garbage { as_of: time } if time <= as_of)
         }).map(|trie| &trie.key)
     }
@@ -421,7 +425,7 @@ mod tests {
     #[test]
     fn a_retired_search_run_is_collected_after_the_horizon_whatever_a_reader_holds() {
         use rtdb_format::log::proto::{SearchRun, SearchRunChange};
-        use rtdb_types::object_keys::TrieKey;
+        use rtdb_columnar::object_keys::TrieKey;
         use rtdb_value::{position::Pos, id::TableRef};
 
 
@@ -464,11 +468,11 @@ mod tests {
         let mut fold = crate::pages::FoldImage::default();
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
-            rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
-            rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+            rtdb_budget::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), store.clone(),
+            rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::pages::PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
-            .advance(rtdb_types::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
+            .advance(rtdb_log::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, rtdb_value::error::HISTORY_WINDOW,
@@ -479,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_published_snapshot_keeps_its_published_checkpoint() {
-        use rtdb_types::{StorageEpoch, StorageVersion};
+        use rtdb_budget::position::{StorageEpoch, StorageVersion};
 
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let cut = CatalogCut {
@@ -507,7 +511,7 @@ mod tests {
 
     #[test]
     fn a_frozen_cut_is_absorbed_while_later_writes_stay_live() {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
         use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
@@ -538,7 +542,7 @@ mod tests {
 
     #[test]
     fn definitions_resolved_concurrently_take_distinct_ordinals_in_commit_order() {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
         use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let definitions = TableRef::new("xt", "search_indexes");
@@ -569,7 +573,7 @@ mod tests {
 
     #[test]
     fn a_definition_row_that_sets_its_own_ordinal_is_refused() {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
         use rtdb_value::{error::AnomalyCategory, time::Interval, ordered::StructFields, value::Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
@@ -586,7 +590,7 @@ mod tests {
 
     #[test]
     fn a_write_that_no_longer_follows_the_live_index_is_refused_and_leaves_it_unchanged() {
-        use rtdb_types::MemoryBudget;
+        use rtdb_budget::memory::MemoryBudget;
         use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
@@ -612,7 +616,7 @@ fn column_types_are_joined_again_under_another_table_catalog() {
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(10) };
-    let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_types::MemoryBudget::new(1 << 24)).unwrap();
+    let mut transaction = crate::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
     let table = TableRef::new("public", "docs");
     transaction.put(table.clone(), StructFields::from([("_id".into(), rtdb_value::value::Value::I64(1)), ("v".into(), rtdb_value::value::Value::I64(2))]), rtdb_value::time::Interval::default()).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();

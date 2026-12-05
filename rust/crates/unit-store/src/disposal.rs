@@ -1,5 +1,5 @@
 use rtdb_store::ObjectRead;
-use rtdb_types::store::ObjectKey;
+use rtdb_store::key::ObjectKey;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -34,7 +34,7 @@ impl DisposalTombstone {
                         "rtdb/disposal-tombstone", "A disposal tombstone has a malformed parent id"))?;
                     observed.push(Self { key: object.key, parent: (parent != db).then_some(parent) });
                 }
-                Err(rtdb_types::store::Error::MissingObject(_)) => {}
+                Err(rtdb_store::error::Error::MissingObject(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }
@@ -55,7 +55,7 @@ pub fn loss_released(db_id: Uuid) -> Result<Passthrough> {
 pub async fn released(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
     match store.read_object(loss_released(db_id)?.key(), ObjectRead::Fresh).await {
         Ok(_) => Ok(true),
-        Err(rtdb_types::store::Error::MissingObject(_)) => Ok(false),
+        Err(rtdb_store::error::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }

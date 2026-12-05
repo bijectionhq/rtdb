@@ -1,11 +1,8 @@
 use std::collections::BTreeSet;
 
 use arrow_buffer::Buffer;
-use rtdb_types::MemoryBudget;
-use rtdb_format::{
-    data::{EventBatch, StoredEvent, StoredOperation, build_event_batch_with_recency, copy_encoded_batch_with_recency},
-    entity_history::{HistoryRoot, HistoryWriter, ranges},
-};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch_with_recency, copy_encoded_batch_with_recency}, entity_history::{HistoryRoot, HistoryWriter, ranges}};
 use rtdb_value::{position::Pos, time::{EventOrigin, Interval}, id::Iid, timestamp::Timestamp};
 
 #[test]

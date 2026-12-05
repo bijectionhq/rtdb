@@ -34,7 +34,7 @@ pub struct DropOrigin {
 
 fn caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
     let label = Vec::<u8>::deserialize(deserializer)?;
-    if label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
+    if label.len() > crate::directory::registers::dropped::MAX_DROP_CALLER_LABEL_BYTES {
         return Err(serde::de::Error::custom("A drop caller label may contain at most 256 bytes"));
     }
     Ok(label)
@@ -110,3 +110,6 @@ mod tests {
         assert_eq!(registers.drops().dropped(&pool, db(2)).await.unwrap(), None);
     }
 }
+
+/// Maximum byte length of the opaque caller label on a database drop.
+pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;

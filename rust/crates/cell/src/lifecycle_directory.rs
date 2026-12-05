@@ -17,7 +17,7 @@ use crate::registers::Registers;
 use rtdb_store::directory::registers::dropped::DropRecord;
 use crate::registers::name::NameRecord;
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{HostClock, tenant_access::TenantAccess}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_budget::runtime::HostClock, rtdb_store::directory::registers::named::TenantAccess};
 use uuid::Uuid;
 
 use crate::control::{Acts, RETRY_FOR, name_database};
@@ -297,7 +297,7 @@ impl CellLifecycle {
     /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
     /// its `Dropped` record names; else the `Gone` to answer. A pool `caller` may not act for is `Forbidden`.
     async fn deployment_database(&self, caller: &Caller, name: &str) -> Result<std::result::Result<Db, LifecycleRefusal>> {
-        rtdb_types::lineage::validate_deployment_name(name)?;
+        crate::deployment_name::validate_deployment_name(name)?;
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else { return Ok(Err(LifecycleRefusal::Gone(NameGone::Unknown))) };
         let pool = route.value.pool;
         if !caller.admits(&pool) { return Ok(Err(LifecycleRefusal::Forbidden)) }
@@ -333,7 +333,7 @@ impl CellLifecycle {
     async fn reserve(&self, db: Db, name: &str, requested_key: &[u8], provisioned: Provisioned) -> Result<()> {
         let taken = || Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, "The database UUID has already been used");
         let records = self.registers.shared().named_records();
-        let feed_key = rtdb_types::feed_key::at_birth(requested_key, db.0);
+        let feed_key = rtdb_log::feed_key::at_birth(requested_key, db.0);
         if let Some(existing) = records.named(&self.cell, db).await? {
             return if existing.value.feed_key == feed_key && existing.value.provisioned.as_ref().is_some_and(|prior| {
                 prior.owner == provisioned.owner && prior.request == provisioned.request && prior.pool == provisioned.pool

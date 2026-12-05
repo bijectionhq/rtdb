@@ -22,7 +22,7 @@ impl<'a> TransactionWrites<'a> {
     pub(super) fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
     /// The iids of `table` in the database this transaction writes.
-    pub(super) fn iids(&self, table: &TableRef) -> rtdb_types::TableIids { self.buffer.iids(table) }
+    pub(super) fn iids(&self, table: &TableRef) -> rtdb_keys::lineage::TableIids { self.buffer.iids(table) }
 
     pub(super) fn snapshot(&self) -> Result<Snapshot> { self.buffer.snapshot() }
 

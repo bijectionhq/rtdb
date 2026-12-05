@@ -90,9 +90,9 @@ impl StoredReceipt {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstalledReceipt {
-    pub source: rtdb_types::SourcePosition,
-    pub replica: rtdb_types::ReplicaPosition,
-    pub term: rtdb_types::Term,
+    pub source: rtdb_budget::position::SourcePosition,
+    pub replica: rtdb_budget::position::ReplicaPosition,
+    pub term: rtdb_format::term::Term,
 }
 
 /// The committed receipt under `(namespace, key)`; a booked funding offer is still pending.

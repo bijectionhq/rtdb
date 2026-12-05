@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::mem::size_of;
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_budget::{allocation::AllocationScope, memory::MemoryBudget};
 use super::*;
 use super::super::{deserialize, source};
 

@@ -13,7 +13,7 @@ pub use edn::{Edn, EdnKind, read};
 use rtdb_value::error::Anomaly;
 
 #[derive(Clone, Copy)]
-pub(crate) enum FormAllocation<'a> { Tracked(&'a std::sync::Arc<rtdb_types::MemoryBudget>), Untracked }
+pub(crate) enum FormAllocation<'a> { Tracked(&'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>), Untracked }
 impl<'a> FormAllocation<'a> {
     pub(crate) fn builder(self) -> rtdb_plan::RegexFormBuilder<'a> {
         match self { Self::Tracked(memory) => rtdb_plan::RegexFormBuilder::new_in(memory), Self::Untracked => rtdb_plan::RegexFormBuilder::new_untracked() }
