@@ -2114,7 +2114,7 @@ mod tests {
         JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls))
     }
 
-    async fn fixture_custody_vault(cell: &TestCell, attachment: &Attachment) -> rtdb_keys::storage::crypt::CustodyVault {
+    async fn fixture_custody_vault(cell: &TestCell, attachment: &Attachment) -> rtdb_unit_store::crypt::CustodyVault {
         cell.storage().reader_database(Uuid::from_bytes(attachment.database_id())).await.unwrap().token_authority().custody_vault()
     }
 
