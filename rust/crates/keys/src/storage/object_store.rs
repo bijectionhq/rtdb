@@ -211,8 +211,6 @@ pub trait ObjectStore: rtdb_store::ObjectStore {
     fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::storage::sealing::LocalErasureCustody>> { None }
     async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
-    /// Published checkpoint files survive a process restart on the same storage.
-    fn syncs_checkpoints(&self) -> bool { false }
     /// This store's part in the catalog's lifetime; `None` grants no custody and releases at once.
     fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { None }
     /// This store's part in search; `None` stages nothing.

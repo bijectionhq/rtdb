@@ -686,7 +686,6 @@ impl ObjectStore for LocalStore {
             Ok(None)
         }
     }
-    fn syncs_checkpoints(&self) -> bool { true }
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 
