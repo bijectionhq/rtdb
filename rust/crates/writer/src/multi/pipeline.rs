@@ -1795,7 +1795,7 @@ impl Writes<'_> {
             }
         }
         self.database.install_committed(state);
-        self.database.certify_current_intake(writer_epoch, self.database.state().records.last()).await?;
+        self.database.certify_applied_cut(writer_epoch, self.database.state().records.last()).await?;
         self.database.require_authority(writer_epoch)?;
         let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
         if before <= segment_base {

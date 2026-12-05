@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::Excluded};
 
 use rtdb_store::directory::{Db, Registers, Tagged, registers::{cas_at, placed_reclaim::placed_reclaim_key, read_at}};
 use rtdb_unit_store::crypt::{Context, KeyService, ServiceGeneration, open_in_generation, seal_with_service};
@@ -19,7 +19,7 @@ pub enum Coverage {
     Unknown,
 }
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 /// A readback of a committed frame, including the actual leaf its ciphertext opens with.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -48,6 +48,14 @@ struct ArmedErase {
     erase_digest: Digest,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CertifiedPrefix {
+    through: u64,
+    last_intake: Option<(u64, SourceCut)>,
+    last_erase: u64,
+}
+
 /// The placed writer's evidence and decisions for one database, read at one register revision.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +67,9 @@ pub struct PlacedHistory {
     intake: BTreeMap<u64, SourceCut>,
     armed: BTreeMap<u64, ArmedErase>,
     clipped_through: u64,
+    punctured_through: u64,
+    settled_through: u64,
+    prefix: CertifiedPrefix,
     disposal: Option<DisposalCut>,
 }
 
@@ -66,12 +77,19 @@ impl PlacedHistory {
     fn new(database: Uuid, writer: u64) -> Self {
         Self {
             database, writer, frames: BTreeMap::new(), catalogs: BTreeMap::new(), intake: BTreeMap::new(),
-            armed: BTreeMap::new(), clipped_through: 0, disposal: None,
+            armed: BTreeMap::new(), clipped_through: 0, punctured_through: 0, settled_through: 0,
+            prefix: CertifiedPrefix::default(), disposal: None,
         }
     }
 
     pub fn source_at(&self, through: u64) -> Option<&SourceCut> {
-        self.intake.get(&through)
+        self.intake.get(&through).or_else(|| {
+            self.prefix.last_intake.as_ref().filter(|(at, _)| *at == through).map(|(_, intake)| intake)
+        })
+    }
+
+    pub fn needs_readback(&self, position: u64) -> bool {
+        position > self.prefix.through && !self.has_frame(position)
     }
 
     pub fn has_frame(&self, position: u64) -> bool {
@@ -79,11 +97,15 @@ impl PlacedHistory {
     }
 
     pub fn last_intake(&self, through: u64) -> Option<&SourceCut> {
-        self.intake.range(..=through).next_back().map(|(_, intake)| intake)
+        self.intake.range(..=through).next_back().map(|(_, intake)| intake).or_else(|| {
+            self.prefix.last_intake.as_ref().filter(|(at, _)| *at <= through).map(|(_, intake)| intake)
+        })
     }
 
-    pub fn armed_ledger_entry(&self, position: u64) -> bool {
-        self.armed.values().any(|arm| arm.ledger_entry == position)
+    /// The caller supplies the position of an authenticated erase ledger entry.
+    pub fn authorizes_ledger_entry(&self, position: u64) -> bool {
+        (position > 0 && position <= self.prefix.last_erase)
+            || self.armed.values().any(|arm| arm.ledger_entry == position)
     }
 
     pub fn disposal(&self) -> Option<DisposalCut> {
@@ -91,7 +113,7 @@ impl PlacedHistory {
     }
 
     fn covers_replica(&self, after: u64, through: u64) -> bool {
-        if after > through { return false; }
+        if after < self.prefix.through || after > through { return false; }
         if after == through { return true; }
         u64::try_from(self.frames.range(after + 1..=through).count()).ok() == Some(through - after)
     }
@@ -119,6 +141,13 @@ impl PlacedHistory {
         if ledger_entry > receipt || receipt >= acknowledgement || !self.frames.get(&acknowledgement).is_some_and(|frame| frame.digest == digest) {
             return Err(inconsistent());
         }
+        if let Some(armed) = self.armed.get(&receipt) {
+            return if armed.acknowledgement == acknowledgement && armed.ledger_entry == ledger_entry && armed.digest == digest {
+                Ok(())
+            } else {
+                Err(inconsistent())
+            };
+        }
         let erase = self.frames.get(&ledger_entry).ok_or_else(uncertified)?;
         let arm = ArmedErase { acknowledgement, ledger_entry, digest, erase_digest: erase.digest };
         insert(&mut self.armed, receipt, &arm)
@@ -127,6 +156,7 @@ impl PlacedHistory {
     fn clip(&mut self, after: u64, through: u64, checkpoint: (u64, Digest), masking: u64) -> Result<()> {
         let (cut, digest) = checkpoint;
         if cut < through || self.catalogs.get(&cut) != Some(&digest) || !self.covers_replica(after, through)
+            || self.prefix.last_erase > masking
             || self.armed.values().any(|arm| arm.ledger_entry <= through && (arm.acknowledgement > cut || arm.ledger_entry > masking))
         {
             return Err(uncertified());
@@ -134,17 +164,42 @@ impl PlacedHistory {
         self.clipped_through = self.clipped_through.max(through);
         Ok(())
     }
+
+    fn fold(&mut self, retained_from: u64) {
+        let Some((&catalog, _)) = self.catalogs.last_key_value() else { return; };
+        let through = retained_from.saturating_sub(1).min(self.punctured_through).min(self.settled_through).min(catalog);
+        if through <= self.prefix.through { return; }
+
+        if let Some((&at, intake)) = self.intake.range(..=through).next_back() {
+            self.prefix.last_intake = Some((at, intake.clone()));
+        }
+        self.armed.retain(|_, arm| {
+            if arm.acknowledgement <= through {
+                self.prefix.last_erase = self.prefix.last_erase.max(arm.ledger_entry);
+                false
+            } else {
+                true
+            }
+        });
+        self.frames = self.frames.split_off(&(through + 1));
+        self.intake = self.intake.split_off(&(through + 1));
+        self.catalogs = self.catalogs.split_off(&through);
+        self.prefix.through = through;
+    }
 }
 
 pub struct Clip {
-    first: u64,
+    register: String,
+    first: Option<u64>,
     through: u64,
     history: PlacedHistory,
 }
 
 impl Clip {
+    pub fn first(&self) -> Option<u64> { self.first }
+
     pub fn permits_puncture(&self, position: u64, seal: UnitSeal, digest: Digest) -> bool {
-        (self.first..=self.through).contains(&position)
+        self.first.is_some_and(|first| (first..=self.through).contains(&position))
             && self.history.frames.get(&position).is_some_and(|frame| frame.seal == seal && frame.digest == digest)
     }
 }
@@ -243,10 +298,11 @@ impl<'a> PlacedReclaim<'a> {
     ) -> Result<()> {
         self.change(|old| {
             let mut next = installed(old, writer)?;
+            if at <= next.prefix.through { return Ok(next); }
             insert(&mut next.frames, at, frame)?;
             if let Some((through, digest)) = checkpoint {
                 if through >= at { return Err(inconsistent()); }
-                insert(&mut next.catalogs, through, &digest)?;
+                if through >= next.prefix.through { insert(&mut next.catalogs, through, &digest)?; }
             }
             if let Some(erase) = erase { next.arm(at, erase, frame.digest)?; }
             Ok(next)
@@ -256,17 +312,22 @@ impl<'a> PlacedReclaim<'a> {
     pub async fn record_checkpoint(&self, writer: u64, through: u64, digest: Digest) -> Result<()> {
         self.change(|old| {
             let mut next = installed(old, writer)?;
-            if !next.frames.contains_key(&through) { return Err(uncertified()); }
+            if through < next.prefix.through { return Ok(next); }
+            if !next.has_frame(through) && !next.catalogs.contains_key(&through) { return Err(uncertified()); }
             insert(&mut next.catalogs, through, &digest)?;
             Ok(next)
         }).await.map(drop)
     }
 
-    pub async fn record_intake(&self, writer: u64, through: u64, inventory: &SourceCut) -> Result<()> {
+    pub async fn record_applied(
+        &self, writer: u64, through: u64, intake: Option<&SourceCut>, erases_settled: bool,
+    ) -> Result<()> {
         self.change(|old| {
             let mut next = installed(old, writer)?;
+            if through <= next.prefix.through { return Ok(next); }
             if !next.frames.contains_key(&through) { return Err(uncertified()); }
-            insert(&mut next.intake, through, inventory)?;
+            if let Some(intake) = intake { insert(&mut next.intake, through, intake)?; }
+            if erases_settled { next.settled_through = next.settled_through.max(through); }
             Ok(next)
         }).await.map(drop)
     }
@@ -275,12 +336,47 @@ impl<'a> PlacedReclaim<'a> {
         &self, first: u64, through: u64, checkpoint: (u64, Digest), masking: u64,
     ) -> Result<Clip> {
         let after = first.checked_sub(1).ok_or_else(inconsistent)?;
+        if after >= through { return Err(inconsistent()); }
         let history = self.change(|old| {
             let mut next = old.cloned().ok_or_else(uncertified)?;
-            next.clip(after, through, checkpoint, masking)?;
+            if next.punctured_through < through {
+                if next.punctured_through < first
+                    && next.frames.range((Excluded(next.punctured_through), Excluded(first))).next().is_some()
+                {
+                    return Err(uncertified());
+                }
+                next.clip(after.max(next.punctured_through), through, checkpoint, masking)?;
+            }
             Ok(next)
         }).await?;
-        Ok(Clip { first, through, history })
+        let first = (history.punctured_through < through).then(|| first.max(history.punctured_through + 1));
+        Ok(Clip { register: self.key.clone(), first, through, history })
+    }
+
+    pub async fn complete_clip(&self, clip: Clip, retained_from: u64) -> Result<()> {
+        if clip.register != self.key { return Err(inconsistent()); }
+        let Some(first) = clip.first else { return Ok(()); };
+        self.change(|old| {
+            let mut next = old.cloned().ok_or_else(uncertified)?;
+            let unpunctured = (Excluded(next.punctured_through), Excluded(first));
+            if next.punctured_through < first && next.frames.range(unpunctured).next().is_some() {
+                return Err(uncertified());
+            }
+            next.punctured_through = next.punctured_through.max(clip.through);
+            next.fold(retained_from);
+            Ok(next)
+        }).await.map(drop)
+    }
+
+    pub async fn fold_confirmed_floor(&self, retained_from: u64) -> Result<()> {
+        if retained_from <= 1 || self.history().await?.is_none_or(|old| retained_from <= old.prefix.through + 1) {
+            return Ok(());
+        }
+        self.change(|old| {
+            let mut next = old.cloned().ok_or_else(uncertified)?;
+            next.fold(retained_from);
+            Ok(next)
+        }).await.map(drop)
     }
 
     pub async fn authorize_disposal(
@@ -358,10 +454,10 @@ mod tests {
         reclaim.install_writer(1).await.unwrap();
         reclaim.record_readback(1, 2, &frame(database, 2), Some((1, [1; 32])), None).await.unwrap();
         reclaim.record_readback(1, 4, &frame(database, 4), None, None).await.unwrap();
-        reclaim.record_intake(1, 2, &SourceCut::Unbound).await.unwrap();
+        reclaim.record_applied(1, 2, Some(&SourceCut::Unbound), true).await.unwrap();
         let checkpoint = (1, [1; 32]);
         assert_eq!(reclaim.history().await.unwrap().unwrap().collection(checkpoint, 4), Coverage::Unknown);
-        reclaim.record_intake(1, 4, &SourceCut::Unbound).await.unwrap();
+        reclaim.record_applied(1, 4, Some(&SourceCut::Unbound), true).await.unwrap();
         assert_eq!(reclaim.history().await.unwrap().unwrap().collection(checkpoint, 4), Coverage::Unknown);
         reclaim.record_readback(1, 3, &frame(database, 3), None, None).await.unwrap();
         let history = reclaim.history().await.unwrap().unwrap();
@@ -389,11 +485,125 @@ mod tests {
         assert!(clip.permits_puncture(1, allocated.seal, allocated.digest));
         assert!(!clip.permits_puncture(1, frame(database, 2).seal, allocated.digest));
         assert!(!clip.permits_puncture(3, frame(database, 3).seal, [3; 32]));
+
+        reclaim.record_applied(1, 4, None, true).await.unwrap();
+        reclaim.complete_clip(clip, 2).await.unwrap();
+        reclaim.record_readback(1, 3, &frame(database, 3), Some((2, [2; 32])), Some(recorded)).await.unwrap();
+        let history = reclaim.history().await.unwrap().unwrap();
+        assert_eq!(history.armed.len(), 1);
+        assert!(history.authorizes_ledger_entry(1));
+        reclaim.record_readback(1, 2, &frame(database, 2), None, None).await.unwrap();
+        let clip = reclaim.authorize_clip(1, 3, (3, [3; 32]), 1).await.unwrap();
+        assert_eq!(clip.first(), Some(2));
+        reclaim.complete_clip(clip, 4).await.unwrap();
+        let history = reclaim.history().await.unwrap().unwrap();
+        assert!(history.armed.is_empty());
+        assert!(history.authorizes_ledger_entry(1));
+        assert!(!history.authorizes_ledger_entry(2));
+    }
+
+    #[tokio::test]
+    async fn steady_source_intake_keeps_one_window_of_certification() {
+        let database = Uuid::from_u128(1);
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let keys = LocalKeyService::default();
+        let reclaim = PlacedReclaim::open(&registers, &keys, "test", database).unwrap();
+        reclaim.install_writer(1).await.unwrap();
+        let window = 6;
+        for at in 1..=64u8 {
+            let at = u64::from(at);
+            let digest = [at as u8; 32];
+            let checkpoint = (at, digest);
+            let inventory = SourceCut::External {
+                binding: 1,
+                read_through: SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: at }),
+            };
+            reclaim.record_readback(1, at, &frame(database, at as u8), None, None).await.unwrap();
+            reclaim.record_checkpoint(1, at, digest).await.unwrap();
+            reclaim.record_applied(1, at, Some(&inventory), true).await.unwrap();
+            if at > window {
+                let first = at - window;
+                let clip = reclaim.authorize_clip(first, first, checkpoint, 0).await.unwrap();
+                reclaim.complete_clip(clip, first + 1).await.unwrap();
+            }
+            let history = reclaim.history().await.unwrap().unwrap();
+            assert_eq!(history.prefix.through, at.saturating_sub(window));
+            assert!(history.frames.len() <= window as usize);
+            assert!(history.intake.len() <= window as usize);
+            assert!(history.catalogs.len() <= window as usize + 1);
+            assert_eq!(history.source_at(at), Some(&inventory));
+        }
+    }
+
+    #[tokio::test]
+    async fn fold_preserves_exact_coverage_at_and_above_the_watermark() {
+        let database = Uuid::from_u128(1);
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let keys = LocalKeyService::default();
+        let reclaim = PlacedReclaim::open(&registers, &keys, "test", database).unwrap();
+        reclaim.install_writer(1).await.unwrap();
+        let object = ObjectKey::new("retained").unwrap();
+        for at in 1..=5u8 {
+            let mut frame = frame(database, at);
+            frame.objects.insert(object.as_str().to_owned());
+            reclaim.record_readback(1, u64::from(at), &frame, None, None).await.unwrap();
+        }
+        let checkpoint = (3, [3; 32]);
+        reclaim.record_checkpoint(1, 2, [2; 32]).await.unwrap();
+        reclaim.record_checkpoint(1, checkpoint.0, checkpoint.1).await.unwrap();
+        let inventory = SourceCut::External {
+            binding: 1,
+            read_through: SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { lsn: 55 }),
+        };
+        reclaim.record_applied(1, 3, Some(&inventory), true).await.unwrap();
+        reclaim.record_applied(1, 5, None, true).await.unwrap();
+        let clip = reclaim.authorize_clip(1, 3, checkpoint, 0).await.unwrap();
+        reclaim.complete_clip(clip, 4).await.unwrap();
+        reclaim.fold_confirmed_floor(2).await.unwrap();
+        reclaim.record_readback(1, 2, &frame(database, 2), None, None).await.unwrap();
+
+        let history = reclaim.history().await.unwrap().unwrap();
+        assert_eq!(history.prefix.through, 3);
+        assert!(!history.needs_readback(2));
+        assert!(!history.has_frame(2));
+        assert_eq!(history.last_intake(5), Some(&inventory));
+        assert_eq!(history.collection((2, [2; 32]), 3), Coverage::Unknown);
+        assert_eq!(history.collection(checkpoint, 3), Coverage::Known);
+        assert_eq!(history.collection(checkpoint, 5), Coverage::Unknown);
+        assert!(history.names_object(3, 5, &object));
+        reclaim.record_applied(1, 5, Some(&inventory), true).await.unwrap();
+        let history = reclaim.history().await.unwrap().unwrap();
+        assert_eq!(history.collection(checkpoint, 5), Coverage::Known);
+        assert!(reclaim.authorize_clip(1, 3, checkpoint, 0).await.unwrap().first().is_none());
+    }
+
+    #[tokio::test]
+    async fn fold_keeps_evidence_at_the_floor_and_waits_for_clip_completion() {
+        let database = Uuid::from_u128(1);
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let keys = LocalKeyService::default();
+        let reclaim = PlacedReclaim::open(&registers, &keys, "test", database).unwrap();
+        reclaim.install_writer(1).await.unwrap();
+        for at in 1..=4u8 {
+            reclaim.record_readback(1, u64::from(at), &frame(database, at), None, None).await.unwrap();
+            reclaim.record_applied(1, u64::from(at), Some(&SourceCut::Unbound), true).await.unwrap();
+        }
+        let checkpoint = (4, [4; 32]);
+        reclaim.record_checkpoint(1, checkpoint.0, checkpoint.1).await.unwrap();
+        let clip = reclaim.authorize_clip(1, 4, checkpoint, 0).await.unwrap();
+        reclaim.fold_confirmed_floor(3).await.unwrap();
+        assert_eq!(reclaim.history().await.unwrap().unwrap().prefix.through, 0);
+
+        reclaim.complete_clip(clip, 3).await.unwrap();
+        let history = reclaim.history().await.unwrap().unwrap();
+        assert_eq!(history.prefix.through, 2);
+        assert_eq!(history.frames.keys().copied().collect::<Vec<_>>(), vec![3, 4]);
+        assert_eq!(history.intake.keys().copied().collect::<Vec<_>>(), vec![3, 4]);
     }
 
     #[test]
-    fn placed_reclaim_refuses_an_unsealed_register_image() {
-        let previous = br#"{"format":0,"value":{"database":"00000000-0000-0000-0000-000000000001"}}"#;
+    fn placed_reclaim_refuses_an_uncompacted_register_image() {
+        let previous = br#"{"format":1,"value":{"revision":1,"sealed":[]}}"#;
         assert_eq!(decode_at::<SealedRevision>(FORMAT, previous).err().unwrap().code, "rtdb.directory/format-unsupported");
     }
 }

@@ -757,7 +757,10 @@ impl FlushRead<'_> {
             return Err(no_writer());
         }
         let floor = self.database.fork_history().project_floor(through, window, store_floor, None).await?;
-        log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)
+        let head = log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+        let committed = RestorableFloor::from_head(&head).map_err(rtdb_log::log_error)?;
+        self.database.options.domain_storage.placed_reclaim(log.database())?.fold_confirmed_floor(committed.position).await?;
+        Ok(head)
     }
 
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
@@ -919,10 +922,11 @@ impl FlushRead<'_> {
         Publications { units: self.database.options.units.clone(), tag }
     }
 
-    /// A cut freezes the applied head, so no decided write may be waiting to apply, and no timed write may straddle the cut.
+    /// A cut freezes the applied head after pending transactions and erase receipts have settled.
     pub(super) fn settled_for_flush(&self, writer_epoch: WriterEpoch) -> Result<bool> {
         let state = self.database.state();
         let writer = self.database.write_state.writer.as_ref().filter(|writer| writer.writer_epoch.epoch == writer_epoch.epoch).ok_or_else(no_writer)?;
+        if state.transactions.pending_erasure().is_some() { return Ok(false); }
         Ok(writer.acknowledged == state.head && writer.pipeline.in_flight() == 0
             && state.transactions.recover_pending().is_none())
     }

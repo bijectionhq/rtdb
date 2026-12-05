@@ -608,6 +608,10 @@ impl Reclamation<'_> {
     }
 
     pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, through: Option<u64>) -> Result<Collected> {
+        if let Some(head) = head.filter(|head| matches!(&head.value, Head::Cold(_))) {
+            let floor = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
+            self.storage.placed_reclaim(db)?.fold_confirmed_floor(floor.position).await?;
+        }
         let status = self.collect_placement(db, lost, head, through).await?;
         self.storage.observe_reclaim_bytes_held_unknown(db, status.bytes_held_unknown);
         Ok(status)

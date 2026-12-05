@@ -308,7 +308,7 @@ impl Forks<'_> {
         let (frame, record) = self.database.read_replica_frame(log, &segment, at).await?;
         if frame.digest != digest || !matches!(record, Record::Restored { .. }) { return Err(invalid_restore()); }
         register.record_readback(epoch.epoch.0, at.0, &frame, None, None).await?;
-        self.database.certify_current_intake(epoch, Some(&record)).await?;
+        self.database.certify_applied_cut(epoch, Some(&record)).await?;
         let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();

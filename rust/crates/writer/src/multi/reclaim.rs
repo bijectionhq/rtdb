@@ -379,32 +379,44 @@ impl super::MultiDatabase {
         let history = registers.history().await?.ok_or_else(uncertified)?;
         for (offset, record) in state.records.iter().enumerate() {
             let at = logkeeper_contract::Lsn(state.floor.0 + offset as u64);
-            if history.has_frame(at.0) { continue; }
+            if !history.needs_readback(at.0) { continue; }
             let digest = state.frame_digests(at, at).and_then(|bytes| bytes.try_into().ok()).ok_or_else(uncertified)?;
             self.certify_replica(epoch, at, record, digest, Some(state)).await?;
         }
-        self.certify_current_intake(epoch, state.records.last()).await
+        self.certify_applied_cut(epoch, state.records.last()).await
     }
 
-    pub(super) async fn certify_current_intake(&self, epoch: super::WriterEpoch, record: Option<&Record>) -> Result<()> {
+    pub(super) async fn certify_applied_cut(&self, epoch: super::WriterEpoch, record: Option<&Record>) -> Result<()> {
+        let state = self.state();
+        let through = state.head.0;
+        let registry = self.options.domain_storage.placed_reclaim(self.options.database)?;
+        let Some(history) = registry.history().await? else { return Ok(()); };
+        if !history.has_frame(through) { return Ok(()); }
+        let erases_settled = state.transactions.pending_erasure().is_none() && state.transactions.recover_pending().is_none();
+        let intake = if history.source_at(through).is_some() { None } else { self.intake_at(&history, record)? };
+        if erases_settled || intake.is_some() {
+            registry.record_applied(epoch.epoch.0, through, intake.as_ref(), erases_settled).await?;
+        }
+        Ok(())
+    }
+
+    fn intake_at(
+        &self, history: &rtdb_reclaim::collection::placed::PlacedHistory, record: Option<&Record>,
+    ) -> Result<Option<rtdb_reclaim::collection::placed::SourceCut>> {
         use rtdb_fold_persisted::meta::FoldMetaEffect;
         use rtdb_reclaim::collection::placed::SourceCut;
         use rtdb_tx::transact::{Effect, TransactionRecord};
 
         let state = self.state();
         let through = state.head.0;
-        let registry = self.options.domain_storage.placed_reclaim(self.options.database)?;
-        let Some(history) = registry.history().await? else { return Ok(()); };
-        if !history.has_frame(through) || history.source_at(through).is_some() { return Ok(()); }
         let meta = &state.transactions.head().meta;
         let Some(binding) = meta.source_binding() else {
-            return registry.record_intake(epoch.epoch.0, through, &SourceCut::Unbound).await;
+            return Ok(Some(SourceCut::Unbound));
         };
         if binding.owner != self.options.database.into_bytes() {
-            let inventory = SourceCut::Inherited { owner: binding.owner, binding: binding.bound_at };
-            return registry.record_intake(epoch.epoch.0, through, &inventory).await;
+            return Ok(Some(SourceCut::Inherited { owner: binding.owner, binding: binding.bound_at }));
         }
-        let Some(cursor) = meta.source_cursor().filter(|_| !binding.rewound) else { return Ok(()); };
+        let Some(cursor) = meta.source_cursor().filter(|_| !binding.rewound) else { return Ok(None); };
         let advanced = if let Some(Record::Tx { payload, .. }) = record
             && let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?
         {
@@ -419,11 +431,8 @@ impl super::MultiDatabase {
             rtdb_types::source::SourceCursor::Partitions(partitions) => !partitions.is_empty() && binding.snapshot_until.as_ref()
                 .map_or(Ok(true), |required| cursor.advanced_by(required).map(|combined| &combined == cursor))?,
         };
-        if !complete { return Ok(()); }
+        if !complete { return Ok(None); }
         let inventory = SourceCut::External { binding: binding.bound_at, read_through: cursor.clone() };
-        if advanced || history.last_intake(through) == Some(&inventory) {
-            registry.record_intake(epoch.epoch.0, through, &inventory).await?;
-        }
-        Ok(())
+        Ok((advanced || history.last_intake(through) == Some(&inventory)).then_some(inventory))
     }
 }

@@ -633,6 +633,7 @@ The register of formats:
 | 161 | Deadline receipt expiry invitations use the database's timer index and a dotted operation suffix. Readers refuse format 160 stores and the former receipt timer keys. |
 | 162 | Placed reclaim uses an authenticated format 1 revision in `placed-reclaim/<domain>/<database>`. The revision binds the installed writer, certified frame keys and dependencies, catalog and intake cuts, erase arms and physical reclaim decisions. Readers refuse format 161 stores. |
 | 163 | Source watch format 3 indexes each wait by database before publishing it to the stream. Readers refuse format 162 stores and format 2 checkpoints. With nodes stopped, re-encode checkpoints and stream indexes and build the database index from outstanding waits before opening the cell. |
+| 164 | Placed reclaim format 2 authenticates a folded prefix, completed key puncture and applied erase settlement in the database's existing register. Readers refuse format 163 stores and format 1 placed reclaim registers. |
 
 For the source-watch cutover, stop the old nodes and retain the saved upstream offsets, including offsets already acknowledged to PostgreSQL.
 Rewrite each `source-watch/<pool>/observed/<source>` value as a format 2 checkpoint with its original `observed` offset, `generation` and `revision` zero, and `demand` set to `Vacant`.

@@ -1614,7 +1614,7 @@ async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
         at: pending, ledger_at: pending, masked_through: pending,
     }));
     let history = cell.storage.placed_reclaim(DATABASE).unwrap().history().await.unwrap().unwrap();
-    assert!(history.armed_ledger_entry(pending));
+    assert!(history.authorizes_ledger_entry(pending));
     assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, cut).await, 0);
 }
 

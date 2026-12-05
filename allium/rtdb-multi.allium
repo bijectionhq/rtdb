@@ -481,6 +481,15 @@ contract HostedMulti {
         -- Its encrypted representation fits the append limit and its decoded length fits the record limit.
         -- Replay verifies the exact log bytes and restores the original record at that position.
 
+    @invariant BoundedPlacedReclaimHistory
+        -- Each database authenticates its certified watermark and the surviving evidence together in one revision.
+        -- The watermark advances only through positions below the committed restorable floor whose record keys have been punctured and whose erases have settled under a certified catalog at or above the watermark.
+        -- Collection requires a certified catalog at or above the watermark, every replica frame after that catalog through the requested cut, and an intake certificate at that exact cut.
+        -- The watermark preserves the last folded intake certificate at its original cut and the last folded erase position for authorization of authenticated ledger entries.
+        -- An erase arm whose acknowledgement extends above the watermark stays in the revision.
+        -- At certified head H and watermark W, the register retains at most H - W frames, H - W intake cuts, H - W erase arms and H - W + 1 catalog anchors.
+        -- At a completed fold W is the minimum of the position before the restorable floor, the punctured prefix, the settled applied prefix and the newest certified catalog cut.
+
     @invariant AdapterAppendEnvelope
         -- Authenticated capability discovery returns the submit envelope without naming or opening a database.
         -- Submit counts all guards, all mutations in both arms and each alternative condition member.

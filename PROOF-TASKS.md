@@ -1096,7 +1096,23 @@ No prover runs until the final pass: a written task names its checker command in
 - answered: Bind the placed `EraseRecorded` to `TransactState::admit_recorded_erase`, the fresh masking mark, and the same-revision frame and erase ledger entry in `PlacedHistory::arm`.
   The placed format uses publication keyring leaves, so bind the physical key identity to `UnitSeal` and the verified digest rather than a numbered generation.
   Record the parked rotation checkpoint only from the verified root bytes and keeper checkpoint in `certify_parked_checkpoint`.
-  Bind page rewrites to `armed_ledger_entry` and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
+  Bind page rewrites to `authorizes_ledger_entry` over an authenticated ledger entry and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
   Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
 - status (proof rebindings and mutation runs): todo
+
+## Bound the placed reclaim certification register
+
+- status: todo
+- files: `rust/crates/reclaim/src/collection/placed.rs`, `rust/crates/writer/src/multi/{cut_evidence,flush,reclaim}.rs`, and `rust/crates/erasure/src/passes/{collection,erasure}.rs`.
+- binding: Extend the authenticated reclaim range model with `PlacedHistory::fold` and bind publication to `PlacedReclaim::change`.
+  Bind the floor input to the committed head annex and puncture progress to `complete_clip` after the final `puncture_frame` succeeds.
+  Bind settlement to `certify_applied_cut` after apply and arm certification, with pending timed writes and erase receipts excluded from new checkpoint cuts.
+  Prove the existing order of regular, parked and restore clipping and the gap check in `authorize_clip` certify a punctured prefix, including a fork's inherited positions.
+  Prove that every authenticated erase ledger entry at or below the folded erase position must already have been armed and that a crossing arm remains exact.
+- obligation: Show that the watermark W is monotone and strictly below a nonzero committed restorable floor.
+  After a successful fold, W reaches the minimum of that floor minus one, the completed clip, the settled applied cut and the newest certified catalog.
+  At certified head H bound frames, intake cuts and arms separately by H - W and catalog anchors by H - W + 1.
+  For each surviving anchor, prove that coverage and object dependencies above W are unchanged and that exact intake never comes from a different cut.
+- mutation-control: In `PlacedHistory::fold`, replace `retained_from.saturating_sub(1).min(self.punctured_through)` with `self.punctured_through`.
+  The floor test must reject the resulting fold of entries at and above the committed floor.

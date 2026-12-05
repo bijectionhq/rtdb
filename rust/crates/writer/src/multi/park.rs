@@ -53,11 +53,12 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.begin_parking()?.opened;
         let parked = async {
+            self.database.erasure_work().finish_pending_erasure().await?;
             while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.database.refresh().await?;
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
-                    "A write is still applying or a timed write is undecided; park again once it settles"));
+                    "A write is still applying or awaiting settlement; park again once it settles"));
             }
             self.drop_rolled_for_park(writer_epoch).await?;
             // An idle writer opened from the root at this position. Order a beacon so the

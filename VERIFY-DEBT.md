@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(reclaim): fold retired placed certification history` (cert-compact). Built: no. From `rust/`, run `cargo test --locked -p rtdb-reclaim collection::placed`, `cargo test --locked -p rtdb-writer recovered_erase_acknowledgement_carries_the_advanced_masking_mark`, `cargo test --locked -p rtdb-writer an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record`, `cargo test --locked -p rtdb-writer park_archives_only_the_tail`, and `cargo test --locked -p rtdb-format format_163_predates_folded_placed_reclaim_history`.
 - `refactor(cell): serving ports live under the database handle` (w5e). Built: no. Run `cargo test --locked -p rtdb-cell --lib database_handle` and `cargo check --locked -p rtdb-session -p rtdb-store-api -p rtdb-adapter-server -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-e2e --tests`.
 - `fix(reclaim): bind placed reclamation to certified readback` (w1e-finish). Built: no. Run `cargo test --locked -p rtdb-reclaim collection::placed`, `cargo test --locked -p rtdb-erasure collection::tests`, `cargo test --locked -p rtdb-writer recovered_erase_acknowledgement_carries_the_advanced_masking_mark`, `cargo test --locked -p rtdb-writer park_archives_only_the_tail`, `cargo test --locked -p rtdb-writer an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record` and `cargo test --locked -p rtdb-format format_161_predates_placed_reclaim_certification`.
 

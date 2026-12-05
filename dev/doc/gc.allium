@@ -14,6 +14,9 @@
 -- The collector counts each otherwise eligible object held by unknown generation coverage once per database pass.
 -- It publishes the count of physical bytes in the pass status and `reclaim_bytes_held_unknown{db}` gauge.
 -- The placed collector uses the authenticated replica range and the source owner’s intake certificate at the requested cut.
+-- It folds evidence below the committed restorable floor through the punctured and settled prefix of that database's log.
+-- After the fold, collection requires a certified catalog at or above the watermark and exact replica and intake evidence for the requested tail.
+-- The clip authorization and the completion of its per-record punctures are separate steps.
 -- It holds a candidate still named by the certified replica tail.
 -- The terminal disposal check compares the exact cut against certified intake before the final retirement and tombstone.
 --

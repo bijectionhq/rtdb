@@ -585,7 +585,7 @@ impl Collector {
             *owed = Some(still_owed(&settled, &positions[index..]));
             let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *owed = Some(still_owed(&[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]));
-            if !authority.as_ref().is_some_and(|history| history.armed_ledger_entry(position)) {
+            if !authority.as_ref().is_some_and(|history| history.authorizes_ledger_entry(position)) {
                 return Err(rtdb_reclaim::collection::placed::uncertified());
             }
             let covered = erase_progress::covered(self.storage.store().as_ref(), &domain, issuer, position).await?;

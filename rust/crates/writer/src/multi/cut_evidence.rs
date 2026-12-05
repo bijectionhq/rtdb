@@ -199,8 +199,7 @@ impl WriteView<'_> {
         use rtdb_log::segment_log::commitment::StoredFrame;
         use rtdb_reclaim::collection::placed::uncertified;
 
-        let mut next = segment.genesis.base;
-        if next > through { return Ok(()); }
+        if segment.genesis.base > through { return Ok(()); }
         let database = self.database.options.database;
         let image = object_at(self.database.store.as_ref(), database, coverage.through).await?;
         if log.database() != database || logkeeper_contract::root_digest(&image.root) != coverage.root {
@@ -208,15 +207,13 @@ impl WriteView<'_> {
         }
         let ColdRoot::Root(root) = image.decode()? else { return Err(uncertified()); };
         let checkpoint = (root.root_publish.through.0, root.root_publish.root);
-        let clip = self.database.options.domain_storage.placed_reclaim(database)?
-            .authorize_clip(next.0, through.0, checkpoint, coverage.last_masking.0).await?;
+        let registry = self.database.options.domain_storage.placed_reclaim(database)?;
+        let clip = registry.authorize_clip(segment.genesis.base.0, through.0, checkpoint, coverage.last_masking.0).await?;
+        let Some(first) = clip.first() else { return Ok(()); };
+        let mut next = Lsn(first);
         let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
-            let page = match log.segments.read(segment, next, ARCHIVE_PAGE).await {
-                Ok(page) => page,
-                Err(Refusal::Punctured | Refusal::NotFound) => return Ok(()),
-                Err(error) => return Err(log_error(error)),
-            };
+            let page = log.segments.read(segment, next, ARCHIVE_PAGE).await.map_err(log_error)?;
             if page.records.is_empty() { return Err(invalid_evidence()); }
             for (at, record) in page.records {
                 if at != next || at > through { return Err(invalid_evidence()); }
@@ -231,7 +228,9 @@ impl WriteView<'_> {
                 next = rtdb_log::segment_log::next(at)?;
             }
         }
-        Ok(())
+        let head = log.head().await.map_err(log_error)?;
+        let floor = RestorableFloor::from_head(&head).map_err(log_error)?;
+        registry.complete_clip(clip, floor.position).await
     }
 
 }
