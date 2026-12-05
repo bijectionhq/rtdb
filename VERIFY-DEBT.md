@@ -1822,3 +1822,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(reclaim): resolve the erasure fixture from its new module` (w1-reclaim). Built: no. Run `cargo test --locked -p rtdb-reclaim --lib erase_differential`.
 - `refactor(fold): own copy-on-write page access` (w5f-tidy). Built: no. Run `cargo test --locked -p rtdb-format --lib cow_page`, `cargo test --locked -p rtdb-fold --lib cow`, `cargo test --locked -p rtdb-search --lib term_directory`, and `cargo test --locked -p rtdb-reclaim --lib allocated_pages`.
+- `refactor(query): normalize scans at admission` (eg-s8/w3d4c). Built: no. Run `cargo test --locked -p rtdb-query --lib scan::tests` from `rust/`.

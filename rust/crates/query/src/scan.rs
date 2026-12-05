@@ -5,7 +5,10 @@ use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, Partit
     IidProbe, PageSource, RankProjection, ScanMatch, projects_archive_history, projects_retained_metadata, live_match};
 
 pub(crate) mod erase_gate;
+mod admission;
 mod visibility;
+
+use admission::ScanAdmission;
 
 use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
@@ -191,9 +194,6 @@ impl ScanCursor {
         let context = Arc::clone(&execution.context);
         let database = context.catalog.database(&scan.table.name.database)?;
         let restricted_iids = context.catalog.ranked_candidates(&scan.table.name);
-        if restricted_iids.is_some() && scan.iids.is_some() {
-            return Err(invalid("scan-iid-scope", "A ranked candidate scan already has a fixed IID scope"));
-        }
         Self::over_with_queries(scan, execution, pushdowns, database.partitions(), &database.storage,
             true, &SearchQueries::default(), restricted_iids).await
     }
@@ -203,31 +203,12 @@ impl ScanCursor {
         Self::over_with_queries(scan, execution, pushdowns, database_partitions, storage, accelerate, &SearchQueries::default(), None).await
     }
 
-    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
-        if !execution.context.catalog.permits_table(&scan.table.name) {
-            return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
-        }
-        let archive_history = projects_archive_history(&scan);
-        if archive_history && (!execution.context.catalog.admits_archive_history(&scan.table.name)
-            || !matches!(&scan.system_time, TemporalFilter::All)
-            || !scan.matches.is_empty() || scan.top_k.is_some() || scan.ordered_top_k.is_some())
-        {
-            return Err(invalid("archive-history", "An admitted archive relation with FOR ALL SYSTEM_TIME is required"));
-        }
-        let virtual_metadata = projects_retained_metadata(&scan)
-            && database_partitions.iter().any(rtdb_query_scan::has_retained_metadata);
+    async fn over_with_queries(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
+        let ScanAdmission { scan, archive_history, virtual_metadata, fixed_iids } = ScanAdmission::normalize(
+            scan, &execution.context.catalog, database_partitions, execution.parameters.evaluator(), restricted_iids.is_some(),
+        )?;
         let pushdowns = if virtual_metadata || archive_history { None } else { pushdowns };
         let accelerate = accelerate && !virtual_metadata && !archive_history && scan.nullness.is_empty();
-        if virtual_metadata {
-            // The filter above this scan evaluates the projected values.
-            let metadata = scan.columns.iter().find(|field| field.name == "user_metadata").map(|field| field.id);
-            scan.predicates.retain(|predicate| metadata.is_none_or(|id| !predicate.referenced_columns().contains(&id)));
-        }
-        let fixed_iids = scan.iids.is_some() || restricted_iids.is_some();
-        if !fixed_iids && let Some(snapshot) = database_partitions.first() {
-            scan.iids = snapshot.id_iids(&scan.table.name.table).ok()
-                .and_then(|iids| id_selection(&scan, &ScanParameters(execution.parameters.evaluator()), &iids));
-        }
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;
         let canonical_entity_iids = scan.iids.is_none() && restricted_iids.is_none()
@@ -1612,6 +1593,21 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(2));
         assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+
+    #[test]
+    fn scan_admission_rejects_two_fixed_iid_scopes() {
+        let (state, table, events) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let snapshot = state.value().snapshot();
+        let (mut scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage);
+        scan.iids = Some([events[0].iid].into());
+        let admit = |scan, restricted| ScanAdmission::normalize(
+            scan, &execution.context.catalog, std::slice::from_ref(&snapshot), execution.parameters.evaluator(), restricted,
+        );
+
+        assert!(admit(scan.clone(), false).unwrap().fixed_iids);
+        assert!(admit(scan, true).is_err());
     }
 
     #[tokio::test]
