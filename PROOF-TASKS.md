@@ -902,7 +902,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Reverse birth-root reachability and retained birth evidence
 
-- status: claimed
+- status: written 1bf3b03a7a
 - claimed: codex-rtdb 2026-12-05T01:45:12+01:00
 - proof: A current reader's path from the object's origin crosses only birth catalogs holding the candidate or an erasure predecessor.
   Outside-erasure discovery uses the same path in either direction.
