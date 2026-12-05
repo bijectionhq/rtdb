@@ -1,4 +1,4 @@
-//! The adapter's lifecycle actions through `lifecycle_api::ControlLifecycle`, over one pool's nodes as the control
+//! The adapter's lifecycle actions through `super::ControlLifecycle`, over one pool's nodes as the control
 //! process reaches them: each action, a retried key, a reused key, a re-driven request, expiry, and each outcome
 //! mapping.
 
@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use bytes::Bytes;
-use rtdb_adapter_server::protocol::{LifecycleBackend, SuspensionRead};
-use rtdb_adapter_server::protocol::proto::{self, Empty};
-use rtdb_adapter_server::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
+use crate::protocol::{LifecycleBackend, SuspensionRead};
+use crate::protocol::proto::{self, Empty};
+use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
 use rtdb_types::source::CredentialRef;
 use rtdb_store::directory::{Cell, ConditionalStore, Db, Expect, FileStore, Pool, Put, Registers, Tag};
 use rtdb_identity::{Clock as _, SystemClock};
@@ -23,8 +23,10 @@ use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, N
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
-use crate::lifecycle_api::{self, Caller, LifecycleApi, LifecycleOptions, RETRY_FOR};
-use rtdb_adapter_server::lifecycle::{Done, Request, erasure_proof};
+use super::LifecycleApi;
+use rtdb_cell::lifecycle_directory::{Caller, LifecycleOptions};
+use rtdb_cell::control::RETRY_FOR;
+use crate::lifecycle::{Done, Request, erasure_proof};
 use rtdb_cell::control::{Acts, LossClaim, declare_loss, drop_named};
 use prost::Message;
 use rtdb_native_api::admin::v1 as admin;
@@ -163,7 +165,7 @@ fn local_with_feed(registers: &Registers, feed: Option<Arc<rtdb_log::head_feed::
     let log = SharedLog::default().as_writer(key(1));
     let node = cell::node_with_head_feed(registers, &storage, vec![(pool("p"), log)], "x", key(1), feed);
     let local = Local::on(node, SealFault::None);
-    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), local, storage)
+    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock), local, storage)
 }
 
 fn retry_key(n: u8) -> Bytes { Bytes::from(vec![n; 16]) }
@@ -246,11 +248,11 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     let (_, local) = local(&registers);
     let cell = Cell::new("c");
     let acts = Arc::new(ObserveCreate { registers: registers.clone(), local });
-    let api = LifecycleApi::new(registers.clone(), cell.clone(), acts, options(), crate::process_runtime::process_clock());
+    let api = LifecycleApi::for_test(registers.clone(), cell.clone(), acts, options(), &rtdb_testkit::TestHostClock);
     let request = create("orders", 1);
     let created = api.bind("alice").create(request.clone()).await.unwrap();
     let edge = rtdb_cell::edge::Edge::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
-        crate::process_runtime::process_clock());
+        &rtdb_testkit::TestHostClock);
     assert_eq!(created.database_id, request.database_id);
     assert_eq!(created.history_id, request.history_id);
     let resolved = edge.resolve(&request.name).await.unwrap();
@@ -274,7 +276,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
         parent_cut: Some(proto::Cut {
             database_id: super::wire(parent), position, time_micros: cut_time_at(position),
         }),
-        parent_seal: Some(rtdb_adapter_server::protocol::seal_evidence::seal_evidence(
+        parent_seal: Some(crate::protocol::seal_evidence::seal_evidence(
             &seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact,
         )),
         child_database_id: Bytes::from(vec![key + 100; 16]),
@@ -430,7 +432,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let dropped = backend.drop_database(scoped_drop(orders, after.version.0, 4)).await.expect("drop");
     assert_eq!(dropped.database_id, created.database_id);
     let again = backend.drop_database(scoped_drop(orders, after.version.0, 5)).await;
-    assert_eq!(again, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)), "a new key finds it dropped");
+    assert_eq!(again, Err(crate::protocol::gone(GoneCause::Dropped)), "a new key finds it dropped");
 }
 
 #[tokio::test]
@@ -462,9 +464,9 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     let at = marker.cut.as_ref().unwrap().position;
     assert_eq!(at, after.value.recorded().0);
     let sealed = marker.exact.as_ref().unwrap().sealed.as_ref().unwrap();
-    let (genesis, batch) = rtdb_adapter_server::protocol::seal_evidence::decode(sealed, None).unwrap();
+    let (genesis, batch) = crate::protocol::seal_evidence::decode(sealed, None).unwrap();
     assert_eq!(genesis.base.0, at);
-    assert_eq!(rtdb_adapter_server::protocol::seal_evidence::verify(&genesis, &batch.unwrap()).unwrap().seal.last.0, at);
+    assert_eq!(crate::protocol::seal_evidence::verify(&genesis, &batch.unwrap()).unwrap().seal.last.0, at);
 
     let unwritten = scoped_restore(db, after.version.0, at + 1, 3);
     assert_eq!(backend.restore(unwritten.clone()).await, Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: unwritten.to })));
@@ -677,7 +679,7 @@ fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<Fake
     let x = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let y = node(registers, &storage, vec![(pool("p"), shared.as_writer(key(2)))], "y", key(2));
     let routed = Arc::new(Routed { nodes: [x, y], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
-    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), routed, storage)
+    (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock), routed, storage)
 }
 
 /// `orders`, created through `x` and awake there, so `x` writes it.
@@ -861,7 +863,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.drop_database(request.clone()).await, Err(Reason::Unavailable(Empty {})));
     let retry = RetryId::new("alice", &request.retry_key);
-    assert!(registers.retries().retry(api.retries.pool(), &retry).await.unwrap().unwrap().value.outcome.is_none());
+    assert!(registers.retries().retry(api.retries().pool(), &retry).await.unwrap().unwrap().value.outcome.is_none());
     let pool = pool("p");
     let runner = cell::runner_of(&registers, &storage, &pool, &local.node, "o");
     cell::fire_disposals(&registers, &runner, &pool, db).await;
@@ -874,7 +876,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     let different_key = proto::DropRequest { retry_key: retry_key(4), ..request.clone() };
     for (principal, attempt) in [("bob", request.clone()), ("alice", different_key)] {
         let id = RetryId::new(principal, &attempt.retry_key);
-        api.retries.begin(&id, &Request::Drop(attempt.clone()).digest(), None, None).await.unwrap();
+        api.retries().begin(&id, &Request::Drop(attempt.clone()).digest(), None, None).await.unwrap();
         assert!(matches!(api.bind(principal).drop_database(attempt).await, Err(Reason::Gone(_))));
     }
     let replayed = backend.drop_database(request.clone()).await.unwrap();
@@ -988,7 +990,7 @@ async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let child = db_of(&receipt.database_id);
     let edge = rtdb_cell::edge::Edge::new(registers.clone(), cell.clone(), std::time::Duration::ZERO, None,
-        crate::process_runtime::process_clock());
+        &rtdb_testkit::TestHostClock);
     assert!(edge.resolve("copy").await.is_err());
     assert!(!registers.named_records().admits(&cell, child, Some("alice")).await.unwrap());
     let birth = registers.named_records().named(&cell, child).await.unwrap().unwrap();
@@ -1013,16 +1015,16 @@ async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
     let backend = api.bind("alice");
     let receipt = backend.fork(fork.clone()).await.unwrap();
     let id = RetryId::new("alice", &fork.retry_key);
-    let until = registers.retries().retry(api.retries.pool(), &id).await.unwrap().unwrap().value.expires_at;
-    api.retries.expire_due(0..=u8::MAX, until).await.unwrap();
+    let until = registers.retries().retry(api.retries().pool(), &id).await.unwrap().unwrap().value.expires_at;
+    api.retries().expire_due(0..=u8::MAX, until).await.unwrap();
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt));
 
     shared.set_time(until.saturating_add(1000).saturating_mul(1000));
-    api.retries.expire_due(0..=u8::MAX, until).await.unwrap();
+    api.retries().expire_due(0..=u8::MAX, until).await.unwrap();
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.fork(fork.clone()).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.attach(attach(&fork, "copy")).await, Err(Reason::ForkNeverAdmitted(Empty {})));
-    assert!(registers.retries().due_retries(api.retries.pool(), id.prefix(), until, 10).await.unwrap().is_empty());
+    assert!(registers.retries().due_retries(api.retries().pool(), id.prefix(), until, 10).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1030,11 +1032,11 @@ async fn replay_fork_with_no_record_settles_and_removes_its_due_marker() {
     let registers = registers();
     let (api, _) = local(&registers);
     let id = RetryId::new("alice", &retry_key(2));
-    let timer = rtdb_store::directory::registers::retry::RetryTimer { pool: api.retries.pool().clone(), at: 50, id: id.clone() };
+    let timer = rtdb_store::directory::registers::retry::RetryTimer { pool: api.retries().pool().clone(), at: 50, id: id.clone() };
     registers.retries().arm_retry(&timer, "control").await.unwrap();
-    assert_eq!(api.retries.expire_due(0..=u8::MAX, 50).await.unwrap(), 1);
-    assert!(registers.retries().retry(api.retries.pool(), &id).await.unwrap().is_none());
-    assert!(registers.retries().due_retries(api.retries.pool(), id.prefix(), 50, 10).await.unwrap().is_empty());
+    assert_eq!(api.retries().expire_due(0..=u8::MAX, 50).await.unwrap(), 1);
+    assert!(registers.retries().retry(api.retries().pool(), &id).await.unwrap().is_none());
+    assert!(registers.retries().due_retries(api.retries().pool(), id.prefix(), 50, 10).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1045,8 +1047,8 @@ async fn pool_members_partition_retry_prefixes_and_limited_passes_leave_other_ke
 
     let registers = registers();
     let (api, _) = local(&registers);
-    let pool = api.retries.pool();
-    let clock = crate::process_runtime::process_clock();
+    let pool = api.retries().pool();
+    let clock = &rtdb_testkit::TestHostClock;
     let now = clock.unix_millis();
     let members = [NodeId::new("one"), NodeId::new("two")];
     for node in &members {
@@ -1068,9 +1070,9 @@ async fn pool_members_partition_retry_prefixes_and_limited_passes_leave_other_ke
     let second = (0..=u8::MAX).map(|key| RetryId::new("alice", &[key])).find(|id| b.contains(&id.prefix())).unwrap();
     let timer = rtdb_store::directory::registers::retry::RetryTimer { pool: pool.clone(), at: now, id: second.clone() };
     retries.arm_retry(&timer, "two").await.unwrap();
-    assert_eq!(api.retries.expire_due(a, now).await.unwrap(), 0);
+    assert_eq!(api.retries().expire_due(a, now).await.unwrap(), 0);
     assert_eq!(retries.due_retries(pool, second.prefix(), now, 10).await.unwrap(), vec![timer]);
-    assert_eq!(api.retries.expire_due(b, now).await.unwrap(), 1);
+    assert_eq!(api.retries().expire_due(b, now).await.unwrap(), 1);
     assert!(retries.due_retries(pool, second.prefix(), now, 10).await.unwrap().is_empty());
 }
 
@@ -1080,11 +1082,11 @@ async fn retry_records_expire_by_their_timer() {
     let (api, _) = local(&registers);
     api.bind("alice").create(create("orders", 1)).await.expect("create");
     let id = RetryId::new("alice", &retry_key(1));
-    assert!(registers.retries().retry(api.retries.pool(), &id).await.unwrap().is_some());
-    assert_eq!(api.retries.expire_due(0..=u8::MAX, SystemClock.unix_millis()).await.unwrap(), 0, "not due yet");
+    assert!(registers.retries().retry(api.retries().pool(), &id).await.unwrap().is_some());
+    assert_eq!(api.retries().expire_due(0..=u8::MAX, SystemClock.unix_millis()).await.unwrap(), 0, "not due yet");
     let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
-    assert_eq!(api.retries.expire_due(0..=u8::MAX, later).await.unwrap(), 1);
-    assert!(registers.retries().retry(api.retries.pool(), &id).await.unwrap().is_none());
+    assert_eq!(api.retries().expire_due(0..=u8::MAX, later).await.unwrap(), 1);
+    assert!(registers.retries().retry(api.retries().pool(), &id).await.unwrap().is_none());
     // The key is free again: another request under it acts.
     api.bind("alice").create(create("invoices", 1)).await.expect("a new request under an expired key");
 }
@@ -1097,7 +1099,7 @@ async fn bound(registers: &Registers, db: Db) {
 }
 
 fn scripted(registers: &Registers, outcome: Answered) -> Arc<LifecycleApi> {
-    LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), crate::process_runtime::process_clock())
+    LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::new(Scripted(outcome)), options(), &rtdb_testkit::TestHostClock)
 }
 
 fn drop_request(db: Db, key: u8) -> proto::DropRequest {
@@ -1190,7 +1192,7 @@ async fn a_lost_create_reply_never_resolves_the_reserved_id_after_a_rebind() {
     assert_eq!(api.bind("bob").drop_database(drop_request(old, 3)).await,
         Err(gone_with(GoneCause::Rebound, None, Some(db_of(&rebound.database_id)))));
     let stray = Db(uuid::Uuid::from_u128(42));
-    crate::lifecycle_api::name_database(&registers, &cell, &pool("p"), stray, "orders").await.unwrap();
+    crate::super::name_database(&registers, &cell, &pool("p"), stray, "orders").await.unwrap();
     assert!(registers.named_records().named(&cell, stray).await.unwrap().is_none());
 }
 
@@ -1204,8 +1206,8 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
     // Dropped outside the API: the hint stays.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
     let restore = scoped_restore(db, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, 0, 2);
-    assert_eq!(api.bind("alice").restore(restore).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
-    assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
+    assert_eq!(api.bind("alice").restore(restore).await, Err(crate::protocol::gone(GoneCause::Dropped)));
+    assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(crate::protocol::gone(GoneCause::Dropped)));
 }
 
 /// Two nodes of pool `p` over one log: `x` writes, `o` answers the control process's acts through the lifecycle API.
@@ -1214,7 +1216,7 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
     let x = node(registers, storage, vec![(pool("p"), shared.as_writer(key(1)))], "x", key(1));
     let o = node(registers, storage, vec![(pool("p"), shared.as_writer(key(3)))], "o", key(3));
     let local = Local::on(o, fault);
-    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock());
+    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock);
     (shared, x, local, api)
 }
 
@@ -1394,7 +1396,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     let decision = TerminalDecision::successor(successor, TerminalCut { position: 7, time_micros: Some(700) }, [9; 32]);
     let api_answering = |answer: Option<wire::TerminalAnswer>| {
         let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
-        (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), acts)
+        (LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock), acts)
     };
     let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
 
@@ -1403,7 +1405,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     assert_eq!((sealed.r#final, sealed.capture_digest.as_ref()), (order.expected_head.clone(), &[9; 32][..]), "the final cut is the expected head");
     assert_eq!(sealed.cause, order.cause.as_ref().map(proto::terminal_sealed::Cause::from));
     assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, replay: false, .. }] if *asked == decision));
-    assert!(registers.retries().retry(api.retries.pool(), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
+    assert!(registers.retries().retry(api.retries().pool(), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
         "the terminal register keeps the decision, not a retry record");
 
     let (api, acts) = api_answering(None);
@@ -1439,7 +1441,7 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     bound(&registers, db).await;
     let decision = TerminalDecision::successor(successor, TerminalCut { position: 0, time_micros: None }, [9; 32]);
     let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed { decision: decision.clone(), evidence: None }), acts: Default::default() });
-    let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock());
+    let api = LifecycleApi::for_test(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), &rtdb_testkit::TestHostClock);
     let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
     let order = proto::SealTerminalRequest {
         expected_head: Some(untimed.clone()), ..seal_terminal_request(db, successor, proto::LifecycleMode::Order)
@@ -1454,7 +1456,7 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
 async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its_receipt() {
     use logkeeper_contract::{EndCause, Ending, Next, Record, Refusal, WriteError};
     use proto::{fork_request, refusal::split_child_rejected::Cause, seal_terminal_request, split_child};
-    use rtdb_adapter_server::protocol::seal_evidence;
+    use crate::protocol::seal_evidence;
 
     let registers = registers();
     let (api, local) = local(&registers);
@@ -1528,7 +1530,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     assert_eq!(replayed.encode_to_vec(), sealed.encode_to_vec());
     let fresh = proto::SealTerminalRequest { capture_digest: Bytes::from_static(&[8; 32]), ..order };
     assert_eq!(old_pool.seal_terminal(fresh).await, Err(gone(GoneCause::Dropped)));
-    let decision = lifecycle_api::terminal_decision(&replay).unwrap();
+    let decision = super::terminal_decision(&replay).unwrap();
     assert!(matches!(local.node.lifecycle.seal_terminal("orders", decision, true).await.unwrap(),
         (Outcome::Done, Some(wire::TerminalAnswer::Sealed { evidence: Some(_), .. }))));
 
@@ -1588,7 +1590,7 @@ async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_ot
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none());
 
     let later = SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
-    api.retries.expire_due(0..=u8::MAX, later).await.unwrap();
+    api.retries().expire_due(0..=u8::MAX, later).await.unwrap();
     assert_eq!(api.create_deployment(&Caller::Control, &request).await, first, "past its record, the name that binds the id answers");
 }
 
@@ -1598,8 +1600,8 @@ async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
     let (api, _) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await.expect("delete");
-    api.retries.expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
-    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
+    api.retries().expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     assert!(registers.names().name(&pool("p"), "ledger2").await.unwrap().is_none());
 }
 
@@ -1619,8 +1621,8 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     assert_eq!(proof.unreadable_by_micros, dropped.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
 
-    api.retries.expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
-    assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
+    api.retries().expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(crate::protocol::gone(GoneCause::Dropped)));
 }
 
 #[tokio::test]
@@ -1638,7 +1640,7 @@ async fn an_admin_create_of_a_live_id_whose_named_hint_is_gone_is_refused() {
     let (api, _) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     registers.named_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
-    api.retries.expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    api.retries().expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
     assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none(), "no second name binds the live database");
 }
@@ -1649,7 +1651,7 @@ async fn an_admin_create_of_a_disposed_id_is_gone() {
     let (api, _, storage) = local_with_storage(&registers);
     let disposed = [5; 16];
     storage.disposed.lock().push(db_of(&disposed));
-    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(disposed))).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(disposed))).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     assert!(registers.names().name(&pool("p"), "ledger").await.unwrap().is_none());
 }
 
@@ -1753,11 +1755,11 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     registers.drops().forget_drop(&pool, db).await.unwrap();
 
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
-    api.retries.expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    api.retries().expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
     let retry_key = super::admin_key(b"delete/id", db.0.as_bytes());
     let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry_key);
-    api.retries.begin(&id, &Request::Delete { database_id: *db.0.as_bytes(), retry_key }.digest(), None, None).await.unwrap();
-    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
+    api.retries().begin(&id, &Request::Delete { database_id: *db.0.as_bytes(), retry_key }.digest(), None, None).await.unwrap();
+    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(crate::protocol::gone(GoneCause::Dropped)));
     local.node.lifecycle.end(db).await.unwrap();
     local.node.lifecycle.end_unbound(db, None).await.unwrap();
     assert_eq!(registers.drops().dropped(&pool, db).await.unwrap(), None);
@@ -1770,7 +1772,7 @@ async fn a_timers_end_of_an_unbound_database_records_the_deadline_its_disposal_p
     let request = proto::CreateRequest { source: Some(spec(UNREGISTERED_SOURCE_KIND)), ..create("orders", 1) };
     api.bind("alice").create(request).await.expect_err("a refused source leaves an unbound head");
     let id = RetryId::new("alice", &retry_key(1));
-    let unbound = registers.retries().retry(api.retries.pool(), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
+    let unbound = registers.retries().retry(api.retries().pool(), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
     local.node.lifecycle.end_unbound(unbound, Some("orders")).await.expect("the unbound timer ends it");
     assert!(registers.drops().dropped(&pool("p"), unbound).await.unwrap().is_some(), "a timer's drop records its deadline");
 }

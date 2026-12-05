@@ -16,8 +16,6 @@ pub mod control;
 #[cfg(feature = "hosted")]
 pub mod embedded;
 #[cfg(feature = "hosted")]
-pub mod lifecycle_api;
-#[cfg(feature = "hosted")]
 pub mod process;
 #[cfg(feature = "hosted")]
 pub mod worker;

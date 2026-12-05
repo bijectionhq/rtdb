@@ -189,7 +189,7 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/lifecycle_api.rs"
+        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
       ],
       "require": {
         "a retained retry outcome is returned before the lifecycle request drives again": "let\\s+id\\s+=\\s+RetryId::new\\(\\&caller\\.principal\\(principal\\),\\s+request\\.retry_key\\(\\)\\);[\\s\\S]*?self\\.decide\\(caller,\\s+\\&id,\\s+\\&request,\\s+planning\\)\\.await[\\s\\S]*?Ok\\(Begun::Recorded\\(outcome\\)\\)\\s+=>\\s+\\{\\s+return\\s+request\\.recorded_reply\\(\\&outcome\\);\\s+\\}[\\s\\S]*?let\\s+mut\\s+driven\\s+=\\s+self\\.drive\\(caller,\\s+id,\\s+request,\\s+planned,\\s+&record\\.value,\\s+again\\)\\.await;"
@@ -205,10 +205,10 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/lifecycle_api.rs"
+        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "the suspend retry uses its register decision after reserving the key": "if\\s+let\\s+Request::Suspend\\(suspend\\)\\s*=\\s*&request\\s*\\{\\s*self\\.retries\\.begin\\(&id,\\s*&request\\.digest\\(\\),\\s*None,\\s*None\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s*return\\s+self\\.suspend\\(caller,\\s*suspend\\)\\.await\\.unwrap_or_else\\(\\|error\\|\\s*Err\\(refusal\\(&error\\)\\)\\);\\s*\\}\\s*if\\s+let\\s+Request::Attach\\(attach\\)\\s*=\\s*&request"
+        "the suspend retry uses its register decision after reserving the key": "if\\s+let\\s+Request::Suspend\\(suspend\\)\\s*=\\s*&request\\s*\\{\\s*self\\.retries\\(\\)\\.begin\\(&id,\\s*&request\\.digest\\(\\),\\s*None,\\s*None\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s*return\\s+self\\.suspend\\(caller,\\s*suspend\\)\\.await\\.unwrap_or_else\\(\\|error\\|\\s*Err\\(refusal\\(&error\\)\\)\\);\\s*\\}\\s*if\\s+let\\s+Request::Attach\\(attach\\)\\s*=\\s*&request"
       }
     },
     {

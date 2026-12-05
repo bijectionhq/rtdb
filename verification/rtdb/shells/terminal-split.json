@@ -38,10 +38,10 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/lifecycle_api.rs"
+        "rust/crates/adapter-server/src/lifecycle/hosted.rs"
       ],
       "require": {
-        "a dropped terminal database replays through its retained decision": "let\\ \\(acted,\\ resolved\\)\\ =\\ if\\ replay\\ \\{\\s*let\\ db\\ =\\ chosen_id\\(\\&request\\.database_id\\)\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;\\s*let\\ terminals\\ =\\ self\\.registers\\(\\)\\.terminals\\(\\);\\s*let\\ read_record\\ =\\ \\|\\|\\ async\\ \\{\\ terminals\\.terminal\\(self\\.cell\\(\\),\\ db\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\ \\};\\s*let\\ kept\\ =\\ match\\ read_record\\(\\)\\.await\\?\\ \\{\\s*Some\\(kept\\)\\ =>\\ kept,\\s*None\\ =>\\ \\{\\s*let\\ unresolved\\ =\\ self\\.resolve\\(caller,\\ \\&request\\.database_id\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;\\s*match\\ read_record\\(\\)\\.await\\?\\ \\{\\s*Some\\(kept\\)\\ =>\\ kept,\\s*None\\ =>\\ return\\ Err\\(unresolved\\.err\\(\\)\\.unwrap_or\\(Reason::NoDecision\\(Empty\\ \\{\\}\\)\\)\\),\\s*\\}\\s*\\}\\s*\\};\\s*if\\ !caller\\.admits\\(\\&kept\\.value\\.pool\\)\\ \\{\\s*return\\ Err\\(Reason::Forbidden\\(Empty\\ \\{\\}\\)\\);\\s*\\}\\s*let\\ act\\ =\\ Act::ReplayTerminal\\ \\{\\ name:\\ kept\\.value\\.name,\\ db,\\ decision\\ \\};\\s*\\(self\\.acts\\.act\\(\\&kept\\.value\\.pool,\\ Some\\(db\\),\\ \\&act\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?,\\ None\\)"
+        "a dropped terminal database replays through its retained decision": "let \\(acted, resolved\\) = if replay \\{\\s*let db = chosen_id\\(&request\\.database_id\\)\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*let acted = self\\.directory\\.replay_terminal\\(caller, db, decision\\)\\.await\\s*\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?\\.map_err\\(lifecycle_refusal\\)\\?;\\s*\\(acted, None\\)"
       }
     },
     {
@@ -50,6 +50,14 @@
       ],
       "require": {
         "a split receipt preserves the asked cause and verifies its parent Exact seal": "fn terminal_sealed\\([\\s\\S]*?sealed\\.cause != asked\\.cause\\.as_ref\\(\\)\\.map\\(proto::terminal_sealed::Cause::from\\)\\s*\\|\\| sealed\\.capture_digest != asked\\.capture_digest \\|\\| sealed\\.r#final != asked\\.expected_head[\\s\\S]*?if matches!\\(asked\\.cause, Some\\(proto::seal_terminal_request::Cause::Split\\(_\\)\\)\\) \\{\\s*let \\(genesis, _\\) = crate::protocol::seal_evidence::decode\\(evidence, None\\)[\\s\\S]*?if sealed\\.database_id\\.as_ref\\(\\) != genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\) \\{[\\s\\S]*?custody_seal\\(Some\\(evidence\\), at\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle_directory.rs"
+      ],
+      "require": {
+        "terminal replay retries the retained decision around the name lookup and uses that decision’s pool": "let terminals = self\\.registers\\.terminals\\(\\);\\s*let kept = match terminals\\.terminal\\(&self\\.cell, db\\)\\.await\\? \\{\\s*Some\\(kept\\) => kept,\\s*None => \\{\\s*let unresolved = self\\.resolve\\(caller, db\\)\\.await\\?;\\s*match terminals\\.terminal\\(&self\\.cell, db\\)\\.await\\? \\{\\s*Some\\(kept\\) => kept,\\s*None => return Ok\\(Err\\(unresolved\\.err\\(\\)\\.unwrap_or\\(LifecycleRefusal::NoDecision\\)\\)\\),\\s*\\}\\s*\\}\\s*\\};\\s*if !caller\\.admits\\(&kept\\.value\\.pool\\) \\{\\s*return Ok\\(Err\\(LifecycleRefusal::Forbidden\\)\\);\\s*\\}\\s*let act = Act::ReplayTerminal \\{ name: kept\\.value\\.name, db, decision \\};\\s*Ok\\(Ok\\(self\\.acts\\.act\\(&kept\\.value\\.pool, Some\\(db\\), &act\\)\\.await\\?\\)\\)"
       }
     }
   ]

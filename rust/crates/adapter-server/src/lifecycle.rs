@@ -1,3 +1,5 @@
+pub mod hosted;
+
 use std::sync::Arc;
 
 use bytes::Bytes;

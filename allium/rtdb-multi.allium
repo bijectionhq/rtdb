@@ -1588,7 +1588,7 @@ rule SourceIsDeclaredThroughTheLifecycleApi {
     -- A source is declared by the lifecycle API alone: a create's optional `SourceSpec`, `bind_source` with or without an explicit cursor, and `unbind_source`.
     -- A `SourceSpec` names the source's kind, its connection settings with no secret in them, and a reference to its credential in the key home; the binding the writer folds is that spec, owned by the database that declared it.
     -- The owning writer checks the settings against its kind, reads the kind's high-water mark for a binding from upstream's start, and appends its own BindSource or UnbindSource under a key derived from the request's retry record, so a retried request answers from its receipt.
-    -- See: proto/rtdb.adapter.v1.proto (SourceSpec, BindSourceRequest, UnbindSourceRequest), multi/src/lifecycle_api.rs (create, bind_source, unbind_source), node/src/multi_serving.rs (bind_source, unbind_source)
+    -- See: proto/rtdb.adapter.v1.proto (SourceSpec, BindSourceRequest, UnbindSourceRequest), adapter-server/src/lifecycle/hosted.rs (create, bind_source, unbind_source), node/src/multi_serving.rs (bind_source, unbind_source)
     when: SourceDeclared(database, spec)
 
     requires: DeclaredThroughLifecycleApi(spec)
@@ -1600,7 +1600,7 @@ rule SourceIsDeclaredThroughTheLifecycleApi {
 rule SourceLifecycleCommandsReachTheWriter {
     -- The control plane serves `bind_source` and `unbind_source` as it serves a history-window change: it resolves the database id to its name and pool, refusing a pool its caller may not act for, and sends the command as an act to a node of the pool, which follows `Redirect` to the writer and wakes a parked database there.
     -- The writer's answer is the position of the record that bound the source, and the pool records it under the request's retry key.
-    -- See: multi/src/lifecycle_api.rs (bind_source, unbind_source), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), cell/src/agent.rs (NodeWriter)
+    -- See: adapter-server/src/lifecycle/hosted.rs (bind_source, unbind_source), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), cell/src/agent.rs (NodeWriter)
     when: SourceCommandRequested(database, command)
 
     requires: CallerMayActForPool(database)
@@ -1660,7 +1660,7 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- The pool records the receipt under the retry key before sending it.
     -- A drop of the ended database answers `Gone` after both the deadline record and the retry reply have expired.
     -- A workload grant may create the deployment it names and nothing else: a delete or a drop needs the host's deployment administration grant, even of a deployment the workload created.
-    -- See: proto/rtdb.admin.v1.proto, flight-sql/src/admin.rs, multi/src/lifecycle_api.rs (create_deployment, delete_deployment, LifecycleRelay)
+    -- See: proto/rtdb.admin.v1.proto, flight-sql/src/admin.rs, adapter-server/src/lifecycle/hosted.rs (create_deployment, delete_deployment, LifecycleRelay)
     when: DeploymentAdministered(name, verb)
 
     requires: AdmittedOnTheNode(name, verb)
