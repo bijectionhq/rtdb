@@ -170,7 +170,9 @@ impl DueMarker {
         let (at, kind) = key.split_once('/')?;
         let (kind, token) = kind.split_once('/').map_or((kind, None), |(kind, token)| (kind, Some(token)));
         let id = token.map_or_else(|| subject.into(), |token| format!("{subject}.{token}"));
-        Some(Self { pool: pool.clone(), at: at.parse().ok()?, kind: DueKind::parse(kind)?, id })
+        let kind = DueKind::parse(kind)?;
+        if kind == DueKind::DeadlineReceiptExpiry && !id.contains('.') { return None; }
+        Some(Self { pool: pool.clone(), at: at.parse().ok()?, kind, id })
     }
 
     pub fn parse(key: &str) -> Result<Self> {
@@ -693,6 +695,19 @@ mod tests {
         assert_eq!(marker.db(), Some(db(3)));
         let segment = DueMarker::of_segment(Pool::new("p"), 12, DueKind::Fence, 3);
         assert_eq!(DueMarker::parse(&segment.key()).unwrap().db(), None);
+    }
+
+    #[test]
+    fn a_deadline_receipt_timer_requires_the_database_index_layout() {
+        let pool = Pool::new("p");
+        let db = db(3);
+        let token = uuid::Uuid::from_u128(4).simple();
+        let shard = DueShard::roots().remove(0);
+        let marker = DueMarker { pool: pool.clone(), at: 12, kind: DueKind::DeadlineReceiptExpiry, id: format!("{db}.{token}") };
+        let work = DueWork { marker: marker.clone(), generation: uuid::Uuid::from_u128(5), shard: shard.clone() };
+        assert_eq!(DueWork::parse(&pool, &shard, &work.key()).unwrap().marker, marker);
+        let legacy = work.key().replace(&format!("{db}.{token}"), &format!("{db}-{token}"));
+        assert_eq!(DueWork::parse(&pool, &shard, &legacy).unwrap_err().code, "rtdb.directory/due-key");
     }
 
     struct NoList(MemoryStore);

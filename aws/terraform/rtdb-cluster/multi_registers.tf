@@ -18,7 +18,7 @@
 #   due/<pool>/shards              versioned timer shard map           that pool's nodes; CAS
 #   due/<pool>/summary/<shard>    next-due summaries and generation fences  that pool's nodes; CAS
 #   due/<pool>/by-db/<id>          pending timers for one subject      that pool's nodes; CAS, then delete by tag
-#   deadline/<pool>/slots/<db>    armed deadline roles                 that pool's nodes; CAS
+#   deadline/<pool>/slots/<db>    armed deadline roles                 that pool's nodes; CAS, then delete on disposal
 #   deadline-receipt/<cell>/...   deadline edit receipts               the cell's nodes; create-only, then delete by tag
 #   source-watch/<pool>/...       source index, checkpoints and waits   that pool's nodes; CAS, then delete waits
 #   dropped/<pool>/<db>             first Drop receipt             that pool's nodes; create-only, then delete
@@ -106,7 +106,7 @@ locals {
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "fork-attachment/${unit.pool}/", "retry/${unit.pool}/v4/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
       swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending", "headfeed-summary"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "due/${unit.pool}/shards", "due/${unit.pool}/summary/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/index/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
-      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/"]
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]

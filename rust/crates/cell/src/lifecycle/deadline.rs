@@ -14,8 +14,7 @@ fn timer(pool: &Pool, db: Db, token: Uuid, at: i64, kind: DueKind) -> DueMarker 
 }
 
 fn receipt_timer(pool: &Pool, db: Db, receipt: &DeadlineReceipt) -> DueMarker {
-    DueMarker { pool: pool.clone(), at: receipt.expires_at, kind: DueKind::DeadlineReceiptExpiry,
-        id: format!("{db}-{}", receipt.command.token.simple()) }
+    timer(pool, db, receipt.command.token, receipt.expires_at, DueKind::DeadlineReceiptExpiry)
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.cell/deadline", message) }
@@ -202,8 +201,7 @@ impl CellLifecycle {
     }
 
     pub async fn deadline_timer(&self, marker: &DueMarker) -> Result<()> {
-        let separator = if marker.kind == DueKind::DeadlineReceiptExpiry { '-' } else { '.' };
-        let (db, token) = marker.id.split_once(separator).and_then(|(db, token)| {
+        let (db, token) = marker.id.split_once('.').and_then(|(db, token)| {
             Some((Db(Uuid::try_parse(db).ok()?), Uuid::try_parse(token).ok()?))
         }).ok_or_else(|| invalid("The deadline marker has no database and operation id"))?;
         if marker.kind == DueKind::DeadlineReceiptExpiry {

@@ -590,7 +590,8 @@ async fn deadline_receipt_expiry_keeps_the_armed_deadline() {
     let lifecycle = &local.node.lifecycle;
     let deadlines = registers.shared().deadlines();
     let receipt = deadlines.receipt(lifecycle.cell(), db, token).await.unwrap().unwrap();
-    let markers = registers.timers().markers_of(lifecycle.pool(), &format!("{db}-{}", token.simple())).await.unwrap();
+    let markers = registers.timers().markers_of(lifecycle.pool(), &db.to_string()).await.unwrap().into_iter()
+        .filter(|marker| marker.kind == DueKind::DeadlineReceiptExpiry).collect::<Vec<_>>();
     assert_eq!(markers.len(), 1);
     assert_eq!((markers[0].kind, markers[0].at), (DueKind::DeadlineReceiptExpiry, receipt.expires_at));
     let before = registers.timers().due(lifecycle.pool(), &markers[0].prefix(), receipt.expires_at - 1, 64).await.unwrap();

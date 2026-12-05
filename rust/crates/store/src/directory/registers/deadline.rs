@@ -4,7 +4,7 @@ use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Db, Tagged, cas_at, component, read_at};
+use super::{Db, Tagged, cas_at, component, list_all, read_at};
 use crate::directory::{Cell, Millis, Pool, RegisterObjects};
 use crate::{PutOutcome, Tag};
 
@@ -103,9 +103,13 @@ fn state_key(pool: &Pool, db: Db) -> Result<String> {
     Ok(format!("deadline/{pool}/slots/{db}"))
 }
 
-fn receipt_key(cell: &Cell, db: Db, token: Uuid) -> Result<String> {
+fn receipt_prefix(cell: &Cell, db: Db) -> Result<String> {
     component("cell", cell.as_str())?;
-    Ok(format!("deadline-receipt/{cell}/{db}/{}", token.simple()))
+    Ok(format!("deadline-receipt/{cell}/{db}/"))
+}
+
+fn receipt_key(cell: &Cell, db: Db, token: Uuid) -> Result<String> {
+    Ok(format!("{}{}", receipt_prefix(cell, db)?, token.simple()))
 }
 
 impl DeadlineRegisters<'_> {
@@ -132,6 +136,14 @@ impl DeadlineRegisters<'_> {
             if observed.value.expires_at != at || self.store.delete_tagged(&key, &observed.tag).await? {
                 break;
             }
+        }
+        Ok(())
+    }
+
+    pub async fn forget(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+        self.store.delete(&state_key(pool, db)?).await?;
+        for key in list_all(self.store, &receipt_prefix(cell, db)?).await? {
+            self.store.delete(&key).await?;
         }
         Ok(())
     }

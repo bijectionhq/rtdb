@@ -7,7 +7,7 @@ use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
 use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded, registers::dropped::DropRecord};
 use rtdb_types::{HostClock, Result, Timestamp, lineage::LineageDbId};
 
-use crate::{databases::WriterDatabases, lifecycle::checked, registers::Registers, seam::{DisposalStorage, Fut}};
+use crate::{databases::WriterDatabases, lifecycle::checked, registers::{Registers, due::DueKind}, seam::{DisposalStorage, Fut}};
 
 pub(super) struct DisposalRunner {
     clock: &'static dyn HostClock,
@@ -55,6 +55,7 @@ impl DisposalRunner {
         if self.databases.storage().disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
+        forget_disposed_timers(&self.registers, &self.cell, &self.pool, db).await?;
         let witnesses = KeeperWitness::new(&self.log.database(ended.db()));
         collect_drop_record(&self.registers, &self.pool, Db(ended.db()), now, &witnesses).await
     }
@@ -96,6 +97,17 @@ impl DisposalRunner {
             Err(error) => Err(error),
         }
     }
+}
+
+async fn forget_disposed_timers(registers: &Registers, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+    registers.shared().deadlines().forget(cell, pool, db).await?;
+    let timers = registers.timers();
+    for marker in timers.markers_of(pool, &db.to_string()).await? {
+        if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge) {
+            timers.clear(&marker).await?;
+        }
+    }
+    Ok(())
 }
 
 /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
@@ -200,4 +212,45 @@ fn a_disposal_waiting_for_resolution_retries_and_other_failures_surface() {
     assert_eq!(disposal_deferred(Err(waiting), 1_000).unwrap(), Some(31_000));
     let failure = Anomaly::fault("rtdb.test/disposal", "Disposal failed");
     assert_eq!(disposal_deferred(Err(failure), 1_000).unwrap_err().code, "rtdb.test/disposal");
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn completed_storage_disposal_retires_database_deadlines_and_timers() {
+    use crate::registers::due::DueMarker;
+    use rtdb_store::directory::registers::deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt};
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
+    let cell = Cell::new("c");
+    let pool = Pool::new("p");
+    let db = Db(uuid::Uuid::from_u128(1));
+    let other = Db(uuid::Uuid::from_u128(2));
+    let token = uuid::Uuid::from_u128(3);
+    let receipt = DeadlineReceipt {
+        command: DeadlineCommand { role: "expiry".into(), token, edit: DeadlineEdit::Set(50) },
+        decision: DeadlineDecision::Accepted, expires_at: 20,
+    };
+    let deadlines = registers.shared().deadlines();
+    for db in [db, other] {
+        deadlines.swap(&pool, db, None, &Default::default()).await.unwrap();
+        deadlines.record_receipt(&cell, db, &receipt).await.unwrap();
+        registers.timers().arm(&DueMarker {
+            pool: pool.clone(), at: 20, kind: DueKind::DeadlineReceiptExpiry,
+            id: format!("{db}.{}", token.simple()),
+        }, "node").await.unwrap();
+    }
+    let dispose = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
+    registers.timers().arm(&dispose, "node").await.unwrap();
+
+    forget_disposed_timers(&registers, &cell, &pool, db).await.unwrap();
+    forget_disposed_timers(&registers, &cell, &pool, db).await.unwrap();
+    assert!(deadlines.state(&pool, db).await.unwrap().is_none());
+    assert!(deadlines.receipt(&cell, db, token).await.unwrap().is_none());
+    assert!(deadlines.state(&pool, other).await.unwrap().is_some());
+    assert!(deadlines.receipt(&cell, other, token).await.unwrap().is_some());
+    let timers = registers.timers();
+    assert_eq!(timers.markers_of(&pool, &db.to_string()).await.unwrap(), vec![dispose.clone()]);
+    timers.clear(&dispose).await.unwrap();
+    assert!(timers.markers_of(&pool, &db.to_string()).await.unwrap().is_empty());
 }
