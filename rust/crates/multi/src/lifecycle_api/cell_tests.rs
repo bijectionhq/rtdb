@@ -23,7 +23,8 @@ use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, N
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
-use crate::lifecycle_api::{self, Acts, Caller, Done, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
+use crate::lifecycle_api::{self, Caller, Done, LifecycleApi, LifecycleOptions, RETRY_FOR};
+use rtdb_cell::control::{Acts, LossClaim, declare_loss, drop_named};
 use prost::Message;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_cell::peer::NodeRef;
@@ -1203,7 +1204,7 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
     let db = created_n(&api).await;
     let claim = awake_then_silenced(&shared, &x, db, true).await;
 
-    let crashed = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
+    let crashed = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     assert_eq!(crashed.code, "rtdb.multi/peer-io", "the seal ran, and its answer was lost");
     let pending = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
     assert_eq!((pending.stage, pending.surviving), (LossStage::Pending, ROOT_CUT));
@@ -1211,7 +1212,7 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
     assert_eq!(api.bind("a").drop_database(drop_request(db, 11)).await, lost_to(db, pending.successor), "a pending loss the name reached is LOST");
 
     local.fault(SealFault::None);
-    let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
+    let retried = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
     assert_eq!(retried.0, rtdb_cell::decide::Outcome::Created { db: pending.successor }, "the same successor, not another");
     assert_scope(&retried.1.as_ref().map(super::scope_proto), pending.successor, head(&local.node.log, pending.successor).await.version.0);
     let decided = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
@@ -1227,12 +1228,12 @@ async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor
     let db = created_n(&_api).await;
     let claim = awake_then_silenced(&shared, &x, db, true).await;
 
-    lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
+    declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     let pending = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded");
     assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "nothing sealed");
 
     local.fault(SealFault::None);
-    let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
+    let retried = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
     assert_eq!(retried.0, rtdb_cell::decide::Outcome::Created { db: pending.successor });
     assert_eq!(*storage.successors.lock(), vec![pending.successor], "one D′, prepared once");
     assert_eq!(registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss,
@@ -1263,7 +1264,7 @@ async fn a_loss_refused_not_lost_disposes_of_its_prepared_successor() {
     let (shared, x, local, api) = loss_cell(&registers, &storage, SealFault::None);
     let db = created_n(&api).await;
     let claim = awake_then_silenced(&shared, &x, db, false).await;
-    let refused = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
+    let refused = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell::decide::NOT_LOST);
     assert_successor_disposed(&registers, &storage, &local, db).await;
 }
@@ -1274,7 +1275,7 @@ async fn a_loss_whose_successor_ended_first_disposes_of_it() {
     let (shared, x, local, api) = loss_cell(&registers, &storage, SealFault::EndSuccessorFirst);
     let db = created_n(&api).await;
     let claim = awake_then_silenced(&shared, &x, db, true).await;
-    let refused = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
+    let refused = declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell::decide::LOSS_SUCCESSOR_ENDED);
     assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "nothing sealed");
     assert_successor_disposed(&registers, &storage, &local, db).await;
@@ -1654,7 +1655,7 @@ async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
     let registers = registers();
     let (api, local) = local(&registers);
     let orders = db_of(&api.bind("alice").create(create("orders", 1)).await.expect("create").database_id);
-    assert_eq!(lifecycle_api::drop_named(&registers, local.as_ref(), &pool("p"), "orders").await.expect("drop"),
+    assert_eq!(drop_named(&registers, local.as_ref(), &pool("p"), "orders").await.expect("drop"),
         rtdb_cell::decide::Outcome::Done);
     let recorded = registers.drops().dropped(&pool("p"), orders).await.unwrap().expect("an operator's drop records its deadline");
     local.node.lifecycle.end(orders).await.expect("a second drop of the ended database");

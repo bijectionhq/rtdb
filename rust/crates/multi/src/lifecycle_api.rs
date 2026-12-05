@@ -78,7 +78,7 @@ use rtdb_adapter_server::protocol::{LifecycleBackend, Outcome as Reply, Suspensi
 use rtdb_store::directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
-use rtdb_store::directory::registers::named::{ForkAttachment, LossRecord, LossStage, NamedRecord, Provisioned};
+use rtdb_store::directory::registers::named::{ForkAttachment, LossStage, NamedRecord, Provisioned};
 use rtdb_types::tenant_access::TenantAccess;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
@@ -90,14 +90,14 @@ use tokio_util::sync::CancellationToken;
 
 use futures::{StreamExt, stream};
 use rtdb_cell::membership::{Membership, PoolSnapshot};
-use rtdb_cell::decide::{CLAIMED_ID_TAKEN, LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window};
+use rtdb_cell::decide::{CLAIMED_ID_TAKEN, Outcome, PLANNED_ENDED, check_window};
 use rtdb_cell::lifecycle::{Planned, millis};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::wire::{Act, Acted, LossStep, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
+use rtdb_cell::wire::{Act, Acted, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
-use rtdb_cell::peer::NodeRef;
+use rtdb_cell::control::{Acts, name_database};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
 pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
@@ -111,12 +111,6 @@ pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);
 /// The principal every `rtdb.admin.v1` create and delete keeps its retry record under, whoever sent it. No
 /// authenticated principal's id holds a NUL.
 pub const ADMIN_PRINCIPAL: &str = "\0rtdb.admin.v1";
-
-/// Runs one act in a pool and resolves a writer key to its peer address.
-pub trait Acts: Send + Sync {
-    fn act<'a>(&'a self, pool: &'a Pool, db: Option<Db>, act: &'a Act) -> Fut<'a, Acted>;
-    fn writer<'a>(&'a self, pool: &'a Pool, writer: KeyDigest) -> Fut<'a, Option<NodeRef>>;
-}
 
 #[derive(Clone, Debug)]
 pub struct LifecycleOptions {
@@ -1617,126 +1611,6 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
     }
 }
 
-/// Records a birth hint once the name binds the database. A reserved fork uses its pool's attachment instead.
-pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
-    if registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
-        tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
-        return Ok(());
-    }
-    let records = registers.named_records();
-    let mut existing = records.binding(cell, db).await?;
-    if existing.is_none() {
-        if let Put::Applied(_) = records.create_named(cell, db, &NamedRecord::new(name)).await? { return Ok(()); }
-        existing = records.binding(cell, db).await?;
-    }
-    if existing.is_some_and(|record| record.name == name) { return Ok(()); }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s birth record disagrees with {name}'s binding")))
-}
-
-pub(crate) async fn drop_named(registers: &Registers, acts: &dyn Acts, pool: &Pool, name: &str) -> Result<Outcome> {
-    let state = registers.names().name(pool, name).await?.map(|observed| observed.value);
-    acts.act(pool, state.as_ref().and_then(NameRecord::serving), &Act::Drop { name: name.to_owned() }).await?.outcome.outcome()
-}
-
-/// The operator's evidence for a declared loss, as an admin request carries it (see [`Act::DeclareLost`]).
-#[derive(Clone, Debug)]
-pub struct LossClaim {
-    pub keepers: Vec<String>,
-    pub terminated: Vec<String>,
-    pub statement: String,
-    pub confirmed: bool,
-}
-
-/// A declared loss of the database `name` binds in `pool`, driven by the control process, which alone writes `named/`:
-/// 1. the node makes `D′` and answers the prefix it shares with `D` (`LossStep::Prepare`), deciding nothing;
-/// 2. `D`'s `named/` record keeps the loss `Pending`, and `D′`'s names `D` as the database it succeeds;
-/// 3. the node seals `D` lost to `D′` and moves the name (`LossStep::Seal`);
-/// 4. the loss is `Decided`, and `D`'s kept fork decision moves to `D′`, which its drop then deletes.
-///
-/// A crash anywhere leaves a record a reader answers correctly ([`gone_for`]), and the declaration retried completes
-/// it: a `Pending` loss is prepared and sealed again with the same `D′`, which both steps repeat, and a name already on
-/// `D′` finds `D` through `D′`'s record. A loss the seal refuses (`NOT_LOST`, or a `D′` ended first) is forgotten.
-pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, pool: &Pool, name: &str, claim: &LossClaim) -> Result<(Outcome, Option<ServingScope>)> {
-    let act = |successor: Db, step: LossStep| Act::DeclareLost {
-        name: name.to_owned(), keepers: claim.keepers.clone(), terminated: claim.terminated.clone(),
-        statement: claim.statement.clone(), confirmed: claim.confirmed, successor, step,
-    };
-    let Some(db) = registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
-        let acted = acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?;
-        return Ok((acted.outcome.outcome()?, acted.scope));
-    };
-    if let Some(lost) = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.succeeds)
-        && registers.named_records().named(cell, lost).await?.and_then(|observed| observed.value.loss)
-            .is_some_and(|loss| loss.successor == db && loss.stage == LossStage::Pending)
-    {
-        let acted = acts.act(pool, Some(db), &Act::ReadServingScope { name: name.to_owned(), db }).await?;
-        let scope = acted.require_scope(db)?.clone();
-        decide_loss(registers, cell, lost, name).await?;
-        return Ok((Outcome::Created { db }, Some(scope)));
-    }
-    let pending = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
-    let successor = pending.map_or_else(|| Db(uuid::Uuid::new_v4()), |loss| loss.successor);
-    let prepared = acts.act(pool, Some(db), &act(successor, LossStep::Prepare)).await?;
-    match prepared.outcome.outcome()? {
-        Outcome::Created { db: made } if made == successor => {}
-        other => return Ok((other, None)),
-    }
-    let surviving = prepared.surviving
-        .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-prefix", "A prepared loss answered no surviving prefix"))?;
-    let loss = LossRecord { successor, surviving, stage: LossStage::Pending };
-    update_named(registers, cell, db, name, |record| record.loss = Some(loss)).await?;
-    let access = registers.named_records().binding(cell, db).await?.and_then(|named| named.provisioned)
-        .map(|mut provisioned| {
-            provisioned.is_fork = false;
-            provisioned
-        });
-    update_named(registers, cell, successor, name, |record| {
-        record.succeeds = Some(db);
-        record.provisioned.clone_from(&access);
-    }).await?;
-    let scope = match acts.act(pool, Some(db), &act(successor, LossStep::Seal)).await {
-        Ok(acted) => match acted.outcome.outcome()? {
-            Outcome::Created { db: sealed } if sealed == successor => acted.require_scope(successor)?.clone(),
-            other => return Ok((other, None)),
-        },
-        // The node ended `D′` and armed its disposal; nothing names it once its record goes.
-        Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
-            update_named(registers, cell, db, name, |record| record.loss = None).await?;
-            registers.named_records().forget_named(cell, successor).await?;
-            return Err(error);
-        }
-        Err(error) => return Err(error),
-    };
-    decide_loss(registers, cell, db, name).await?;
-    Ok((Outcome::Created { db: successor }, Some(scope)))
-}
-
-/// Step 4 of [`declare_loss`]: the loss is `Decided`.
-async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -> Result<()> {
-    let Some(record) = registers.named_records().named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
-    let Some(loss) = record.loss else { return Ok(()) };
-    update_named(registers, cell, lost, name, |record| record.loss = Some(LossRecord { stage: LossStage::Decided, ..loss })).await
-}
-
-/// Applies `change` to `db`'s `named/` record, created for `name` when absent, by compare-and-set.
-async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, change: impl Fn(&mut NamedRecord)) -> Result<()> {
-    for _ in 0..4 {
-        let observed = registers.named_records().named(cell, db).await?;
-        let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
-        change(&mut record);
-        if observed.as_ref().is_some_and(|observed| observed.value == record) { return Ok(()); }
-        let records = registers.named_records();
-        let written = match observed {
-            Some(observed) => records.replace_named(cell, db, &observed.tag, &record).await?,
-            None => records.create_named(cell, db, &record).await?,
-        };
-        if let Put::Applied(_) = written {
-            return Ok(());
-        }
-    }
-    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
-}
-
 /// The `Gone` for a database the name no longer binds, or that ended while the name binds it: `LOST` to the successor
 /// and the surviving prefix of a declared loss its `named/` record keeps, once the loss is `Decided`, or while
 /// `Pending` when the name binds the successor (only the seal moves it there) or the ended database itself (only the
@@ -2056,6 +1930,7 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_store::directory::registers::named::LossRecord;
     use super::*;
     use rtdb_store::directory::registers::named::SurvivingCut;
 

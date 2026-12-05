@@ -355,7 +355,7 @@ impl PoolActs {
     }
 }
 
-impl crate::lifecycle_api::Acts for PoolActs {
+impl rtdb_cell::control::Acts for PoolActs {
     fn act<'a>(&'a self, pool: &'a Pool, _db: Option<Db>, act: &'a rtdb_cell::wire::Act) -> Fut<'a, rtdb_cell::wire::Acted> {
         Box::pin(async move {
             let agent = self.agent(pool)?;

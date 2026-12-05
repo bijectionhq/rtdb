@@ -25,6 +25,7 @@ rtdb-log.workspace = true
 rtdb-types.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
+futures.workspace = true
 imbl.workspace = true
 parking_lot.workspace = true
 serde.workspace = true

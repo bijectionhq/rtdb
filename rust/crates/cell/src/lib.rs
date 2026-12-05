@@ -31,6 +31,7 @@
 #![recursion_limit = "256"]
 
 pub mod admin;
+pub mod control;
 pub mod grant_roots;
 pub mod custody_reads;
 pub mod custody_retirement;
