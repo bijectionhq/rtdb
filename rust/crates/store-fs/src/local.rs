@@ -13,7 +13,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_keys::UnitName;
 use rtdb_keys::storage::{AppleSync, IoRegion, LocalFile, ObjectStore, ReadReservation, ReservedReads, RetainedBytes, StoredUnit,
     durability::{sync_parents, sync_publication_parents}, ledger::Ledger, object_store::checked_range};
-use rtdb_store::{ObjectRead, Precondition, StoredObject, read_expecting, wrong_size};
+use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, read_expecting, wrong_size};
 use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_store::ObjectStore as _;
 use rtdb_types::{HostClock, kernel::Settled};
@@ -386,7 +386,7 @@ impl LocalStore {
         destination.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
     }
 
-    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<()> {
+    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
         let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
         let catalog = self.catalog.clone();
         let apple_sync = self.apple_sync;
@@ -395,9 +395,13 @@ impl LocalStore {
             .run_sized(bytes.len() as u64, move || {
                 check_key(&key)?;
                 if let Some(member) = segments.open(&key)? {
-                    return match precondition {
-                        Precondition::Absent => Err(Error::ConflictingObject(key.to_string())),
-                        Precondition::AbsentOrIdentical => same_member_bytes(&member, &key, &bytes),
+                    return match condition {
+                        Condition::AbsentOrIdentical => match same_member_bytes(&member, &key, &bytes) {
+                            Ok(()) => Ok(PutOutcome::Applied(Tag::content(&bytes))),
+                            Err(Error::ConflictingObject(_)) => Ok(PutOutcome::Conflict),
+                            Err(error) => Err(error),
+                        },
+                        _ => Ok(PutOutcome::Conflict),
                     };
                 }
                 let parent = path
@@ -417,20 +421,27 @@ impl LocalStore {
                     Some(catalog) => catalog.publication_gate(&key)?,
                     None => None,
                 };
-                match upload.persist_noclobber(&path) {
-                    Ok(_) => (),
-                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        if precondition == Precondition::Absent {
-                            return Err(Error::ConflictingObject(key.to_string()));
-                        }
-                        let existing = fs::read(&path).map_err(|error| Error::io(&path, error))?;
-                        if existing.as_slice() != bytes.as_ref() {
-                            return Err(Error::ConflictingObject(key.to_string()));
-                        }
+                match condition {
+                    Condition::Matches(tag) => {
+                        let _lock = lock_tagged_objects(&root)?;
+                        let Some(current) = read_tagged_file(&path, &key)? else { return Ok(PutOutcome::Conflict); };
+                        if Tag::content(&current) != tag { return Ok(PutOutcome::Conflict); }
+                        upload.persist(&path).map_err(|error| Error::io(&path, error.error))?;
                     }
-                    Err(error) => return Err(Error::io(&path, error.error)),
+                    Condition::Absent | Condition::AbsentOrIdentical => match upload.persist_noclobber(&path) {
+                        Ok(_) => {}
+                        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                            if condition == Condition::Absent
+                                || read_tagged_file(&path, &key)?.as_deref() != Some(bytes.as_ref())
+                            {
+                                return Ok(PutOutcome::Conflict);
+                            }
+                        }
+                        Err(error) => return Err(Error::io(&path, error.error)),
+                    },
                 }
-                sync_publication_parents(&path, &root, apple_sync)
+                sync_publication_parents(&path, &root, apple_sync)?;
+                Ok(PutOutcome::Applied(Tag::content(&bytes)))
             })
             .await
     }
@@ -448,6 +459,7 @@ impl LocalStore {
         let segments = Arc::clone(&self.segments);
         self.io
             .run(move || {
+                let _lock = lock_tagged_objects(&root)?;
                 remove_object(&segments, &root, &key, &path, &mapped, apple_sync)?;
                 Ok(confirmed())
             })
@@ -480,6 +492,28 @@ impl LocalStore {
             sync_publication_parents(&path, &root, apple_sync)
         }).await
     }
+}
+
+// Replacements and deletions share a cross-process lock. Create-only writes use atomic no-clobber publication.
+fn lock_tagged_objects(root: &Path) -> Result<File> {
+    let scratch = root.join(".tmp");
+    fs::create_dir_all(&scratch).map_err(|error| Error::io(&scratch, error))?;
+    let path = scratch.join("cas.lock");
+    let file = File::options().read(true).write(true).create(true).truncate(false).open(&path)
+        .map_err(|error| Error::io(&path, error))?;
+    file.lock().map_err(|error| Error::io(&path, error))?;
+    Ok(file)
+}
+
+fn read_tagged_file(path: &Path, key: &ObjectKey) -> Result<Option<Bytes>> {
+    let mut file = match open_object(path, key) {
+        Ok(file) => file,
+        Err(Error::MissingObject(_)) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|error| Error::io(path, error))?;
+    Ok(Some(Bytes::from(bytes)))
 }
 
 fn open_object(path: &Path, key: &ObjectKey) -> Result<File> {
@@ -612,10 +646,38 @@ impl rtdb_store::ObjectStore for LocalStore {
         }
     }
 
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.publish_bytes(key, bytes, precondition).await?;
-        Ok(None)
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        match self.read_whole(key).await {
+            Ok(bytes) => {
+                let tag = Tag::content(&bytes);
+                Ok(Some((bytes, tag)))
+            }
+            Err(Error::MissingObject(_)) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
+        self.publish_bytes(key, bytes, condition).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        check_key(key)?;
+        let (root, path, key, tag) = (self.root.clone(), self.path(key), key.clone(), tag.clone());
+        let segments = self.segments.clone();
+        let mapped = self.mapped.clone();
+        let apple_sync = self.apple_sync;
+        self.io.run(move || {
+            let _lock = lock_tagged_objects(&root)?;
+            let current = match segments.open(&key)? {
+                Some(member) => Some(member.read(&key)?),
+                None => read_tagged_file(&path, &key)?,
+            };
+            let Some(current) = current else { return Ok(true); };
+            if Tag::content(&current) != tag { return Ok(false); }
+            remove_object(&segments, &root, &key, &path, &mapped, apple_sync)?;
+            Ok(true)
+        }).await
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
@@ -867,13 +929,37 @@ mod mapping_tests {
         let memory = MemoryStore::default();
         for store in [&local as &dyn ObjectStore, &memory] {
             let key = ObjectKey::new("tables/t/data/claimed.arrow").unwrap();
-            store.write(&key, Bytes::from_static(b"one"), Precondition::Absent).await.unwrap();
-            assert!(matches!(store.write(&key, Bytes::from_static(b"one"), Precondition::Absent).await, Err(Error::ConflictingObject(_))));
-            store.write(&key, Bytes::from_static(b"one"), Precondition::AbsentOrIdentical).await.unwrap();
-            assert!(matches!(store.write(&key, Bytes::from_static(b"two"), Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
+            store.put_if(&key, Bytes::from_static(b"one"), Condition::Absent).await.unwrap();
+            assert!(matches!(store.put_if(&key, Bytes::from_static(b"one"), Condition::Absent).await, Ok(PutOutcome::Conflict)));
+            store.put_if(&key, Bytes::from_static(b"one"), Condition::AbsentOrIdentical).await.unwrap();
+            assert!(matches!(store.put_if(&key, Bytes::from_static(b"two"), Condition::AbsentOrIdentical).await, Ok(PutOutcome::Conflict)));
             assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"one");
         }
         local.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn a_tagged_replacement_has_one_winner_across_filesystem_openings() {
+        let directory = tempfile::tempdir().unwrap();
+        let a = LocalStore::open(directory.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let b = LocalStore::open(directory.path(), &rtdb_testkit::TestHostClock).unwrap();
+        let key = ObjectKey::new("route/c/orders").unwrap();
+        let original = Bytes::from_static(b"first");
+        assert!(a.get_tagged(&key).await.unwrap().is_none());
+        let tag = a.put_if(&key, original.clone(), Condition::Absent).await.unwrap().applied().unwrap();
+        assert_eq!(b.get_tagged(&key).await.unwrap(), Some((original, tag.clone())));
+        let (left, right) = tokio::join!(
+            a.put_if(&key, Bytes::from_static(b"left"), Condition::Matches(tag.clone())),
+            b.put_if(&key, Bytes::from_static(b"right"), Condition::Matches(tag.clone())),
+        );
+        assert!(matches!((left.unwrap(), right.unwrap()),
+            (PutOutcome::Applied(_), PutOutcome::Conflict) | (PutOutcome::Conflict, PutOutcome::Applied(_))));
+        assert!(!b.delete_tagged(&key, &tag).await.unwrap());
+        let (_, current) = a.get_tagged(&key).await.unwrap().unwrap();
+        assert!(b.delete_tagged(&key, &current).await.unwrap());
+        assert!(a.get_tagged(&key).await.unwrap().is_none());
+        a.close_and_wait().await;
+        b.close_and_wait().await;
     }
 
     #[tokio::test]

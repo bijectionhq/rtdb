@@ -1954,8 +1954,10 @@ mod tests {
                 ObjectRead::Range(range) => self.inner.read_object(key, ObjectRead::Range(range)).await,
             }
         }
-        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
-        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            self.inner.get_tagged(key).await
+        }
+        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, file).await }
         async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }

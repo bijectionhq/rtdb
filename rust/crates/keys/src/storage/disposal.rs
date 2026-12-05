@@ -16,7 +16,7 @@ impl DisposalTombstone {
 
     pub async fn write(store: &dyn ObjectStore, db: Uuid, parent: Option<Uuid>) -> Result<()> {
         let version = Passthrough::tombstone(db, Uuid::new_v4())?;
-        store.write(version.key(), bytes::Bytes::copy_from_slice(parent.unwrap_or(db).as_bytes()), rtdb_store::Precondition::Absent).await?;
+        store.put_if(version.key(), bytes::Bytes::copy_from_slice(parent.unwrap_or(db).as_bytes()), rtdb_store::Condition::Absent).await?.publication(version.key())?;
         Ok(())
     }
 

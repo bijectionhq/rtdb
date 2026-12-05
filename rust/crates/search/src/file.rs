@@ -1389,8 +1389,10 @@ mod tests {
                 read => self.store.read_object(key, read).await,
             }
         }
-        async fn write(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Precondition)
-        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.store.write(key, bytes, precondition).await }
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            self.store.get_tagged(key).await
+        }
+        async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.store.put_if(key, bytes, precondition).await }
         async fn put_file(&self, key: &rtdb_types::store::ObjectKey, source: &std::path::Path) -> rtdb_types::store::Result<()> { self.store.put_file(key, source).await }
         async fn list(&self, key: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> { self.store.list(key).await }
         async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> { self.store.delete(key).await }

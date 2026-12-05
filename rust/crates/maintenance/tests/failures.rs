@@ -313,8 +313,10 @@ impl rtdb_store::ObjectStore for DenyUpload {
             read => self.inner.read_object(key, read).await,
         }
     }
-    async fn write(&self, key: &ObjectKey, value: Bytes, precondition: rtdb_store::Precondition)
-        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, value, precondition).await }
+    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        self.inner.get_tagged(key).await
+    }
+    async fn put_if(&self, key: &ObjectKey, value: Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, value, precondition).await }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_types::store::Result<()> {
         self.uploads.lock().unwrap().push(key.clone());
         if source.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(".meta.arrow")) {

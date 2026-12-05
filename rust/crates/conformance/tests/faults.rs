@@ -76,8 +76,10 @@ impl rtdb_store::ObjectStore for PendingRead {
         }
     }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> { self.inner.head(key).await }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        self.inner.get_tagged(key).await
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> { self.inner.put_file(key, path).await }
     async fn list(&self, key: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.inner.list(key).await }
     async fn delete(&self, key: &ObjectKey) -> Result<()> { self.inner.delete(key).await }

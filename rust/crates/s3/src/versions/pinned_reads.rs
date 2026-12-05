@@ -123,7 +123,10 @@ impl rtdb_store::ObjectStore for PinnedReads {
         Ok(ObjectObservation { value, version: Some(version.clone()) })
     }
 
-    async fn write(&self, _: &ObjectKey, _: Bytes, _: rtdb_store::Precondition) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { Err(read_only()) }
+    async fn get_tagged(&self, _: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        Err(read_only())
+    }
+    async fn put_if(&self, _: &ObjectKey, _: Bytes, _: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { Err(read_only()) }
     async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_types::store::Result<()> { Err(read_only()) }
     async fn delete(&self, _: &ObjectKey) -> rtdb_types::store::Result<()> { Err(read_only()) }
     async fn list(&self, _: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> {

@@ -382,8 +382,10 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
                 read => self.inner.read_object(key, read).await,
             }
         }
-        async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Precondition)
-        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            self.inner.get_tagged(key).await
+        }
+        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
         async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, source).await }
         async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> { self.inner.list(directory).await }
         async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }

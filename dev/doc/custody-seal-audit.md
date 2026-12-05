@@ -314,8 +314,9 @@ Commit 6 landed in slices without splitting the trait.
 The db's erase ledger, progress records and erasure patches (`52e5b5596f`) and the flush's catalog delta pages (`dd3c49a8e8`) name their units, and the unit store then refuses a sealed family's `put`, `write` and `put_file`, so from above storage a sealed family reaches a provider only sealed.
 `tools/crate-graph/sealed.py` fails the pre-push check on production code outside `storage` that names `raw_unit`.
 What is left of it is the type split the proposal draws: `UnitName` is still parsed from an `ObjectKey` rather than built from typed parts, the refusal of a raw write is at run time in the unit store rather than absent from the upward trait, and the classic paths (`EncryptingStore`, `fold/src/derived.rs`'s search-publication branch, the crash log) still write through `put`, and go with classic.
-The write surface they build on is `ObjectStore::write(key, bytes, Precondition)`, which every leaf and wrapper implements; `put` is `write` under `Precondition::AbsentOrIdentical`, and the typed `create_ledger_revision` and `create_allocated` are `write` under `Precondition::Absent`.
-`Precondition` has only the two variants a leaf honours today; `Version(v)` joins it with the first leaf that compare-and-swaps, since every register is a chain of create-only revisions.
+The byte store provides `ObjectStore::put_if(key, bytes, Condition)` and `get_tagged(key)`.
+`put` uses `Condition::AbsentOrIdentical`, while `create_ledger_revision` and `create_allocated` use `Condition::Absent`.
+`Condition::Matches(tag)` replaces the value identified by an observed tag.
 `Passthrough` and `put_unit(SealedUnit)` therefore sit over `write`, choosing the precondition per family, and no family key is named on the trait.
 
 The custody defects get their own commits ahead of these: D1 (`fix(db)`: a declared successor owns its lost origin's groups), D2 (`fix(multi)`: `adopt_moved` re-arms owed items), D3 (`fix(multi)`: a drop settles owed key destroys before `End`), D4 (`fix(index)`: placements after a cap or restore cut are not activatable), and D5 (`docs(dev)` or `tidy(index)`, as decided).

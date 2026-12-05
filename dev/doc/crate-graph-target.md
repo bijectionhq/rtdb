@@ -25,7 +25,14 @@ Observation recorders and exporters belong at the roots.
 
 **Crates.** `rtdb-azure`, `rtdb-gcs`, `rtdb-identity`, `rtdb-keys`, `rtdb-log`, `rtdb-s3`, `rtdb-store`, `rtdb-store-fs`, `rtdb-tls`.
 
-**Owns.** `rtdb-store` owns the object-store byte and register contracts.
+**Owns.** `rtdb-store` owns the byte-store contract, including conditional puts and tagged reads.
+A create-only put claims an absent key.
+A matching put replaces the value identified by the observed tag.
+An immutable publication uses create-only and then compares the stored bytes if the key already exists.
+S3 uses `If-None-Match: *` and `If-Match: <etag>`.
+Azure uses the same HTTP headers for blob ETags.
+GCS uses `x-goog-if-generation-match` with zero for creation and the observed generation for replacement.
+The filesystem uses an atomic no-clobber publication, compares bytes after a conflict, and performs a tagged replacement under a cross-process lock.
 `rtdb-log` owns ordered database log operations, fencing and witnessed time.
 `rtdb-keys` owns lineage keys, sealing and admitted storage access.
 `rtdb-identity` and `rtdb-tls` supply certificate identity and TLS material respectively.

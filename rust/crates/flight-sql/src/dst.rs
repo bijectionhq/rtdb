@@ -457,10 +457,13 @@ impl rtdb_store::ObjectStore for ScheduledObjects {
         }
     }
 
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
-        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        self.complete("object.get", Some(key)).await?;
+        self.store.get_tagged(key).await
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
         self.complete("object.put", Some(key)).await?;
-        let written = self.store.write(key, bytes, precondition).await?;
+        let written = self.store.put_if(key, bytes, precondition).await?;
         self.complete("object.put.reply", Some(key)).await?;
         Ok(written)
     }

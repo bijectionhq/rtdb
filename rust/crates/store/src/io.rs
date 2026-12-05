@@ -5,7 +5,7 @@ use bytes::Bytes;
 
 use rtdb_types::store::{Error, ObjectKey, Result};
 
-use crate::{ObjectObservation, ObjectRead, ObservedRead, Precondition, StoredObject, digest_mismatch, wrong_size};
+use crate::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject, digest_mismatch, wrong_size};
 
 /// Writes an opaque publication unit and returns the digest of the bytes as stored.
 #[async_trait]
@@ -39,13 +39,27 @@ pub trait ObjectStore: Send + Sync {
         Ok((size, self.read_object(key, ObjectRead::Range(size.saturating_sub(length)..size)).await?))
     }
 
-    /// Writes `bytes` at `key` if the key's current object meets `precondition`; a key that fails it reports
-    /// [`Error::ConflictingObject`]. Returns the provider version of the object the key now holds, where it has one.
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>>;
+    /// Fresh bytes and their conditional-write token from the same observation.
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>>;
+
+    /// A provider may skip transferring a body when the reader already holds its tag.
+    async fn read_tagged(&self, key: &ObjectKey, known: &Tag) -> Result<TaggedRead> {
+        Ok(match self.get_tagged(key).await? {
+            None => TaggedRead::Missing,
+            Some((_, tag)) if &tag == known => TaggedRead::Unchanged,
+            Some((bytes, tag)) => TaggedRead::Changed(bytes, tag),
+        })
+    }
+
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome>;
+
+    /// Deletes the tagged object, or confirms it is already absent.
+    async fn delete_tagged(&self, _key: &ObjectKey, _tag: &Tag) -> Result<bool> {
+        Err(Error::Closed("The store does not support conditional deletion".into()))
+    }
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        self.write(key, bytes, Precondition::AbsentOrIdentical).await.map(drop)
+        self.put_if(key, bytes, Condition::AbsentOrIdentical).await?.publication(key).map(drop)
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {

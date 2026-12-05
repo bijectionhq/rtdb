@@ -289,6 +289,10 @@ impl EncryptingStore {
             Err(Error::MissingObject(_)) => return Ok(None),
             Err(error) => return Err(error),
         };
+        self.open_for_retry(key, sealed).await.map(Some)
+    }
+
+    async fn open_for_retry(&self, key: &ObjectKey, sealed: Bytes) -> rtdb_types::store::Result<Bytes> {
         if let Some(publication) = self.publication(key) {
             match publication.sealed_here(&sealed) {
                 Some(true) => {}
@@ -296,15 +300,12 @@ impl EncryptingStore {
                 None => return Err(refused_retry(key, Error::CorruptUnit { key: key.to_string(), reason: "no publication envelope".into() })),
             }
         }
-        self.open(key, sealed).await.map(Some).map_err(|error| refused_retry(key, error))
+        self.open(key, sealed).await.map_err(|error| refused_retry(key, error))
     }
 
-    async fn seal_missing(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_types::store::Result<Option<Bytes>> {
-        match self.existing_for_put(key).await? {
-            Some(existing) if existing == bytes => Ok(None),
-            Some(_) => Err(Error::ConflictingObject(key.to_string())),
-            None => Ok(Some(self.seal(key, bytes).await?)),
-        }
+    async fn tagged_existing_for_put(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(Bytes, rtdb_store::Tag)>> {
+        let Some((sealed, tag)) = self.inner.get_tagged(key).await? else { return Ok(None); };
+        self.open_for_retry(key, sealed).await.map(|bytes| Some((bytes, tag)))
     }
 
     async fn put_framed_file(
@@ -324,7 +325,7 @@ impl EncryptingStore {
             PreparedFile::Framed(file) => file,
             PreparedFile::Buffered(body) => {
                 return if with_publication {
-                    self.write(key, body, rtdb_store::Precondition::AbsentOrIdentical).await
+                    self.put_if(key, body, rtdb_store::Condition::AbsentOrIdentical).await?.publication(key)
                 } else {
                     self.put(key, body).await.map(|()| None)
                 };
@@ -344,7 +345,7 @@ impl EncryptingStore {
             None => self.crypt(key, UnitOperation::SealFile { prefix: Bytes::new(), file }).await?.bytes()?,
         };
         let written = if with_publication {
-            self.inner.write(key, sealed.clone(), rtdb_store::Precondition::AbsentOrIdentical).await
+            self.inner.put_if(key, sealed.clone(), rtdb_store::Condition::AbsentOrIdentical).await?.publication(key)
         } else {
             self.inner.put(key, sealed.clone()).await.map(|()| None)
         };
@@ -649,30 +650,43 @@ impl rtdb_store::ObjectStore for EncryptingStore {
         self.put(key, Bytes::from(bytes)).await
     }
 
-    async fn write(
-        &self,
-        key: &ObjectKey,
-        bytes: Bytes,
-        precondition: rtdb_store::Precondition,
-    ) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        if precondition == rtdb_store::Precondition::Absent {
-            return self.inner.write(key, self.seal(key, bytes).await?, precondition).await;
+    async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(Bytes, rtdb_store::Tag)>> {
+        let Some((sealed, tag)) = self.inner.get_tagged(key).await? else { return Ok(None); };
+        Ok(Some((self.open(key, sealed).await?, tag)))
+    }
+
+    async fn put_if(
+        &self, key: &ObjectKey, bytes: Bytes, condition: rtdb_store::Condition,
+    ) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+        use rtdb_store::{Condition, PutOutcome};
+
+        if condition != Condition::AbsentOrIdentical {
+            return self.inner.put_if(key, self.seal(key, bytes).await?, condition).await;
         }
-        let sealed = if matches!(&self.keys, ObjectKeys::Units(_)) {
-            match self.seal_missing(key, bytes.clone()).await? {
-                Some(sealed) => sealed,
-                None => return crate::storage::provider_publication::of(&*self.inner).retirement_publication(key).await,
+        let compare = || async {
+            match self.tagged_existing_for_put(key).await {
+                Ok(Some((current, tag))) if current == bytes => Ok(Some(PutOutcome::Applied(tag))),
+                Ok(Some(_)) | Err(Error::ConflictingObject(_)) => Ok(Some(PutOutcome::Conflict)),
+                Ok(None) => Ok(None),
+                Err(error) => Err(error),
             }
-        } else {
-            self.seal(key, bytes.clone()).await?
         };
-        match self.inner.write(key, sealed, precondition).await {
-            Err(Error::ConflictingObject(_)) if self.existing_for_put(key).await?.as_ref() == Some(&bytes) => {
-                crate::storage::provider_publication::of(&*self.inner).retirement_publication(key).await
-            }
-            written => written,
+        if matches!(&self.keys, ObjectKeys::Units(_))
+            && let Some(outcome) = compare().await?
+        {
+            return Ok(outcome);
+        }
+        let sealed = self.seal(key, bytes.clone()).await?;
+        match self.inner.put_if(key, sealed, condition).await? {
+            PutOutcome::Conflict => Ok(compare().await?.unwrap_or(PutOutcome::Conflict)),
+            applied => Ok(applied),
         }
     }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> rtdb_types::store::Result<bool> {
+        self.inner.delete_tagged(key, tag).await
+    }
+
     async fn put_file_with_publication(
         &self,
         key: &ObjectKey,
@@ -684,7 +698,7 @@ impl rtdb_store::ObjectStore for EncryptingStore {
         let bytes = tokio::fs::read(source)
             .await
             .map_err(|error| Error::Task(format!("cannot read {}: {error}", source.display())))?;
-        self.write(key, Bytes::from(bytes), rtdb_store::Precondition::AbsentOrIdentical).await
+        self.put_if(key, Bytes::from(bytes), rtdb_store::Condition::AbsentOrIdentical).await?.publication(key)
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> {
         self.inner
@@ -1021,14 +1035,17 @@ mod tests {
                 }
             }
         }
-        async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
-            -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(Bytes, rtdb_store::Tag)>> {
+            self.inner.get_tagged(key).await
+        }
+        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: rtdb_store::Condition)
+            -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
             let racing_body = self.racing_body.lock().unwrap().take();
             if let Some(racing_body) = racing_body {
                 self.inner.put(key, racing_body).await?;
-                return Err(Error::ConflictingObject(key.to_string()));
+                return Ok(rtdb_store::PutOutcome::Conflict);
             }
-            self.inner.write(key, bytes, precondition).await
+            self.inner.put_if(key, bytes, condition).await
         }
         async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_types::store::Result<()> {
             self.inner.put_file(key, source).await

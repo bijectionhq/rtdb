@@ -1,16 +1,84 @@
 use std::{fs::File, io::Read, ops::Range, path::Path};
 
 use async_trait::async_trait;
+use bytes::Bytes;
 
+use rtdb_types::PhysicalObjectPublication;
 use rtdb_types::store::{Error, ObjectKey, Result};
 
 /// What a write requires of the object its key holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Precondition {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Condition {
     /// The key holds no object: a claim, which a second writer loses even with the same bytes.
     Absent,
     /// The key holds no object or exactly these bytes: an immutable publication, which a retry repeats.
     AbsentOrIdentical,
+    /// Replaces the value identified by a tag from this store and key.
+    Matches(Tag),
+}
+
+/// A provider's conditional-write token, with the physical publication receipt when available.
+#[derive(Clone, Debug)]
+pub struct Tag {
+    entity_tag: Option<String>,
+    generation: Option<String>,
+    publication: Option<PhysicalObjectPublication>,
+}
+
+impl PartialEq for Tag {
+    fn eq(&self, other: &Self) -> bool {
+        self.entity_tag == other.entity_tag && self.generation == other.generation
+    }
+}
+
+impl Eq for Tag {}
+
+impl Tag {
+    pub fn new(entity_tag: String) -> Self {
+        Self { entity_tag: Some(entity_tag), generation: None, publication: None }
+    }
+
+    pub fn provider(entity_tag: Option<String>, generation: Option<String>) -> Option<Self> {
+        (entity_tag.is_some() || generation.is_some())
+            .then_some(Self { entity_tag, generation, publication: None })
+    }
+
+    pub fn content(bytes: &[u8]) -> Self {
+        Self::new(rtdb_types::hex_bytes(&sha256(bytes)))
+    }
+
+    pub fn entity_tag(&self) -> Option<&str> { self.entity_tag.as_deref() }
+    pub fn generation(&self) -> Option<&str> { self.generation.as_deref() }
+
+    pub fn with_publication(mut self, publication: Option<PhysicalObjectPublication>) -> Self {
+        self.publication = publication;
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PutOutcome {
+    Applied(Tag),
+    Conflict,
+}
+
+impl PutOutcome {
+    pub fn applied(self) -> Option<Tag> {
+        match self {
+            Self::Applied(tag) => Some(tag),
+            Self::Conflict => None,
+        }
+    }
+
+    pub fn publication(self, key: &ObjectKey) -> Result<Option<PhysicalObjectPublication>> {
+        self.applied().map(|tag| tag.publication).ok_or_else(|| Error::ConflictingObject(key.to_string()))
+    }
+}
+
+pub enum TaggedRead {
+    Missing,
+    Unchanged,
+    Changed(Bytes, Tag),
 }
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {

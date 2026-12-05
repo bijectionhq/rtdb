@@ -26,7 +26,7 @@ use crate::{
     keyrings::{ObjectErasure, PublicationKeys, UnitKeyrings},
     unit::{self, FIXED_BYTES, UnitHeader},
 };
-use rtdb_store::{ExpectedObject, ObjectRead, Precondition, StoredObject, digest_mismatch, sha256};
+use rtdb_store::{ExpectedObject, ObjectRead, Condition, StoredObject, digest_mismatch, sha256};
 use rtdb_types::store::{Error, ObjectKey, Result};
 use crate::{KeyFamily, UnitName};
 use rtdb_types::store::page_view::PageView;
@@ -623,10 +623,18 @@ impl rtdb_store::ObjectStore for UnitStore {
 
 
 
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
         raw_family(key)?;
-        self.inner.write(key, bytes, precondition).await
+        self.inner.get_tagged(key).await
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: Condition) -> Result<rtdb_store::PutOutcome> {
+        raw_family(key)?;
+        self.inner.put_if(key, bytes, precondition).await
+    }
+
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
+        raw_family(key)?;
+        self.inner.delete_tagged(key, tag).await
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {

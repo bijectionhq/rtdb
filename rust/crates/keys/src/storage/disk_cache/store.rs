@@ -139,14 +139,32 @@ impl rtdb_store::ObjectStore for CachedStore {
         let size = self.head(key).await?.size;
         Ok((size, self.cached_range(key, size.saturating_sub(length)..size).await?))
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_store::Tag)>> {
+        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+        let _operation = self.cache.operations.admit()?;
+        self.remote.get_tagged(key).await
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: rtdb_store::Condition)
+        -> Result<rtdb_store::PutOutcome> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
+        let replacing = matches!(&condition, rtdb_store::Condition::Matches(_));
+        let cache_key = self.key(key)?;
+        if replacing { self.cache.invalidate(&cache_key)?; }
         let length = bytes.len() as u64;
-        let publication = self.remote.write(key, bytes, precondition).await?;
-        self.cache.wrote(length);
-        Ok(publication)
+        let result = self.remote.put_if(key, bytes, condition).await;
+        if replacing { self.cache.invalidate(&cache_key)?; }
+        if matches!(&result, Ok(rtdb_store::PutOutcome::Applied(_))) { self.cache.wrote(length); }
+        result
+    }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &rtdb_store::Tag) -> Result<bool> {
+        let _scope = self.io.admit()?;
+        let _operation = self.cache.operations.admit()?;
+        let cache_key = self.key(key)?;
+        self.cache.invalidate(&cache_key)?;
+        let result = self.remote.delete_tagged(key, tag).await;
+        self.cache.invalidate(&cache_key)?;
+        result
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)

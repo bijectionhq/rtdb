@@ -1100,9 +1100,11 @@ mod tests {
             Ok(rtdb_store::ObjectObservation { value: self.read_object(key, ObjectRead::Range(range)).await?, version: Some(replay_version(key, version)) })
         }
 
-        async fn write(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Precondition)
-            -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-            self.inner.write(key, bytes, precondition).await
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            self.inner.get_tagged(key).await
+        }
+        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+            self.inner.put_if(key, bytes, precondition).await
         }
 
         async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_types::store::Result<()> {

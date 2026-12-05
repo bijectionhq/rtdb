@@ -6,7 +6,7 @@
 use bytes::Bytes;
 use uuid::Uuid;
 
-use rtdb_store::Precondition;
+use rtdb_store::Condition;
 use rtdb_types::store::{Error, ObjectKey, Result};
 use crate::storage::ObjectStore;
 
@@ -84,7 +84,7 @@ impl Passthrough {
 
     /// Writes `bytes`; a key holding other bytes reports [`Error::ConflictingObject`].
     pub async fn write(&self, store: &dyn ObjectStore, bytes: Bytes) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        store.write(&self.key, bytes, Precondition::AbsentOrIdentical).await
+        store.put_if(&self.key, bytes, Condition::AbsentOrIdentical).await?.publication(&self.key)
     }
 }
 

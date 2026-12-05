@@ -83,8 +83,10 @@ impl rtdb_store::ObjectStore for ObservedStore {
         let version = self.version.lock().unwrap().clone();
         Ok(rtdb_store::ObjectObservation { value, version })
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition)
-        -> Result<Option<rtdb_types::PhysicalObjectPublication>> { self.inner.write(key, bytes, precondition).await }
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        self.inner.get_tagged(key).await
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> Result<rtdb_store::PutOutcome> { self.inner.put_if(key, bytes, precondition).await }
     async fn put_file(&self, key: &ObjectKey, path: &Path) -> Result<()> {
         let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_owned(), source: source.into() })?;
         self.inner.put(key, bytes.into()).await
@@ -1210,18 +1212,18 @@ async fn two_claims_on_one_key_through_the_cache_reach_the_provider_and_exactly_
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     let key = ObjectKey::new("ledger/0000000000000001").unwrap();
     let (first, second) = tokio::join!(
-        store.write(&key, Bytes::from_static(b"first"), rtdb_store::Precondition::Absent),
-        store.write(&key, Bytes::from_static(b"second"), rtdb_store::Precondition::Absent),
+        store.put_if(&key, Bytes::from_static(b"first"), rtdb_store::Condition::Absent),
+        store.put_if(&key, Bytes::from_static(b"second"), rtdb_store::Condition::Absent),
     );
     let winner: &[u8] = match (first, second) {
-        (Ok(_), Err(Error::ConflictingObject(_))) => b"first",
-        (Err(Error::ConflictingObject(_)), Ok(_)) => b"second",
+        (Ok(rtdb_store::PutOutcome::Applied(_)), Ok(rtdb_store::PutOutcome::Conflict)) => b"first",
+        (Ok(rtdb_store::PutOutcome::Conflict), Ok(rtdb_store::PutOutcome::Applied(_))) => b"second",
         outcome => panic!("exactly one claim must win: {outcome:?}"),
     };
     assert_eq!(remote.inner.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), winner, "the provider holds the winner's bytes");
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), winner, "the cache serves the provider's bytes, not the loser's");
-    assert!(matches!(store.write(&key, Bytes::copy_from_slice(winner), rtdb_store::Precondition::Absent).await,
-        Err(Error::ConflictingObject(_))), "a won claim does not let a later claim of the same bytes win");
+    assert!(matches!(store.put_if(&key, Bytes::copy_from_slice(winner), rtdb_store::Condition::Absent).await,
+        Ok(rtdb_store::PutOutcome::Conflict)), "a won claim does not let a later claim of the same bytes win");
     cache.close_and_wait().await;
 }
 
@@ -1234,9 +1236,9 @@ async fn a_claim_after_a_cached_miss_loses_to_a_writer_that_created_the_key_at_t
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     let key = ObjectKey::new("ledger/0000000000000002").unwrap();
     assert!(store.read_object(&key, ObjectRead::Whole).await.is_err(), "the key is absent before the other writer creates it");
-    remote.inner.write(&key, Bytes::from_static(b"other"), rtdb_store::Precondition::Absent).await.unwrap();
-    assert!(matches!(store.write(&key, Bytes::from_static(b"mine"), rtdb_store::Precondition::Absent).await,
-        Err(Error::ConflictingObject(_))), "the claim is decided at the provider, not by the earlier miss");
+    remote.inner.put_if(&key, Bytes::from_static(b"other"), rtdb_store::Condition::Absent).await.unwrap();
+    assert!(matches!(store.put_if(&key, Bytes::from_static(b"mine"), rtdb_store::Condition::Absent).await,
+        Ok(rtdb_store::PutOutcome::Conflict)), "the claim is decided at the provider, not by the earlier miss");
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"other");
     cache.close_and_wait().await;
 }

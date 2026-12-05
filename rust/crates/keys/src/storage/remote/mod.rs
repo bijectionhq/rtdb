@@ -5,7 +5,7 @@ use crate::storage::object_store::{ScanFetch, ScanSink};
 use crate::storage::ReservedReads;
 use crate::storage::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
-use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, Precondition, StoredObject};
+use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, Condition, PutOutcome, Tag, TaggedRead, StoredObject};
 use rtdb_types::store::{Error, ObjectKey, Result};
 use crate::storage::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
@@ -14,7 +14,7 @@ use bytes::Bytes;
 use futures::TryStreamExt;
 use object_store::{
     Attribute, GetOptions, GetResult, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt,
-    PutMode, PutOptions,
+    PutMode, PutOptions, UpdateVersion,
     list::{PaginatedListOptions, PaginatedListStore},
     path::Path,
 };
@@ -291,48 +291,50 @@ impl RemoteStore {
         }).await
     }
 
-    /// An immutable publication: a cell write goes through its publication log, and an identical existing object is a retry.
-    async fn publish(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<PhysicalObjectPublication>> {
+    async fn put_conditional(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
+        if self.cell && condition != Condition::AbsentOrIdentical {
+            return Err(Error::Closed("Cell storage requires its publication log".into()));
+        }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         let io = self.io.clone();
         let cell = self.cell;
         let namespace = self.version_namespace.clone();
         let terminal_allocation = self.terminal_allocation;
         self.io.run_async_sized(bytes.len() as u64, async move {
-            let published = objects.put(&key, bytes, cell.then_some(io.as_ref())).await?;
-            let path = objects.path(&key)?;
-            let Some(namespace) = namespace.as_deref() else { return Ok(None); };
-            if let Some(allocation) = terminal_allocation {
-                if published.version.as_deref().is_some_and(|version| version != "null") {
-                    return Err(Error::Remote { key: key.to_string(), message: "A terminal publication returned a provider version".into() });
-                }
-                let etag = published.etag.filter(|etag| strong_entity_tag(etag)).ok_or_else(|| Error::Remote {
-                    key: key.to_string(), message: "A terminal publication requires a strong entity tag".into(),
-                })?;
-                return Ok(Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication {
-                    namespace: namespace.clone(), key: path.to_string(), allocation, etag,
-                })));
-            }
-            Ok(physical_version(Some(namespace), &path, published.version).map(PhysicalObjectPublication::Version))
+            let result = match condition {
+                Condition::AbsentOrIdentical => objects.put(&key, bytes, cell.then_some(io.as_ref())).await,
+                Condition::Absent => objects.create(&key, bytes).await,
+                Condition::Matches(tag) => objects.put_mode(&key, bytes, PutMode::Update(UpdateVersion {
+                    e_tag: tag.entity_tag().map(str::to_owned), version: tag.generation().map(str::to_owned),
+                })).await,
+            };
+            let published = match result {
+                Ok(published) => published,
+                Err(Error::ConflictingObject(_)) => return Ok(PutOutcome::Conflict),
+                Err(error) => return Err(error),
+            };
+            let tag = publication_tag(&key, &objects.path(&key)?, published, namespace.as_deref(), terminal_allocation)?;
+            Ok(PutOutcome::Applied(tag))
         }).await
     }
 
-    /// A create-only claim, which a cell store refuses because every cell write needs its publication log.
-    async fn claim(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<PhysicalObjectPublication>> {
-        if self.cell {
-            return Err(Error::Closed(
-                "Cell storage requires its publication log".into(),
-            ));
-        }
-        let (objects, key) = (Arc::clone(&self.objects), key.clone());
+    async fn read_tagged_current(&self, key: &ObjectKey, known: Option<&Tag>) -> Result<TaggedRead> {
+        let known = known.cloned();
         let namespace = self.version_namespace.clone();
-        self.io
-            .run_async_sized(bytes.len() as u64, async move {
-                let published = objects.create(&key, bytes).await?;
-                Ok(physical_version(namespace.as_deref(), &objects.path(&key)?, published.version)
-                    .map(PhysicalObjectPublication::Version))
-            })
-            .await
+        let terminal_allocation = self.terminal_allocation;
+        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
+            let options = GetOptions { if_none_match: known.as_ref().and_then(Tag::entity_tag).map(str::to_owned), ..Default::default() };
+            let response = match objects.get_tagged_response(&key, options).await? {
+                TaggedResponse::Missing => return Ok(TaggedRead::Missing),
+                TaggedResponse::Unchanged => return Ok(TaggedRead::Unchanged),
+                TaggedResponse::Current(response) => response,
+            };
+            let published = ProviderPublication { etag: response.meta.e_tag.clone(), version: response.meta.version.clone() };
+            let tag = publication_tag(&key, &objects.path(&key)?, published, namespace.as_deref(), terminal_allocation)?;
+            if known.as_ref() == Some(&tag) { return Ok(TaggedRead::Unchanged); }
+            let bytes = response.bytes().await.map_err(|error| provider_error(&key, error))?;
+            Ok(TaggedRead::Changed(bytes, tag))
+        }).await
     }
 }
 
@@ -454,11 +456,20 @@ impl rtdb_store::ObjectStore for RemoteStore {
     async fn get_tail(&self, key: &ObjectKey, length: u64) -> Result<(u64, Bytes)> {
         self.io.read_async_sized(length, self.objects.clone(), (key.clone(), length), |objects, (key, length)| async move { objects.get_tail(&key, length).await }).await
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition) -> Result<Option<PhysicalObjectPublication>> {
-        match precondition {
-            Precondition::AbsentOrIdentical => self.publish(key, bytes).await,
-            Precondition::Absent => self.claim(key, bytes).await,
-        }
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+        Ok(match self.read_tagged_current(key, None).await? {
+            TaggedRead::Missing => None,
+            TaggedRead::Changed(bytes, tag) => Some((bytes, tag)),
+            TaggedRead::Unchanged => unreachable!("an unconditional read cannot be unchanged"),
+        })
+    }
+
+    async fn read_tagged(&self, key: &ObjectKey, known: &Tag) -> Result<TaggedRead> {
+        self.read_tagged_current(key, Some(known)).await
+    }
+
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
+        self.put_conditional(key, bytes, condition).await
     }
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
@@ -819,6 +830,31 @@ struct ProviderPublication {
     etag: Option<String>,
 }
 
+fn publication_tag(
+    key: &ObjectKey, path: &Path, published: ProviderPublication, namespace: Option<&S3ObjectNamespace>,
+    terminal_allocation: Option<uuid::Uuid>,
+) -> Result<Tag> {
+    let tag = Tag::provider(published.etag.clone(), published.version.clone()).ok_or_else(|| Error::Remote {
+        key: key.to_string(), message: "The object provider returned neither an entity tag nor a generation".into(),
+    })?;
+    let publication = match (namespace, terminal_allocation) {
+        (Some(namespace), Some(allocation)) => {
+            if published.version.as_deref().is_some_and(|version| version != "null") {
+                return Err(Error::Remote { key: key.to_string(), message: "A terminal publication returned a provider version".into() });
+            }
+            let etag = published.etag.filter(|etag| strong_entity_tag(etag)).ok_or_else(|| Error::Remote {
+                key: key.to_string(), message: "A terminal publication requires a strong entity tag".into(),
+            })?;
+            Some(PhysicalObjectPublication::Terminal(TerminalObjectPublication {
+                namespace: namespace.clone(), key: path.to_string(), allocation, etag,
+            }))
+        }
+        (namespace, None) => physical_version(namespace, path, published.version).map(PhysicalObjectPublication::Version),
+        (None, Some(_)) => unreachable!("a terminal allocation has an S3 namespace"),
+    };
+    Ok(tag.with_publication(publication))
+}
+
 pub(crate) fn provider_error(key: &ObjectKey, error: object_store::Error) -> Error {
     match error {
         object_store::Error::NotFound { .. } => Error::MissingObject(key.to_string()),
@@ -849,7 +885,23 @@ async fn collect_exact_body(object: GetResult, key: &ObjectKey, length: usize, w
     Ok(bytes.into())
 }
 
+enum TaggedResponse {
+    Missing,
+    Unchanged,
+    Current(GetResult),
+}
+
 impl RemoteObjects {
+    async fn get_tagged_response(&self, key: &ObjectKey, options: GetOptions) -> Result<TaggedResponse> {
+        match self.client.get_opts(&self.path(key)?, options).await {
+            Ok(response) if self.is_tombstone(&response) => Ok(TaggedResponse::Missing),
+            Ok(response) => Ok(TaggedResponse::Current(response)),
+            Err(object_store::Error::NotFound { .. }) => Ok(TaggedResponse::Missing),
+            Err(object_store::Error::NotModified { .. }) => Ok(TaggedResponse::Unchanged),
+            Err(error) => Err(provider_error(key, error)),
+        }
+    }
+
     async fn read(&self, key: &ObjectKey, options: GetOptions) -> Result<GetResult> {
         let response = self.client.get_opts(&self.path(key)?, options).await.map_err(|error| provider_error(key, error))?;
         if self.is_tombstone(&response) {
@@ -970,12 +1022,18 @@ impl RemoteObjects {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<ProviderPublication> {
-        let options = PutOptions { mode: PutMode::Create, ..Default::default() };
+        self.put_mode(key, bytes, PutMode::Create).await
+    }
+
+    async fn put_mode(&self, key: &ObjectKey, bytes: Bytes, mode: PutMode) -> Result<ProviderPublication> {
+        let update = matches!(&mode, PutMode::Update(_));
+        let options = PutOptions { mode, ..Default::default() };
         match self.client.put_opts(&self.path(key)?, bytes.into(), options).await {
             Ok(written) => Ok(ProviderPublication { version: written.version, etag: written.e_tag }),
             Err(object_store::Error::AlreadyExists { .. } | object_store::Error::Precondition { .. }) => {
                 Err(Error::ConflictingObject(key.to_string()))
             }
+            Err(object_store::Error::NotFound { .. }) if update => Err(Error::ConflictingObject(key.to_string())),
             Err(error) => Err(provider_error(key, error)),
         }
     }

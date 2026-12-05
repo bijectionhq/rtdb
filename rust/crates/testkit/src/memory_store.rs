@@ -9,7 +9,7 @@ macro_rules! memory_store_fixture {
         use bytes::Bytes;
         use parking_lot::RwLock;
         use rtdb_columnar::page_layout::ObjectForm;
-        use rtdb_store::{ObjectRead, Precondition, StoredObject, digest_mismatch, sha256, wrong_size};
+        use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
         use rtdb_types::store::{Error, ObjectKey, Result};
         use rtdb_keys::storage::{ObjectStore, ReservedReads, StoredUnit, ledger::{Ledger, StoreLedgerRevision}, object_store::checked_range};
         use rtdb_keys::UnitName;
@@ -54,14 +54,29 @@ macro_rules! memory_store_fixture {
                 }
             }
 
-            async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
-                -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+            async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, Tag)>> {
+                Ok(self.objects.read().get(key).map(|bytes| (bytes.clone(), Tag::content(bytes))))
+            }
+
+            async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
                 let mut objects = self.objects.write();
-                match (objects.get(key), precondition) {
-                    (Some(existing), Precondition::AbsentOrIdentical) if existing == &bytes => Ok(None),
-                    (Some(_), _) => Err(Error::ConflictingObject(key.to_string())),
-                    (None, _) => { objects.insert(key.clone(), bytes); Ok(None) }
+                match (objects.get(key), condition) {
+                    (Some(existing), Condition::AbsentOrIdentical) if existing == &bytes =>
+                        return Ok(PutOutcome::Applied(Tag::content(existing))),
+                    (None, Condition::Absent | Condition::AbsentOrIdentical) => {}
+                    (Some(existing), Condition::Matches(tag)) if Tag::content(existing) == tag => {}
+                    _ => return Ok(PutOutcome::Conflict),
                 }
+                let tag = Tag::content(&bytes);
+                objects.insert(key.clone(), bytes);
+                Ok(PutOutcome::Applied(tag))
+            }
+
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+                let mut objects = self.objects.write();
+                if objects.get(key).is_some_and(|bytes| &Tag::content(bytes) != tag) { return Ok(false); }
+                objects.remove(key);
+                Ok(true)
             }
 
             async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {

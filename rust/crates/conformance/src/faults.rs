@@ -357,8 +357,11 @@ impl rtdb_store::ObjectStore for FaultStore {
             read => self.owner.around(Operation::Get, Some(key), self.inner.read_object(key, read)).await,
         }
     }
-    async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Precondition) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.owner.around(Operation::Put, Some(key), self.inner.write(key, bytes, precondition)).await
+    async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+        self.owner.around(Operation::Get, Some(key), self.inner.get_tagged(key)).await
+    }
+    async fn put_if(&self, key: &ObjectKey, bytes: Bytes, precondition: rtdb_store::Condition) -> Result<rtdb_store::PutOutcome> {
+        self.owner.around(Operation::Put, Some(key), self.inner.put_if(key, bytes, precondition)).await
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> { self.owner.around(Operation::PutFile, Some(key), self.inner.put_file(key, source)).await }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { self.owner.around(Operation::List, directory, self.inner.list(directory)).await }

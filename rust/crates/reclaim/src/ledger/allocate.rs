@@ -128,7 +128,7 @@ impl AllocationWriter {
             }
         };
         let key = ObjectKey::new(name.to_string())?;
-        let publication = self.objects.write(&key, bytes, rtdb_store::Precondition::Absent).await?;
+        let publication = self.objects.put_if(&key, bytes, rtdb_store::Condition::Absent).await?.publication(&key)?;
         Ok(StoredAllocation {
             name,
             digest,

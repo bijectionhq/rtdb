@@ -241,7 +241,7 @@ mod tests {
                 let store = config.open_cell(&root, &remotes, IoRegion::new()).await.unwrap();
                 assert_eq!(store.read_object(&marker, ObjectRead::Whole).await.unwrap().as_ref(), allocation.as_bytes());
                 let Some(rtdb_types::PhysicalObjectPublication::Terminal(publication)) =
-                    store.write(&object, Bytes::from_static(b"after enrollment"), rtdb_store::Precondition::AbsentOrIdentical).await.unwrap()
+                    store.put_if(&object, Bytes::from_static(b"after enrollment"), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&object).unwrap()
                 else { panic!("the terminal provider returned no publication identity"); };
                 assert_eq!(config.enroll_terminal_cell(&remotes, evidence).await.unwrap(), allocation);
                 let release = ObjectKey::new("release").unwrap();

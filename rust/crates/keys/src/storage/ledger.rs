@@ -389,9 +389,9 @@ impl Backend for StoreLedger {
         }
         let next = replacement.revision;
         let slot = StoreLedgerRevision(self.key(next)?);
-        let result = match self.store.write(slot.key(), replacement.encode(), rtdb_store::Precondition::Absent).await {
-            Ok(_) => Ok(true),
-            Err(Error::ConflictingObject(_)) => Ok(false),
+        let result = match self.store.put_if(slot.key(), replacement.encode(), rtdb_store::Condition::Absent).await {
+            Ok(rtdb_store::PutOutcome::Applied(_)) => Ok(true),
+            Ok(rtdb_store::PutOutcome::Conflict) => Ok(false),
             Err(error) => Err(error.into()),
         };
         observe_cas(observer.as_deref(), expected_revision, next, &result);

@@ -1220,7 +1220,11 @@ mod tests {
             let ObjectRead::FreshExact(length) = read else { unreachable!() };
             rtdb_store::read_fresh_exact(self, key, length).await
         }
-        async fn write(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Precondition) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> { unreachable!() }
+        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+            let _ = key;
+            unreachable!()
+        }
+        async fn put_if(&self, _: &ObjectKey, _: bytes::Bytes, _: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { unreachable!() }
         async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_types::store::Result<()> { unreachable!() }
         async fn list(&self, _: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { unreachable!() }
         async fn delete(&self, _: &ObjectKey) -> rtdb_types::store::Result<()> { unreachable!() }
