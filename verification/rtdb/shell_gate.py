@@ -70,21 +70,26 @@ class ShellTests(unittest.TestCase):
         manifest = manifest or RULES / f"{shell}.json"
         check = next(check for check in json.loads(manifest.read_text())["checks"]
                      if law in check.get("require", {}))
-        relative, = check["paths"]
-        source = (source_root / relative).read_text()
-        self.assertEqual(source.count(original), 1)
+        paths = check["paths"]
+        sources = {path.relative_to(source_root): path.read_text() for path in shell_paths(source_root, paths)}
+        matches = [relative for relative, source in sources.items() if original in source]
+        self.assertEqual(len(matches), 1, (law, original))
+        relative, = matches
+        self.assertEqual(sources[relative].count(original), 1, (law, original))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             driver = root / relative
-            driver.parent.mkdir(parents=True)
+            for path, source in sources.items():
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(source)
             manifest = root / f"{shell}.json"
-            manifest.write_text(json.dumps({"checks": [{"paths": [relative], "require": {law: check["require"][law]}}]}))
-            driver.write_text(source)
+            manifest.write_text(json.dumps({"checks": [{"paths": paths, "require": {law: check["require"][law]}}]}))
             self.assertEqual(check_shell(root, manifest), [])
             for replacement in replacements:
                 with self.subTest(replacement=replacement):
-                    driver.write_text(source.replace(original, replacement, 1))
-                    self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {relative}"])
+                    driver.write_text(sources[relative].replace(original, replacement, 1))
+                    self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
         gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
@@ -169,10 +174,11 @@ class ShellTests(unittest.TestCase):
             "keyring-lease", "an ended assignment renews from an uncached read of the same ring", renewal,
             ("Ok(assigned)", renewal.replace("assigned.seal", "self.seal(0)")),
         )
-        fresh = "let keyring = Arc::new(self.fresh(object, seal).await?);"
+        read = "let keyring = Arc::new(self.fresh(object, seal).await?);"
+        deadline = "let until = self.now() + L_KEY;"
         self.check_rejected_replacements(
-            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", fresh,
-            (fresh.replace("self.fresh(object, seal).await?", "self.lease(object, seal).await?.0"),),
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", f"{deadline}\n        {read}",
+            (f"{deadline}\n        let keyring = self.lease(object, seal).await?.0;", f"{read}\n        {deadline}"),
         )
 
     def test_drop_cannot_seal_before_recording_its_deadline(self):
@@ -267,7 +273,7 @@ class ShellTests(unittest.TestCase):
 
     def test_a_named_or_pinned_child_keeps_its_tombstone(self):
         law = "a child tombstone stays while the parent names or pins the child"
-        children = " || lineage::lineage(store, parent).await?.children.contains(&child)"
+        children = " || lineage::has_child(store, parent, child).await?"
         self.check_rejected_replacements("disposal-tombstone", law, children, ("",))
         self.check_rejected_replacements("disposal-tombstone", law, "if pinned { return Ok(()); }", ("",))
 
@@ -276,7 +282,7 @@ class ShellTests(unittest.TestCase):
             ("the child retains the tombstone's parent through unlink and collection",
              "let parent = tombstone.parent();", "let parent = lineage.parent();"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "deleted += Box::pin(self.collect_after_head(parent, true)).await?.deleted;", ""),
+             "deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;", ""),
             ("the child retains the tombstone's parent through unlink and collection",
              "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
             ("a child tombstone stays while the parent names or pins the child",
@@ -321,7 +327,7 @@ class ShellTests(unittest.TestCase):
             ("the archive encoder accepts a birth only in the first singleton batch",
              "if birth && seals[0].last != first { return Err(malformed()); }", ""),
             ("the rolled segment archives evidence before its per-record punctures",
-             "database.write_view().keep_segment_evidence(writer_epoch, log, &segment, end).await?;", ""),
+             "database.write_view().keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;", ""),
             ("history retirement skips the birth pack",
              " && birth != Some(key)", ""),
             ("disposal sweeps ordinary packs while keeping a birth pack held by child edges",
@@ -444,8 +450,8 @@ class ShellTests(unittest.TestCase):
              "Ok((database.head(), self.planned(database.ledger_reads.mark())))",
              ("Ok((database.head(), self.planned(mark_after_build)))",)),
             ("the final check reads the whole lineage including declared loss links",
-             "let chain = self.chain_of(db_id, ancestors).await?;\n        super::erase_ledger::overtaken",
-             ("let chain = [db_id];\n        super::erase_ledger::overtaken",)),
+             "let chain = self.chain_of(db_id, ancestors).await?;\n        rtdb_fold::ledger::erase_ledger::overtaken",
+             ("let chain = [db_id];\n        rtdb_fold::ledger::erase_ledger::overtaken",)),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
              final_check, (final_check.replace(".await? {", ".await? && later.await? {"),)),
             ("a clean read can skip only without a held derived object",
@@ -513,14 +519,14 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "self.finish_disposal(db_id).await?;\n        }\n        self.collect_after_head(db_id, true).await"
+        resume = "self.finish_disposal(db_id).await?;\n        }\n        self.collect_after_head(db_id, true, None).await"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
             resume, (resume.replace("self.finish_disposal(db_id).await?;", ""),),
         )
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
-        safety = "if lineage.children.is_empty() && lineage.edges.is_empty() {"
+        safety = "if lineage::children(store, db).await?.is_empty() && lineage.edges.is_empty() {"
         absent = "Disposal::Absent => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
@@ -546,11 +552,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
-    def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
-        live = "if !rtdb_keys::storage::disposal::disposed(store, member).await? { return Ok(false); }"
+    def test_disposal_with_children_or_edges_cannot_check_the_entire_family(self):
+        edges = "&& lineage::lineage(store, db_id).await?.edges.is_empty()"
+        children = "&& lineage::children(store, db_id).await?.is_empty()"
+        guard = f"{edges}\n                    {children}"
         self.check_rejected_replacements(
-            "lost-roots", "one live lineage member makes the disposal origin scoped",
-            live, (live.replace("Ok(false)", "Ok(true)"),),
+            "custody-destroy", "the disposal gate checks its origin and a childless founder checks the family",
+            guard, (edges, children),
         )
 
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
@@ -652,7 +660,7 @@ class ShellTests(unittest.TestCase):
             ("a terminal fence check uses the receipt database and the decision's epoch cut and chain",
              "cut.position, &receipt.fenced_chain", "cut.position, &[]"),
             ("a parked fence check uses the observed scope cut chain and basis",
-             "scope.writer_epoch == head.version", "true"),
+             "scope.writer_epoch <= head.version", "true"),
             ("a parked fence check uses the observed scope cut chain and basis",
              "basis.checkpoint() != Some(&checkpoint) || !checkpoint.names(&parked.root)", "false"),
             ("parked batch coverage requires Exact evidence",
@@ -664,12 +672,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+        fork_seal = ("SealEvidence sealed = 3;\n  ServingScope scope = 4;\n"
+                     "  // The signed birth header carries the salted filter digest for a filtered fork.\n"
+                     "  ForkBirthEvidence birth = 7;")
         self.check_rejected_replacements(
             "seal-evidence", "erase records and fork receipts carry the writer seal type",
-            "message Forked {\n  bytes database_id = 1;\n  Cut at = 2;\n"
-            "  // The Exact seal of at, with its segment genesis inline on every answer.\n"
-            "  SealEvidence sealed = 3;",
-            ("message Forked {\n  FenceBacked sealed = 3;",),
+            fork_seal, (fork_seal.replace("SealEvidence", "FenceBacked"),),
         )
 
     def test_public_terminal_replay_uses_the_retained_database_and_pool(self):
@@ -889,6 +897,20 @@ class ShellTests(unittest.TestCase):
              "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
+
+    def test_inherited_rewind_cannot_reset_the_birth_edge_caps_or_erasure_state(self):
+        lineage = ("lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, "
+                   "ancestors, caps: fork_caps,")
+        erasure = ("format_floor,\n            erasure,\n            source,\n            limits,\n"
+                   "            read_masks: super::ReadMaskMemo::default(),")
+        law = "rewind keeps the existing birth edge caps and erasure state"
+        self.check_rejected_replacements(
+            "inherited-restore", law, lineage,
+            (lineage.replace("edge,", "edge: None,"), lineage.replace("caps: fork_caps", "caps: Vec::new()")),
+        )
+        self.check_rejected_replacements(
+            "inherited-restore", law, erasure, (erasure.replace("erasure,", "erasure: Default::default(),"),),
+        )
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
@@ -1234,7 +1256,8 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_roll_cannot_swap_the_capability_under_a_read_lock(self):
-        write = "let mut held = self.held.write().await;"
+        write = ("pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {\n"
+                 "        let mut held = self.held.write().await;")
         self.check_rejected_replacements(
             "seat-roll", "roll takes the exclusive capability and reseals before using the fresh segment",
             write, (write.replace(".write()", ".read()"),),
@@ -1385,10 +1408,14 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_waits_for_the_right_origins(self):
-        scope = "let origin = if self.ends_its_family(db_id).await? { None } else { Some(db_id) };"
+        family = "self.discharge_family_destroys(lineage).await?;\n                    None"
+        origin = "Some(db_id)\n                };\n                self.refuse_while_owed(db_id, lineage, origin).await"
+        law = "the disposal gate checks its origin and a childless founder checks the family"
         self.check_rejected_replacements(
-            "custody-destroy", "the last disposal checks the family and another disposal checks its own origin",
-            scope, ("let origin = None;", "let origin = Some(db_id);"),
+            "custody-destroy", law, family, (family.replace("None", "Some(db_id)"),),
+        )
+        self.check_rejected_replacements(
+            "custody-destroy", law, origin, (origin.replace("Some(db_id)", "None"),),
         )
 
     def test_family_birth_cannot_be_forgotten_before_owed_destroys(self):
@@ -1585,10 +1612,10 @@ class ShellTests(unittest.TestCase):
 
     def test_multi_writer_requires_won_authority_and_a_settled_cut(self):
         shell = "multi-replay"
-        observed = "segment == won.segment().id && head.version == won.version"
+        segment = "segment == won.segment().id"
+        epoch = "observed.writer_epoch == won.version.0"
         self.check_rejected_replacements(
-            shell, "a writer observes its exact won head before opening", observed,
-            ("segment == won.segment().id", "head.version == won.version"),
+            shell, "a writer observes its exact won head before opening", f"{segment} && {epoch}", (segment, epoch),
         )
         settled = "writer.acknowledged == state.head && writer.pipeline.in_flight() == 0\n            && state.transactions.recover_pending().is_none()"
         self.check_rejected_replacements(
@@ -1629,8 +1656,9 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
         guard = "self.retries().begin(&id, &request.digest(), None, None).await.map_err(|error| refusal(&error))?;\n"
-        terminal = "registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended()?;"
+        terminal = "registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;"
         observed = "let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;"
+        evidence = "return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;"
         for law, original, replacement in (
             ("a retained retry outcome is returned before the lifecycle request drives again",
              "return request.recorded_reply(&outcome);",
@@ -1644,9 +1672,8 @@ class ShellTests(unittest.TestCase):
             ("a terminal seal checks admission after rereading the head", terminal, ""),
             ("resume clears at the verified park before waking", observed,
              "let retired_through = parked.head.version.0;"),
-            ("Heads goes directly to its evidence route",
-             "return self.adapter_heads_exchange(call, first, requests).await;",
-             "call.bound_scope().await?;\n            return self.adapter_heads_exchange(call, first, requests).await;"),
+            ("Directory reads go directly to their evidence route", evidence,
+             f"call.bound_scope().await?;\n            {evidence}"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -1677,7 +1704,8 @@ class ShellTests(unittest.TestCase):
              "(_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,",
              "(_, Some(_)) => observed.value.clone(),"),
             ("dropping covered segments honours suspension retention",
-             "drop_covered(&coverage, database.drop_limit(),", "drop_covered(&coverage, Lsn(u64::MAX),"),
+             "drop_covered(&coverage, roots.as_ref(), database.drop_limit(),",
+             "drop_covered(&coverage, roots.as_ref(), Lsn(u64::MAX),"),
             ("recorded reads refuse unread ranges and retry gaps from the verified cut",
              "if let SegmentReading::Unread { from, end, .. } = reading {", "if false {"),
             ("rolled segments release only after a reading is recorded",
@@ -1698,7 +1726,8 @@ class ShellTests(unittest.TestCase):
             ("a non erasure increments the incident metric and names its position",
              "rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();", ""),
             ("the cold restore refuses a head changed since admission",
-             "if head.version != expected {", "if false {"),
+             "registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)",
+             "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -1735,8 +1764,8 @@ class ShellTests(unittest.TestCase):
             ("a suspended transaction checks both operation branches",
              "| Op::RevokeCustodyGroup { .. }))", "))"),
             ("erase tallies may pass but puts are commits",
-             "| Effect::StoreSize { .. } | Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
-             "| Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
+             "| Effect::StoreSize { .. } | Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_fold::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
+             "| Effect::Meta(rtdb_fold::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
              "            Effect::StoreSize { .. } | Effect::CountGroup { .. } => true,"),
             ("erase tallies may pass but puts are commits",
              "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,",
@@ -1797,7 +1826,7 @@ class ShellTests(unittest.TestCase):
     def test_page_values_cannot_survive_in_children_or_stale_statistics(self):
         redacted = ("let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;\n"
                     "    EventBatch::new(batch.clone())?;")
-        statistic = "let leaf = crate::statistics::columns_for_event_page(&batch, calculate_blooms, seed)?;"
+        statistic = "let leaf = rtdb_format::columns_for_event_page(&batch, calculate_blooms, seed)?;"
         for law, original, replacement in (
             ("nonnull operation children receive only surviving offsets",
              "arrow_select::take::take(op.child(id).as_ref(), &UInt32Array::from(rows), None).map_err(invalid)",

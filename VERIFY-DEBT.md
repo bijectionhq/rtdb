@@ -1220,6 +1220,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(session): narrow the Multi serving attachment` (w1-serving). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session --lib writer_gate`, `cargo test --locked -p rtdb-session --lib a_resend_to_the_writer_with_the_same_fingerprint`, `cargo test --locked -p rtdb-session --lib a_scratch_database_stays_idle`, `cargo test --locked -p rtdb-session --lib multi_serving_scoped_requires_preserves_projected_coordinates` and `cargo test --locked -p rtdb-node --test native read_transaction_pinned_before_ingestion_keeps_the_empty_head`.
 
+- `fix(verification): refresh shell mutation fixtures` (eg-s8/shell-repoint). Built: no. Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` at the final SHA pair.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.
