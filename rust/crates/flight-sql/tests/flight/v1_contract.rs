@@ -2133,7 +2133,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
     assert_eq!(caps.api, "rtdb.v1");
     assert!(caps.features.iter().any(|feature| feature == "query.track"));
     assert!(caps.features.iter().any(|feature| feature == "changes.progress-only"));
-    assert!(caps.features.iter().any(|feature| feature == "changes.images.stream-v1"));
+    assert!(!caps.features.iter().any(|feature| feature == "changes.images.stream-v1"));
     assert_eq!(caps.limits.unwrap().min_key_bytes, 16);
     client
         .update(
@@ -2370,17 +2370,6 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
             );
         }
     }
-    let mut shared_request = request.clone();
-    shared_request.until = page.through.clone();
-    shared_request.wait_millis = None;
-    reader.headers.insert(CHANGE_IMAGE_HEADER, "stream-v1".parse().unwrap());
-    let (shared, shared_page, headers) =
-        get_response::<_, v1::ChangesTrailer>(&mut reader, shared_request).await.unwrap();
-    assert_eq!(headers.get(CHANGE_IMAGE_HEADER).unwrap(), "stream-v1");
-    assert_eq!(shared, rows);
-    assert_eq!(shared_page, page);
-    reader.headers.remove(CHANGE_IMAGE_HEADER);
-
     let mut request = request;
     request.after = page.through;
     request.after.as_mut().unwrap().value[0] ^= 1;
@@ -2398,56 +2387,34 @@ async fn rtdb_v1_changes_whole_groups_images_wait_and_expiry() {
 }
 
 #[tokio::test]
-async fn rtdb_v1_changes_packs_rows_and_progress_covers_the_same_groups() {
+async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_groups() {
     use arrow_array::{Array, cast::AsArray, types::TimestampMicrosecondType};
-    use rtdb_types::rtdb_v1::Basis;
 
     let running = Running::start(None, FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, None).await;
-    client
-        .update("INSERT INTO wire_a (_id, n) VALUES (0, 0)", None)
-        .await;
-    client
-        .update("INSERT INTO wire_z (_id, n) VALUES (0, 0)", None)
-        .await;
-    let (_, current) = query(&mut client, input("SELECT 1")).await;
-    let (empty, start) = query(&mut client, input("SELECT 1 LIMIT 0")).await;
-    assert_eq!(empty.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
-    assert_eq!(current.basis, start.basis);
+    let put = |table: &str, ids: &[i64]| v1::Op {
+        op: Some(v1::op::Op::Put(v1::Put {
+            branch: "main".into(),
+            table: table.into(),
+            rows: ids.iter().map(|&id| v1::Row {
+                cells: [("_id".into(), integer_cell(id))].into(),
+                ..Default::default()
+            }).collect(),
+            if_absent: false,
+        })),
+    };
+    let request = |key, ops| v1::TransactRequest {
+        key: vec![key; 16],
+        ops,
+        ..Default::default()
+    };
+    let start = transact_wire(&mut client, request(1, vec![put("public.wire_a", &[0]), put("public.wire_z", &[0])])).await.unwrap();
+    let earlier = transact_wire(&mut client, request(2, vec![put("public.wire_a", &[1, 2]), put("public.wire_z", &[1])])).await.unwrap();
+    let later = transact_wire(&mut client, request(3, vec![put("public.wire_a", &[3, 4])])).await.unwrap();
 
-    let tx = client.begin().await;
-    client
-        .update(
-            "INSERT INTO wire_a (_id, n) VALUES (1, 10), (2, 20)",
-            Some(tx.clone()),
-        )
-        .await;
-    client
-        .update(
-            "INSERT INTO wire_z (_id, n) VALUES (1, 30)",
-            Some(tx.clone()),
-        )
-        .await;
-    client.end(tx, true).await.unwrap();
-    let (_, earlier) = query(&mut client, input("SELECT 1 LIMIT 0")).await;
-    client
-        .update("INSERT INTO wire_a (_id, n) VALUES (3, 40), (4, 50)", None)
-        .await;
-    let (_, later) = query(&mut client, input("SELECT 1 LIMIT 0")).await;
-
-    for (order, expected_time, row_counts, table_names) in [
-        (
-            v1::Order::Ascending,
-            earlier.system_time_micros,
-            &[2, 1][..],
-            &["public.wire_a", "public.wire_z"][..],
-        ),
-        (
-            v1::Order::Descending,
-            later.system_time_micros,
-            &[2][..],
-            &["public.wire_a"][..],
-        ),
+    for (order, expected_time, table_names) in [
+        (v1::Order::Ascending, earlier.system_time_micros, &["public.wire_a", "public.wire_a", "public.wire_z"][..]),
+        (v1::Order::Descending, later.system_time_micros, &["public.wire_a", "public.wire_a"][..]),
     ] {
         let mut request = v1::ChangesRequest {
             branch: "main".into(),
@@ -2459,104 +2426,38 @@ async fn rtdb_v1_changes_packs_rows_and_progress_covers_the_same_groups() {
             limit: 1,
             ..Default::default()
         };
+        client.headers.insert(CHANGE_IMAGE_HEADER, "stream-v1".parse().unwrap());
         let (rows, images, headers) =
             get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
+        client.headers.remove(CHANGE_IMAGE_HEADER);
         assert!(headers.get(CHANGE_IMAGE_HEADER).is_none());
-        assert_eq!(
-            rows.iter().map(RecordBatch::num_rows).collect::<Vec<_>>(),
-            row_counts,
-        );
-        for (batch, table) in rows.iter().zip(table_names) {
+        let mut tables = Vec::new();
+        for batch in &rows {
+            assert_eq!(batch.num_rows(), 1);
+            tables.push(batch.column(0).as_string::<i32>().value(0));
             let times = batch.column(1).as_primitive::<TimestampMicrosecondType>();
             let keys = batch.column(3).as_binary::<i32>();
             let before = batch.column(4).as_binary::<i32>();
             let after = batch.column(5).as_binary::<i32>();
-            for row in 0..batch.num_rows() {
-                assert_eq!(batch.column(0).as_string::<i32>().value(row), *table);
-                assert_eq!(times.value(row), expected_time);
-                assert!(batch.column(2).as_boolean().value(row));
-                assert!(keys.is_valid(row) && after.is_valid(row) && before.is_null(row));
-                let key = StreamReader::try_new(keys.value(row), None)
-                    .unwrap()
-                    .next()
-                    .unwrap()
-                    .unwrap();
-                let after = StreamReader::try_new(after.value(row), None)
-                    .unwrap()
-                    .next()
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(key.num_rows(), 1);
-                assert_eq!(after.num_rows(), 1);
-                assert_eq!(
-                    key.column(0).as_ref(),
-                    after.column_by_name("_id").unwrap().as_ref()
-                );
-            }
+            assert_eq!(times.value(0), expected_time);
+            assert!(batch.column(2).as_boolean().value(0));
+            assert!(keys.is_valid(0) && after.is_valid(0) && before.is_null(0));
+            let key = StreamReader::try_new(keys.value(0), None).unwrap().next().unwrap().unwrap();
+            let after = StreamReader::try_new(after.value(0), None).unwrap().next().unwrap().unwrap();
+            assert_eq!(key.num_rows(), 1);
+            assert_eq!(after.num_rows(), 1);
+            assert_eq!(key.column(0).as_ref(), after.column_by_name("_id").unwrap().as_ref());
         }
+        tables.sort_unstable();
+        assert_eq!(tables, table_names);
         assert!(!images.complete);
-        let expected_through = match order {
-            v1::Order::Ascending => earlier.basis.clone().unwrap(),
-            v1::Order::Descending => {
-                let basis = Basis::from_bytes(&later.basis.as_ref().unwrap().value).unwrap();
-                v1::Basis {
-                    value: Basis::new(basis.database_id(), basis.position() - 1)
-                        .to_bytes()
-                        .to_vec(),
-                }
-            }
-        };
-        assert_eq!(images.through, Some(expected_through));
-
-        client.headers.insert(CHANGE_IMAGE_HEADER, "stream-v1".parse().unwrap());
-        let (shared, shared_trailer, headers) =
-            get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
-        assert_eq!(headers.get(CHANGE_IMAGE_HEADER).unwrap(), "stream-v1");
-        assert_eq!(shared_trailer, images);
-        assert_eq!(shared.len(), rows.len());
-        for (ordinary, shared) in rows.iter().zip(&shared) {
-            assert_eq!(shared.schema(), ordinary.schema());
-            assert_eq!(&shared.columns()[..3], &ordinary.columns()[..3]);
-            for column in [3, 4, 5] {
-                let ordinary = ordinary.column(column).as_binary::<i32>();
-                let shared = shared.column(column).as_binary::<i32>();
-                assert!(shared.iter().skip(1).all(|cell| cell.is_none()));
-                let decoded = match shared.iter().next().flatten() {
-                    Some(stream) => StreamReader::try_new(stream, None)
-                        .unwrap()
-                        .collect::<std::result::Result<Vec<_>, _>>()
-                        .unwrap(),
-                    None => Vec::new(),
-                };
-                let expected = ordinary
-                    .iter()
-                    .flatten()
-                    .map(|cell| StreamReader::try_new(cell, None).unwrap().next().unwrap().unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(decoded, expected);
-            }
-        }
-
-        client.headers.insert(CHANGE_IMAGE_HEADER, "future".parse().unwrap());
-        let (unknown, unknown_trailer, headers) =
-            get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
-        assert!(headers.get(CHANGE_IMAGE_HEADER).is_none());
-        assert_eq!(unknown, rows);
-        assert_eq!(unknown_trailer, images);
+        assert_eq!(images.through, earlier.basis);
 
         request.images = v1::Images::None as i32;
-        client.headers.insert(CHANGE_IMAGE_HEADER, "stream-v1".parse().unwrap());
-        let (_, ordinary, headers) =
-            get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
-        assert!(headers.get(CHANGE_IMAGE_HEADER).is_none());
-        assert_eq!(ordinary, images);
         request.progress_only = true;
-        let (rows, progress, headers) =
-            get_response::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
-        assert!(headers.get(CHANGE_IMAGE_HEADER).is_none());
+        let (rows, progress) = get::<_, v1::ChangesTrailer>(&mut client, request.clone()).await.unwrap();
         assert!(rows.is_empty());
-        assert_eq!(progress, ordinary);
-        client.headers.remove(CHANGE_IMAGE_HEADER);
+        assert_eq!(progress, images);
 
         request.images = v1::Images::Keys as i32;
         let status = get::<_, v1::ChangesTrailer>(&mut client, request)

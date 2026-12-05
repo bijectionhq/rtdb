@@ -137,7 +137,6 @@ impl Service {
                             "query",
                             "changes",
                             changes::PROGRESS_ONLY,
-                            changes::SHARED_IMAGES,
                             "sql.history",
                             "sql.search",
                             "sql.search-table",
