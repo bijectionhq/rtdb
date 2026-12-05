@@ -1586,7 +1586,11 @@ rule StoreReadersLeaseHistoryInTheirWriterEpoch {
 rule PoolRunnerFiresDueTimerInvitations {
     -- A pool keeps its timer shard topology in a versioned register.
     -- A shard's summary covers both its earliest published invitation and invitations whose publication is in progress.
-    -- An owner reads a shard's queue when its summary is due and splits the shard when ready work exceeds the service capacity of one pass.
+    -- A shard owner rebuilds its in-memory deadline index from durable invitations when it takes ownership.
+    -- Arm and cancel notices update the exact invitation generation in that index.
+    -- The owner wakes at its indexed earliest deadline and takes only invitations that have become due.
+    -- The owner splits a shard when its ready work exceeds the capacity of one batch.
+    -- Summary repair recovers interrupted publications and lost notices.
     -- When both children are empty leaves, the parent closes their split generation before retiring their routes.
     -- A writer with an older route publishes through the parent if the child's generation has closed.
     -- A failed act keeps its original deadline and schedules another invitation with capped exponential backoff.

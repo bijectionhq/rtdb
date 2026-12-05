@@ -64,6 +64,7 @@ pub mod member;
 pub mod name;
 pub mod retry;
 pub mod route;
+pub(crate) mod timer_notices;
 
 const NAME_FORMAT: u32 = 3;
 
@@ -81,11 +82,12 @@ pub fn ring_position(key: &str) -> String {
 pub struct Registers {
     shared: SharedRegisters,
     timer_maps: Arc<due::ShardMaps>,
+    timer_notices: Arc<timer_notices::TimerNotices>,
 }
 
 impl Registers {
     pub fn new(store: Arc<dyn ObjectStore>) -> Self {
-        Self { shared: SharedRegisters::new(store), timer_maps: Arc::default() }
+        Self { shared: SharedRegisters::new(store), timer_maps: Arc::default(), timer_notices: Arc::default() }
     }
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
@@ -95,7 +97,17 @@ impl Registers {
     }
 
     pub fn timers(&self) -> due::DueRegisters<'_> {
-        due::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps }
+        due::DueRegisters { store: self.shared.objects(), maps: &self.timer_maps, notices: &self.timer_notices }
+    }
+
+    pub(crate) fn timer_notices(&self) -> &timer_notices::TimerNotices { &self.timer_notices }
+
+    pub fn receive_timer_notice(&self, pool: &rtdb_store::directory::Pool, key: &str, armed: bool) -> rtdb_value::error::Result<()> {
+        let work = due::DueWork::from_notice(pool, key)?;
+        if !self.timer_notices.deliver(work, armed) && armed {
+            self.timer_notices.topology().notify_one();
+        }
+        Ok(())
     }
 
     pub fn members(&self) -> member::MemberRegisters<'_> {

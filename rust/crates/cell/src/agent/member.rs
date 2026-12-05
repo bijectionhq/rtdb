@@ -56,7 +56,7 @@ impl MemberPresence {
     }
 
     pub(super) fn node(&self) -> &NodeId { &self.node }
-    pub(super) fn membership(&self) -> &Membership { &self.membership }
+    pub(super) fn membership(&self) -> &Arc<Membership> { &self.membership }
     pub(super) fn is_draining(&self) -> bool { self.draining.load(Ordering::Acquire) }
 
     pub(super) fn key(&self) -> MemberKey {

@@ -127,6 +127,7 @@ pub struct LifecycleLogs {
 }
 
 /// One pool node's timer runner.
+#[derive(Clone)]
 pub struct DueTimers {
     pub(crate) registers: Registers,
     pub(crate) pool: Pool,

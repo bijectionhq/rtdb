@@ -93,6 +93,16 @@
       "require": {
         "a persisted drop receipt is selected only through its exact origin": "self\\.registers\\.shared\\(\\)\\.quarantines\\(\\)\\.require_clear\\(&self\\.cell, db\\)\\.await\\?;\\s*Ok\\(self\\.registers\\.shared\\(\\)\\.drops\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.filter\\(\\|record\\| record\\.origin == \\*origin\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/timers/scheduler.rs"
+      ],
+      "require": {
+        "ownership rebuilds the exact invitation index": "if rebuild \\{\\s*match timers\\.rebuild\\(&self\\.pool, &shard\\)\\.await \\{\\s*Ok\\(work\\) => deadlines = work\\.into_iter\\(\\)\\.collect\\(\\)",
+        "the pool scheduler waits on its earliest invitation and takes only ready work": "let next = deadlines\\.first\\(\\)\\.map\\(\\|work\\| work\\.marker\\.at\\);\\s*tokio::select! \\{\\s*\\(\\) = wait_for_deadline\\(next, clock\\) => \\{[\\s\\S]*?while ready\\.len\\(\\) <= batch && deadlines\\.first\\(\\)\\.is_some_and\\(\\|work\\| work\\.marker\\.at <= now\\) \\{\\s*ready\\.extend\\(deadlines\\.pop_first\\(\\)\\);",
+        "arm and cancellation update the index by invitation generation": "event = notices\\.recv\\(\\) => match event \\{\\s*Ok\\(\\(work, true\\)\\) => \\{ deadlines\\.insert\\(work\\); \\}\\s*Ok\\(\\(work, false\\)\\) => \\{ deadlines\\.remove\\(&work\\); \\}"
+      }
     }
   ]
 }

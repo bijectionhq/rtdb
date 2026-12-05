@@ -54,7 +54,7 @@ pub struct AgentOptions {
     /// The least time between job passes once a recovered or written attachment has a job root.
     /// The planner retries after [`JOB_BACKSTOP`] intervals without a new root.
     pub job_every: Duration,
-    /// How often the node runs its share of the pool's `due/` timers.
+    /// How often the node repairs its pool timer shards.
     pub timers_every: Duration,
     /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
@@ -156,8 +156,9 @@ impl Agent {
             )
         });
         let exit = CancellationToken::new();
+        let timer_dialer = crate::peer::Dialer::new(identity.clone(), Duration::from_secs(2), Arc::new(clock))?;
         let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, retries, &options, exit.clone());
+        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, retries, &options, exit.clone(), timer_dialer);
         let agent = Arc::new(Self { presence, membership_client, residency, mover, timers, exit });
         Ok(agent)
     }

@@ -96,6 +96,10 @@ impl Handler for NodeHandler {
             }
             Request::WakeFeedShard { shard, notice } => self.feed_notices.as_ref()
                 .map_or_else(no_feed_notifier, |notices| notices.wake_shard(&peer, shard, notice)),
+            Request::TimerChanged { key, armed } => {
+                let cell = self.node.cell();
+                done(cell.registers().receive_timer_notice(cell.pool(), &key, armed))
+            }
             Request::RootsRotated { version, .. } => {
                 (self.roots_rotated)(version);
                 Answer::Done

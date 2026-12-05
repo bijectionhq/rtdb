@@ -16,8 +16,8 @@
 //! item per `(db_id, reason)`, and here nothing is overwritten. A stale or duplicate marker only wakes a database whose
 //! fold then says it owes nothing.
 //!
-//! Each shard's ranked owner lists its queue when its summary is due, then fires the markers by re-reading the head
-//! and sending the act into the pool ([`Requests`]).
+//! Each shard owner rebuilds its deadline index from durable invitations and maintains it from notices.
+//! The summary pass repairs missed publications and notices.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,15 +28,15 @@ use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubjec
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{log_error, write_error};
 use rtdb_value::error::Result;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, DueTimers, checked, millis};
 use super::agent::timer_host::record_timer_failure;
-use super::membership::Membership;
 use super::seam::{DisposalStorage, ForkStorage, Fut, Owed};
 use rtdb_identity::Clock as _;
+
+mod scheduler;
 
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
 /// due at the witness's gap, not at the expiry.
@@ -243,44 +243,6 @@ impl Requests for LocalRequests {
 }
 
 impl DueTimers {
-    /// Runs passes every `every` until cancelled.
-    pub(crate) async fn run(&self, every: Duration, clock: &dyn rtdb_budget::runtime::HostClock, membership: &Membership, cancellation: CancellationToken) {
-        loop {
-            if let Err(error) = self.pass(membership, clock.unix_millis()).await {
-                tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");
-            }
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = tokio::time::sleep(every) => {}
-            }
-        }
-    }
-
-    async fn pass(&self, membership: &Membership, now: Millis) -> Result<usize> {
-        let Some(snapshot) = membership.pool(&self.pool) else { return Ok(0); };
-        let timers = self.registers.timers();
-        let owned: Vec<_> = timers.shards(&self.pool).await?.into_iter()
-            .filter(|(shard, _)| snapshot.ranks_first(&self.me.node, &format!("due/{}/queue/{}", self.pool, shard.as_str()), now))
-            .collect();
-        let (a, b, c, d) = tokio::join!(
-            self.shard_lane(&owned, 0, now), self.shard_lane(&owned, 1, now),
-            self.shard_lane(&owned, 2, now), self.shard_lane(&owned, 3, now),
-        );
-        Ok(a + b + c + d)
-    }
-
-    async fn shard_lane(&self, shards: &[(DueShard, bool)], lane: usize, now: Millis) -> usize {
-        let mut fired = 0;
-        for (shard, split) in shards.iter().skip(lane).step_by(4) {
-            match self.pass_shard(shard, *split, now).await {
-                Ok(count) => fired += count,
-                Err(error) => tracing::warn!(target: "rtdb_multi::timers", code = %error.code,
-                    shard = shard.as_str(), "A timer shard failed"),
-            }
-        }
-        fired
-    }
-
     pub async fn pass_prefix(&self, shard: DueShard, now: Millis) -> Result<usize> {
         self.pass_shard(&shard, false, now).await
     }
@@ -294,46 +256,45 @@ impl DueTimers {
         };
         let split = split || (work.len() > batch && timers.split(&self.pool, shard).await?);
         let work = &work[..work.len().min(batch)];
-        let (a, b, c, d) = tokio::join!(
-            self.fire_lane(work, split, 0, now), self.fire_lane(work, split, 1, now),
-            self.fire_lane(work, split, 2, now), self.fire_lane(work, split, 3, now),
-        );
+        let fired = self.fire_batch(work.to_vec(), split, now).await;
         timers.refresh_summary(&self.pool, shard, None).await?;
-        Ok(a + b + c + d)
+        Ok(fired)
     }
 
-    async fn fire_lane(&self, work: &[DueWork], split: bool, lane: usize, now: Millis) -> usize {
+    async fn fire_batch(&self, work: Vec<DueWork>, split: bool, now: Millis) -> usize {
+        use futures::{StreamExt, stream};
+
+        stream::iter(work.into_iter().map(|work| async move {
+            match self.fire_work(&work, split, now).await {
+                Ok(fired) => usize::from(fired),
+                Err(error) => {
+                    tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
+                        "Could not settle timer work");
+                    0
+                }
+            }
+        })).buffer_unordered(4).fold(0, |total, fired| async move { total + fired }).await
+    }
+
+    async fn fire_work(&self, work: &DueWork, split: bool, now: Millis) -> Result<bool> {
         let timers = self.registers.timers();
-        let mut fired = 0;
-        for work in work.iter().skip(lane).step_by(4) {
-            let result = async {
-                if split && timers.relocate(work).await? { return Ok(false); }
-                if timers.current(work).await? {
-                    match self.act(&work.marker, now).await {
-                        Ok(true) => {
-                            timers.settle(work).await?;
-                            return Ok::<_, rtdb_value::error::Anomaly>(true);
-                        }
-                        Ok(false) => {}
-                        Err(error) => {
-                            tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
-                                "A timer's act failed; rescheduling");
-                            if let Some(attempt) = timers.rearm_failed(work, now).await? {
-                                record_timer_failure(work.marker.kind, attempt);
-                            }
-                        }
-                    }
+        if split && timers.relocate(work).await? { return Ok(false); }
+        if !timers.current(work).await? { return Ok(false); }
+        match self.act(&work.marker, now).await {
+            Ok(true) => {
+                timers.settle(work).await?;
+                Ok(true)
+            }
+            Ok(false) => Ok(false),
+            Err(error) => {
+                tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
+                    "A timer's act failed; rescheduling");
+                if let Some(attempt) = timers.rearm_failed(work, now).await? {
+                    record_timer_failure(work.marker.kind, attempt);
                 }
                 Ok(false)
-            }.await;
-            match result {
-                Ok(true) => fired += 1,
-                Ok(false) => {}
-                Err(error) => tracing::warn!(target: "rtdb_multi::timers", key = %work.marker.key(), code = %error.code,
-                    "Could not settle timer work"),
             }
         }
-        fired
     }
 
     /// The head of the database a marker is about; `None` when it has none. Checked ([`checked`]) before the marker

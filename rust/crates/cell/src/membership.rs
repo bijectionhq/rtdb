@@ -66,6 +66,18 @@ impl RingExpiry {
         Self { leaves, latest }
     }
 
+    fn first_live_from(&self, from: usize, now: Millis) -> Option<usize> {
+        self.first_live(1, 0, self.leaves, from, now)
+    }
+
+    fn first_live(&self, index: usize, start: usize, len: usize, from: usize, now: Millis) -> Option<usize> {
+        if start + len <= from || self.latest[index] <= now { return None; }
+        if len == 1 { return Some(start); }
+        let half = len / 2;
+        self.first_live(2 * index, start, half, from, now)
+            .or_else(|| self.first_live(2 * index + 1, start + half, half, from, now))
+    }
+
     fn last_live_before(&self, before: usize, now: Millis) -> Option<usize> {
         self.last_live(1, 0, self.leaves, before, now)
     }
@@ -167,10 +179,29 @@ impl PoolSnapshot {
     }
 
     pub fn ranks_first(&self, node: &NodeId, key: &str, now: Millis) -> bool {
-        let mut clockwise = self.clockwise(key);
+        self.background_owner(key, now).is_some_and(|candidate| candidate.key.node == *node)
+    }
+
+    pub(crate) fn background_owner(&self, key: &str, now: Millis) -> Option<Candidate> {
+        let start = self.ring_start(key);
+        let mut clockwise = self.nodes[start..].iter().chain(&self.nodes[..start]);
         let ranked = order(key, clockwise.by_ref().take(K).cloned().collect(), now, None);
-        ranked.first().or_else(|| clockwise.find(|candidate| candidate.record.is_candidate(now, None)))
-            .is_some_and(|candidate| candidate.key.node == *node)
+        ranked.into_iter().next().or_else(|| {
+            self.repair_expiry.first_live_from(start, now).or_else(|| self.repair_expiry.first_live_from(0, now))
+                .map(|index| self.nodes[index].clone())
+        })
+    }
+
+    pub(crate) fn background_candidate_interval(&self, node: &NodeId, now: Millis) -> Option<(&str, &str)> {
+        let &mine = self.node_positions.get(node)?;
+        let current = &self.nodes[mine];
+        if !current.record.is_candidate(now, None) { return None; }
+        let len = self.nodes.len();
+        let lower = self.repair_expiry.last_live_before(mine, now)
+            .or_else(|| self.repair_expiry.last_live_before(len, now)).unwrap_or(mine);
+        let prior_live = if mine == lower { len } else { (mine + len - lower) % len };
+        let start = (mine + len - prior_live.max(K.min(len))) % len;
+        Some((self.nodes[start].key.ring.as_str(), current.key.ring.as_str()))
     }
 
     pub(crate) fn head_repair_interval(&self, node: &NodeId, now: Millis) -> Option<(&str, &str)> {
@@ -200,7 +231,7 @@ impl Membership {
         }
     }
 
-    async fn refresh_authority(&self, registers: &Registers, pool: &Pool) -> Result<()> {
+    pub(crate) async fn refresh_authority(&self, registers: &Registers, pool: &Pool) -> Result<()> {
         let current = self.pool(pool);
         let known = current.as_ref().map(|view| &view.version);
         match registers.members().snapshot(pool, known).await? {

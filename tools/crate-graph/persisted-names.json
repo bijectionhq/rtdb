@@ -1,5 +1,5 @@
 {
- "format_version": 168,
+ "format_version": 169,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -4664,6 +4664,7 @@
    "Request::RootsRotated",
    "Request::SealHandoff",
    "Request::Takeover",
+   "Request::TimerChanged",
    "Request::WakeFeedShard",
    "Request::WatchFeedShard",
    "Request::accept_quarantine",

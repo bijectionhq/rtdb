@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use parking_lot::Mutex;
 
+use super::timer_notices::TimerNotices;
+
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -44,6 +46,10 @@ impl DueShard {
     pub fn roots() -> Vec<Self> { (0..1 << ROOT_BITS).map(|id| Self(format!("{id:04b}"))).collect() }
 
     pub fn as_str(&self) -> &str { &self.0 }
+
+    pub(crate) fn rank_key(&self, pool: &Pool) -> String {
+        format!("due/{pool}/queue/{}", self.as_str())
+    }
 }
 
 /// Why a timer fires (SPEC r4 §5.5, and the storage lane's kinds).
@@ -250,7 +256,7 @@ struct IndexedMarker {
 
 type MarkerIndex = BTreeMap<String, IndexedMarker>;
 
-#[derive(Debug)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct DueWork {
     pub marker: DueMarker,
     shard: DueShard,
@@ -258,9 +264,26 @@ pub struct DueWork {
 }
 
 impl DueWork {
-    fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         format!("{}{:020}/{}/{}/{}", queue_prefix(&self.marker.pool, &self.shard), self.marker.at.max(0),
             self.marker.kind.as_str(), self.marker.id, self.generation.simple())
+    }
+
+    pub(crate) fn shard(&self) -> &DueShard { &self.shard }
+
+    pub(crate) fn from_notice(pool: &Pool, key: &str) -> Result<Self> {
+        let prefix = format!("due/{pool}/queue/");
+        let (shard, _) = key.strip_prefix(&prefix).and_then(|suffix| suffix.split_once('/'))
+            .ok_or_else(|| invalid_key(key))?;
+        if !(ROOT_BITS..=MAX_SHARD_BITS).contains(&shard.len()) || !shard.bytes().all(|bit| matches!(bit, b'0' | b'1')) {
+            return Err(invalid_key(key));
+        }
+        let work = Self::parse(pool, &DueShard(shard.to_owned()), key)?;
+        let hash = work.marker.hash();
+        if shard.bytes().enumerate().any(|(i, value)| value - b'0' != ((hash >> (63 - i)) & 1) as u8) {
+            return Err(invalid_key(key));
+        }
+        Ok(work)
     }
 
     fn parse(pool: &Pool, shard: &DueShard, key: &str) -> Result<Self> {
@@ -308,7 +331,7 @@ struct Split {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ShardMap {
+pub(crate) struct ShardMap {
     generation: u64,
     splits: BTreeMap<DueShard, Split>,
 }
@@ -323,7 +346,19 @@ impl ShardMap {
         shard
     }
 
-    fn generation(&self, shard: &DueShard) -> Option<u64> {
+    pub(crate) fn shards(&self) -> Vec<(DueShard, bool)> {
+        let mut shards = Vec::new();
+        let mut remaining = DueShard::roots();
+        while let Some(shard) = remaining.pop() {
+            let children = self.splits.contains_key(&shard).then(|| shard.children()).flatten();
+            let split = children.is_some();
+            if let Some(children) = children { remaining.extend(children); }
+            shards.push((shard, split));
+        }
+        shards
+    }
+
+    pub(crate) fn generation(&self, shard: &DueShard) -> Option<u64> {
         match shard.parent() {
             None => Some(0),
             Some(parent) => self.splits.get(&parent).filter(|split| !split.merging).map(|split| split.generation),
@@ -352,6 +387,7 @@ impl ShardSummary {
 pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterObjects,
     pub(super) maps: &'a ShardMaps,
+    pub(super) notices: &'a TimerNotices,
 }
 
 impl DueRegisters<'_> {
@@ -405,6 +441,7 @@ impl DueRegisters<'_> {
                 }).await?
             {
                 self.publish(&summary, &key, marker.at).await?;
+                self.notices.emit(work, true);
                 return Ok(Some(entry.shard));
             }
             let parent = entry.shard.parent().ok_or_else(|| invalid_key(&key))?;
@@ -457,7 +494,7 @@ impl DueRegisters<'_> {
         Ok(self.store.get_tagged(&work.key()).await?.is_some())
     }
 
-    async fn shard_map(&self, pool: &Pool) -> Result<Option<Arc<Tagged<ShardMap>>>> {
+    pub(crate) async fn shard_map(&self, pool: &Pool) -> Result<Option<Arc<Tagged<ShardMap>>>> {
         let key = shard_map_key(pool)?;
         let cached = self.maps.lock().get(pool).cloned();
         let read = match &cached {
@@ -478,15 +515,32 @@ impl DueRegisters<'_> {
 
     pub async fn shards(&self, pool: &Pool) -> Result<Vec<(DueShard, bool)>> {
         let map = self.shard_map(pool).await?;
-        let mut shards = Vec::new();
-        let mut remaining = DueShard::roots();
-        while let Some(shard) = remaining.pop() {
-            let children = map.as_ref().filter(|map| map.value.splits.contains_key(&shard)).and_then(|_| shard.children());
-            let split = children.is_some();
-            if let Some(children) = children { remaining.extend(children); }
-            shards.push((shard, split));
+        Ok(map.as_ref().map_or_else(|| ShardMap::default().shards(), |map| map.value.shards()))
+    }
+
+    pub(crate) async fn rebuild(&self, pool: &Pool, shard: &DueShard) -> Result<Vec<DueWork>> {
+        let summary = summary_key(pool, shard);
+        let Some(observed) = read_at::<ShardSummary>(self.store, &summary, SUMMARY_FORMAT).await? else { return Ok(Vec::new()); };
+        if observed.value.empty() { return Ok(Vec::new()); }
+        for (key, at) in &observed.value.publishing {
+            self.publish(&summary, key, *at).await?;
         }
-        Ok(shards)
+        const PAGE: usize = 256;
+        let prefix = queue_prefix(pool, shard);
+        let mut work = Vec::new();
+        let mut after = None;
+        loop {
+            let keys = self.store.list(&prefix, after.as_deref(), PAGE).await?;
+            for key in &keys {
+                work.push(DueWork::parse(pool, shard, key)?);
+            }
+            if keys.len() < PAGE { break; }
+            after = keys.into_iter().last();
+        }
+        if work.first().map(|work| work.marker.at) != observed.value.next_due {
+            self.refresh_summary(pool, shard, None).await?;
+        }
+        Ok(work)
     }
 
     pub async fn split(&self, pool: &Pool, shard: &DueShard) -> Result<bool> {
@@ -503,6 +557,7 @@ impl DueRegisters<'_> {
             if cas_at(self.store, &key, observed.as_ref().map(|map| &map.tag), &map, SHARD_MAP_FORMAT)
                 .await?.applied().is_some()
             {
+                self.notices.topology().notify_one();
                 return Ok(true);
             }
         }
@@ -539,7 +594,9 @@ impl DueRegisters<'_> {
             if !closed { return Ok(()); }
         }
         map.splits.remove(parent);
-        cas_at(self.store, &key, Some(&tag), &map, SHARD_MAP_FORMAT).await?;
+        if cas_at(self.store, &key, Some(&tag), &map, SHARD_MAP_FORMAT).await?.applied().is_some() {
+            self.notices.topology().notify_one();
+        }
         Ok(())
     }
 
@@ -602,7 +659,7 @@ impl DueRegisters<'_> {
         {
             return Ok(false);
         }
-        self.store.delete(&work.key()).await?;
+        self.remove_invitation(work).await?;
         Ok(true)
     }
 
@@ -612,7 +669,7 @@ impl DueRegisters<'_> {
                 return Ok(true);
             }
         }
-        self.store.delete(&work.key()).await?;
+        self.remove_invitation(work).await?;
         Ok(false)
     }
 
@@ -667,6 +724,12 @@ impl DueRegisters<'_> {
         Ok(())
     }
 
+    async fn remove_invitation(&self, work: &DueWork) -> Result<()> {
+        self.store.delete(&work.key()).await?;
+        self.notices.emit(work.clone(), false);
+        Ok(())
+    }
+
     async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid, disposing: bool) -> Result<Option<DueShard>> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
@@ -679,7 +742,7 @@ impl DueRegisters<'_> {
                 self.change_summary(&summary_key(&marker.pool, &work.shard), |summary| {
                     summary.publishing.remove(&invitation).is_some()
                 }).await?;
-                self.store.delete(&invitation).await?;
+                self.remove_invitation(&work).await?;
             }
             let cleared = if index.value.is_empty() {
                 self.store.delete_tagged(&key, &index.tag).await?
@@ -688,7 +751,7 @@ impl DueRegisters<'_> {
             };
             if cleared {
                 if !disposing {
-                    self.store.delete(&work.key()).await?;
+                    self.remove_invitation(&work).await?;
                 }
                 return Ok(Some(work.shard));
             }
