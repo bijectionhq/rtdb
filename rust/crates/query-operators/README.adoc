@@ -1,10 +1,13 @@
 = rtdb-query-operators
 
-Owns compiled operator templates, join filters and spill cursors.
+Owns compiled operator templates, physical batch operators and spill cursors.
 Its band is `fold`.
 
 Relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
 The caller supplies table statistics and identifies which tables support MATCH evaluation in their scans.
+
+Cartesian join, hash join, UNNEST and VALUES assemble funded output batches.
+Joins use shared columnar keys with operator-owned lookup, filters and spill replay.
 
 Prepared queries use its funded emitted schemas, compiled operator templates and admission caches.
 Plan descriptions share the operator names used for analysis and tracing.
