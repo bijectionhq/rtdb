@@ -39,6 +39,7 @@ parking_lot.workspace = true
 ring = "0.17"
 rtdb-types.workspace = true
 tokio.workspace = true
+tokio-rustls = "=0.26.6"
 uuid.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_vendor = "apple"))'.dependencies]

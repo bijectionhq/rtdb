@@ -381,14 +381,16 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     });
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.clock);
     let client = peer.identity.client_config(admitted())?;
-    crate::peer_cache::attach_peer_cache(peer.settings, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
+    if peer.settings.enabled {
+        rtdb_keys::storage::peer_cache::tls::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
+    }
     let server = peer.identity.server_config(admitted())?;
     let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
     let advertised = advertised(listener.local_addr().map_err(peer_cache_io)?, peer.advertise_host)?;
     if advertised.parse::<SocketAddr>().is_err() {
         tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
     }
-    tasks.spawn(crate::peer_cache::serve_peer_cache(listener, server, peer.cache, cancellation));
+    tasks.spawn(rtdb_keys::storage::peer_cache::tls::serve_peer_cache(listener, server, peer.cache, cancellation));
     Ok(Some(advertised))
 }
 

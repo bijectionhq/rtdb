@@ -4,20 +4,19 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_keys::storage::{disk_cache::DiskCache, peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection}};
+use crate::storage::disk_cache::DiskCache;
+use super::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection};
 use rtdb_types::Result;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector, rustls};
 use tokio_util::sync::CancellationToken;
 
-use crate::config::PeerCacheSettings;
-
 /// Passive: dials zone peers with the client side of the job protocol's TLS, which presents this node's certificate
 /// and verifies the peer's.
-pub struct TlsPeerConnector { tls: Arc<rustls::ClientConfig>, within: Duration }
+struct TlsPeerConnector { tls: Arc<rustls::ClientConfig>, within: Duration }
 
 impl TlsPeerConnector {
-    pub fn new(tls: Arc<rustls::ClientConfig>, within: Duration) -> Self { Self { tls, within } }
+    fn new(tls: Arc<rustls::ClientConfig>, within: Duration) -> Self { Self { tls, within } }
 }
 
 #[async_trait]
@@ -35,17 +34,15 @@ impl PeerConnector for TlsPeerConnector {
     }
 }
 
-/// Lets `cache` ask its zone's peers for a missing range before the provider, unless `peerCache.enabled` is false.
-/// Answers whether it does.
+/// Lets `cache` ask its zone's peers for a missing range before the provider.
 pub fn attach_peer_cache(
-    settings: &PeerCacheSettings, cache: &DiskCache, this: NodeId, peers: Arc<dyn ZonePeers>, tls: Arc<rustls::ClientConfig>,
+    timeout: Duration, cache: &DiskCache, this: NodeId, peers: Arc<dyn ZonePeers>, tls: Arc<rustls::ClientConfig>,
     memory: &Arc<MemoryBudget>,
-) -> Result<bool> {
-    if !settings.enabled { return Ok(false); }
-    let config = PeerCacheConfig { timeout: settings.timeout, ..PeerCacheConfig::default() };
-    let transport = Arc::new(StreamTransport::new(Arc::new(TlsPeerConnector::new(tls, settings.timeout))));
+) -> Result<()> {
+    let config = PeerCacheConfig { timeout, ..PeerCacheConfig::default() };
+    let transport = Arc::new(StreamTransport::new(Arc::new(TlsPeerConnector::new(tls, timeout))));
     cache.consult_peers(Arc::new(PeerFetch::new(this, peers, transport, config, Arc::clone(memory))))?;
-    Ok(true)
+    Ok(())
 }
 
 /// Serves `cache` to the zone's peers on `listener` until `cancel`. `tls` requires and verifies each peer's certificate.

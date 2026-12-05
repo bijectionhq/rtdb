@@ -8,6 +8,7 @@
 //! Objects are immutable and create-only, and every byte a peer returns is verified against its published digest
 //! before it is kept, so a peer can cause a slower read but never a wrong one.
 
+pub mod tls;
 mod wire;
 
 use std::{fmt, net::SocketAddr, ops::Range, sync::Arc, time::Duration};

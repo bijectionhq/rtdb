@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cache): move peer-cache transport to keys` (roots-thin). Built: no. cargo test --locked -p rtdb-keys peer_cache; cargo check --locked -p rtdb-multi.
+
 - `tidy(docs): relocate in-tree Logkeeper evidence`. Built: no. Documentation paths only.
 - `refactor(multi): defer maintenance on a cold wake` (idle-constants): built: no. Run `cargo test --locked -p rtdb-multi --features hosted --lib a_cold_read_only_wake_leaves_job_planning_dormant` and `cargo test --locked -p rtdb-writer --lib a_read_only_attachment_starts_no_pipeline_worker`.
 

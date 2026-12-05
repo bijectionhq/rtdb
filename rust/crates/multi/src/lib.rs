@@ -41,7 +41,6 @@ mod sealing_metrics;
 pub mod cache_metrics;
 mod custody_provider;
 mod resources;
-pub mod peer_cache;
 #[cfg(feature = "multi")]
 pub mod domain;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
