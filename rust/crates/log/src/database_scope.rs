@@ -190,7 +190,7 @@ impl DatabaseLog {
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {
-        let Some(feed) = self.scoped_heads.as_ref().and_then(|registers| registers.feed.as_ref()) else {
+        let Some(feed) = self.scoped_heads.as_ref().and_then(|registers| registers.head_feed()) else {
             return Ok(FeedKey::for_database(self.db.db));
         };
         let key = feed.feed_key(&self.db).await.map_err(crate::scoped_head::read_error)?;

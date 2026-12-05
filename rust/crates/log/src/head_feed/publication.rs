@@ -62,7 +62,7 @@ pub(super) struct Batch {
 impl HeadFeed {
     pub(crate) async fn put_head(
         &self, db: &DbRef, feed_key: &[u8], bytes: Bytes, condition: Condition, previous: Option<Uuid>,
-        (kind, detail): (ChangeKind, &[u8]),
+        (kind, detail): (ChangeKind, &[u8]), second: u64,
     ) -> Result<Tag, RegisterError> {
         if feed_key.is_empty() || feed_key.len() > MAX_FEED_KEY { return Err(corrupted()); }
         if let Some(previous) = previous {
@@ -80,21 +80,40 @@ impl HeadFeed {
 
         let authority = head_key(db);
         let value = with_publication(bytes, Some(id))?;
-        match self.0.put(&authority, value.clone(), condition).await {
-            Ok(tag) => Ok(tag),
+        let tag = match self.0.put(&authority, value.clone(), condition).await {
+            Ok(tag) => tag,
             Err(RegisterError::Lost) => {
                 let observed = self.0.get(&authority).await.map_err(|_| RegisterError::Ambiguous)?;
-                if let Some((head, tag)) = observed {
-                    if head == value { return Ok(tag); }
-                    if publication_id(&head)? == Some(id) { return Err(RegisterError::Ambiguous); }
-                }
-                match self.publication(&key).await.map_err(|_| RegisterError::Ambiguous)? {
-                    Some((intent, _)) if intent.expected.is_some() => Err(RegisterError::Lost),
-                    _ => Err(RegisterError::Ambiguous),
+                match observed {
+                    Some((head, tag)) if head == value => tag,
+                    Some((head, _)) if publication_id(&head)? == Some(id) => return Err(RegisterError::Ambiguous),
+                    _ => return match self.publication(&key).await.map_err(|_| RegisterError::Ambiguous)? {
+                        Some((intent, _)) if intent.expected.is_some() => Err(RegisterError::Lost),
+                        _ => Err(RegisterError::Ambiguous),
+                    },
                 }
             }
-            Err(_) => Err(RegisterError::Ambiguous),
+            Err(_) => return Err(RegisterError::Ambiguous),
+        };
+        self.publish_committed(&db.pool, feed_key, id, previous, second).await.map_err(|_| RegisterError::Ambiguous)?;
+        Ok(tag)
+    }
+
+    async fn publish_committed(
+        &self, pool: &PoolId, feed_key: &[u8], id: Uuid, mut previous: Option<Uuid>, second: u64,
+    ) -> Result<(), RegisterError> {
+        if !self.certify(&publication_key(pool, id)).await? { return Ok(()); }
+        let path = key_path(feed_key);
+        let mut intents = vec![(id, path.clone())];
+        // A crash can leave a predecessor unpublished even though its successor has won the head.
+        while let Some(id) = previous {
+            let Some((intent, _)) = self.publication(&publication_key(pool, id)).await? else { break; };
+            if intent.expected.is_some() { return Err(corrupted()); }
+            intents.push((id, path.clone()));
+            previous = intent.previous;
         }
+        intents.reverse();
+        self.append_batches(pool, path[..2].to_owned(), intents, second).await
     }
 
     async fn publication(&self, key: &str) -> Result<Option<(Publication, Tag)>, RegisterError> {

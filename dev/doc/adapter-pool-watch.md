@@ -6,6 +6,9 @@ It can run with every database detached. An idle database requires no name, head
 
 ## Feed keys and changes
 
+A successful public head update publishes its feed entry before acknowledging.
+A later update publishes any interrupted predecessor first to preserve the database's transition order.
+
 Create and Fork fix an immutable byte key of at most 64 bytes.
 An omitted key uses the database's 16-byte ID.
 The birth register records it before the backend publishes the head. All segment geneses bind the same key.

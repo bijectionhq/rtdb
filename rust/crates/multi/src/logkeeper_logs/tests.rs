@@ -133,7 +133,7 @@ async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     ).unwrap());
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let logs = super::LogkeeperLogs::over(&identity, transport, directory, zones, port, store, LIMITS,
-        rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
+        rtdb_log::keeper::Scale::default(), keepers.identities(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), || 1000).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
 }
@@ -216,7 +216,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let directory = directory_over(Arc::new(logkeeper_testkit::MemoryHints::new()));
     let transport = super::connect(&identity, directory.discovery().clone()).unwrap();
     let refused = super::LogkeeperLogs::over(&identity, transport, directory, zones(&["a", "b", "c"]), port, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), || 1000).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
 
@@ -224,7 +224,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
-    let logs = super::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
+    let logs = super::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), crate::process_runtime::process_clock()).await.unwrap();
     assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, Some(LIMITS));
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();

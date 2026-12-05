@@ -232,10 +232,12 @@ pub struct CutCodec {
     pub root_time: fn(&[u8]) -> Option<i64>,
 }
 
+pub(crate) type PublicationClock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
 pub struct ScopedHeadRegisters {
     store: Arc<dyn RegisterStore>,
     source: OnceLock<(Weak<Log>, CutCodec)>,
-    pub(crate) feed: Option<Arc<HeadFeed>>,
+    pub(crate) feed: Option<(Arc<HeadFeed>, PublicationClock)>,
 }
 
 impl ScopedHeadRegisters {
@@ -249,13 +251,17 @@ impl ScopedHeadRegisters {
         Self { feed: self.feed.clone(), ..Self::new(Arc::clone(&self.store)) }
     }
 
+    pub(crate) fn head_feed(&self) -> Option<&Arc<HeadFeed>> {
+        self.feed.as_ref().map(|(feed, _)| feed)
+    }
+
     async fn write_head(
         &self, record: &HeadRecord, key: &str, bytes: Bytes, condition: Condition,
         prior: Option<&[u8]>, event: Option<(ChangeKind, &[u8])>,
     ) -> Result<Tag, RegisterError> {
         let pending = prior.map(publication_id).transpose()?.flatten();
         match (&self.feed, event) {
-            (Some(feed), Some(event)) => feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, pending, event).await,
+            (Some((feed, second)), Some(event)) => feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, pending, event, second()).await,
             _ => self.store.put(key, with_publication(bytes, pending)?, condition).await,
         }
     }

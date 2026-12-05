@@ -738,14 +738,14 @@ mod tests {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(Arc::clone(&feed));
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
         let created = head(&scope, 1, b"a", 1);
         let key = head_key(&created.db);
         let tag = registers.put(&key, created.bytes().into(), Condition::Absent).await.unwrap();
         let intervals = [span(b"a", b"b")];
         let before = feed.tails(&scope, &intervals).await.unwrap();
-        assert!(before.iter().all(|(_, through)| *through == 0));
+        assert!(before.contains(&("61".into(), 1)));
         let before_state = raw.get(&state_key(&scope.pool, "61")).await.unwrap();
         raw.reads.lock().unwrap().clear();
         let raised = HeadRecord { version: HeadVersion(2), annex: Bytes::from_static(b"floor"), ..created.clone() };
@@ -757,18 +757,17 @@ mod tests {
         assert!(raw.reads.lock().unwrap().iter().all(|read| read == &key));
         assert_eq!(raw.get(&state_key(&scope.pool, "61")).await.unwrap(), before_state);
         assert_eq!(feed.tails(&scope, &intervals).await.unwrap(), before);
-        repair(&feed, &raw, &scope).await.unwrap();
         let pages = feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap();
         assert_eq!(pages[0].entries.len(), 1);
         assert_eq!(pages[0].entries[0].kind, ChangeKind::Created);
     }
 
     #[tokio::test]
-    async fn a_repair_pass_publishes_an_interrupted_batch_without_reading_idle_heads() {
+    async fn a_head_cas_with_an_interrupted_feed_append_is_ambiguous_until_repaired() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(Arc::clone(&feed));
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
         let initial = head(&scope, 1, b"a", 1);
         let idle = head(&scope, 2, b"z", 1);
@@ -778,9 +777,8 @@ mod tests {
         repair(&feed, &raw, &scope).await.unwrap();
         raw.reads.lock().unwrap().clear();
         raw.fail_append.store(true, Ordering::SeqCst);
-        registers.put(&key, initial.bytes().into(), Condition::Absent).await.unwrap();
+        assert_eq!(registers.put(&key, initial.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
         assert_eq!(registers.read(&initial.db).await.unwrap().head.version, HeadVersion(1));
-        assert_eq!(repair(&feed, &raw, &scope).await, Err(RegisterError::Busy));
         assert!(feed.tails(&scope, &[span(b"a", b"b")]).await.unwrap().iter().all(|(_, tail)| *tail == 0));
         let recovered = HeadFeed::new(raw.clone());
         repair(&recovered, &raw, &scope).await.unwrap();
@@ -796,7 +794,6 @@ mod tests {
         let next = head(&scope, 1, b"a", 2);
         assert_eq!(registers.put(&key, next.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
         registers.put(&key, next.bytes().into(), Condition::Matches(tag)).await.unwrap();
-        repair(&feed, &raw, &scope).await.unwrap();
         let positions = BTreeMap::from([(first[0].shard.clone(), 1)]);
         let second = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
         assert_eq!(second[0].entries[0].sequence, 2);
@@ -808,11 +805,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_successor_publishes_its_interrupted_predecessor_before_acknowledging() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
+        let scope = scope();
+        let initial = head(&scope, 1, b"a", 1);
+        let key = head_key(&initial.db);
+        raw.fail_append.store(true, Ordering::SeqCst);
+        assert_eq!(registers.put(&key, initial.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
+        let (_, tag) = registers.get(&key).await.unwrap().unwrap();
+
+        let next = head(&scope, 1, b"a", 2);
+        registers.put(&key, next.bytes().into(), Condition::Matches(tag)).await.unwrap();
+
+        let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 4).await.unwrap();
+        let versions = pages[0].entries.iter().map(|event| event.head.as_ref().unwrap().head.version.0).collect::<Vec<_>>();
+        assert_eq!(versions, [1, 2]);
+    }
+
+    #[tokio::test]
     async fn repair_resolves_an_ambiguous_head_cas_and_preserves_transition_order() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(feed.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
         let scope = scope();
         let initial = head(&scope, 1, b"a", 1);
         let key = head_key(&initial.db);
@@ -856,7 +874,7 @@ mod tests {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(Arc::clone(&feed));
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
         let parent = head(&scope, 1, b"b", 1);
         let mut child = head(&scope, 2, b"a", 1);
@@ -916,7 +934,7 @@ mod tests {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(Arc::clone(&feed));
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
         let initial = head(&scope, 1, b"a", 1);
         let key = head_key(&initial.db);
@@ -943,7 +961,7 @@ mod tests {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(Arc::clone(&feed));
+        registers.feed = Some((Arc::clone(&feed), Arc::new(|| 1000)));
         let scope = scope();
         let tail = u64::from(SPLIT_RATE);
         let parent = State {
@@ -975,7 +993,7 @@ mod tests {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
-        registers.feed = Some(feed.clone());
+        registers.feed = Some((feed.clone(), Arc::new(|| 1000)));
         let scope = scope();
         let parent_key = state_key(&scope.pool, "61");
         let parent = State { split: true, ..State::default() };

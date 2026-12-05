@@ -11,7 +11,8 @@ use logkeeper_contract::{CellId, HeadReads, IdentityVerifier, PoolId, RootFetch,
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
 use rtdb_store::directory::{Pool, RegisterObjects};
 use rtdb_store::ObjectStore;
-use rtdb_identity::NodeIdentity;
+use rtdb_identity::{Clock as _, NodeIdentity};
+use rtdb_budget::runtime::HostClock;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
@@ -72,7 +73,7 @@ impl LogkeeperLogs {
     /// `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
     pub(crate) async fn connect(
         identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: LogLimits, scale: Scale, zones: Zones,
-        segment_keys: Arc<dyn SegmentKeys>,
+        segment_keys: Arc<dyn SegmentKeys>, clock: &'static dyn HostClock,
     ) -> Result<Arc<Self>> {
         let hints: Arc<dyn HintStore> = Arc::new(LogRegisters::new(RegisterObjects::new(Arc::clone(&store))));
         let cell = CellId::new(identity.scope().cell)
@@ -82,7 +83,8 @@ impl LogkeeperLogs {
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, zones, port, store, limits, scale, ca_verifier(identity.trust()), segment_keys,
+            move || u64::try_from(clock.unix_millis() / 1000).unwrap_or_default())?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -126,6 +128,7 @@ impl LogkeeperLogs {
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
+        second: impl Fn() -> u64 + Send + Sync + 'static,
     ) -> Result<Arc<Self>> {
         if port.key() != identity.key().digest() {
             return Err(Anomaly::fault(
@@ -165,7 +168,7 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(tier_error)?
-        .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)))
+        .with_head_feed(Arc::new(rtdb_log::head_feed::HeadFeed::new(heads)), second)
         .with_cut_codec(rtdb_log::scoped_head::CutCodec {
             frame: rtdb_tx::log_entry::frame_evidence,
             root_time: cold_root_time,

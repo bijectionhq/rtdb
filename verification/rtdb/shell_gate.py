@@ -126,6 +126,14 @@ class ShellTests(unittest.TestCase):
                     driver.write_text(sources[relative].replace(original, replacement, 1))
                     self.assertEqual(check_shell(root, manifest), [f"{shell}: missing {law} in {', '.join(paths)}"])
 
+    def test_head_cas_cannot_acknowledge_before_publication(self):
+        publication = "self.publish_committed(&db.pool, feed_key, id, previous, second).await.map_err(|_| RegisterError::Ambiguous)?;"
+        self.check_rejected_replacements(
+            "head-feed-publication", "the head CAS and exact readback both publish before acknowledging",
+            f"{publication}\n        Ok(tag)",
+            (f"return Ok(tag);\n        {publication}",),
+        )
+
     def test_read_admission_rejects_another_head_or_a_missing_erasure_gate(self):
         gate = "cut::require_erasures_masked(head, selected, &source.reads).await?;"
         self.check_rejected_replacements(

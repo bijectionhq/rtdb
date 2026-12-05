@@ -104,7 +104,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let credentials: Arc<dyn rtdb_unit_store::crypt::source_credentials::SourceCredentials> = Arc::new(crate::domain_source_credentials(settings).await?);
-    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?, crate::domain_segment_keys(settings).await?).await?;
+    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?,
+        crate::domain_segment_keys(settings).await?, runtime_clock).await?;
     {
         let logs = Arc::clone(&logs);
         tokio::spawn(async move { logs.run_keepers(CancellationToken::new()).await });
