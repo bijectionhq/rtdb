@@ -19,14 +19,14 @@ use rtdb_types::lineage::LineageDbId;
 pub trait NodeActs: Send + Sync {
     /// The cell lifecycle the control process's acts run on.
     fn cell(&self) -> &Arc<CellLifecycle>;
-    /// A planned move of `db_id` to the node `to`, or without one a park.
-    async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()>;
+    async fn move_to(&self, db_id: LineageDbId, to: &str) -> Result<()>;
+    async fn park(&self, db_id: LineageDbId) -> Result<()>;
     /// A planned move's second half: seal the head to this node and serve.
     async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict>;
     /// An adapter handoff's successor seal, expecting head version `handed`.
     async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict>;
     /// Moves every database away, as `SIGTERM` does.
-    async fn drain(&self) -> Result<()>;
+    async fn drain(&self);
 }
 
 pub struct NodeHandler {
@@ -39,7 +39,8 @@ pub struct NodeHandler {
 impl Handler for NodeHandler {
     async fn handle(&self, peer: Certified, request: Request, mut stream: Box<dyn Transport>) {
         let answer = match request {
-            Request::Move { db_id, to } => done(self.node.hand_off(db_id, to).await),
+            Request::Move { db_id, to: Some(to) } => done(self.node.move_to(db_id, &to).await),
+            Request::Move { db_id, to: None } => done(self.node.park(db_id).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
             Request::Takeover { db_id } if self.node.cell().admits_pool_node(&peer).await => {
                 match self.node.take_over(db_id).await {
@@ -63,7 +64,7 @@ impl Handler for NodeHandler {
             )),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
-                tokio::spawn(async move { let _ = node.drain().await; });
+                tokio::spawn(async move { node.drain().await; });
                 Answer::Done
             }
             // The act runs on this node's own pool; a request for another pool's database answers `Elsewhere`.
@@ -107,12 +108,13 @@ fn done(result: Result<()>) -> Answer {
 #[async_trait::async_trait]
 impl NodeActs for rtdb_cell::agent::Agent {
     fn cell(&self) -> &Arc<CellLifecycle> { rtdb_cell::agent::Agent::cell(self) }
-    async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> { rtdb_cell::agent::Agent::hand_off(self, db_id, to).await }
+    async fn move_to(&self, db_id: LineageDbId, to: &str) -> Result<()> { self.mover().move_to(db_id, to).await }
+    async fn park(&self, db_id: LineageDbId) -> Result<()> { self.residency().park(db_id).await }
     async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { self.residency().wake(db_id, rtdb_cell::agent::residency::WakeKind::Takeover).await }
 
     async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         self.residency().seal_handoff(db_id, handed, last_writer).await
     }
 
-    async fn drain(&self) -> Result<()> { rtdb_cell::agent::Agent::drain(self).await }
+    async fn drain(&self) { self.mover().drain().await; }
 }

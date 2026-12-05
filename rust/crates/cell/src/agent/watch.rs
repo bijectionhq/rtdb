@@ -11,16 +11,13 @@
 //!   comes due to roll, and at its park, or every `quiet_visit_every` when it parks on no timer: an idle database that
 //!   parks on a timer is visited once, to park it. Every other timed obligation of an awake database is a pool `due/`
 //!   marker (`cell::timers`), which fires without the writer tick.
-//! * The certificate's renewal standing (SPEC P6): at `Expiring` every database moves to its `rank` successor and no
-//!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
 use std::{sync::Arc, time::Duration};
 
 use rtdb_store::directory::Db;
-use rtdb_identity::Standing;
 use tokio_util::sync::CancellationToken;
 
-use super::{Agent, residency::Residency};
+use super::residency::Residency;
 
 #[cfg(test)]
 mod drop_record_tests {
@@ -112,33 +109,6 @@ pub(super) async fn run_writer_tick(residency: &Residency, exit: &CancellationTo
         for db_id in residency.take_due() {
             if cancellation.is_cancelled() || exit.is_cancelled() { return; }
             residency.visit(db_id).await;
-        }
-    }
-}
-
-impl Agent {
-    /// Follows the certificate standing that gates residency admission.
-    pub(crate) async fn run_standing(self: Arc<Self>, cancellation: CancellationToken) {
-        let mut standing = self.standing.clone();
-        loop {
-            let current = *standing.borrow_and_update();
-            match current {
-                Standing::Serving { .. } | Standing::Overdue { .. } => {}
-                Standing::Expiring { .. } => {
-                    tracing::error!("The node certificate is due to expire unrenewed; handing off every holding");
-                    self.move_all().await;
-                }
-                Standing::Expired => {
-                    tracing::error!("The node certificate expired; the node exits");
-                    self.exit.cancel();
-                    return;
-                }
-            }
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                changed = standing.changed() => if changed.is_err() { return },
-            }
         }
     }
 }

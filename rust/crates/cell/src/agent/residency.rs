@@ -281,6 +281,7 @@ impl Residency {
     }
 
     pub(super) fn cell(&self) -> &Arc<CellLifecycle> { &self.cell }
+    pub(super) fn standing(&self) -> Receiver<Standing> { self.standing.clone() }
     pub(super) fn holding_count(&self) -> usize { self.holdings.lock().len() }
     pub(super) fn next_audit(&self, cursor: Option<LineageDbId>) -> Option<LineageDbId> {
         self.holdings.lock().next_audit(cursor)
@@ -606,6 +607,10 @@ impl Residency {
         {
             tracing::warn!(%db_id, code = %error.code, "The writer did not shut down cleanly");
         }
+    }
+
+    pub async fn park(&self, db_id: LineageDbId) -> Result<()> {
+        self.cell.park(Db(db_id.0)).await.map(drop)
     }
 
     /// Park when idle (`Hot{me} → Cold{root, through: E}`): storage's `park_cold`, the timers it owes, `seal_parked`.

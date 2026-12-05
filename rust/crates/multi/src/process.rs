@@ -31,7 +31,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use rtdb_cell::agent::{AdapterWriter, Agent, AgentOptions, AgentParts, PoolActs};
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, PoolActs, mover::{AdapterOrigin, AdapterWriter}};
 use rtdb_cell::lifecycle_directory::{CellLifecycle, LifecycleOptions};
 use rtdb_adapter_server::lifecycle::PoolLifecycle;
 use rtdb_cell::edge::Edge;
@@ -213,7 +213,12 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         let agent = self.agent()?;
         let db_id = agent.residency().admit_adapter_database(name, principal.user_id()).await?;
         use rtdb_adapter_server::WriterTarget;
-        Ok(match agent.adapter_writer(db_id, origin.certificate, origin.remote, origin.relayed).await? {
+        let origin = if origin.relayed {
+            AdapterOrigin::Relay
+        } else {
+            AdapterOrigin::Client { certificate: origin.certificate, remote: origin.remote }
+        };
+        Ok(match agent.mover().adapter_writer(db_id, origin).await? {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
@@ -353,7 +358,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
 impl RunningNode {
     /// `SIGTERM` (OD-SP12): drain within the stop timeout, then stop. Databases still held by then fail over when another node seals them.
     pub async fn shutdown(mut self) -> Result<()> {
-        let _ = tokio::time::timeout(DRAIN_WITHIN, self.agent.drain()).await;
+        let _ = tokio::time::timeout(DRAIN_WITHIN, self.agent.mover().drain()).await;
         self.stop().await
     }
 

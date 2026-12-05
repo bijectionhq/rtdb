@@ -10,36 +10,35 @@ mod disposal;
 mod member;
 mod watch;
 
-pub mod residency;
+pub mod mover;
 mod node_ports;
+pub mod residency;
 
-use std::{cmp::Reverse, net::SocketAddr, sync::{Arc, OnceLock, Weak}, time::Duration};
+use std::{sync::{Arc, OnceLock, Weak}, time::Duration};
 
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::{Clock as _, NodeIdentity, Standing};
-use rtdb_store::directory::{Db, Domain, Millis, NodeId as MemberNode, Pool};
+use rtdb_store::directory::{Db, Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, lineage::LineageDbId};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
     decide::Outcome, lifecycle::{CellLifecycle, Options as CellOptions, Timing},
-    peer::{Answer, Dialer, NodeRef, Request, Verdict},
-    rank, registers::{Registers, due::{DueKind, DueMarker}},
-    seam::{Fut, LifecycleStorage}, timers::{Runner, TimerSink}, wire::parse_writer,
+    peer::{Answer, Dialer, NodeRef, Request},
+    registers::{Registers, due::{DueKind, DueMarker}},
+    seam::{Fut, LifecycleStorage}, timers::{Runner, TimerSink},
 };
 use rtdb_writer::JobDispatcher;
 
 use admission::AdmissionOptions;
 use disposal::{DisposalRunner, drop_deadline_retained_through};
 use member::MemberPresence;
+use mover::Mover;
 use node_ports::{NodeSeat, NodeStorage};
-use residency::{InUse, JOB_BACKSTOP, LocalAttachments, Residency, WakeKind, not_held};
-
-/// How long a planned move waits for its target to take the database over.
-const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
+use residency::{JOB_BACKSTOP, LocalAttachments, Residency};
 
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
@@ -99,12 +98,11 @@ pub struct Agent {
     clock: &'static dyn rtdb_types::HostClock,
     presence: Arc<MemberPresence>,
     residency: Arc<Residency>,
+    mover: Mover,
     registers: Registers,
-    dialer: Dialer,
     databases: Arc<dyn WriterDatabases>,
     sources: SourceFactories,
     options: AgentOptions,
-    standing: Receiver<Standing>,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
 }
@@ -163,11 +161,6 @@ impl crate::control::Acts for PoolActs {
     }
 }
 
-pub enum AdapterWriter {
-    Local { catalog: String, hold: InUse },
-    Peer(Box<dyn crate::peer::Transport>),
-}
-
 pub struct AgentParts {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
@@ -216,12 +209,13 @@ impl Agent {
                 cell: cell_id, pool, node: presence.node().clone(), me: writer_key, timing: options.timing,
             }, clock, log);
             Residency::new(
-                me.clone(), clock, cell, presence.clone(), standing.clone(), databases.clone(),
+                me.clone(), clock, cell, presence.clone(), standing, databases.clone(),
                 jobs, sources.clone(), attachments, &options,
             )
         });
-        let dialer = Dialer::new(identity, TAKEOVER_WITHIN, Arc::new(clock))?;
-        let agent = Arc::new(Self { clock, presence, residency, registers, dialer, databases, sources, options, standing, exit: CancellationToken::new() });
+        let exit = CancellationToken::new();
+        let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
+        let agent = Arc::new(Self { clock, presence, residency, mover, registers, databases, sources, options, exit });
         Ok(agent)
     }
 
@@ -230,6 +224,7 @@ impl Agent {
     pub fn exit(&self) -> CancellationToken { self.exit.clone() }
     pub fn cell(&self) -> &Arc<CellLifecycle> { self.residency.cell() }
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
+    pub fn mover(&self) -> &Mover { &self.mover }
 
     /// Arms a writer's obligations before it acknowledges a commit.
     pub fn timer_sink(registers: Registers, pool: Pool, node: &str) -> Arc<TimerSink> { TimerSink::new(registers, pool, node) }
@@ -240,7 +235,7 @@ impl Agent {
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             member::run_heartbeat(&self.presence, || self.residency.holding_count(), &self.exit, cancellation.clone()),
-            Arc::clone(&self).run_standing(cancellation.clone()),
+            mover::watch_standing(&self.mover, cancellation.clone()),
             Arc::clone(&self).run_timers(cancellation.clone()),
             watch::run_writer_tick(&self.residency, &self.exit, cancellation.clone()),
             self.run_head_publication(cancellation.clone()),
@@ -383,112 +378,6 @@ impl Agent {
             awake: self.options.timing.awake, batch: 64,
         })
     }
-
-    pub async fn adapter_writer(
-        &self, db_id: LineageDbId, certificate: Option<[u8; 32]>, remote: Option<SocketAddr>, relayed: bool,
-    ) -> Result<AdapterWriter> {
-        let local = || self.residency.use_holding(db_id).map(|hold| AdapterWriter::Local {
-            catalog: crate::peer::catalog_name(db_id),
-            hold,
-        });
-        if let Some(target) = local() { return Ok(target); }
-        if relayed { return Err(not_held()); }
-        let verdict = if let Some(writer) = self.cell().remote_writer(Db(db_id.0)).await?
-            && let Some(to) = self.presence.node_of(writer).await
-        {
-            Verdict::Redirect { to: Some(to) }
-        } else {
-            self.residency.wake(db_id, WakeKind::Demand).await?
-        };
-        match verdict {
-            Verdict::Accept { .. } => local().ok_or_else(not_held),
-            Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
-                let (answer, stream, peer) = self.dialer.request(&addr, &Request::Adapter {
-                    client_certificate: certificate, client_addr: remote,
-                }).await?;
-                if !peer.scope.same_pool(&self.dialer.identity().scope()) || peer.node.to_string() != node
-                    || answer != Answer::AdapterReady
-                {
-                    return Err(crate::peer::unauthenticated());
-                }
-                Ok(AdapterWriter::Peer(Box::new(stream)))
-            }
-            Verdict::Gone { .. } => Err(Anomaly::gone("The database no longer serves in this pool")),
-            _ => Err(not_held()),
-        }
-    }
-
-    /// A planned move (`Hot{me} → Hot{to}`), or with no `to`, a park. Nothing happens unless this node writes `db_id`.
-    pub async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> {
-        let db = Db(db_id.0);
-        match to {
-            Some(to) => {
-                let (key, addr) = self.presence.member_named(&to).await.ok_or_else(|| {
-                    Anomaly::incorrect("rtdb.multi/move-to", format!("{to} advertises no member record"))
-                })?;
-                self.hand_over(db, key, &addr).await
-            }
-            None => self.cell().park(db).await.map(drop),
-        }
-    }
-
-    /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
-    /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
-    async fn hand_over(&self, db: Db, to: KeyDigest, addr: &str) -> Result<()> {
-        if self.cell().move_writer(db, to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
-        let db_id = LineageDbId(db.0);
-        match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
-            Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
-            other => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/takeover",
-                format!("{addr} did not take {db_id} over ({other:?}); it fails over after q"))),
-        }
-    }
-
-    /// Drain: member `draining`, then each database moves to its `rank` successor at the drain rate; then the member
-    /// record goes. Databases left at the stop timeout fail over after `q`.
-    pub async fn drain(&self) -> Result<()> {
-        let held = self.residency.holding_count();
-        let key = self.presence.begin_drain(held).await;
-        self.move_all().await;
-        self.presence.withdraw(key).await;
-        self.exit.cancel();
-        Ok(())
-    }
-
-    fn ranked_successors(&self, db: Db, now: Millis) -> Vec<rank::Candidate> {
-        self.presence.membership().pool(self.pool()).into_iter()
-            .flat_map(|snapshot| snapshot.rank(&db.to_string(), now, None))
-            .filter(|candidate| &candidate.key.node != self.presence.node()).collect()
-    }
-
-    async fn move_all(&self) {
-        const PAGE: usize = 32;
-        let pace = Duration::from_secs(1) / self.options.drain_per_second.max(1);
-        let mut cursor = None;
-        loop {
-            let mut page = self.residency.held_page(cursor, PAGE);
-            let Some(&(last, _)) = page.last() else { return };
-            cursor = Some(last);
-            page.sort_unstable_by_key(|&(id, bytes)| (Reverse(bytes), id));
-            for (id, _) in page {
-                let db = Db(id.0);
-                let now = self.clock.unix_millis();
-                let ranked = self.ranked_successors(db, now);
-                let successor = ranked.iter()
-                    .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
-                let moved = match successor {
-                    Some((to, addr)) => self.hand_over(db, to, &addr).await,
-                    None => self.cell().park(db).await.map(drop),
-                };
-                if let Err(error) = moved {
-                    tracing::warn!(%db, code = %error.code, "A drain move failed; the database fails over after q");
-                }
-                tokio::time::sleep(pace).await;
-            }
-        }
-    }
-
 }
 
 async fn restore_drop_timer_page(

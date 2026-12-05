@@ -72,7 +72,7 @@ pub enum Standing {
     Serving { not_after: SystemTime },
     /// Serve, but renewal has failed for longer than `T_cert/3`. Alarmed.
     Overdue { not_after: SystemTime },
-    /// Hand off every holding now (`Agent::drain`), and claim nothing new
+    /// Hand off every holding now and claim nothing new
     /// until the standing returns to `Serving`.
     Expiring { not_after: SystemTime },
     /// The certificate has expired. Keepers refuse new connections.
@@ -127,7 +127,7 @@ impl Renewal {
         self.hooks.lock().push(hook);
     }
 
-    /// The agent watches this and calls `Agent::drain()` on `Expiring`.
+    /// The node watches this and moves its holdings on `Expiring`.
     pub fn standing(&self) -> watch::Receiver<Standing> {
         self.standing.clone()
     }

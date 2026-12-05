@@ -413,7 +413,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
   `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.
 - A fork child's birth root is put (`rtdb_fold_persisted::placed_roots::put_birth_root`) before its `Log::create`, on the hot path, the cold
   path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
-- A drain moves databases to their `rank` successors in bounded pages of database IDs, most unflushed bytes first within each page.
+- The mover (`cell/src/agent/mover.rs`) drains databases toward their `rank` successors in bounded pages of database IDs, most unflushed bytes first within each page.
 - The member record goes to `member/` with the node's writer key digest, which maps a `Hot` head's writer to an
   address.
 
