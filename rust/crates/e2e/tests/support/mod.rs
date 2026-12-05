@@ -642,11 +642,16 @@ impl Node {
     pub fn agent(&self) -> &Arc<Agent> { &self.agent }
 
     pub async fn head_evidence(&self, db: Db) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
-        self.heads.read(&self.pool, db.0, None).await
+        self.read_head_evidence(db, None).await
     }
 
     pub async fn scoped_head_evidence(&self, db: Db, epoch: u64) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
-        self.heads.read(&self.pool, db.0, Some(epoch)).await
+        self.read_head_evidence(db, Some(epoch)).await
+    }
+
+    async fn read_head_evidence(&self, db: Db, epoch: Option<u64>) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
+        let history = rtdb_cell::seal_history::SealHistory::new(Arc::clone(self.storage.store()), self.storage.domain_name().into());
+        self.heads.read(&self.pool, db.0, epoch, Some(&history)).await
     }
 
     /// The pool this node serves.
