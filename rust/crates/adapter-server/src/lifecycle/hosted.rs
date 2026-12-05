@@ -54,7 +54,7 @@
 //! and, once known, the outcome. The same key and request answers the recorded outcome, or re-drives an unfinished
 //! request with the same planned database, so it finishes its own attempt rather than make another. The same key with
 //! another request is refused [`RETRY_KEY_REUSED`](rtdb_cell::control::RETRY_KEY_REUSED) (`KeyConflict` on the wire). The timer expires the key after
-//! [`RETRY_FOR`]. Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotWriter`) are
+//! [`RETRY_FOR`](rtdb_cell::control::RETRY_FOR). Outcomes that leave the request undecided (`Unavailable`, `Overloaded`, `Redirect`, `NotWriter`) are
 //! not recorded, so a retry drives the request again.
 //!
 //! A fork's receipt is replayable until its retry record expires by compare-and-set.

@@ -36,8 +36,8 @@ use logkeeper_contract::SegmentKey as ContractSegmentKey;
 use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
 use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
 use rtdb_log::{LogId, LogLimits, PoolLog};
-use rtdb_host::agent::admission::AdmissionOptions;
-use rtdb_host::agent::{Agent, AgentOptions, AgentParts};
+use rtdb_cell::agent::admission::AdmissionOptions;
+use rtdb_cell::agent::{Agent, AgentOptions, AgentParts};
 use rtdb_cell::Logs;
 use rtdb_cell::decide::Outcome;
 use rtdb_cell::lifecycle::CellLifecycle;
@@ -276,7 +276,7 @@ impl Cell {
             logs,
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources: SourceFactories::new(),
-            node: server.node().clone(),
+            node: Arc::new(server.node().clone()),
             // No peer listener: a planned move's dial to this address fails, and the database fails over after `q`.
             addr: "127.0.0.1:9".into(),
             standing,
@@ -415,7 +415,7 @@ impl Cell {
     }
 
     /// The node's own opening of the pool's storage domain over the cell's shared media, as
-    /// `rtdb_host::domain::domain_storage` opens it over S3, the key buckets and KMS.
+    /// `rtdb_host::process::domain_storage` opens it over S3, the key buckets and KMS.
     async fn domain_storage(&self, memory: &Arc<MemoryBudget>) -> Result<(DomainStorage, Arc<UnitKeyrings>)> {
         let domain = rtdb_keys::storage::crypt::StorageDomain::new(DOMAIN)?;
         let store: Arc<dyn rtdb_keys::storage::ObjectStore> = self.objects.clone();
