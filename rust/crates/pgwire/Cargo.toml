@@ -10,6 +10,7 @@ checkpoint-bench = []
 
 [dependencies]
 rtdb-cell.workspace = true
+rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-observe.workspace = true
 async-trait.workspace = true

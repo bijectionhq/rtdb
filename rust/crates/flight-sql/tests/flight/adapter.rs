@@ -14,7 +14,7 @@ use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, 
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::auth::SessionIdentity;
+use rtdb_auth::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
 
@@ -87,10 +87,10 @@ fn adapter_request(
 struct NoScopeLookup;
 
 #[async_trait::async_trait]
-impl rtdb_session::auth::WorkloadScopeLookup for NoScopeLookup {
+impl rtdb_auth::WorkloadScopeLookup for NoScopeLookup {
     async fn current(
-        &self, _: &rtdb_session::auth::Principal, _: &str, _: [u8; 16],
-    ) -> rtdb_types::Result<rtdb_session::auth::CurrentWorkloadScope> {
+        &self, _: &rtdb_auth::Principal, _: &str, _: [u8; 16],
+    ) -> rtdb_types::Result<rtdb_auth::CurrentWorkloadScope> {
         panic!("a request missing its grant or epoch must be refused before the head lookup")
     }
 }
@@ -383,12 +383,12 @@ struct PoolRoute {
 impl rtdb_adapter_server::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
-    async fn reader(&self, name: &str, _: &rtdb_session::auth::Principal) -> rtdb_types::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
+    async fn reader(&self, name: &str, _: &rtdb_auth::Principal) -> rtdb_types::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         Ok(Arc::new(ReadRoute([id; 16])))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_session::auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> rtdb_types::Result<rtdb_adapter_server::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> rtdb_types::Result<rtdb_adapter_server::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.certificate, origin.remote)?;
         Ok(rtdb_adapter_server::WriterTarget::Peer(Box::new(ingress)))
@@ -529,7 +529,7 @@ struct BoundLifecycle {
 }
 
 impl AdapterLifecycleRoute for RecordedLifecycle {
-    fn bind(&self, principal: &rtdb_session::auth::Principal) -> Option<Box<dyn rtdb_adapter_server::protocol::LifecycleBackend>> {
+    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter_server::protocol::LifecycleBackend>> {
         Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
     }
 }
@@ -564,8 +564,8 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
 #[derive(Debug)]
 struct Administrators;
 
-impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_session::auth::Principal> for Administrators {
-    fn authorize(&self, principal: &rtdb_session::auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
+    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
         assert_eq!(principal.user_id(), Some("xtdb"));
         assert!(matches!(action,
             rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));

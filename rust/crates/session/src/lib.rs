@@ -39,7 +39,6 @@ pub use scan_dispatch::ScanDispatch;
 mod adapter;
 pub use adapter::{Adapter, AdapterAttachment};
 
-pub mod auth;
 
 mod inputs;
 pub use rtdb_resolve::WriteOperation;

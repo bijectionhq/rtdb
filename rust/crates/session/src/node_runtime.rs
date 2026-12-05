@@ -28,7 +28,7 @@ mod runtime;
 pub use config::NodeOptions;
 pub use database::Database;
 use database::{DatabaseFactory, PlacedServingAttachment};
-use crate::auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 
 
 #[derive(Clone)]

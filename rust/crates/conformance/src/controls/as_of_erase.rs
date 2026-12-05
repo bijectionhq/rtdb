@@ -4,7 +4,7 @@ use rtdb_conformance::{ObservationReceipt, Outcome};
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::connection::NativeSessionService;
-use rtdb_session::auth::Clock;
+use rtdb_auth::Clock;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_tx::{Documents, EntityIds, TxOp};

@@ -1,4 +1,4 @@
-use rtdb_session::auth::GrantKind;
+use rtdb_auth::GrantKind;
 use rtdb_native_api::{error, tokens::cursor_expired, transact::require_main_source};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -10,9 +10,11 @@ use rtdb_cell::read_tokens::ReadTokenIssuer;
 use rtdb_types::read_tokens::PageToken;
 use rtdb_cell::read_progress::InflightBasis;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{Admitted, auth::Verb};
+use rtdb_auth::Verb;
+use rtdb_session::Admitted;
 use rtdb_session::{QueryView, ResultCursor, StatementRead};
-use rtdb_session::{auth::SessionIdentity, cut::{QuerySource, Reads}, query_arguments::{QueryArguments, prepare_read}};
+use rtdb_auth::SessionIdentity;
+use rtdb_session::{cut::{QuerySource, Reads}, query_arguments::{QueryArguments, prepare_read}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 #[cfg(test)]
 use rtdb_keys::storage::cache::BufferPool;
@@ -345,7 +347,7 @@ impl Service {
             return Err(error::unsupported("query.exact-read"));
         }
         call.session.caller.principal
-            .authorize_database(&call.database, rtdb_session::auth::DatabaseAccess::Read)
+            .authorize_database(&call.database, rtdb_auth::DatabaseAccess::Read)
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {

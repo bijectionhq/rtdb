@@ -1,4 +1,4 @@
-use rtdb_session::auth::{GrantKind, Permit, Verb};
+use rtdb_auth::{GrantKind, Permit, Verb};
 //! `rtdb.store.v1`: versioned ordered bytes with read, conditional append, watch, rank and size accounting.
 //!
 //! The actions carry no caller semantics. A read returns ordered entries
@@ -25,7 +25,7 @@ use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage,
 use rtdb_session::feeds::StoreChanges;
 use rtdb_session::feeds::StoreWatch;
 use rtdb_session::serving::StorePort;
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
+use rtdb_auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
 use rtdb_session::Adapter;
 use rtdb_types::store::scope::StoreScope;
 use rtdb_observe::storage_trace::{StoreAppendEvent, trace};

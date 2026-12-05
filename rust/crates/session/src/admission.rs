@@ -8,11 +8,13 @@ use rtdb_types::{
 };
 use tokio_util::sync::CancellationToken;
 
+use rtdb_auth::{GrantKind, GrantView, Permit, Principal, Verb};
 use crate::{
-    connection::Caller, feeds::{ChangePage, Changes, WorkloadReadCut}, NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter,
-    WorkloadAction, WorkloadReply, WorkloadRequest,
-    auth::{GrantKind, GrantView, Permit, Principal, Verb},
+    AppointmentAccess, NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter, WorkloadAction,
+    WorkloadReply, WorkloadRequest,
+    connection::Caller,
     cut::{QuerySource, Reads},
+    feeds::{ChangePage, Changes, WorkloadReadCut},
     node_runtime::{Database, Node},
 };
 
@@ -229,8 +231,8 @@ impl Admitted<'_> {
         let writer = ports.database.serving().write();
         let status = match self {
             Self::Workload(_, grant) if grant.kind() == GrantKind::FundedAppointment => {
-                let appointment = grant.grant().funded_appointment(
-                    ports.database.name(), ports.database.database_id(), ports.node.now(),
+                let appointment = AppointmentAccess::from_grant(
+                    grant.grant(), ports.database.name(), ports.database.database_id(), ports.node.now(),
                 )?;
                 let status = writer.appointment_status(&appointment, &key, ports.cancellation).await?;
                 AdmittedStatus::Unscoped(status)

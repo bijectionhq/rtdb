@@ -4,7 +4,7 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{NodeOptions, NodeServices};
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

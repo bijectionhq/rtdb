@@ -24,7 +24,7 @@ BANDS = {
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Ingestion': 'kafka kafka-connect pg-source',
     'Control plane': 'cell edge',
-    'Data plane': 'session',
+    'Data plane': 'auth session',
     'Protocols': 'adapter-server flight-sql native-api pgwire store-api',
     'Roots': 'conformance e2e ffi filesystem-observer host identity-issuer metrics multi node simulation testkit',
 }
@@ -84,7 +84,8 @@ USES = {
     'query-scan': 'expr keys plan query-columnar query-functions store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
-    'session': 'cell',
+    'auth': 'plan',
+    'session': 'auth cell',
     'store-api': 'native-api plan',
     'native-api': 'plan',
     'conformance': 'host',
@@ -133,7 +134,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'session':
         return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS
     if src in PROTOCOL_SERVERS:
-        return dst in PROTOCOL_CONTRACTS | {'cell', 'session'} or target == 'Foundation'
+        return dst in PROTOCOL_CONTRACTS | {'auth', 'cell', 'session'} or target == 'Foundation'
     return target in LOWER_LAYERS[source]
 
 

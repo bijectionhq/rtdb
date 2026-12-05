@@ -9,7 +9,7 @@ use logkeeper_contract::{
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
 use crate::protocol::seal_evidence::decode;
 use rtdb_types::writer_seal::VerifiedSeal;
-use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
+use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_types::MemoryBudget;
 use rtdb_store::directory::registers::{named::NamedRecord};
 use rtdb_cell::registers::{name::NameRecord, route::{RouteRecord, Tier}};
@@ -319,7 +319,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 #[tokio::test]
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_cell::grant_roots::GrantRoots;
-    use rtdb_session::auth::Clock as _;
+    use rtdb_auth::Clock as _;
     use rtdb_types::capability::{DUE_ROOT_ID, DueSigner, RootRule, Scope};
 
     let store = Arc::new(MemoryStore::default());

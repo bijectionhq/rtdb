@@ -140,7 +140,7 @@ mod grant_rotation_tests {
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_keys::storage::crypt::due_signing::DueSigningKeys;
-    use rtdb_session::auth::grant_follower::RootFollower;
+    use rtdb_auth::grant_follower::RootFollower;
     use rtdb_store::directory::Pool;
     use rtdb_cell::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;

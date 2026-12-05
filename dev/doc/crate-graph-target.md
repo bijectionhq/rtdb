@@ -166,13 +166,14 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 
 ## 8. Data plane
 
-**Crates.** `rtdb-session`.
+**Crates.** `rtdb-auth`, `rtdb-session`.
 
-**Owns.** Connections, authentication and session state, transaction state and reads through acquired database handles.
+**Owns.** `rtdb-auth` owns native credentials, OIDC, workload permission and current capability trust roots.
+The cell supplies names, rotations, root sets and signing keys through its read contracts.
+`rtdb-session` owns connections, session state, transactions and reads through acquired database handles.
 The session uses the cell for database lookup, attachment and lifecycle.
 A placed attachment shares its database handle, files, memory, read tokens and clock across concrete query, write, feed, Store, custody, lifecycle and health ports.
 Session admission binds a permitted verb to the current attachment and selects its unscoped, labelled or managed workload route.
-The session follows the cell’s grant rotation feed and provides current trust roots for admission.
 The session gives `rtdb-resolve` buffered SQL and document writes for resolution against a captured view.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.
 Prepared statements keep a weak reference to the cache for rebinding and hand the executor a plan and captured context.
@@ -181,7 +182,8 @@ Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
 **Forbidden knowledge.** Keep client framing, concrete backends and side-index implementations out of the session.
 Database lifecycle, placement and kernel access go through the cell's contracts.
 
-**Allowed dependencies.** Foundation, Query engine except side-index plug-ins, and `rtdb-cell` for lifecycle and database handles.
+**Allowed dependencies.** `rtdb-auth` may use Foundation and `rtdb-plan` for catalog users.
+`rtdb-session` may use Foundation, Query engine except side-index plug-ins, `rtdb-auth` for credentials and `rtdb-cell` for lifecycle and database handles.
 
 ## 9. Protocols
 
@@ -194,7 +196,7 @@ Database lifecycle, placement and kernel access go through the cell's contracts.
 Route data operations through the session and lifecycle operations through the cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
-The servers may use `rtdb-session` and `rtdb-cell` for requests and `rtdb-native-api` and `rtdb-store-api` for framing.
+The servers may use `rtdb-auth` for credentials, `rtdb-session` and `rtdb-cell` for requests, and `rtdb-native-api` and `rtdb-store-api` for framing.
 Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
 `rtdb-native-api` and `rtdb-store-api` may use `rtdb-plan` for schema values, and `rtdb-store-api -> rtdb-native-api` shares native framing.

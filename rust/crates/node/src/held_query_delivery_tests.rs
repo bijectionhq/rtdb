@@ -59,7 +59,8 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
 
 #[tokio::test]
 async fn request_admission_expires_when_its_attachment_reopens() {
-    use rtdb_session::{connection::{Caller, CallerOwner}, admit, auth::{AuthConfig, Authenticator, SystemClock, Verb}};
+    use rtdb_auth::{AuthConfig, Authenticator, SystemClock, Verb};
+    use rtdb_session::{connection::{Caller, CallerOwner}, admit};
     use tokio_util::sync::CancellationToken;
 
     let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);

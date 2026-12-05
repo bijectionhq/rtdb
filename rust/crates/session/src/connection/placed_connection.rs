@@ -13,11 +13,8 @@ use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    CatalogReadCut, LogQueryCapture, connection::{NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite, PlacedWriteHost, QueryBasis, SessionService, is_placed_token, placed_receipts::{AwaitAuthority, invalid_token}}, QueryCapture, QueryHead,
-    auth::{DatabaseAccess, SessionIdentity},
-    serving::ServingAttachment,
-};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use crate::{CatalogReadCut, LogQueryCapture, connection::{NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite, PlacedWriteHost, QueryBasis, SessionService, is_placed_token, placed_receipts::{AwaitAuthority, invalid_token}}, QueryCapture, QueryHead, serving::ServingAttachment};
 
 /// The placement, clocks, and query and transaction ports used by a placed connection.
 #[async_trait]

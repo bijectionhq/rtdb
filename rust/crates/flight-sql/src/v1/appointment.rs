@@ -1,4 +1,4 @@
-use rtdb_session::auth::GrantKind;
+use rtdb_auth::GrantKind;
 use std::sync::Arc;
 
 use prost::Message;
@@ -36,7 +36,7 @@ impl Service {
         let grant = caller.principal.workload_grant().ok_or_else(denied)?;
         let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
         let driver = database.serving();
-        let appointment = grant.funded_appointment(&call.database, driver.database_id(), self.0.node.now()).map_err(error::anomaly)?;
+        let appointment = AppointmentAccess::from_grant(grant, &call.database, driver.database_id(), self.0.node.now()).map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         Ok((database, appointment))
     }

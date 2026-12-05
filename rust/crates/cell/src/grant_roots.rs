@@ -4,7 +4,7 @@ use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_log::head_feed::HeadFeed;
 use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers, registers::grant_roots::GrantRootRegisters};
 use rtdb_store::{ObjectStore};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, capability::{Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
 
 pub struct GrantRoots {
     registers: Registers,
@@ -174,12 +174,14 @@ impl GrantSource {
     pub fn new(registers: Registers, pool: Pool, due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys) -> Self {
         Self { registers, pool, due_keys }
     }
+}
 
-    pub async fn current(&self) -> Result<RootSet> {
+impl GrantRootSource for GrantSource {
+    async fn current(&self) -> Result<RootSet> {
         Ok(self.registers.grant_roots().current(&self.pool).await?.map(|held| held.value).unwrap_or_default())
     }
 
-    pub async fn signer(&self, version: u64) -> Result<rtdb_types::capability::DueSigner> {
+    async fn signer(&self, version: u64) -> Result<rtdb_types::capability::DueSigner> {
         self.due_keys.open(version).await.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable,
             "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable"))
     }
@@ -194,8 +196,12 @@ impl GrantRotations {
     pub(crate) fn new(feed: Arc<rtdb_log::head_feed::HeadFeed>, pool: logkeeper_contract::PoolId) -> Self {
         Self { feed, pool }
     }
+}
 
-    pub async fn after(&self, position: u64) -> std::result::Result<Option<(u64, u64)>, RegisterError> {
-        self.feed.roots_rotated_after(&self.pool, position).await
+impl GrantRootRotations for GrantRotations {
+    async fn after(&self, position: u64) -> Result<Option<(u64, u64)>> {
+        self.feed.roots_rotated_after(&self.pool, position).await.map_err(|_| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
+        })
     }
 }

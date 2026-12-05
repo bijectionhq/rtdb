@@ -16,7 +16,7 @@ use crate::serving::{
     Attachment, ServingAttachment,
 };
 use crate::custody::release::{CustodyAttachment, CustodyProviderSlot};
-use crate::auth::Clock;
+use rtdb_auth::Clock;
 
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<Attachment>,

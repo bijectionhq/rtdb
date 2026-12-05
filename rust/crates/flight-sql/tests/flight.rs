@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt};
 use prost::Message;
-use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
+use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_types::MemoryBudget;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};

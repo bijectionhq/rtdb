@@ -2029,12 +2029,12 @@ mod tests {
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
     async fn test_frontend() -> (ProtocolSession<rtdb_session::node_runtime::Node>, rtdb_session::node_runtime::NodeDriver, rtdb_testkit::placed::TestCell) {
         use rtdb_types::MemoryBudget;
-        use rtdb_session::auth::Clock;
+        use rtdb_auth::Clock;
 
         struct Services;
         #[async_trait::async_trait]
-        impl rtdb_session::auth::HttpTransport for Services {
-            async fn request(&self, _: rtdb_session::auth::HttpRequest) -> Result<rtdb_session::auth::HttpResponse> {
+        impl rtdb_auth::HttpTransport for Services {
+            async fn request(&self, _: rtdb_auth::HttpRequest) -> Result<rtdb_auth::HttpResponse> {
                 panic!("static authentication does not use HTTP");
             }
         }
@@ -2045,14 +2045,14 @@ mod tests {
         }
 
         let fixtures = Arc::new(Services);
-        let auth = rtdb_session::auth::Authenticator::open(
-            rtdb_session::auth::AuthConfig::SingleRootUser { password: None },
-            MemoryBudget::new(1 << 20), Arc::new(rtdb_session::auth::SystemClock), fixtures.clone(),
+        let auth = rtdb_auth::Authenticator::open(
+            rtdb_auth::AuthConfig::SingleRootUser { password: None },
+            MemoryBudget::new(1 << 20), Arc::new(rtdb_auth::SystemClock), fixtures.clone(),
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
         let services = rtdb_testkit::node::local_services(auth.clone(), auth, fixtures);
         let (node, driver) = rtdb_testkit::node::open(rtdb_session::node_runtime::NodeOptions::default(), services).await.unwrap();
-        let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_session::auth::SystemClock.now()));
+        let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_auth::SystemClock.now()));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
         cell.create(database).await;
         let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(database, 1).await), Arc::clone(&cell.memory)));

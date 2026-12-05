@@ -985,7 +985,7 @@ impl CustodyOrdering for Attachment {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 self.tokens.custody_keys().check_release(&head, groups).await?;
-                crate::custody::release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
+                crate::custody::release::check_release_cut(self, &head, writer, groups, rtdb_auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

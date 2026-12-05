@@ -63,7 +63,7 @@ struct ConnectDateClock(&'static dyn rtdb_types::HostClock);
 
 #[cfg(feature = "kafka-connect")]
 impl rtdb_java_date::DateClock for ConnectDateClock {
-    fn now_millis(&self) -> i64 { rtdb_session::auth::Clock::now(&self.0).0.div_euclid(1000) }
+    fn now_millis(&self) -> i64 { rtdb_auth::Clock::now(&self.0).0.div_euclid(1000) }
 }
 
 /// The source credentials kept in the key home of `settings`' storage domain.

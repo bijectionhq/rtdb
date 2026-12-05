@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, path::PathBuf};
-use rtdb_session::auth::Secret;
+use rtdb_auth::Secret;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_types::Result;
 use super::invalid;

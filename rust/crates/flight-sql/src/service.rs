@@ -5,10 +5,10 @@ use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{A
 use bytes::Bytes;
 use futures::Stream;
 use prost::{Message, encoding::{self as protobuf, WireType}};
-use rtdb_session::auth::Authenticator;
+use rtdb_auth::Authenticator;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_session::auth::{Clock, DatabaseAccess, GrantKind, Permit, SessionIdentity, Verb};
+use rtdb_auth::{Clock, DatabaseAccess, GrantKind, Permit, SessionIdentity, Verb};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -124,7 +124,7 @@ pub(crate) struct Call {
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
     pub(crate) store_epoch: Option<u64>,
-    pub(crate) store_admission: Option<(rtdb_session::auth::ServingAdmission, Arc<rtdb_session::node_runtime::Database>)>,
+    pub(crate) store_admission: Option<(rtdb_auth::ServingAdmission, Arc<rtdb_session::node_runtime::Database>)>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_attachment: Option<Arc<rtdb_session::node_runtime::Database>>,
     store_read: Option<Arc<StoreReadLease>>,
@@ -280,10 +280,10 @@ struct AdapterExchangeCall {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_session::auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
+impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
-    fn principal(&self) -> &Arc<rtdb_session::auth::Principal> { &self.call.session.caller.principal }
+    fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
     fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.call.runtime_clock() }
@@ -449,7 +449,7 @@ impl Service {
         let pool_adapter = false;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let verb = kind.verb(pool_adapter);
-        let admit_principal = |principal: &rtdb_session::auth::Principal, fresh_replica| {
+        let admit_principal = |principal: &rtdb_auth::Principal, fresh_replica| {
             if let Some(grant) = principal.workload_grant() {
                 grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
                 if self.follower_only() || fresh_replica || forwarded_peer.is_some() {

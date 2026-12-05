@@ -8,13 +8,12 @@ use rtdb_types::capability::{Chain, Confirmation, RootSet, Target};
 mod roots;
 pub use roots::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH};
 use rtdb_types::{Anomaly, Result, Timestamp, feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
-use rtdb_cell::managed_workload::ManagedAppointment;
 use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use rtdb_types::store::scope::StoreScope;
-use crate::auth::{Clock, Method, MethodRule, Principal, forbidden};
+use crate::{Clock, Method, MethodRule, Principal, forbidden};
 
 pub(super) const CLAIM: &str = "rtdb_workload_grant";
 pub(super) const MAX_LIFETIME_MICROS: i64 = 300_000_000;
@@ -326,6 +325,13 @@ pub enum GrantKind {
     PlacementFence(PlacementFence),
 }
 
+pub struct FundedAppointment<'a> {
+    pub point: &'a Point,
+    pub scope: &'a FundedAppointmentScope,
+    pub namespace: [u8; 32],
+    pub expires_at: Timestamp,
+}
+
 impl VerifiedWorkloadGrant {
     pub(super) fn from_capability_chain(raw: &[u8], presented: Option<[u8; 32]>, now: Timestamp) -> Result<Self> {
         if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES { return Err(invalid_grant()); }
@@ -630,12 +636,11 @@ impl VerifiedWorkloadGrant {
         Ok(scope)
     }
 
-    pub fn funded_appointment(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<crate::AppointmentAccess> {
+    pub fn funded_appointment(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<FundedAppointment<'_>> {
         self.revalidate(now)?;
         match &self.permission {
             Permission::FundedAppointment { scope, point } if self.database == database && self.database_id == database_id =>
-                ManagedAppointment::new(point.clone(), scope.as_ref().clone(), self.receipt_namespace, self.expires_at)
-                    .map(crate::AppointmentAccess),
+                Ok(FundedAppointment { point, scope, namespace: self.receipt_namespace, expires_at: self.expires_at }),
             _ => Err(invalid_grant()),
         }
     }
@@ -803,8 +808,7 @@ mod tests {
         assert!(first.funded_appointment("exact", [9; 16], Timestamp(0)).is_err());
         assert!(first.funded_appointment("exact", database_id, Timestamp(80)).is_err());
         let context = first.funded_appointment("exact", database_id, Timestamp(0)).unwrap();
-        assert!(context.0.check_key(&[5; 32]).is_ok());
-        assert!(context.0.check_key(&[6; 32]).is_err());
+        assert_eq!(context.scope.key.as_slice(), &[5; 32]);
         let mut changed = raw(90);
         changed["authority"]["writer"]["namespace"] = json!(([9; 32]));
         assert_ne!(first.receipt_namespace(), verify(&changed, &enrolled).unwrap().receipt_namespace());
@@ -1007,7 +1011,7 @@ mod tests {
     fn serving_principal(provisioning: bool, ops: &[&str]) -> Principal {
         Principal {
             user: Some("worker".into()),
-            credentials: crate::auth::Credentials::Scoped(crate::auth::Scope::Workload(
+            credentials: crate::Credentials::Scoped(crate::Scope::Workload(
                 verify_serving(&serving_claim(provisioning, ops), &serving_config()).unwrap(),
             )),
             static_grants: None,
@@ -1022,8 +1026,8 @@ mod tests {
         });
         let now = Now(Timestamp(59));
         let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
-        let authenticator = crate::auth::Authenticator {
-            authentication: crate::auth::Authentication::SingleRootUser { password: None },
+        let authenticator = crate::Authenticator {
+            authentication: crate::Authentication::SingleRootUser { password: None },
             memory: rtdb_types::MemoryBudget::new(1 << 20),
         };
         let authenticate = |raw: &[u8], certificate| authenticator.authenticate_capability_chain(raw, certificate, now.now());

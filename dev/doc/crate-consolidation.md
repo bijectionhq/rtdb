@@ -50,7 +50,8 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-pg-source`](../../rust/crates/pg-source/README.adoc) | serve | Streams PostgreSQL change data through the external source port. |
 | [`rtdb-pgwire`](../../rust/crates/pgwire/README.adoc) | serve | Serves the PostgreSQL frontend protocol through the session host port. |
 | [`rtdb-resolve`](../../rust/crates/resolve/README.adoc) | serve | Resolves submitted SQL and prepared writes at an admitted cut. |
-| [`rtdb-session`](../../rust/crates/session/README.adoc) | serve | Owns authentication, connection state and caller-scoped reads and writes. |
+| [`rtdb-auth`](../../rust/crates/auth/README.adoc) | serve | Owns credentials, workload authorization and trust-root following. |
+| [`rtdb-session`](../../rust/crates/session/README.adoc) | serve | Owns connection state and caller-scoped reads and writes. |
 | [`rtdb-store-api`](../../rust/crates/store-api/README.adoc) | serve | Validates and translates ordered Store protocol requests. |
 | [`rtdb-azure`](../../rust/crates/azure/README.adoc) | backend | Implements byte storage against Azure Blob Storage. |
 | [`rtdb-gcs`](../../rust/crates/gcs/README.adoc) | backend | Implements byte storage against Google Cloud Storage. |

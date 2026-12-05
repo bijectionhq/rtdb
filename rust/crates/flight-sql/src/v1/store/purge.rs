@@ -6,7 +6,7 @@ use prost::Message;
 use rtdb_types::store::read::KeyRange;
 use rtdb_types::store::writer::StoreWriterClaim;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, rtdb_v1::Basis};
 use tonic::Status;
 

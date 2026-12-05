@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use rtdb_session::auth::Authenticator;
+use rtdb_auth::Authenticator;
 use rtdb_types::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};

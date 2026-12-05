@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::signature::{self, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{Timestamp, feed_key::FeedInterval};
+
+pub trait GrantRootSource: Send + Sync {
+    fn current(&self) -> impl Future<Output = crate::Result<RootSet>> + Send;
+    fn signer(&self, version: u64) -> impl Future<Output = crate::Result<DueSigner>> + Send;
+}
+
+pub trait GrantRootRotations: Send + Sync {
+    fn after(&self, position: u64) -> impl Future<Output = crate::Result<Option<(u64, u64)>>> + Send;
+}
 
 pub const DUE_ROOT_ID: &str = "rtdb-due";
 pub const DUE_TICKET_MICROS: i64 = 30_000_000;

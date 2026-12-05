@@ -886,7 +886,7 @@ pub unsafe extern "C" fn rtdb_v1_database_auth_method(
     database: u64, user: *const u8, user_length: usize, remote: *const u8, remote_length: usize,
     out: *mut u32, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::auth::Method;
+    use rtdb_auth::Method;
 
     unsafe { call(error, || {
         let database = handles::database(database)?;

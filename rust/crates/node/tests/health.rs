@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_host::health::HealthChecks;
 use rtdb_session::node_runtime::{NodeServices};
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::transaction_api::TransactionAuthorization;

@@ -1,9 +1,11 @@
+//! Native authentication, workload permits and current capability trust roots.
+
 mod admission;
 mod http;
 mod managed_workload_oidc;
 mod oidc;
 mod password;
-mod session;
+mod identity;
 mod visibility_scope;
 pub mod grant_follower;
 mod workload_grant;
@@ -28,9 +30,9 @@ pub use http::{HttpRequest, HttpResponse, HttpTransport, NativeHttp};
 pub use managed_workload_oidc::{ManagedWorkloadOidcConfig, ScopedAudienceIssuerConfig, WorkloadIssuerConfig};
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
-pub use session::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
+pub use identity::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
 pub use visibility_scope::VerifiedLabelScope;
-pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, GrantKind, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
+pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, FundedAppointment, GrantKind, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 
 #[derive(Clone)]
 pub struct Secret(Zeroizing<String>);

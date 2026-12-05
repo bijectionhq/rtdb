@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use rtdb_session::auth::Secret;
+use rtdb_auth::Secret;
 use rtdb_types::MemoryBudget;
 use rtdb_host::{config::KeyStoreSettings, tls};
 

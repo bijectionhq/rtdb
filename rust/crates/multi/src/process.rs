@@ -74,7 +74,7 @@ pub async fn domain_storage(
     let keys = crate::resources::domain_key_service(settings).await?;
     let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
-    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_session::auth::Clock::now(&runtime_clock));
+    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_auth::Clock::now(&runtime_clock));
     let options = DomainOptions::placed(PlacedDomainInputs {
         runtime_clock,
         memory: memory.scope(),
@@ -201,15 +201,15 @@ impl PoolAdapter {
 impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
     fn pool(&self) -> &str { &self.pool }
 
-    async fn reader(&self, name: &str, principal: &rtdb_session::auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
-        use rtdb_session::auth::SessionIdentity;
+    async fn reader(&self, name: &str, principal: &rtdb_auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
+        use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
         Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.adapter_reader(db_id).await?, Arc::clone(&self.memory))))
     }
 
-    async fn writer(&self, name: &str, principal: &rtdb_session::auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
-        use rtdb_session::auth::SessionIdentity;
+    async fn writer(&self, name: &str, principal: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
+        use rtdb_auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
         use rtdb_adapter_server::WriterTarget;

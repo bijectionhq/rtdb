@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::connection::NativeSessionService;
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

@@ -10,10 +10,10 @@ use rtdb_cell::pool_watch::{
     PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
     page::{self, Entry, PageSource, Position},
 };
-use rtdb_session::auth::{Clock, VerifiedWorkloadGrant};
+use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
+use rtdb_cell::grant_roots::GrantSource;
 use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use rtdb_types::{capability::Target, feed_key::FeedInterval};
-use rtdb_session::auth::CapabilityAdmission;
 
 use rtdb_types::writer_seal::{VerifiedSeal, WriterSeal};
 
@@ -24,15 +24,15 @@ const PER_SOURCE: usize = 8;
 pub(super) struct PoolWatch {
     pub(super) pool: String,
     pub(super) clock: &'static dyn rtdb_types::HostClock,
-    pub(super) roots: rtdb_session::auth::grant_follower::RootFollower,
+    pub(super) roots: RootFollower<GrantSource>,
 }
 
 impl NodeHeads {
     pub fn attach_pool_watch(
         &self, pool: String, clock: &'static dyn rtdb_types::HostClock,
-        source: rtdb_cell::grant_roots::GrantSource,
+        source: GrantSource,
     ) {
-        let roots = rtdb_session::auth::grant_follower::RootFollower::new(clock, source);
+        let roots = RootFollower::new(clock, source);
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
     }
 }

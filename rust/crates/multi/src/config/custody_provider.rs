@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_cell::custody_provider;
 use rtdb_cell::custody_retirement::OriginalWriterPoint;
 use rtdb_format::config::{Yaml, YamlFields};
-use rtdb_session::auth::Secret;
+use rtdb_auth::Secret;
 use rtdb_session::custody::release::CustodyProviderInstallation;
 use rtdb_types::custody_release::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, EntityId, MemoryBudget, Result, TableRef, Timestamp};

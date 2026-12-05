@@ -1,8 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_cell::grant_roots::{GrantRotations, GrantSource};
 use super::{CapabilityRoots, ROOT_SET_REFRESH, VerifiedWorkloadGrant};
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, Timestamp, capability::{Chain, DueSigner, RootSet}};
+use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, Timestamp, capability::{Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet}};
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 
@@ -12,17 +11,17 @@ pub fn unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/grant-roots", "Pool grant trust roots are unavailable")
 }
 
-pub struct RootFollower {
+pub struct RootFollower<S> {
     cached: Arc<CapabilityRoots>,
     clock: &'static dyn HostClock,
     loading: Mutex<()>,
     ready: Notify,
-    source: GrantSource,
+    source: S,
     signer: Mutex<Option<DueSigner>>,
 }
 
-impl RootFollower {
-    pub fn new(clock: &'static dyn HostClock, source: GrantSource) -> Self {
+impl<S: GrantRootSource> RootFollower<S> {
+    pub fn new(clock: &'static dyn HostClock, source: S) -> Self {
         Self { cached: Arc::new(CapabilityRoots::new(clock)), clock, loading: Mutex::new(()), ready: Notify::new(),
             source, signer: Mutex::new(None) }
     }
@@ -71,7 +70,7 @@ impl RootFollower {
         self.ready.notify_one();
     }
 
-    pub async fn follow(&self, rotations: GrantRotations, cancellation: CancellationToken) {
+    pub async fn follow(&self, rotations: impl GrantRootRotations, cancellation: CancellationToken) {
         let mut backstop = tokio::time::interval(ROOT_SET_REFRESH / 2);
         let mut cursor = 0;
         loop {

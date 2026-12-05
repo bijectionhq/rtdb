@@ -2,9 +2,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, atomic::{AtomicI64, AtomicUsize, Ordering}};
 
 use async_trait::async_trait;
-use rtdb_session::auth::*;
+use rtdb_auth::*;
 use rtdb_types::MemoryBudget;
-use rtdb_session::auth::{Clock, SessionIdentity};
+use rtdb_auth::{Clock, SessionIdentity};
 use rtdb_types::{Result, Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Semaphore};
@@ -135,7 +135,7 @@ async fn label_scope_is_bound_to_the_issuer_database_and_database_id() {
     assert!(scope.admit("another", [7; 16]).is_err());
     assert!(scope.labels().read.contains(&[1, 2][..]));
     assert!(scope.labels().write.contains(&[3][..]));
-    assert!(principal.authorize_database("catalog", rtdb_session::auth::DatabaseAccess::Read).is_err());
+    assert!(principal.authorize_database("catalog", rtdb_auth::DatabaseAccess::Read).is_err());
     principal.revalidate(Timestamp(999_999)).await.unwrap();
     assert!(principal.revalidate(Timestamp(1_000_000)).await.is_err());
     assert_eq!(script.forms.lock().await.len(), 1);
@@ -202,8 +202,8 @@ async fn workload_grant_binds_exact_target_and_keeps_receipts_across_reauthentic
     assert!(grant.admit(operation, "catalog", [9; 16], Timestamp(0)).is_err());
     assert!(first.label_scope().is_none());
     assert!(!first.delegable());
-    assert!(first.authorize_database("catalog", rtdb_session::auth::DatabaseAccess::Read).is_err());
-    assert!(first.authorize_database("catalog", rtdb_session::auth::DatabaseAccess::Write).is_err());
+    assert!(first.authorize_database("catalog", rtdb_auth::DatabaseAccess::Read).is_err());
+    assert!(first.authorize_database("catalog", rtdb_auth::DatabaseAccess::Write).is_err());
     clock.0.store(1_000_000, Ordering::SeqCst);
     assert!(first.revalidate(clock.now()).await.is_err());
     let renewed = auth.verify_client_credentials("workload-1", "next-secret").await.unwrap();
@@ -267,7 +267,7 @@ async fn workload_claims_cannot_be_used_on_a_legacy_login_or_an_unbounded_token(
     let (auth, _, _) = setup_with_workload(vec![(200, token), (200, json!({"sub":"legacy"}))], false, Some(workload_config())).await;
     let legacy = auth.verify_client_credentials("legacy", "secret").await.unwrap();
     assert!(legacy.workload_grant().is_none());
-    legacy.authorize_database("catalog", rtdb_session::auth::DatabaseAccess::Write).unwrap();
+    legacy.authorize_database("catalog", rtdb_auth::DatabaseAccess::Write).unwrap();
 }
 
 #[tokio::test]
@@ -338,7 +338,7 @@ async fn assignment_recovery_uses_a_distinct_bounded_authority() {
         (&Authority::ReceiptRecovery { original_namespace, family: Family::Write }, &point, Timestamp(800_000)));
     assert!(grant.assignment("catalog", [6; 16], Timestamp(0)).is_err());
     assert!(grant.admit(WorkloadOperation::CreateDeployment, "catalog", database_id, Timestamp(0)).is_err());
-    assert!(principal.authorize_database("catalog", rtdb_session::auth::DatabaseAccess::Write).is_err());
+    assert!(principal.authorize_database("catalog", rtdb_auth::DatabaseAccess::Write).is_err());
     assert!(principal.revalidate(Timestamp(800_000)).await.is_err());
 
     let unauthorized = claim.clone();

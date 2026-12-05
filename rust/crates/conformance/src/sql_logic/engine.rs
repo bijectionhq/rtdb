@@ -6,7 +6,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_session::connection::NativeSessionService;
 use rtdb_cell::PlacementAt;
 use rtdb_session::serving::Attachment;
-use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_testkit::placed::TestCell;
 use rtdb_session::connection::AutonomousTxOptions;

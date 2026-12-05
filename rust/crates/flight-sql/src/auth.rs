@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use base64::Engine;
-use rtdb_session::auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, Principal};
-use rtdb_session::auth::SessionIdentity;
+use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, Principal};
+use rtdb_auth::SessionIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory};
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
@@ -141,7 +141,7 @@ mod tests {
 
     #[tokio::test]
     async fn label_scope_survives_flight_credential_authentication() {
-        use rtdb_session::auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
+        use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
         use rtdb_types::MemoryBudget;
         use serde_json::json;
 
@@ -175,18 +175,18 @@ mod tests {
             client_secret: Secret::new("configured"),
             rules: vec![MethodRule::any(Method::ClientCredentials)],
             workload_grants: None,
-        }), memory.clone(), Arc::new(rtdb_session::auth::SystemClock), Arc::new(Issuer(memory))).await.unwrap();
+        }), memory.clone(), Arc::new(rtdb_auth::SystemClock), Arc::new(Issuer(memory))).await.unwrap();
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(&request).unwrap();
         let caller = Authentication::new(authenticator).authenticate(&credentials, None).await.unwrap();
         assert!(caller.principal.label_scope().is_some());
-        assert!(caller.principal.authorize_database("main", rtdb_session::auth::DatabaseAccess::Read).is_err());
+        assert!(caller.principal.authorize_database("main", rtdb_auth::DatabaseAccess::Read).is_err());
     }
 
     #[tokio::test]
     async fn trusted_login_has_no_verified_custody_credential() {
-        use rtdb_session::auth::{AuthConfig, NativeHttp, Secret};
+        use rtdb_auth::{AuthConfig, NativeHttp, Secret};
         use rtdb_types::MemoryBudget;
         use std::time::Duration;
 
@@ -197,7 +197,7 @@ mod tests {
         for password in [None, Some(Secret::new("secret"))] {
             let verified = password.is_some();
             let http = Arc::new(NativeHttp::new(memory.clone(), Duration::from_secs(1), 1024).unwrap());
-            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), Arc::new(rtdb_session::auth::SystemClock), http).await.unwrap();
+            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), Arc::new(rtdb_auth::SystemClock), http).await.unwrap();
             let caller = Authentication::new(auth).authenticate(&credentials, None).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("xtdb"));
             assert_eq!(caller.verified_credential, verified);
@@ -263,7 +263,7 @@ mod tests {
 
     #[tokio::test]
     async fn authentication_rejection_messages_match_xtdb_authn() {
-        use rtdb_session::auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
+        use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
         use rtdb_types::MemoryBudget;
         use serde_json::json;
 
@@ -295,7 +295,7 @@ mod tests {
                 MethodRule { method: Method::Password, user: Some("client".into()), remote_address: None },
             ],
             workload_grants: None,
-        }), memory.clone(), Arc::new(rtdb_session::auth::SystemClock), Arc::new(Issuer(memory))).await.unwrap();
+        }), memory.clone(), Arc::new(rtdb_auth::SystemClock), Arc::new(Issuer(memory))).await.unwrap();
         let auth = Authentication::new(authenticator);
 
         let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
@@ -346,7 +346,7 @@ mod tests {
 
     #[tokio::test]
     async fn authentication_rejections_match_xtdb_messages() {
-        use rtdb_session::auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
+        use rtdb_auth::{AuthConfig, HttpRequest, HttpResponse, HttpTransport, MethodRule, OidcConfig, Secret};
         use rtdb_types::MemoryBudget;
         use serde_json::json;
 
@@ -378,7 +378,7 @@ mod tests {
                     client_secret: Secret::new("configured"),
                     rules,
                     workload_grants: None,
-                }), Arc::clone(&memory), Arc::new(rtdb_session::auth::SystemClock), Arc::new(Issuer(memory))).await.unwrap();
+                }), Arc::clone(&memory), Arc::new(rtdb_auth::SystemClock), Arc::new(Issuer(memory))).await.unwrap();
                 Authentication::new(authenticator)
             }
         };

@@ -30,7 +30,7 @@ pub(crate) trait CustodyOrdering: Send + Sync {
     async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
                                             generation: Option<u64>, cancellation: &CancellationToken) -> Result<()>;
 }
-use crate::auth::Clock;
+use rtdb_auth::Clock;
 
 mod mounted;
 mod original;

@@ -65,6 +65,7 @@ rtdb-identity = { workspace = true, optional = true }
 rtdb-search.workspace = true
 tempfile.workspace = true
 rtdb-tx = { workspace = true, optional = true }
+rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-resolve.workspace = true
 rtdb-pgwire.workspace = true

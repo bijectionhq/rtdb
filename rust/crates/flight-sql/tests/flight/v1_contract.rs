@@ -5,8 +5,8 @@ use rtdb_keys::storage::cache::BufferPool;
 async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission() {
     use base64::Engine as _;
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
-    use rtdb_session::auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
-    use rtdb_session::auth::CapabilityRoots;
+    use rtdb_auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
+    use rtdb_auth::CapabilityRoots;
     use rtdb_types::capability::{DueSigner, RootSet};
     use rtdb_store_api::v1 as store;
     use serde_json::{Value, json};
@@ -985,7 +985,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
 #[tokio::test]
 async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
-    use rtdb_session::auth::{GrantedAccess, Method, MethodRule, PasswordHash};
+    use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
     use rtdb_store_api::v1::StoreAccessDenial;
     const PROBE: &str = "x-rtdb-store-access-probe-bin";
     const DENIAL: &str = "x-rtdb-store-access-denial-bin";
@@ -1034,7 +1034,7 @@ async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
 
 #[tokio::test]
 async fn exact_logical_store_handoff_requires_the_owner_and_admits_only_its_successor() {
-    use rtdb_session::auth::{GrantedAccess, Method, MethodRule, PasswordHash};
+    use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
     use rtdb_store_api::v1 as store;
     const HANDOFF: &str = "rtdb.store.v1.HandoffWriter";
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
@@ -1488,8 +1488,8 @@ async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database()
     #[derive(Debug)]
     struct Authority { admits: bool }
 
-    impl DeploymentAdminAuthority<rtdb_session::auth::Principal> for Authority {
-        fn authorize(&self, _: &rtdb_session::auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+    impl DeploymentAdminAuthority<rtdb_auth::Principal> for Authority {
+        fn authorize(&self, _: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
             assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
             if self.admits {
                 Ok(())

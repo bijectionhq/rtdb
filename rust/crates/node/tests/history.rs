@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{NodeServices};
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;

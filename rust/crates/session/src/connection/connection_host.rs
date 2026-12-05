@@ -6,7 +6,8 @@ use rtdb_resolve::ScheduledOperation;
 use rtdb_types::{HostClock, MemoryBudget, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{connection::{NativeSession, NativeSessionBackend, SessionCapture, TransactionWrite}, auth::SessionIdentity};
+use rtdb_auth::SessionIdentity;
+use crate::connection::{NativeSession, NativeSessionBackend, SessionCapture, TransactionWrite};
 
 /// Connects a wire listener to the host's session backend and attachment catalog.
 #[async_trait::async_trait]

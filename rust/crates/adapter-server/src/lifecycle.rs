@@ -9,7 +9,7 @@ use prost::Message;
 use rtdb_cell::control::RETRY_KEY_REUSED;
 use rtdb_cell::decide::CLAIMED_ID_TAKEN;
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_session::auth::SessionIdentity;
+use rtdb_auth::SessionIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use rtdb_cell::lifecycle_directory::{Caller, CellLifecycle, Pool, serve::request_fingerprint};
 
@@ -452,7 +452,7 @@ impl std::fmt::Debug for PoolLifecycle {
 }
 
 impl crate::AdapterLifecycleRoute for PoolLifecycle {
-    fn bind(&self, principal: &rtdb_session::auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
+    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn LifecycleBackend>> {
         let user = principal.user_id().filter(|user| !user.is_empty())?;
         let caller = Caller::Pool(self.pool.clone());
         Some(Box::new(BoundLifecycle::new(Arc::clone(&self.api), caller, user.to_owned())))

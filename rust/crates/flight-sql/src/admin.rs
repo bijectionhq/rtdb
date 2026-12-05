@@ -1,5 +1,5 @@
 use bytes::Bytes;
-use rtdb_session::auth::WorkloadOperation;
+use rtdb_auth::WorkloadOperation;
 use rtdb_native_api::{
     admin::v1 as proto,
     deployment::{create_deployment, decode_admin_body, deployment_id, dispatch_admin_action, reclaimed_keys, workload_may},

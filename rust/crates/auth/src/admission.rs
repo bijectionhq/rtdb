@@ -117,7 +117,7 @@ impl GrantKind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::auth::GrantedAccess;
+    use crate::GrantedAccess;
     use rtdb_types::MemoryBudget;
 
     #[test]

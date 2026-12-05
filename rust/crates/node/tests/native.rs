@@ -10,7 +10,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::connection::NativeSessionService;
 use rtdb_session::serving::Attachment;
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::connection::QueryBasis;

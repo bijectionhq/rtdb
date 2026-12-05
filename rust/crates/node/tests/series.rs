@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_session::connection::NativeSessionService;
-use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::connection::AutonomousTxOptions;

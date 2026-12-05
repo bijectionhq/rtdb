@@ -1,4 +1,4 @@
-use rtdb_session::auth::GrantKind;
+use rtdb_auth::GrantKind;
 //! The adapter's batched head read (`rtdb.adapter.v1.heads`) on a node, for databases of any pool of its cell.
 //!
 //! Each authorized database is answered from one head register observation. Parked evidence
@@ -11,7 +11,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_session::auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, ServingEpoch, keeper_refusal};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_types::{Anomaly, Result};
@@ -234,9 +234,9 @@ impl WorkloadScopeLookup for NodeHeads {
         let feed_key = rtdb_types::feed_key::at_birth(&feed_key, db);
         Ok(CurrentWorkloadScope { pool, database_id: *db.as_bytes(), writer_epoch, feed_key })
     }
-    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_session::auth::CapabilityRoots>> {
+    async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_auth::CapabilityRoots>> {
         let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())
-            .ok_or_else(rtdb_session::auth::grant_follower::unavailable)?;
+            .ok_or_else(rtdb_auth::grant_follower::unavailable)?;
         watch.roots.for_version(version).await
     }
 

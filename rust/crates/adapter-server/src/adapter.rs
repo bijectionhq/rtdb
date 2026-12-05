@@ -1,4 +1,4 @@
-use rtdb_session::auth::GrantKind;
+use rtdb_auth::GrantKind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
@@ -16,13 +16,14 @@ use crate::protocol::{
 };
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
-use rtdb_session::auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_types::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment};
-use rtdb_session::{feeds::{AdapterRow, AdapterWork}, auth::{DatabaseAccess, SessionIdentity}};
+use rtdb_auth::{DatabaseAccess, SessionIdentity};
+use rtdb_session::feeds::{AdapterRow, AdapterWork};
 use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
@@ -1433,7 +1434,7 @@ async fn relay_exchange<D: AdapterAttachment>(
         }
     };
     let mut request = Request::new(frames);
-    for header in ["authorization", rtdb_session::auth::CAPABILITY_CHAIN_HEADER, "x-xtdb-database", wire::WRITER_EPOCH_HEADER] {
+    for header in ["authorization", rtdb_auth::CAPABILITY_CHAIN_HEADER, "x-xtdb-database", wire::WRITER_EPOCH_HEADER] {
         if let Some(value) = metadata.get(header) {
             request.metadata_mut().insert(header, value.clone());
         }

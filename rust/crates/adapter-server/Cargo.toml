@@ -21,6 +21,7 @@ bytes.workspace = true
 futures.workspace = true
 prost.workspace = true
 rtdb-native-api.workspace = true
+rtdb-auth.workspace = true
 rtdb-session.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true

@@ -1,17 +1,17 @@
-use crate::auth::GrantKind;
+use crate::GrantKind;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use crate::auth::Clock;
+use crate::Clock;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
-use crate::auth::{Credentials as PrincipalCredentials, HttpRequest, HttpResponse, HttpTransport, MethodRule, Principal, Scope, Secret, VerifiedLabelScope, VerifiedWorkloadGrant, WorkloadGrantConfig, forbidden, visibility_scope, workload_grant};
+use crate::{Credentials as PrincipalCredentials, HttpRequest, HttpResponse, HttpTransport, MethodRule, Principal, Scope, Secret, VerifiedLabelScope, VerifiedWorkloadGrant, WorkloadGrantConfig, forbidden, visibility_scope, workload_grant};
 
 #[derive(Clone, Debug)]
 pub struct OidcConfig {
@@ -103,12 +103,12 @@ impl Provider {
     }
 
     pub(crate) async fn open_workload(issuer: Url, grants: WorkloadGrantConfig, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
-        Self::discover(issuer, None, vec![MethodRule::any(crate::auth::Method::ClientCredentials)],
+        Self::discover(issuer, None, vec![MethodRule::any(crate::Method::ClientCredentials)],
             Some(Enrollment::Workload(grants)), memory, clock, http).await
     }
 
     pub(crate) async fn open_scoped_audience(issuer: Url, prefix: String, memory: Arc<MemoryBudget>, clock: Arc<dyn Clock>, http: Arc<dyn HttpTransport>) -> Result<Arc<Self>> {
-        Self::discover(issuer, None, vec![MethodRule::any(crate::auth::Method::ClientCredentials)],
+        Self::discover(issuer, None, vec![MethodRule::any(crate::Method::ClientCredentials)],
             Some(Enrollment::ScopedAudience(prefix)), memory, clock, http).await
     }
 

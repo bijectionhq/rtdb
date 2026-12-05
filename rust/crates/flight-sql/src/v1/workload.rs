@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::auth::Verb;
+use rtdb_auth::Verb;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::WorkloadReply;
 use rtdb_types::transaction_api::workload::{

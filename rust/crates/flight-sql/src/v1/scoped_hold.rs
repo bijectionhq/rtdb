@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::Attachment;
 use rtdb_session::ServingScope;
-use rtdb_session::auth::Verb;
+use rtdb_auth::Verb;
 use rtdb_types::scoped_hold::{HoldRequest, PublicationRow, ScopedHold, ScopedHoldCommand};
 use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::Deserialize;

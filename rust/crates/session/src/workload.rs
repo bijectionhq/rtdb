@@ -84,6 +84,12 @@ impl WorkloadRequest {
 pub struct AppointmentAccess(pub(crate) ManagedAppointment);
 
 impl AppointmentAccess {
+    pub fn from_grant(grant: &rtdb_auth::VerifiedWorkloadGrant, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<Self> {
+        let appointment = grant.funded_appointment(database, database_id, now)?;
+        ManagedAppointment::new(appointment.point.clone(), appointment.scope.clone(), appointment.namespace, appointment.expires_at)
+            .map(Self)
+    }
+
     pub fn expires_at(&self) -> Timestamp {
         self.0.expires_at()
     }

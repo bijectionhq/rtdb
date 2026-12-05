@@ -4994,6 +4994,7 @@ dependencies = [
  "prost",
  "prost-build",
  "protoc-bin-vendored",
+ "rtdb-auth",
  "rtdb-cell",
  "rtdb-fold-persisted",
  "rtdb-identity",
@@ -5013,6 +5014,30 @@ dependencies = [
  "tower",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-auth"
+version = "0.1.0"
+dependencies = [
+ "argon2",
+ "async-trait",
+ "base64 0.22.1",
+ "bcrypt",
+ "chrono",
+ "rand_core 0.6.4",
+ "reqwest 0.13.4",
+ "rtdb-observe",
+ "rtdb-plan",
+ "rtdb-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tokio",
+ "tokio-util",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -5109,6 +5134,7 @@ dependencies = [
  "num-bigint",
  "parking_lot",
  "regex",
+ "rtdb-auth",
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-expr",
@@ -5264,6 +5290,7 @@ dependencies = [
  "arrow-flight",
  "arrow-schema",
  "parking_lot",
+ "rtdb-auth",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-format",
@@ -5324,6 +5351,7 @@ dependencies = [
  "prost",
  "rcgen",
  "rtdb-adapter-server",
+ "rtdb-auth",
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-flight-sql",
@@ -5494,6 +5522,7 @@ dependencies = [
  "reqwest 0.13.4",
  "ring",
  "rtdb-adapter-server",
+ "rtdb-auth",
  "rtdb-azure",
  "rtdb-cell",
  "rtdb-edge",
@@ -5853,6 +5882,7 @@ dependencies = [
  "chrono",
  "futures",
  "parking_lot",
+ "rtdb-auth",
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-erasure",
@@ -5996,6 +6026,7 @@ dependencies = [
  "bytes",
  "futures",
  "memmap2",
+ "rtdb-auth",
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-format",
@@ -6332,14 +6363,12 @@ dependencies = [
 name = "rtdb-session"
 version = "0.1.0"
 dependencies = [
- "argon2",
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",
  "arrow-select",
  "async-trait",
  "base64 0.22.1",
- "bcrypt",
  "bytes",
  "chrono",
  "futures",
@@ -6347,7 +6376,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "rand_core 0.6.4",
- "reqwest 0.13.4",
+ "rtdb-auth",
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-expr",
@@ -6380,12 +6409,10 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "stacker",
- "subtle",
  "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
- "url",
  "uuid",
  "zeroize",
 ]

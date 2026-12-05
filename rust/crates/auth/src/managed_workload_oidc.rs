@@ -1,13 +1,13 @@
-use crate::auth::GrantKind;
+use crate::GrantKind;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_types::MemoryBudget;
-use crate::auth::Clock;
+use crate::Clock;
 use rtdb_types::{Anomaly, Result};
 use url::Url;
 
-use crate::auth::{
+use crate::{
     HttpTransport, NativeHttp, Principal, VerifiedWorkloadGrant, WorkloadGrantConfig, oidc,
     workload_grant,
 };
@@ -253,13 +253,13 @@ fn invalid(message: &str) -> Anomaly {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use crate::auth::SessionIdentity;
+    use crate::SessionIdentity;
     use rtdb_types::transaction_api::workload::Point;
     use rtdb_types::Timestamp;
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::auth::{
+    use crate::{
         AuthConfig, Authentication, Authenticator, HttpRequest, HttpResponse, Method, MethodRule,
         OidcConfig, Secret, WorkloadOperation,
     };
@@ -524,9 +524,9 @@ mod tests {
 
     #[tokio::test]
     async fn managed_original_control_requires_its_exact_issuer_authority_and_operation() {
-        use crate::auth::DatabaseAccess;
+        use crate::DatabaseAccess;
         use rtdb_types::custody_release::CustodyCarrierAuthority;
-        use crate::auth::OriginalCustodyOperation;
+        use crate::OriginalCustodyOperation;
 
         let memory = MemoryBudget::new(8 << 20);
         let authority = CustodyCarrierAuthority {
@@ -680,7 +680,7 @@ mod tests {
                 assert!(principal.revalidate(Timestamp(1_000_000)).await.is_err());
                 assert!(
                     principal
-                        .authorize_database("db", crate::auth::DatabaseAccess::Write)
+                        .authorize_database("db", crate::DatabaseAccess::Write)
                         .is_err()
                 );
                 assert!(
