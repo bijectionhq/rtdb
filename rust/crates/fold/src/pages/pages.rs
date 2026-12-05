@@ -1140,7 +1140,7 @@ mod tests {
         let published = empty.step(Pos(2), &flush(0, 1, 100)).unwrap().with_fold_meta(&FoldMeta::new([1; 16])).unwrap();
         let root = written(&published, &empty, &store).await;
         let first = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
-        let opened_again = BoundedCatalog::install(root, store.clone(), names, Arc::clone(&cache)).await.unwrap();
+        let opened_again = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap();
         assert!(Arc::ptr_eq(&first.schema, &opened_again.schema));
         assert!(Arc::ptr_eq(&first.root.fold_meta.pages, &opened_again.root.fold_meta.pages));
         assert_eq!(opened_again.top_digest().unwrap(), root.digest);
@@ -1149,7 +1149,12 @@ mod tests {
         assert_eq!(cache.retained_bytes(), budget.used_bytes());
 
         let wrong_lineage = ObjectNameKey::derive(&[2; 32]).unwrap();
-        assert!(BoundedCatalog::install(root, store, wrong_lineage, cache).await.is_err());
+        assert!(BoundedCatalog::install(root, store.clone(), wrong_lineage, Arc::clone(&cache)).await.is_err());
+
+        let schema = first.root.schema_page.page.unwrap();
+        store.delete(&first.store.key(schema).unwrap()).await.unwrap();
+        assert!(BoundedCatalog::install(root, store, names, Arc::clone(&cache)).await.is_err());
+        assert_eq!(cache.retained_bytes(), 0);
     }
 
     #[tokio::test]

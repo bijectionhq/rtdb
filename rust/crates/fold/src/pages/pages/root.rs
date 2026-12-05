@@ -164,6 +164,14 @@ pub(super) struct InstalledImage {
 }
 
 impl InstalledImage {
+    /// The store's byte cache admits each page under its own keyring lease, including pages inherited across roots.
+    pub(super) async fn recheck(&self, store: &PageStore, root: PageRef) -> Result<()> {
+        for page in std::iter::once(root).chain(self.root.pages()) {
+            store.fetch(page).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
         let bytes = store.fetch(root).await?;
         let mut weight = bytes.len();

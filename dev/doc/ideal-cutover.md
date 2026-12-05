@@ -263,6 +263,7 @@ A cold wake defers its job loop until its writer makes progress and has a publis
 Recovery with a fenced tail resumes job planning from its first available published root.
 A node shares one bounded catalog page cache for the domain's open databases and job planning.
 Opens of the same checkpoint share the decoded upper catalog image through that cache.
+Reuse checks each source page through the store so the decoded image follows the same keyring leases as a fresh open.
 An installed head brings table bodies into its read view on demand, even if they are already cached.
 Each install opens sketch pages through storage so a cached checkpoint observes punctures.
 Activation admission reads the node's in-flight count incrementally and paces keeper geneses and storage prefix reads.

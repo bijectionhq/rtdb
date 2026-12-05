@@ -112,8 +112,8 @@ impl ReachWalk {
     }
 }
 
-/// An LRU of decoded catalog images and table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
-/// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
+/// An LRU of decoded catalog images and table leaves, bounded in the bytes of the pages they were decoded from.
+/// A table whose leaves a caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
 /// Each cached page holds a reservation on the cache's share of the node's memory budget; when the budget has no
 /// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
 #[derive(Debug)]
@@ -171,10 +171,16 @@ impl CacheInner {
         Some(entry.page.clone())
     }
 
-    fn evict_oldest(&mut self) -> bool {
-        let Some((_, oldest)) = self.order.pop_first() else { return false; };
-        if let Some(evicted) = self.entries.remove(&oldest) { self.bytes -= evicted.bytes; }
+    fn evict(&mut self, reference: &CacheKey) -> bool {
+        let Some(evicted) = self.entries.remove(reference) else { return false; };
+        self.order.remove(&evicted.last);
+        self.bytes -= evicted.bytes;
         true
+    }
+
+    fn evict_oldest(&mut self) -> bool {
+        let Some((_, &oldest)) = self.order.first_key_value() else { return false; };
+        self.evict(&oldest)
     }
 }
 
@@ -208,7 +214,12 @@ impl PageCache {
 
     pub(super) async fn installed_image(&self, store: &PageStore, root: PageRef) -> Result<Arc<InstalledImage>> {
         let reference = store.cache_key(root);
-        if let Some(DecodedPage::Image(image)) = self.inner.lock().get(&reference) {
+        let cached = self.inner.lock().get(&reference);
+        if let Some(DecodedPage::Image(image)) = cached {
+            if let Err(error) = image.recheck(store, root).await {
+                self.inner.lock().evict(&reference);
+                return Err(error);
+            }
             return Ok(image);
         }
         let (image, bytes) = InstalledImage::read(store, root).await?;

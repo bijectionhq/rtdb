@@ -2588,6 +2588,7 @@ value CatalogRoot {
     -- Open databases in a storage domain share the node's bounded cache of decoded checkpoint images and table pages.
     -- Each cache entry is scoped to the lineage's object-name key and the full page reference.
     -- The cached checkpoint shares table references, schema, stats and fold metadata pages between installs.
+    -- Reusing a decoded checkpoint checks every page it decoded through the store's lease-aware read path.
     -- Each install opens the checkpoint's sketch references through storage under current key custody.
     -- A newly installed head takes table bodies into its read view as demand makes them resident.
     -- A verified root publication releases the writer's staged table bodies, whose pages subsequent reads resolve through that cache.
