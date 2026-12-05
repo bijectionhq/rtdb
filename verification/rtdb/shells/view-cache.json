@@ -16,7 +16,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let handle = handle\\.into\\(\\);\\s*let clock = handle\\.runtime_clock\\(\\);\\s*let buffers = handle\\.files\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*handle,\\s*storage: buffers,",
+        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: impl Into<Arc<DatabaseHandle>>, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let handle = handle\\.into\\(\\);\\s*let clock = handle\\.runtime_clock\\(\\);\\s*let buffers = handle\\.files\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*handle,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.handle\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
         "read admission selects the cut and checks erasure on the same head": "async fn admit_read\\(&self, head: &CapturedHead, source: &QuerySource\\) -> Result<AdmittedRead> \\{\\s*let selected = rtdb_cell::read_capture::resolve\\(head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*cut::require_erasures_masked\\(head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head,",
@@ -33,7 +33,7 @@
         "rust/crates/cell/src/database_handle.rs"
       ],
       "require": {
-        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn open_with_reader\\(database: MultiDatabase, reader: Option<adapter::ReaderScope>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);\\s*let writes = Arc::new\\(WritePipeline::new\\(Arc::clone\\(&database\\)\\)\\);\\s*Self \\{\\s*database: DatabaseControl\\(database\\), writes, database_id, clock, tokens, features, buffers,",
+        "the cell captures the buffer pool of the same residence as the writer": "(?s)fn open_with_reader\\(database: MultiDatabase, reader: Option<adapter::ReaderScope>\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);\\s*let writes = Arc::new\\(WritePipeline::new\\(Arc::clone\\(&database\\)\\)\\);\\s*Self \\{\\s*database: DatabaseControl\\(database\\), writes, database_id, clock, tokens, features, row_custody, buffers,",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\.into\\(\\)\\)\\)",
         "the placed handle uses the holder-confirmed head": "pub async fn linearizable_head\\(&self\\) -> Result<CapturedHead> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\.map\\(CapturedHead::from\\)\\.map_err\\(not_held\\)\\s*\\}",
         "the placed handle watches the database applied head": "pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*let database = self\\.database\\.lock\\(\\)\\.await;\\s*AppliedProgress::watch\\(&database\\)"
@@ -124,26 +124,27 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi driver provides its writer role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",
-        "the Multi driver provides its feed role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn feed\\(&self\\) -> Option<&dyn Feed> \\{ Some\\(self\\) \\}",
-        "the Multi driver provides its custody role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn custody\\(&self\\) -> Option<&dyn Custody> \\{ Some\\(self\\) \\}",
-        "the Multi driver provides its store role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn store\\(&self\\) -> Option<&dyn StoreSurface> \\{ Some\\(self\\) \\}",
-        "the Multi driver provides its workload role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn workload\\(&self\\) -> Option<&dyn Workload> \\{ Some\\(self\\) \\}",
-        "the Multi driver provides its lifecycle role": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?fn lifecycle\\(&self\\) -> Option<&dyn Lifecycle> \\{ Some\\(self\\) \\}",
-        "the Multi query role takes the captured view path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
-        "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
-        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.serve\\(async \\{\\s*request\\.ordinary\\(\\)\\?;\\s*self\\.handle\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
-        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<OrderedReceipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.handle\\.tx_status\\(key\\)\\.await",
-        "the Multi workload watches the database applied head": "(?s)impl WorkloadFeed for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*self\\.handle\\.watch_applied\\(\\)\\.await"
+        "the Multi query role takes the captured view path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?async fn open\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.0\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
+        "the Multi query head role takes the admitted head path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?async fn head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.0\\.open_query_head\\(at, now, cancellation\\)\\.await",
+        "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.serve\\(async \\{\\s*request\\.ordinary\\(\\)\\?;\\s*self\\.0\\.handle\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
+        "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<OrderedReceipt> \\{\\s*self\\.0\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.handle\\.tx_status\\(key\\)\\.await",
+        "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*self\\.0\\.watch_applied\\(\\)\\.await",
+        "the attachment provides a concrete write port": "pub fn write\\(&self\\) -> WritePort<'_> \\{ WritePort\\(self\\) \\}",
+        "the attachment provides a concrete feed port": "pub fn feed\\(&self\\) -> FeedPort<'_> \\{ FeedPort\\(self\\) \\}",
+        "the attachment provides a concrete custody port": "pub fn custody\\(&self\\) -> CustodyPort<'_> \\{ CustodyPort\\(self\\) \\}",
+        "the attachment provides a concrete store port": "pub fn store\\(&self\\) -> StorePort<'_> \\{ StorePort\\(self\\) \\}",
+        "the attachment provides a concrete lifecycle port": "pub fn lifecycle\\(&self\\) -> LifecyclePort<'_> \\{ LifecyclePort\\(self\\) \\}",
+        "the attachment provides a concrete query port": "pub fn query\\(&self\\) -> QueryPort<'_> \\{ QueryPort\\(self\\) \\}",
+        "the attachment provides a concrete health port": "pub fn health\\(&self\\) -> HealthPort<'_> \\{ HealthPort\\(self\\) \\}"
       }
     },
     {
       "paths": [
-        "rust/crates/session/src/serving.rs"
+        "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "custody role lookup refuses an absent custody catalog": "pub fn custody\\(driver: &dyn ServingDriver\\) -> Result<&dyn Custody> \\{\\s*driver\\.custody\\(\\)\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/custody-release\",",
-        "the default protected delivery denies nonempty custody groups": "async fn check_custody_delivery\\(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken\\) -> Result<\\(\\)> \\{\\s*if groups\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(rtdb_types::Anomaly::unsupported\\(\"rtdb/row-custody\","
+        "custody uses the attachment head under the writer gate and cancellation": "(?s)async fn custody_head\\(&self, cancellation: &CancellationToken\\) -> Result<CapturedHead> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.current_head\\(\\)\\.await\\s*\\}\\).await.ok_or_else\\(interrupted\\)\\?",
+        "protected delivery checks each custody group against the attachment before releasing the guarded plaintext": "(?s)pub async fn release_read\\b[^}]*let admitted = self\\.0\\.writer_gate\\.enter\\(\\)\\?;.*?if !groups\\.is_empty\\(\\) \\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*self\\.0\\.tokens\\.custody_keys\\(\\)\\.check_delivery\\(&head, groups\\)\\.await\\?;\\s*\\}\\s*Ok\\(admitted\\.map\\(\\|hold\\| rtdb_cell::delivery::release_permit"
       }
     },
     {
@@ -151,10 +152,7 @@
         "rust/crates/flight-sql/src/v1.rs"
       ],
       "require": {
-        "Flight role lookup refuses unsupported writer verbs": "pub\\(crate\\) fn writer[^\\n]*\\{\\s*driver\\.writer\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(verb\\)\\)",
-        "Flight sends unscoped writes through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"transact\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
-        "Flight sends unscoped receipt queries through the writer role": "let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?, \"tx-status\"\\)\\?;(?s:.*?)fn transaction_writer<'a>\\([^)]*\\) -> Result<TransactionWriter<'a>, Status> \\{\\s*match scope \\{\\s*Some\\(scope\\) => Ok\\(TransactionWriter::Scoped \\{[^}]*\\}\\),\\s*None => Ok\\(TransactionWriter::Unscoped\\(writer\\(driver, verb\\)\\?\\)\\),",
-        "Flight denies workload root requests without a workload role": "pub\\(crate\\) fn workload_root[^\\n]*\\{\\s*driver\\.workload\\(\\)\\.ok_or_else\\(\\|\\| error::anomaly\\(rtdb_types::transaction_api::workload::denied\\(\\)\\)\\)"
+        "Flight routes placement-scoped transactions and receipt queries through the typed write port": "(?s)let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?\\);\\s*let receipt = target\\.transact\\(transaction, &call\\.cancellation\\).*?let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?\\);\\s*let receipt = target\\.tx_status\\(&request\\.key,.*?fn transaction_writer\\(driver: &Attachment, scope: Option<ServingScope>\\) -> TransactionWriter<\\x27_> \\{\\s*let writer = driver\\.write\\(\\);\\s*match scope \\{\\s*Some\\(scope\\) => TransactionWriter::Scoped \\{ writer, scope \\},\\s*None => TransactionWriter::Unscoped\\(writer\\),"
       }
     },
     {
@@ -162,7 +160,7 @@
         "rust/crates/flight-sql/src/v1/store.rs"
       ],
       "require": {
-        "Flight refuses ordered store requests without the store role": "fn store_surface[^\\n]*\\{\\s*database\\.serving_driver\\(\\)\\.store\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"rtdb\\.store\\.v1\"\\)\\)"
+        "Flight Store reads use the concrete port to hold and revalidate the selected Store basis": "(?s)let \\(pages, hold\\) = surface\\.read_store_batch_in_turn\\(reads, at, now, retained, cancellation\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let surface = guard\\.database\\.serving\\(\\)\\.store\\(\\);.*?surface\\.check_local_store_basis\\(basis, ranges, cancellation, turn\\)"
       }
     },
     {

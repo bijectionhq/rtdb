@@ -36,7 +36,7 @@
         "rust/crates/session/src/placed_write.rs"
       ],
       "require": {
-        "the attachment seals its recorded reads at the original linearizable cut": "let\\s+view\\s+=\\s+driver\\.query\\(QuerySource::new\\(At::Linearizable,\\s+Reads::Unknown\\),\\s+false,\\s+now,\\s+cancellation\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(database\\.open_batch\\(view\\.snapshot,\\s+now,\\s+options\\)\\?,\\s+view\\.custody_groups\\)\\)[\\s\\S]*?let\\s+\\(ops,\\s+evidence\\)\\s+=\\s+database\\.materialize_batch\\(batch\\)\\.await\\?;[\\s\\S]*?let\\s+claim\\s+=\\s+cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(\\&evidence\\)\\)\\.await[\\s\\S]*?Ok\\(ResolvedWrite\\s+\\{\\s+ops,\\s+claim\\s+\\}\\)"
+        "the attachment seals its recorded reads at the original linearizable cut": "let\\s+view\\s+=\\s+driver\\.query\\(\\)\\.open\\(QuerySource::new\\(At::Linearizable,\\s+Reads::Unknown\\),\\s+false,\\s+now,\\s+cancellation\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(database\\.open_batch\\(view\\.snapshot,\\s+now,\\s+options\\)\\?,\\s+view\\.custody_groups\\)\\)[\\s\\S]*?let\\s+\\(ops,\\s+evidence\\)\\s+=\\s+database\\.materialize_batch\\(batch\\)\\.await\\?;[\\s\\S]*?let\\s+claim\\s+=\\s+cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(\\&evidence\\)\\)\\.await[\\s\\S]*?Ok\\(ResolvedWrite\\s+\\{\\s+ops,\\s+claim\\s+\\}\\)"
       }
     },
     {

@@ -1,6 +1,5 @@
 use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
-use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::applied_cut::{Cut, RestoreMark};
 use rtdb_types::custody_release::CustodyGroupId;
@@ -8,7 +7,6 @@ use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
-use crate::StatementRead;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -95,29 +93,25 @@ impl Changes {
         }).await.ok_or_else(interrupted)?
     }
 
-    pub async fn poll_workload<W: WorkloadFeed + ?Sized, Admitted, E>(
-        &self, workload: Option<&W>, clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
+    pub async fn poll_workload<Admitted, E>(
+        &self, workload: crate::serving::FeedPort<'_>, clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
         mut admit: impl FnMut() -> Admitted, map_anomaly: impl Fn(Anomaly) -> E, cancelled: impl FnOnce() -> E,
     ) -> std::result::Result<(ChangePage, WorkloadReadCut), E>
     where
         Admitted: std::future::Future<Output = std::result::Result<WorkloadReadCut, E>>,
     {
         let started = clock.runtime_now();
-        let mut applied = match workload {
-            Some(workload) => Some(workload.watch_applied().await),
-            None => None,
-        };
+        let mut applied = workload.watch_applied().await;
         loop {
-            if let Some(applied) = &mut applied { applied.mark_seen(); }
+            applied.mark_seen();
             let cut = admit().await?;
-            let workload = workload.ok_or_else(|| map_anomaly(rtdb_types::transaction_api::workload::denied()))?;
             let page = workload.changes_workload_root(self.clone(), cut.basis, cancellation).await.map_err(&map_anomaly)?;
             let remaining = self.wait.saturating_sub(clock.runtime_now().saturating_duration_since(started));
             let answered = !page.groups.is_empty() || page.restored.is_some()
                 || self.until.is_some() && page.complete || remaining.is_zero();
-            let Some(applied) = applied.as_mut().filter(|_| !answered) else {
+            if answered {
                 return Ok((page, cut));
-            };
+            }
             let change = applied.changed(Instant::from_std(clock.runtime_now()) + remaining);
             let Some(changed) = cancellation.run_until_cancelled(change).await else {
                 return Err(cancelled());
@@ -163,30 +157,6 @@ pub struct ChangeRow {
     pub erased_written_basis: Option<Basis>,
     pub before: Option<Arc<StructFields<Value>>>,
     pub after: Option<Arc<StructFields<Value>>>,
-}
-
-/// The attachment's change feed.
-#[async_trait]
-pub trait Feed: Send + Sync {
-    /// A cursor below the retained effect floor reports `rtdb/cursor-expired`.
-    async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage>;
-
-    async fn changes_with_delivery(
-        &self, request: Changes, context: StatementRead, cancellation: &CancellationToken,
-    ) -> Result<(ChangePage, StatementRead)> {
-        let context = context.with_plaintext();
-        let page = context.0.reading(self.changes(request, cancellation)).await?;
-        Ok((page, context))
-    }
-}
-
-#[async_trait]
-pub trait WorkloadFeed: Send + Sync {
-    async fn changes_workload_root(&self, request: Changes, cut: Basis, cancellation: &CancellationToken) -> Result<ChangePage>;
-
-    /// Watches the log position this attachment has applied, and the log past it; a long poll over
-    /// `changes_workload_root` waits on it between pages.
-    async fn watch_applied(&self) -> AppliedProgress;
 }
 
 /// Appends the change rows of one written event of `id`, slicing its valid interval at every boundary

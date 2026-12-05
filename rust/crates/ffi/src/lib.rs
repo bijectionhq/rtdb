@@ -865,7 +865,7 @@ pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mu
         let applied = database.0.run(move || async move {
             let mut applied = Vec::with_capacity(snapshot.len());
             for (name, attached) in snapshot.iter() {
-                let head = attached.serving_driver().query_head(rtdb_types::rtdb_v1::At::Latest, node.now(), node.cancellation()).await?;
+                let head = attached.serving().query().head(rtdb_types::rtdb_v1::At::Latest, node.now(), node.cancellation()).await?;
                 let read = head.head.read(head.cut, &[]).await?;
                 applied.push((name.clone(), read.tx_basis()));
             }

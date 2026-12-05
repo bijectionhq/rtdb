@@ -34,7 +34,7 @@ impl Service {
         }
         let grant = caller.principal.workload_grant().ok_or_else(denied)?;
         let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let appointment = grant.funded_appointment(&call.database, driver.database_id(), self.0.node.now()).map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         Ok((database, appointment))
@@ -50,7 +50,7 @@ impl Service {
 
     pub(super) async fn managed_appointment_capabilities(&self, call: &Call) -> Result<Vec<u8>, Status> {
         let (database, appointment) = self.managed_appointment_attachment(call)?;
-        let workload = database.serving_driver().workload().ok_or_else(denied)?;
+        let workload = database.serving().write();
         workload.appointment_ready(&appointment).await.map_err(error::anomaly)?;
         self.check_managed_appointment_attachment(call, &database, appointment.expires_at())?;
         Ok(proto::CapabilitiesResponse {
@@ -65,7 +65,7 @@ impl Service {
 
     pub(super) async fn managed_appointment_status(&self, call: &Call, key: &[u8]) -> Result<Vec<u8>, Status> {
         let (database, appointment) = self.managed_appointment_attachment(call)?;
-        let workload = database.serving_driver().workload().ok_or_else(denied)?;
+        let workload = database.serving().write();
         let receipt = workload.appointment_status(&appointment, key, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_managed_appointment_attachment(call, &database, appointment.expires_at())?;
         Ok(transact::transaction_status(receipt, false)?.encode_to_vec())

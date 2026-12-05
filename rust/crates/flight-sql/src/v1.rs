@@ -12,9 +12,8 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::{self as flight, FlightData};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::serving::ServingDriver;
-use rtdb_session::{NativeWrite, ROW_VISIBILITY, RowVisibility, ServingScope, TransactionWriter, Workload};
-use rtdb_session::{Feed, Writer};
+use rtdb_session::serving::Attachment;
+use rtdb_session::{NativeWrite, ROW_VISIBILITY, ServingScope, TransactionWriter};
 use rtdb_session::node_runtime::Database;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
@@ -85,8 +84,7 @@ impl Service {
             }).await,
             CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
                 decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
-                let database = self.require_workload_root_read(&call).await?;
-                let driver = database.serving_driver();
+                self.require_workload_root_read(&call).await?;
                 let custody_reader = call.session.caller.principal.workload_grant()
                     .is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_custody_reader);
                 let mut features = if custody_reader {
@@ -94,11 +92,9 @@ impl Service {
                 } else {
                     vec!["managed-workload.read-root", "query", "query.linearizable", "changes", changes::PROGRESS_ONLY]
                 };
-                if !custody_reader && database.wire_tokens_supported() {
-                    features.extend(["query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS]);
-                }
-                if !custody_reader && driver.features().contains(&rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS) {
-                    features.push(rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS);
+                if !custody_reader {
+                    features.extend(["query.track", "query.page", APPLIED_POSITION, changes::APPLIED_POSITIONS,
+                        rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS]);
                 }
                 Ok(proto::CapabilitiesResponse {
                     api: API.into(),
@@ -119,83 +115,48 @@ impl Service {
                 if self.follower_only() {
                     features.extend(["query", "query.track", "query.page", APPLIED_POSITION, FOLLOWER_PROGRESS].map(str::to_owned));
                     features.push(exact_read::FEATURE.into());
-                    features.extend([CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS].map(str::to_owned));
+                    features.push(CLEAR_RANK_INPUT.into());
                 } else if call.session.exact_read_only() {
                     features.push("query".into());
-                    let supports_page = if call.session.exact_replica().is_some() {
-                        let replica = self.exact_replica(&call)?;
-                        replica.driver.read_tokens().is_some()
-                    } else {
-                        self.0.node.catalog().database(&call.database).ok().is_some_and(|database| database.wire_tokens_supported())
-                    };
-                    if supports_page {
+                    if call.session.exact_replica().is_some() {
+                        self.exact_replica(&call)?;
+                        features.push("query.page".into());
+                    } else if self.0.node.catalog().database(&call.database).is_ok() {
                         features.push("query.page".into());
                     }
                 } else if !call.session.fresh_replica {
-                    features.extend(
-                        [
-                            "query",
-                            "changes",
-                            changes::PROGRESS_ONLY,
-                            "sql.history",
-                            "sql.search",
-                            "sql.search-table",
-                            "sql.nearest-table",
-                            "sql.cosine-distance",
-                        ]
-                        .map(str::to_owned),
-                    );
+                    features.extend([
+                        "query", "changes", changes::PROGRESS_ONLY, "sql.history", "sql.search",
+                        "sql.search-table", "sql.nearest-table", "sql.cosine-distance",
+                    ].map(str::to_owned));
                     if let Ok(database) = self.0.node.catalog().database(&call.database) {
-                        let driver = database.serving_driver();
-                        features = driver
-                            .features()
-                            .iter()
-                            .map(|feature| (*feature).to_owned())
-                            .collect();
-                        if driver.row_visibility().is_some() && !features.iter().any(|feature| feature == ROW_VISIBILITY) {
-                            features.push(ROW_VISIBILITY.into());
+                        let attachment = database.serving();
+                        features.splice(0..0, attachment.write().features().iter()
+                            .filter(|&&feature| feature != ROW_CUSTODY).map(|feature| (*feature).to_owned()));
+                        features.extend([
+                            "query.track", "query.page", rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS,
+                            "query.linearizable", "transact", "tx-status", CLEAR_RANK_INPUT,
+                            "sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window",
+                            "sql.spatial-predicates",
+                        ].map(str::to_owned));
+                        let custody = attachment.custody();
+                        if custody.holds_rows() && custody.current_custody(&call.cancellation).await.is_ok() {
+                            features.push(ROW_CUSTODY.into());
                         }
-                        if driver.features().contains(&ROW_CUSTODY) {
-                            if match driver.custody() {
-                                Some(custody) => custody.current_custody(&call.cancellation).await.is_err(),
-                                None => true,
-                            } {
-                                features.retain(|feature| feature != ROW_CUSTODY);
-                            }
-                        }
-                        if features.iter().any(|feature| feature == "query") {
-                            features.extend(["sql.search-analyzer-stats", "sql.cosine-distance-f32", "sql.ranked-window", "sql.spatial-predicates"]
-                                .map(str::to_owned));
-                        }
-                        if features.iter().any(|feature| feature == "query") && database.wire_tokens_supported() {
-                            for feature in ["query.track", "query.page"] {
-                                if !features.iter().any(|existing| existing == feature) {
-                                    features.push(feature.into());
-                                }
-                            }
-                            if database.serving_driver().ranked_ivf().is_some() {
-                                features.push(RANKED_IVF.into());
-                            }
-                            if call.session.caller.verified_credential {
-                                features.push(APPLIED_POSITION.into());
-                                if features.iter().any(|feature| feature == "changes") {
-                                    features.push(changes::APPLIED_POSITIONS.into());
-                                }
-                            }
-                        } else {
-                            features.retain(|feature| !matches!(feature.as_str(), "query.track" | "query.page" | CLEAR_RANK_INPUT | RANKED_ARTEFACT_READINESS));
+                        if call.session.caller.verified_credential {
+                            features.extend([APPLIED_POSITION, changes::APPLIED_POSITIONS].map(str::to_owned));
                         }
                     }
                 }
                 let scoped = call.session.caller.principal.label_scope().is_some();
                 if scoped {
                     let admitted = self.0.node.catalog().database(&call.database).is_ok_and(|database| {
-                        self.serving_scope(&call, database.serving_driver()).is_ok()
+                        self.serving_scope(&call, database.serving()).is_ok()
                     });
                     features.retain(|feature| admitted && matches!(feature.as_str(), ROW_VISIBILITY | "query" |
                         "query.track" | "query.page" | "query.linearizable" | "changes" | "transact" |
                         TIMED_TRANSACT | TRANSACT_REQUIRES | PHYSICAL_ERASURE | rtdb_types::rtdb_v1::QUERY_WRITTEN_BASIS | "tx-status" | "sql.history"));
-                    if admitted && features.iter().any(|feature| feature == "transact") {
+                    if admitted {
                         features.push(scoped_hold::FEATURE.into());
                     }
                     if admitted && self.authorize_scoped_custody(&call).is_ok() {
@@ -266,10 +227,10 @@ impl Service {
             DatabaseAccess::Write
         };
         let database = self.wire_attachment(call, access).await?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let request = transact::request(request, call.memory())?;
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
-        let target = transaction_writer(driver, self.serving_scope(call, driver)?, "transact")?;
+        let target = transaction_writer(driver, self.serving_scope(call, driver)?);
         let receipt = target.transact(transaction, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         Ok(transact::receipt(receipt).encode_to_vec())
@@ -289,8 +250,8 @@ impl Service {
         }
         let database = self.wire_attachment(call, DatabaseAccess::Write).await?;
         let driver = database
-            .serving_driver();
-        let target = transaction_writer(driver, self.serving_scope(call, driver)?, "tx-status")?;
+            .serving();
+        let target = transaction_writer(driver, self.serving_scope(call, driver)?);
         let receipt = target.tx_status(&request.key, funding_owner(call), appointment::owner(call), &call.cancellation)
             .await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -357,19 +318,18 @@ impl Service {
         } else {
             self.0.node.catalog().database(&call.database).map_err(error::anomaly)?
         };
-        database.serving_driver().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
+        database.serving().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
         if scoped {
-            let driver = database.serving_driver();
+            let driver = database.serving();
             self.serving_scope(call, driver)?;
         }
         Ok(database)
     }
 
-    fn serving_scope(&self, call: &Call, driver: &dyn ServingDriver) -> Result<Option<ServingScope>, Status> {
+    fn serving_scope(&self, call: &Call, driver: &Attachment) -> Result<Option<ServingScope>, Status> {
         let Some(scope) = call.session.caller.principal.label_scope() else { return Ok(None); };
         scope.admit(&call.database, driver.database_id()).map_err(error::anomaly)?;
         scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
-        row_visibility(driver)?;
         Ok(Some(ServingScope { labels: scope.labels().clone(), receipt_namespace: scope.receipt_namespace(), custody_evidence: false, hold: None }))
     }
 
@@ -397,7 +357,7 @@ impl Service {
     }
 
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
-        database.serving_driver().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
+        database.serving().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
         if let Some(scope) = call.session.caller.principal.label_scope() {
             scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
         }
@@ -426,30 +386,10 @@ fn trailer(message: impl Message) -> FlightData {
     }
 }
 
-/// The row-visibility capability a scoped call reads and writes through.
-pub(crate) fn row_visibility(driver: &dyn ServingDriver) -> Result<&dyn RowVisibility, Status> {
-    driver.row_visibility().ok_or_else(|| error::unsupported(ROW_VISIBILITY))
-}
-
-/// The capability transactions and their receipts go through; `verb` names the refused request.
-pub(crate) fn writer<'a>(driver: &'a dyn ServingDriver, verb: &str) -> Result<&'a dyn Writer, Status> {
-    driver.writer().ok_or_else(|| error::unsupported(verb))
-}
-
-fn transaction_writer<'a>(
-    driver: &'a dyn ServingDriver, scope: Option<ServingScope>, verb: &str,
-) -> Result<TransactionWriter<'a>, Status> {
+fn transaction_writer(driver: &Attachment, scope: Option<ServingScope>) -> TransactionWriter<'_> {
+    let writer = driver.write();
     match scope {
-        Some(scope) => Ok(TransactionWriter::Scoped { visibility: row_visibility(driver)?, scope }),
-        None => Ok(TransactionWriter::Unscoped(writer(driver, verb)?)),
+        Some(scope) => TransactionWriter::Scoped { writer, scope },
+        None => TransactionWriter::Unscoped(writer),
     }
-}
-
-pub(crate) fn feed(driver: &dyn ServingDriver) -> Result<&dyn Feed, Status> {
-    driver.feed().ok_or_else(|| error::unsupported("changes"))
-}
-
-/// The workload capability a managed workload's read root is served through.
-pub(crate) fn workload_root(driver: &dyn ServingDriver) -> Result<&dyn Workload, Status> {
-    driver.workload().ok_or_else(|| error::anomaly(rtdb_types::transaction_api::workload::denied()))
 }

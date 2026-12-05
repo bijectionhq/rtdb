@@ -53,10 +53,7 @@ impl Service {
         dispatch_admin_action(name, body, principal.as_ref(), authority.as_ref(), self.0.config.deployment_lifecycle.as_deref(),
             |deployment| async move {
                 let database = self.0.node.catalog().database(&deployment).map_err(error::anomaly)?;
-                let lifecycle = database.serving_driver().lifecycle()
-                    .ok_or_else(|| error::anomaly(rtdb_types::Anomaly::unsupported(
-                        "rtdb/key-reclamation", "The attachment revokes no custody keys",
-                    )))?;
+                let lifecycle = database.serving().lifecycle();
                 let reclaimed = lifecycle.reclaim_keys(&call.cancellation).await.map_err(error::anomaly)?;
                 Ok(reclaimed_keys(deployment, reclaimed))
             }).await

@@ -167,6 +167,7 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 
 **Owns.** Connections, authentication and session state, transaction state and reads through acquired database handles.
 The session uses the cell for database lookup, attachment and lifecycle.
+A placed attachment shares its database handle, files, memory, read tokens and clock across concrete query, write, feed, Store, custody, lifecycle and health ports.
 The session follows the cell’s grant rotation feed and provides current trust roots for admission.
 The session gives `rtdb-resolve` buffered SQL and document writes for resolution against a captured view.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.

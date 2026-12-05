@@ -25,7 +25,7 @@ use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_simulation::scheduler::{Effect, Io, Owner};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
-use rtdb_session::serving::MultiServing;
+use rtdb_session::serving::Attachment;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_log::{SignedTime, WitnessSource};
@@ -145,7 +145,7 @@ impl Fixture {
         let multi = self.cell.logs().writer_on(self.database, node, log.clone()).await?;
         let db_writer = Writer { placement, epoch: multi.seat_status().head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
-            MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(multi), Arc::clone(&self.cell.memory))
+            Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(multi), Arc::clone(&self.cell.memory))
                 .with_writer_gate(),
         );
         let mount = Mount::start(self.database, db_writer, log, multi, self.deployment_admin.clone(), self.clock.clone(), self.io.clone())
@@ -255,7 +255,7 @@ impl Fixture {
 
 struct Mount {
     log: Arc<FaultLog<MemoryLog>>,
-    multi: Arc<MultiServing>,
+    multi: Arc<Attachment>,
     node: Node,
     node_task: JoinHandle<rtdb_types::Result<()>>,
     flight: ServerHandle,
@@ -268,7 +268,7 @@ impl Mount {
         database: Uuid,
         db_writer: Writer,
         log: Arc<FaultLog<MemoryLog>>,
-        multi: Arc<MultiServing>,
+        multi: Arc<Attachment>,
         deployment_admin: Option<Arc<dyn DeploymentAdminAuthority<rtdb_session::auth::Principal>>>,
         clock: Arc<VirtualClock>,
         io: Io,

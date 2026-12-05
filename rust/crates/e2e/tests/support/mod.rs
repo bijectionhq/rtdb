@@ -721,10 +721,10 @@ impl Node {
     /// confirm it covers every commit refuses (`NOT_HELD`).
     pub async fn fresh_read(&self, db: Db, ids: &[i64]) -> Result<(Lsn, BTreeMap<i64, String>, u64)> {
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let driver = database.serving_driver();
-        let files = driver.files().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-files", "A placed database reads through its own pool"))?;
+        let driver = database.serving();
+        let files = driver.files();
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
-        let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
+        let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
         let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
@@ -837,8 +837,7 @@ impl Node {
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let writer = database.serving_driver().writer()
-            .ok_or_else(|| Anomaly::fault("rtdb.e2e/no-writer", "A placed database takes transactions through its driver"))?;
+        let writer = database.serving().write();
         let request = Transact {
             custody_request_digest: None,
             request_memory: None,
@@ -850,7 +849,7 @@ impl Node {
             otherwise: vec![],
             requires: vec![],
         };
-        writer.transact(request, &CancellationToken::new()).await
+        writer.transact(request.into(), &CancellationToken::new()).await.map(rtdb_cell::transaction::OrderedReceipt::into_kernel_receipt)
     }
 
     /// Declares the search index `name` over `docs.v`.
@@ -876,9 +875,9 @@ impl Node {
     /// How many search files the files of `docs` in `db` carry, as a linearizable read on this node sees them.
     pub async fn search_files(&self, db: Db) -> Result<usize> {
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
-        let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
+        let view = driver.query().open(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let tries = view.snapshot.engine_read().head().catalog.tries(&docs()).await?;
         Ok(tries.descriptors().iter()
             .map(|file| file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == "search")).count())

@@ -6,14 +6,11 @@ pub mod serving;
 pub mod retained_changes;
 pub mod node_runtime;
 
-pub mod ranked_ivf;
-pub use ranked_ivf::RankedIvf;
-
 mod workload;
-pub use workload::{AppointmentAccess, Workload, WorkloadAction, WorkloadReply, WorkloadRequest};
+pub use workload::{AppointmentAccess, WorkloadAction, WorkloadReply, WorkloadRequest};
 
 mod scoped_writer;
-pub use scoped_writer::{NativeWrite, RowVisibility, TransactionWriter};
+pub use scoped_writer::{NativeWrite, TransactionWriter};
 
 pub mod query_arguments;
 mod query_view;
@@ -51,7 +48,7 @@ pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, 
 
 
 mod feed;
-pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, history_event_time};
+pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, history_event_time};
 
 pub mod auth;
 mod placed_write;

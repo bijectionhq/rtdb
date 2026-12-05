@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::transaction::native_appointment_status;
 use rtdb_cell::managed_workload::{self, ManagedAppointment, Operation};
 use rtdb_types::{Anomaly, MemoryReservation, Result, Timestamp};
@@ -11,23 +9,7 @@ use rtdb_types::transaction_api::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{QueryView, WorkloadFeed, WorkloadReadCut, cut::QuerySource};
-
-/// A managed workload's verbs: its writer's requests, its read root's queries and changes, and funded appointments.
-#[async_trait]
-pub trait Workload: WorkloadFeed {
-    async fn managed_workload(&self, request: managed_workload::Request, cancellation: &CancellationToken) -> Result<managed_workload::Reply>;
-
-    async fn query_workload_root(
-        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView>;
-
-    async fn managed_appointment_ready(&self, appointment: &ManagedAppointment) -> Result<bool>;
-
-    async fn managed_appointment_status(
-        &self, appointment: &ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
-    ) -> Result<OrderedReceipt>;
-}
+use crate::{WorkloadReadCut, serving::WritePort};
 
 pub struct WorkloadRequest(managed_workload::Request);
 
@@ -107,7 +89,7 @@ impl AppointmentAccess {
     }
 }
 
-impl dyn Workload + '_ {
+impl WritePort<'_> {
     pub async fn execute(&self, request: WorkloadRequest, cancellation: &CancellationToken) -> Result<WorkloadReply> {
         Ok(match self.managed_workload(request.0, cancellation).await? {
             managed_workload::Reply::Receipt(receipt) => WorkloadReply::Receipt(receipt),

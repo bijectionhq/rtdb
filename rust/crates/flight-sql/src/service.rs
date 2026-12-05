@@ -756,7 +756,7 @@ impl Service {
             return Err(crate::state::placement_changed());
         }
         if let Some(attachment) = &attachment {
-            attachment.serving_driver().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
+            attachment.serving().authorize_provisioned(session.caller.principal.user_id()).map_err(status)?;
         }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
         let store_read = store_read.then(|| session.enter_store_read()).transpose()?;

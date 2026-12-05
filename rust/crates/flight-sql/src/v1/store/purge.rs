@@ -68,7 +68,7 @@ impl Service {
             return false;
         }
         let Ok(database) = self.0.node.catalog().database(&call.database) else { return false; };
-        let Some(lifecycle) = database.serving_driver().lifecycle() else { return false; };
+        let lifecycle = database.serving().lifecycle();
         lifecycle.orders_writes().await && self.check_purge_attachment(call, &database).is_ok()
     }
 
@@ -87,10 +87,10 @@ impl Service {
         require_purge_credential(call)?;
         let PurgePlan { since, keep_from, retention_micros, reads, writer } = request.try_into()?;
         let (database, database_id, _) = self.store_database(call, DatabaseAccess::Write, Some(&since.database_id())).await?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_purge_attachment(call, &database)?;
-        let lifecycle = driver.lifecycle().ok_or_else(|| error::purge_floor(rtdb_session::serving::purge_floor_unsupported()))?;
+        let lifecycle = driver.lifecycle();
         lifecycle.publish_store_purge_floor(since, keep_from, retention_micros, reads, writer, call.request_reservation(), &call.cancellation)
             .await.map_err(error::purge_floor)?;
         self.check_purge_attachment(call, &database)?;

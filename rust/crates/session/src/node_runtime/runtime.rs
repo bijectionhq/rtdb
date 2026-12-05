@@ -38,7 +38,7 @@ impl CatalogRuntime for NodeCatalogRuntime {
     async fn memberships(&self) -> Result<CatalogRows<(String, String)>> {
         let database = self.node.catalog.database("xtdb").ok();
         let head = match &database {
-            Some(database) => Some(database.serving_driver().query_head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?),
+            Some(database) => Some(database.serving().query().head(At::Latest, self.node.factory.clock.now(), &self.cancellation).await?),
             None => None,
         };
         let read = database.as_ref().zip(head.as_ref()).map(|(database, head)| MembershipRead {

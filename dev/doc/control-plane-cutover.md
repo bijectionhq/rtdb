@@ -658,7 +658,7 @@ pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc
 // rtdb_host::process (landed): the ledger cipher is derived inside storage, from the domain KeyService
 pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<rtdb_writer::DomainStorage>;
 
-// rtdb_session::serving::MultiServing (landed)
+// Serving API at the control-plane cutover (historical)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;
 pub async fn park(&self) -> Result<Parked>;                                            // stops the job loop, then parks
 pub async fn shutdown_writer(&self) -> Result<()>;                                     // stops the job loop and the writer
@@ -670,7 +670,7 @@ Install refusals must carry `rtdb.fold/install-refused` (deterministic, quaranti
 The agent also relies on these existing `rtdb_node` and `rtdb_server` items:
 
 - `rtdb_session::node_runtime::Node::{try_reserve_placed_open, attach_multi, detach_local, catalog().detached, memory, cancellation}`;
-- `MultiServing::new`, `MultiServing::confirm_linearizable`, `NOT_HELD` and `WORKER_STACK_BYTES`;
+- `Attachment::new`, `Attachment::confirm_linearizable`, `NOT_HELD` and `WORKER_STACK_BYTES`;
 - `rtdb_server::{PlacedOptions, ServerDriver::open_placed_application, NodeConfiguration::from_hosted_yaml}`.
 
 `ApplicationPlacement.directory_epoch` now carries the writer epoch, so storage may rename it.

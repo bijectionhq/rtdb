@@ -9,16 +9,14 @@ use rtdb_cell::read_tokens::ReadTokenIssuer;
 use rtdb_types::read_tokens::PageToken;
 use rtdb_cell::read_progress::InflightBasis;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::serving::ServingDriver;
-use rtdb_session::ranked_ivf;
+use rtdb_session::serving::Attachment;
 use rtdb_session::{QueryView, ResultCursor, ServingScope, StatementRead};
 use rtdb_session::{auth::SessionIdentity, cut::{QuerySource, Reads}, query_arguments::{QueryArguments, prepare_read}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
-use rtdb_session::QueryFiles;
 #[cfg(test)]
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_types::{TableRef, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
+use rtdb_types::{Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, LabelScope}};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 
@@ -123,39 +121,30 @@ struct OpenedQuery {
 
 struct SelectedQuery {
     view: QueryView,
-    storage: Option<QueryFiles>,
     follower: Option<(u64, proto::FollowerProgress)>,
 }
 
 impl Service {
     async fn query_view(
-        &self, call: &Call, driver: &dyn ServingDriver, source: QuerySource, visibility: Option<&ServingScope>,
+        &self, call: &Call, driver: &Attachment, source: QuerySource, visibility: Option<&ServingScope>,
         request: &proto::QueryRequest, now: Timestamp,
     ) -> Result<SelectedQuery, Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
-            let (view, progress) = if request.verify_ranked_artefacts {
-                route.reader.query_ranked_artefacts(&call.database, source, now, request.observe_applied_position, &call.cancellation).await
-            } else {
-                route.reader.query(source, now, request.observe_applied_position, &call.cancellation).await
-            }.map_err(error::follower)?;
-            return Ok(SelectedQuery { view, storage: None, follower: follower_progress(route, progress) });
+            let (view, progress) = route.reader.query(source, now, request.observe_applied_position, &call.cancellation)
+                .await.map_err(error::follower)?;
+            return Ok(SelectedQuery { view, follower: follower_progress(route, progress) });
         }
         if call.session.caller.principal.workload_grant().is_some() {
             let (_, cut) = self.workload_root_cut(call).await?;
-            let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation).await.map_err(error::anomaly)?;
-            return Ok(SelectedQuery { view, storage: None, follower: None });
+            let view = driver.query().query_workload_root(source, cut, now, &call.cancellation).await.map_err(error::anomaly)?;
+            return Ok(SelectedQuery { view, follower: None });
         }
         let view = match visibility {
-            Some(scope) => super::row_visibility(driver)?.query_scoped(source, request.track, now, scope, &call.cancellation).await,
-            None if request.verify_ranked_artefacts => driver.query_ranked_artefacts(&call.database, source, now, &call.cancellation).await,
-            None if !request.track => {
-                let (view, storage) = driver.query_sql(source, now, &call.cancellation).await.map_err(error::anomaly)?;
-                return Ok(SelectedQuery { view, storage, follower: None });
-            }
-            None => driver.query(source, false, now, &call.cancellation).await,
+            Some(scope) => driver.query().query_scoped(source, request.track, now, scope, &call.cancellation).await,
+            None => driver.query().open(source, request.track, now, &call.cancellation).await,
         }.map_err(error::anomaly)?;
-        Ok(SelectedQuery { view, storage: None, follower: None })
+        Ok(SelectedQuery { view, follower: None })
     }
 
     pub(super) async fn v1_query(
@@ -267,7 +256,7 @@ impl Service {
             QueryTarget::Catalog(database) => self.check_attachment(call, database),
             QueryTarget::ExactReplica(replica) => {
                 let current = self.exact_replica(call)?;
-                if Arc::ptr_eq(&current.driver, &replica.driver) && current.instance == replica.instance {
+                if Arc::ptr_eq(&current.read, &replica.read) && current.instance == replica.instance {
                     Ok(())
                 } else {
                     Err(error::map_status(crate::state::placement_changed()))
@@ -284,15 +273,15 @@ impl Service {
             QueryTarget::Catalog(database) => {
                 self.check_scoped_query_delivery(call, database, basis, generation, groups, read).await?;
                 if let Some(inflight) = inflight {
-                    database.serving_driver().check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                    database.serving().query().check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
                 }
                 self.check_attachment(call, database)
             }
             QueryTarget::ExactReplica(replica) => {
                 self.check_target_attachment(call, target)?;
-                replica.driver.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)?;
+                replica.read.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)?;
                 if let Some(inflight) = inflight {
-                    replica.driver.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
+                    replica.read.check_erased_since(inflight, &call.cancellation).await.map_err(error::anomaly)?;
                 }
                 self.check_target_attachment(call, target)
             }
@@ -374,7 +363,7 @@ impl Service {
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
         let authority = if request.page.is_some() {
-            Some(replica.driver.read_tokens().ok_or_else(|| error::unsupported("query.page"))?)
+            Some(replica.read.read_tokens())
         } else {
             None
         };
@@ -404,7 +393,7 @@ impl Service {
         let now = self.0.node.now();
         let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
         let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
-        let (view, storage) = replica.driver.query_sql(
+        let view = replica.read.open(
             query_source,
             now,
             &call.cancellation,
@@ -413,7 +402,7 @@ impl Service {
         let clock = if exact { cut } else { clock };
         let inflight = InflightBasis::of(&view.snapshot);
         let context = StatementRead::from_view(
-            &call.database, storage.as_ref().unwrap_or(&replica.files), Some(view.snapshot),
+            &call.database, &replica.files, Some(view.snapshot),
             Arc::clone(&replica.memory), clock, &call.cancellation,
         ).and_then(|read| read.with_wire_cut(cut, clock.into())).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.as_ref())
@@ -423,7 +412,7 @@ impl Service {
             QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
         }).transpose()?;
         let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
-        let scope = uuid::Uuid::from_bytes(replica.driver.database_id());
+        let scope = uuid::Uuid::from_bytes(replica.read.database_id());
         let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types, None).map_err(error::anomaly)?;
         let (cursor, _) = context.execute_query(&prepared, parameters.as_ref(), false).await.map_err(error::anomaly)?;
         let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
@@ -451,7 +440,7 @@ impl Service {
     async fn open_v1_query(
         &self,
         call: &Call,
-        mut request: proto::QueryRequest,
+        request: proto::QueryRequest,
     ) -> Result<OpenedQuery, Status> {
         if call.session.exact_replica().is_some() {
             return self.open_exact_replica_query(call, request).await;
@@ -512,7 +501,7 @@ impl Service {
         let database = self.wire_database(call, &source.branch, layer).await?;
         let exact_read = request.exact_read_scope.as_deref()
             .map(|handle| self.exact_read(call, &database, handle)).transpose()?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let mut visibility = self.serving_scope(call, driver)?;
         let scoped_hold = match request.scoped_hold.as_deref() {
             Some(handle) => {
@@ -532,37 +521,21 @@ impl Service {
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))
                 || request.custody_release_evidence || visibility.is_some()
-                || !driver.features().contains(&super::CLEAR_RANK_INPUT)
-                || !database.wire_tokens_supported()
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
         }
-        if request.verify_ranked_artefacts && (
-            !request.require_clear_rank_input || request.page.is_some()
-                || !driver.features().contains(&super::RANKED_ARTEFACT_READINESS)
-        ) {
+        if request.verify_ranked_artefacts {
             return Err(error::unsupported(super::RANKED_ARTEFACT_READINESS));
         }
-        let ranked_reader = if request.ranked_ivf.is_some() {
-            if !request.require_clear_rank_input {
-                return Err(error::unsupported(super::RANKED_IVF));
-            }
-            let ranked = driver.ranked_ivf()
-                .ok_or_else(|| error::unsupported(super::RANKED_IVF))?;
-            if !request.sql.is_empty() || request.params_ipc.is_some() || request.page.is_some() || request.verify_ranked_artefacts {
-                return Err(error::incorrect("Ranked IVF supplies its own query body and returns a single bounded window"));
-            }
-            Some(ranked)
-        } else {
-            None
-        };
+        if request.ranked_ivf.is_some() {
+            return Err(error::unsupported(super::RANKED_IVF));
+        }
         if request.observe_receiver_clock {
             return Err(error::unsupported(super::RECEIVER_CLOCK));
         }
         if request.observe_applied_position && (
             !call.session.caller.verified_credential || visibility.is_some()
                 || call.session.fresh_replica
-                || !database.wire_tokens_supported()
         ) {
             return Err(error::unsupported(super::APPLIED_POSITION));
         }
@@ -571,9 +544,6 @@ impl Service {
                 self.authorize_scoped_custody(call)?;
             } else {
                 self.custody_route(call)?;
-                if !database.wire_tokens_supported() {
-                    return Err(error::unsupported("custody release proof"));
-                }
             }
         }
         if let Some(scope) = &mut visibility {
@@ -581,10 +551,7 @@ impl Service {
             scope.hold = scoped_hold.as_ref().map(|hold| hold.id);
         }
         let authority = if request.track || request.page.is_some() || request.observe_receiver_clock || request.custody_release_evidence && visibility.is_none() {
-            if !database.wire_tokens_supported() {
-                return Err(error::unsupported(if request.track { "query.track" } else { "query.page" }));
-            }
-            Some(database.read_tokens().map_err(error::anomaly)?)
+            Some(database.read_tokens())
         } else { None };
         let raw_scope = uuid::Uuid::from_bytes(driver.database_id());
         let scope = visibility.as_ref().map_or(raw_scope, |scope| {
@@ -597,7 +564,6 @@ impl Service {
                 .ok_or_else(|| error::unsupported("managed-workload.read-root"))
         }).transpose()?;
         let request_hash = {
-            let _encoding = request.ranked_ivf.as_ref().map(|ranked| call.reserve(ranked.encoded_len())).transpose()?;
             let request_hash = fingerprint(&request);
             if let Some((grant, binding)) = workload.zip(workload_binding) {
                 let mut hash = Sha256::new();
@@ -610,9 +576,6 @@ impl Service {
                 request_hash
             }
         };
-        let ranked_ivf = request.ranked_ivf.take().zip(ranked_reader)
-            .map(|(request, reader)| read_ranked_ivf(request).map(|request| (request, reader)))
-            .transpose()?;
         let (limit, after) = match &request.page {
             Some(page) if (1..=MAX_PAGE_ROWS).contains(&page.limit) => {
                 (u64::from(page.limit), page.after.as_slice())
@@ -635,7 +598,6 @@ impl Service {
             Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
             None => (None, None),
         };
-        let mut ranked_catalog = None;
         let mut shared_plans = None;
         let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence, inflight) = if let Some(read) = &exact_read {
             let (at, _, offset) = applied_at(selection, continuation, read.time)?;
@@ -650,26 +612,11 @@ impl Service {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
-            let SelectedQuery { view, storage, follower } = if let Some((ranked, reader)) = &ranked_ivf {
-                #[cfg(feature = "multi")]
-                if self.follower().is_some() {
-                    return Err(error::follower(ranked_ivf::unsupported()));
-                }
-                let (view, catalog) = reader.query_ranked_ivf(query_source, &ranked.target, now, &call.cancellation)
-                    .await.map_err(error::anomaly)?;
-                ranked_catalog = Some(catalog);
-                SelectedQuery { view, storage: None, follower: None }
-            } else {
-                self.query_view(call, driver, query_source, visibility.as_ref(), &request, now).await?
-            };
+            let SelectedQuery { view, follower } =
+                self.query_view(call, driver, query_source, visibility.as_ref(), &request, now).await?;
             let cut = view.cut.system_time;
             let inflight = InflightBasis::of(&view.snapshot);
-            let mounted = ranked_catalog.as_ref().and_then(|catalog| catalog.mounted_files());
-            let (context, clock) = if let Some(storage) = mounted {
-                let context = StatementRead::from_view(&call.database, storage, Some(view.snapshot), Arc::clone(call.memory()), cut, &call.cancellation).map_err(error::anomaly)?
-                    .with_wire_cut(cut, cut.into()).map_err(error::anomaly)?;
-                (context, cut)
-            } else if visibility.is_some() {
+            let (context, clock) = if visibility.is_some() {
                 let clock = scoped_hold.as_ref().map_or_else(|| continuation.map_or(now, |page| page.clock), |hold| hold.valid_at);
                 let context = StatementRead::from_view(&call.database, &database.query_files(), Some(view.snapshot), Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?
                     .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?;
@@ -680,7 +627,7 @@ impl Service {
                     StatementRead::from_view(&call.database, &database.query_files(), Some(view.snapshot), Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?.with_wire_cut(cut, clock.into())
                 } else {
                     shared_plans = Some(self.0.node.shared_plans());
-                    self.wire_context(call, &database, false).await?.replace_snapshot(view.snapshot, storage, cut, clock.into())
+                    self.wire_context(call, &database, false).await?.replace_snapshot(view.snapshot, None, cut, clock.into())
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };
@@ -693,25 +640,16 @@ impl Service {
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
         }
-        let (cursor, footprint, ranked_result) = if let Some((ranked, _)) = ranked_ivf {
-            let generation = ranked.target.generation;
-            let (cursor, count, approximate) = ranked_catalog.ok_or_else(|| error::unsupported(super::RANKED_IVF))?
-                .execute(context, ranked).await.map_err(error::anomaly)?;
-            let result = proto::RankedIvfResult { generation, approximate, candidate_count: count as u32 };
-            (cursor, ClaimFootprint::default(), Some(result))
+        let parameters = request.params_ipc.map(|bytes| {
+            QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
+        }).transpose()?;
+        let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
+        let prepared = if workload.is_some() {
+            prepare_read(&request.sql, &context, types, shared_plans).map_err(error::anomaly)?
         } else {
-            let parameters = request.params_ipc.map(|bytes| {
-                QueryArguments::from_ipc(Buffer::from(call.retain_request_bytes(bytes)), context.memory()).map_err(error::anomaly)
-            }).transpose()?;
-            let types = parameters.as_ref().map_or(&[][..], QueryArguments::types);
-            let prepared = if workload.is_some() {
-                prepare_read(&request.sql, &context, types, shared_plans).map_err(error::anomaly)?
-            } else {
-                self.0.v1.plans.prepare(scope, &request.sql, &context, types, shared_plans).map_err(error::anomaly)?
-            };
-            let (cursor, footprint) = context.execute_query(&prepared, parameters.as_ref(), request.track).await.map_err(error::anomaly)?;
-            (cursor, footprint, None)
+            self.0.v1.plans.prepare(scope, &request.sql, &context, types, shared_plans).map_err(error::anomaly)?
         };
+        let (cursor, footprint) = context.execute_query(&prepared, parameters.as_ref(), request.track).await.map_err(error::anomaly)?;
         let claim = if visibility.is_some() && request.track {
             let claim = scoped_claim.ok_or_else(|| error::unsupported("query.track"))?;
             Some(proto::Claim { value: claim.into_bytes() })
@@ -756,35 +694,16 @@ impl Service {
             custody_release_inventory,
             applied_position,
             follower_progress,
-            ranked_ivf: ranked_result,
+            ranked_ivf: None,
         };
         Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, inflight })
     }
 }
 
-fn read_ranked_ivf(ranked: proto::RankedIvf) -> Result<ranked_ivf::Request, Status> {
-    let request = ranked_ivf::Request {
-        target: ranked_ivf::Target { table: TableRef::new(ranked.schema, ranked.table), index: ranked.index, generation: ranked.generation },
-        valid: Timestamp(ranked.valid_at_micros.ok_or_else(|| error::incorrect("Ranked IVF requires a valid instant"))?),
-        k: ranked.k as usize,
-        probe: ranked.probe,
-        filters: ranked.filters.into_iter().map(|filter| (filter.column, filter.values)).collect(),
-        staged: ranked.staged.into_iter().map(|staged| ranked_ivf::Staged {
-            identity_key: staged.identity_key,
-            replacement: staged.replacement.map(|replacement| ranked_ivf::Replacement {
-                embedding: replacement.embedding,
-                filter_values: replacement.filter_values.into_iter().map(|cell| cell.value).collect(),
-            }),
-        }).collect(),
-    };
-    request.validate().map_err(error::anomaly)?;
-    Ok(request)
-}
-
 pub(super) async fn check_read_delivery(call: &Call, database: &Database, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
     if generation.is_none() && groups.is_empty() { return Ok(()); }
-    let driver = database.serving_driver();
-    driver.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)
+    let driver = database.serving();
+    driver.query().check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)
 }
 
 fn applied_source(
@@ -826,9 +745,8 @@ fn sql_reads(call: &Call, request: &proto::QueryRequest) -> Reads {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::MemoryBudget;
-    use rtdb_session::ScopedLabels;
-    use rtdb_types::Value;
+    use rtdb_session::{QueryFiles, ScopedLabels};
+    use rtdb_types::{MemoryBudget, TableRef, Value};
     use super::*;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
 

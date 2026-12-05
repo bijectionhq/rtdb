@@ -207,11 +207,11 @@ pub trait Writer: Send + Sync {
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;
     /// Binds the database's external source to `source` at `cursor`, or from upstream's start, replacing the one it
-    /// runs, and starts ingesting it (storage's `MultiServing::bind_source`): the writer's own `BindSource`, under
+    /// runs, and starts ingesting it: the writer's own `BindSource`, under
     /// `retry_key`, so a repeat answers from its receipt. Its kind checks the settings first; a kind this node does not
     /// register refuses `rtdb/source-kind`. Answers the position of the record that bound it.
     fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64>;
-    /// Stops the database's external source (storage's `MultiServing::unbind_source`): the writer's own `UnbindSource`,
+    /// Stops the database's external source: the writer's own `UnbindSource`,
     /// under `retry_key`. Refuses `rtdb/source-not-owner` when the database runs none.
     fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()>;
     /// The readable floor and the restorable range (storage's `history_floor`, `history_window` and

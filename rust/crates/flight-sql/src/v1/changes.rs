@@ -42,7 +42,7 @@ impl Service {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
         let (page, images, context, initial, headers, cutoff, custody_release_proof) = async {
-            let driver = database.serving_driver();
+            let driver = database.serving();
             let mut visibility = self.serving_scope(&call, driver)?;
             if request.custody_release_evidence {
                 self.authorize_scoped_custody(&call)?;
@@ -52,7 +52,6 @@ impl Service {
             if observe_positions && (
                 !call.session.caller.verified_credential || visibility.is_some()
                     || call.session.fresh_replica
-                    || !database.wire_tokens_supported()
             ) {
                 return Err(error::unsupported(APPLIED_POSITIONS));
             }
@@ -104,7 +103,7 @@ impl Service {
             };
             let (page, context) = if call.session.caller.principal.workload_grant().is_some() {
                 let (page, cut) = change.poll_workload(
-                    driver.workload(), self.0.node.runtime_clock(), &call.cancellation,
+                    driver.feed(), self.0.node.runtime_clock(), &call.cancellation,
                     || async {
                         let (admitted, cut) = self.workload_root_cut(&call).await?;
                         if !Arc::ptr_eq(&admitted, &database) || cut.custody_groups.is_some() {
@@ -117,7 +116,7 @@ impl Service {
                 ).await?;
                 let now = self.0.node.now();
                 let source = rtdb_session::cut::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), rtdb_session::cut::Reads::Tables(change.read_tables()));
-                let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation)
+                let view = driver.query().query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
                 let read = StatementRead::from_view(
                     &call.database, &database.query_files(), Some(view.snapshot),
@@ -126,7 +125,7 @@ impl Service {
                 (page, read.with_plaintext())
             } else if let Some(scope) = &visibility {
                 let now = self.0.node.now();
-                let page = super::row_visibility(driver)?.changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
+                let page = driver.feed().changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
                 let read = StatementRead::from_view(
                     &call.database, &database.query_files(), None,
                     Arc::clone(call.memory()), now, &call.cancellation,
@@ -134,7 +133,7 @@ impl Service {
                 (page, read.with_plaintext())
             } else {
                 let context = self.wire_context(&call, &database, false).await?;
-                super::feed(driver)?.changes_with_delivery(change, context, &call.cancellation)
+                driver.feed().changes_with_delivery(change, context, &call.cancellation)
                     .await.map_err(error::anomaly)?
             };
             let mut page = page;

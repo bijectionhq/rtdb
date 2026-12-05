@@ -13,12 +13,12 @@ use rtdb_cell::{LocalAttachment, PlacementAt, PlacementToken};
 
 use super::NodeOptions;
 use crate::serving::{
-    ServingAttachment, ServingDriver, custody_release::{CustodyAttachment, CustodyProviderSlot},
+    Attachment, ServingAttachment, custody_release::{CustodyAttachment, CustodyProviderSlot},
 };
 use crate::auth::Clock;
 
 pub(crate) struct PlacedServingAttachment {
-    pub driver: Arc<dyn ServingDriver>,
+    pub driver: Arc<Attachment>,
     pub token: Arc<PlacementToken>,
 }
 
@@ -30,7 +30,7 @@ pub struct Database {
     pub(crate) storage: DatabaseFiles,
     pub(crate) resolve: Arc<SqlResolve>,
     pub(crate) memory: Arc<MemoryBudget>,
-    serving: Arc<dyn ServingDriver>,
+    serving: Arc<Attachment>,
     placement_token: Arc<PlacementToken>,
     custody_provider: CustodyProviderSlot,
     pub(crate) await_authority: AwaitAuthority,
@@ -43,21 +43,15 @@ pub struct Database {
 impl Database {
     pub fn application_placement(&self) -> PlacementAt { self.placement_token.at() }
     pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
-    pub fn serving_driver(&self) -> &dyn ServingDriver { self.serving.as_ref() }
+    pub fn serving(&self) -> &Attachment { self.serving.as_ref() }
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
 
-    pub fn read_tokens(&self) -> Result<rtdb_cell::read_tokens::ReadTokens> {
-        self.serving.read_tokens().ok_or_else(|| Anomaly::unsupported(
-            "rtdb/token-authority", "This serving driver has no shared token authority",
-        ))
-    }
+    pub fn read_tokens(&self) -> rtdb_cell::read_tokens::ReadTokens { self.serving.read_tokens() }
 
     pub fn query_files(&self) -> crate::QueryFiles {
         self.storage().clone().into()
     }
-
-    pub fn wire_tokens_supported(&self) -> bool { self.serving.read_tokens().is_some() }
 
     pub fn name(&self) -> &str { &self.name }
 
@@ -101,14 +95,14 @@ impl LocalAttachment for Database {
 }
 
 impl ServingAttachment for Database {
-    fn serving_driver(&self) -> &dyn ServingDriver { Database::serving_driver(self) }
+    fn serving(&self) -> &Attachment { Database::serving(self) }
 }
 
 impl CustodyAttachment for Database {
     fn custody_provider(&self) -> &CustodyProviderSlot { &self.custody_provider }
     fn custody_cancellation(&self) -> &CancellationToken { &self.cancellation }
     fn custody_read_keys(&self) -> Result<rtdb_cell::custody_reads::CustodyReadKeys> {
-        self.read_tokens().map(|tokens| tokens.custody_keys())
+        Ok(self.read_tokens().custody_keys())
     }
 }
 
@@ -116,11 +110,11 @@ impl crate::AdapterAttachment for Database {
     fn database_id(&self) -> [u8; 16] { self.database_id() }
 
     fn adapter(&self) -> Option<&dyn crate::Adapter> {
-        self.serving_driver().adapter()
+        Some(self.serving())
     }
 
     fn adapter_lifecycle(&self) -> Option<&dyn rtdb_cell::AdapterLifecycle> {
-        self.serving_driver().lifecycle().map(|driver| driver as &dyn rtdb_cell::AdapterLifecycle)
+        Some(self.serving())
     }
 }
 
@@ -177,7 +171,7 @@ impl DatabaseFactory {
     /// The attachment of `name` that `placed` serves: it reads and resolves through the driver's own files.
     pub(crate) fn open(&self, name: String, placed: PlacedServingAttachment, parent: &CancellationToken) -> Result<Arc<Database>> {
         let PlacedServingAttachment { driver, token } = placed;
-        let storage = driver.files().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "A placed driver serves no files"))?;
+        let storage = driver.files().clone();
         let memory = Arc::clone(&self.memory);
         let query_cpu = Arc::new(rtdb_query::QueryCpu::default());
         let cancellation = parent.child_token();

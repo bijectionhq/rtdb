@@ -16,8 +16,7 @@ use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
-use rtdb_session::serving::MultiServing;
-use rtdb_session::serving::ServingDriver;
+use rtdb_session::serving::Attachment;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -55,7 +54,7 @@ struct Setup {
     password: Option<String>, config: FlightConfig, options: NodeOptions, tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
 }
 
-struct Placed { id: Uuid, serving: Arc<MultiServing> }
+struct Placed { id: Uuid, serving: Arc<Attachment> }
 
 /// Every name the fixture has attached: how many databases it has created under it, and the one attached now.
 #[derive(Default)]
@@ -133,7 +132,7 @@ impl Running {
     async fn place(&self, name: &str, id: Uuid) {
         let version = self.attachments.fetch_add(1, Ordering::Relaxed);
         let node = u8::try_from(version).expect("fewer than 256 attachments");
-        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(id, node).await), Arc::clone(&self.cell.memory)).with_writer_gate());
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(id, node).await), Arc::clone(&self.cell.memory)).with_writer_gate());
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot");
         let placement = PlacementAt { database: id, version, segment: u128::from(version) };
         self.node.attach_multi(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
@@ -155,9 +154,9 @@ impl Running {
 
     pub fn database_id(&self, name: &str) -> [u8; 16] { *self.uuid(name).as_bytes() }
 
-    pub fn serving(&self, name: &str) -> Arc<MultiServing> { self.placed(name, |placed| Arc::clone(&placed.serving)) }
+    pub fn serving(&self, name: &str) -> Arc<Attachment> { self.placed(name, |placed| Arc::clone(&placed.serving)) }
 
-    pub fn token_authority(&self, name: &str) -> ReadTokens { self.serving(name).read_tokens().expect("a Multi writer issues tokens") }
+    pub fn token_authority(&self, name: &str) -> ReadTokens { self.serving(name).read_tokens() }
 
     /// The identity keys of `table` in `name` at its writer's head.
     pub async fn iids(&self, name: &str, table: &TableRef) -> TableIids {

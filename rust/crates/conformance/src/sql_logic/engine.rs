@@ -5,7 +5,7 @@ use rtdb_types::MemoryReservation;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_session::NativeSessionService;
 use rtdb_cell::PlacementAt;
-use rtdb_session::serving::MultiServing;
+use rtdb_session::serving::Attachment;
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_testkit::placed::TestCell;
@@ -49,7 +49,7 @@ impl Clock for TickClock { fn now(&self) -> Timestamp { self.tick() } }
 const DATABASE: uuid::Uuid = uuid::Uuid::from_u128(0x534c_545f_6c6f_6769_63);
 
 /// A node serving `xtdb`, a Multi writer placed on an in-memory test cell.
-pub(crate) struct Running { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, pub(crate) serving: Arc<MultiServing>, _cell: TestCell }
+pub(crate) struct Running { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, pub(crate) serving: Arc<Attachment>, _cell: TestCell }
 impl Running {
     pub async fn open() -> std::result::Result<Self, Error> {
         Self::open_with_clock(Arc::new(TickClock(AtomicI64::new(1_577_836_800_000_000))), "Europe/London").await
@@ -61,7 +61,7 @@ impl Running {
             Arc::new(move || clock.now())
         });
         cell.create(DATABASE).await;
-        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
         let options = NodeOptions { default_timezone: timezone.into(), ..NodeOptions::default() };
         let services = NodeServices { clock: clock.clone(),
             ..rtdb_host::node_assembly::local_services(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog), &rtdb_metrics::ProcessClock) };

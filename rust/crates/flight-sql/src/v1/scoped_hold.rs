@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_session::node_runtime::Database;
-use rtdb_session::serving::ServingDriver;
+use rtdb_session::serving::Attachment;
 use rtdb_session::ServingScope;
 use rtdb_session::auth::DatabaseAccess;
 use rtdb_types::scoped_hold::{HoldRequest, PublicationRow, ScopedHold, ScopedHoldCommand};
@@ -60,7 +60,7 @@ impl Service {
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| error::incorrect("Invalid projected hold request"))?;
         let database = self.wire_attachment(call, DatabaseAccess::Read).await?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let scope = self
             .serving_scope(call, driver)?
             .ok_or_else(hold_unavailable)?;
@@ -125,11 +125,11 @@ impl Service {
     async fn order_scoped_hold(
         &self,
         call: &Call,
-        driver: &dyn ServingDriver,
+        driver: &Attachment,
         scope: &ServingScope,
         command: ScopedHoldCommand,
     ) -> Result<(), Status> {
-        let settled = super::row_visibility(driver)?
+        let settled = driver.write()
             .order_scoped_hold(command, scope, call.request_reservation(), &call.cancellation)
             .await
             .map_err(error::anomaly)?;
@@ -140,13 +140,12 @@ impl Service {
         &self,
         call: &Call,
         database: &Arc<Database>,
-        driver: &dyn ServingDriver,
+        driver: &Attachment,
         scope: &ServingScope,
         handle: &[u8],
     ) -> Result<ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
-        let head = rtdb_session::serving::custody(driver)
-            .map_err(error::anomaly)?
+        let head = driver.custody()
             .current_custody(&call.cancellation)
             .await
             .map_err(error::anomaly)?;

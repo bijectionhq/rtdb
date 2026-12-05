@@ -7,7 +7,7 @@ use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, H
 use rtdb_types::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
-use rtdb_session::serving::MultiServing;
+use rtdb_session::serving::Attachment;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
@@ -41,7 +41,7 @@ pub struct Running {
     node_task: JoinHandle<Result<()>>,
     pub server: ServerHandle,
     server_task: JoinHandle<Result<()>>,
-    multi: Arc<MultiServing>,
+    multi: Arc<Attachment>,
     clock: TickClock,
     _cell: TestCell,
 }
@@ -58,7 +58,7 @@ impl Running {
             Arc::new(move || clock.tick())
         });
         cell.create(DATABASE).await;
-        let multi = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
+        let multi = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)).with_writer_gate());
 
         let node_clock: Arc<dyn Clock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), Arc::new(NoHttp)).await.unwrap();

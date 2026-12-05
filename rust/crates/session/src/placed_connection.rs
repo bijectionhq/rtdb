@@ -67,7 +67,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
             if local.is_none() { return Err(lost_placement(database)); }
         }
         identity.authorize_database(database, access)?;
-        if let Some(local) = &local { local.serving_driver().authorize_provisioned(identity.user())?; }
+        if let Some(local) = &local { local.serving().authorize_provisioned(identity.user())?; }
         Ok(local)
     }
 
@@ -153,10 +153,10 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let database = self.catalog().database(database)?;
         let now = self.now();
         let deadline = tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + timeout;
-        let driver = database.serving_driver();
-        let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
+        let driver = database.serving();
+        let feed = driver.feed();
         crate::await_applied_time(
-            workload.watch_applied(), || async { Ok(driver.query_head(At::Latest, now, cancellation).await?.cut.system_time) },
+            feed.watch_applied(), || async { Ok(driver.query().head(At::Latest, now, cancellation).await?.cut.system_time) },
             time, deadline, self.runtime_clock(), cancellation, cancelled,
         ).await
     }
@@ -228,7 +228,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
         node.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
         let local = node.catalog().database(&database)?;
-        local.serving_driver().authorize_provisioned(identity.user())?;
+        local.serving().authorize_provisioned(identity.user())?;
         let placement = PlacedSession::new(&local, local.placement_token());
         let memory = Arc::clone(node.memory());
         let service = Arc::new(Self { node, identity, database: database.clone(), placement, memory });
@@ -402,7 +402,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
 async fn open_log_sql<A: ServingAttachment>(
     attachment: &Arc<A>, at: At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<LogQueryCapture<A, QueryHead>> {
-    let read = attachment.serving_driver().query_head(at, now, cancellation).await.map_err(|error| {
+    let read = attachment.serving().query().head(at, now, cancellation).await.map_err(|error| {
         if at == At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {

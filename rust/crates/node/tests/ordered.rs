@@ -9,7 +9,7 @@ use rtdb_host::node_assembly::SearchFileFormat;
 use rtdb_session::node_runtime::{Node, NodeServices};
 use rtdb_cell::PlacementAt;
 use rtdb_session::NativeSessionService;
-use rtdb_session::serving::MultiServing;
+use rtdb_session::serving::Attachment;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_session::AutonomousTxOptions;
@@ -195,7 +195,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
         (at, root)
     };
     placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.writer(child_id, 1).await), Arc::clone(&placed.cell.memory)));
+    let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.writer(child_id, 1).await), Arc::clone(&placed.cell.memory)));
     let permit = placed.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
     let placement = PlacementAt { database: child_id, version: 1_000, segment: 0 };
     placed.node.attach_multi("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();

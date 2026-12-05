@@ -24,8 +24,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_host::node_assembly::{SearchFileFormat, default_artefact_kinds};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
-use rtdb_session::Writer;
-use rtdb_session::serving::MultiServing;
+use rtdb_session::serving::Attachment;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_testkit::memory_store::MemoryStore;
@@ -95,7 +94,7 @@ impl WorkerDirectory for InProcess {
 
 struct Attached {
     db_id: Uuid,
-    serving: Arc<MultiServing>,
+    serving: Arc<Attachment>,
 }
 
 pub struct Placed {
@@ -182,7 +181,7 @@ impl Placed {
         };
         let epoch = self.epochs.fetch_add(1, Ordering::Relaxed);
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
-        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(db_id, writer_node).await), Arc::clone(&self.cell.memory)));
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(self.cell.writer(db_id, writer_node).await), Arc::clone(&self.cell.memory)));
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
         let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
         let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
@@ -205,7 +204,7 @@ impl Placed {
             key, require: Vec::new(), window: Window { not_before: None, before: None }, guards: Vec::new(), ops,
             otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
         };
-        self.serving(name).transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
+        self.serving(name).write().transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
     }
 
     /// Puts `documents`, each naming its `_id`, into `public.<table>` of `name`, valid from the transaction on.
@@ -225,7 +224,7 @@ impl Placed {
     }
 
     /// The writer serving `name`.
-    pub fn serving(&self, name: &str) -> Arc<MultiServing> {
+    pub fn serving(&self, name: &str) -> Arc<Attachment> {
         Arc::clone(&self.attached.lock().unwrap().get(name).unwrap_or_else(|| panic!("{name} is not attached")).serving)
     }
 

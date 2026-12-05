@@ -102,15 +102,11 @@ impl Service {
         database: &Database,
         database_id: [u8; 16],
     ) -> Result<(), Status> {
-        let driver = database.serving_driver();
+        let driver = database.serving();
         if driver.database_id() != database_id {
             return Err(Status::failed_precondition("The timed Store database id changed"));
         }
-        let admits = match driver.timed_store() {
-            Some(timed) => timed.admits_timed_append().await,
-            None => false,
-        };
-        if !admits {
+        if !driver.store().admits_timed_append().await {
             return Err(unavailable());
         }
         Ok(())
@@ -224,7 +220,7 @@ impl Service {
         let drop_guard = call.cancellation.clone().drop_guard();
         let output: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _cancel_on_drop = drop_guard;
-            let timed = database.serving_driver().timed_store().ok_or_else(unavailable)?;
+            let timed = database.serving().store();
             let append = timed.append_timed_store(
                 TimedStoreRequest { preview, effect, application_log, decision_before, log_cutoff, authorize },
                 &call.cancellation,

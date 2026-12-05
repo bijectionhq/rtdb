@@ -206,7 +206,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         use rtdb_session::auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
-        Ok(Arc::new(rtdb_session::serving::MultiServing::new(agent.adapter_reader(db_id).await?, Arc::clone(&self.memory))))
+        Ok(Arc::new(rtdb_session::serving::Attachment::new(agent.adapter_reader(db_id).await?, Arc::clone(&self.memory))))
     }
 
     async fn writer(&self, name: &str, principal: &rtdb_session::auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {

@@ -14,16 +14,16 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi feed reads and unmasks each page on its selected head": "(?s)impl Feed for MultiServing\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.current_head\\(\\)\\.await\\?;\\s*let mut page = change_page\\(self\\.change_source\\(&head\\),\\s*request\\)\\.await\\?;\\s*if let Some\\(scan\\) = CustodyScan::at\\(&head,\\s*self\\.tokens\\.custody_keys\\(\\)\\)\\s*\\{\\s*scan\\.open_changes\\(&mut page\\)\\.await\\?;",
+        "the Multi feed reads and unmasks each page on its selected head": "(?s)impl FeedPort<'_>\\s*\\{(?:(?!\\n\\}).)*?request\\.poll_attachment\\(self\\.0\\.watch_applied\\(\\),\\s*\\|\\|\\s*self\\.0\\.runtime_now\\(\\),\\s*cancellation,\\s*interrupted,\\s*\\|\\|\\s*async move\\s*\\{\\s*let head = self\\.0\\.current_head\\(\\)\\.await\\?;\\s*let mut page = change_page\\(self\\.0\\.change_source\\(&head\\),\\s*request\\)\\.await\\?;\\s*if let Some\\(scan\\) = CustodyScan::at\\(&head,\\s*self\\.0\\.tokens\\.custody_keys\\(\\)\\)\\s*\\{\\s*scan\\.open_changes\\(&mut page\\)\\.await\\?;",
         "the Multi change source retains its head argument": "fn change_source[^\\n]*-> ChangeSource<'a> \\{\\s*ChangeSource \\{ head, storage: &self\\.storage,"
       }
     },
     {
       "paths": [
-        "rust/crates/flight-sql/src/v1.rs"
+        "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "Flight refuses changes without the feed role": "pub\\(crate\\) fn feed[^\\n]*\\{\\s*driver\\.feed\\(\\)\\.ok_or_else\\(\\|\\| error::unsupported\\(\"changes\"\\)\\)"
+        "the attachment provides the feed port over its own state": "pub fn feed\\(&self\\) -> FeedPort<'_> \\{ FeedPort\\(self\\) \\}"
       }
     },
     {
@@ -31,9 +31,9 @@
         "rust/crates/flight-sql/src/v1/changes.rs"
       ],
       "require": {
-        "Flight delegates unscoped feed reading and delivery together": "let context = self\\.wire_context\\(&call, &database, false\\)\\.await\\?;\\s*super::feed\\(driver\\)\\?\\.changes_with_delivery\\(change, context, &call\\.cancellation\\)\\s*\\.await\\.map_err\\(error::anomaly\\)\\?",
-        "Flight's workload poll re-admits the current attachment and returns its cut": "let \\(page, cut\\) = change\\.poll_workload\\(\\s*driver\\.workload\\(\\), self\\.0\\.node\\.runtime_clock\\(\\), &call\\.cancellation,\\s*\\|\\| async \\{\\s*let \\(admitted, cut\\) = self\\.workload_root_cut\\(&call\\)\\.await\\?;\\s*if !Arc::ptr_eq\\(&admitted, &database\\) \\|\\| cut\\.custody_groups\\.is_some\\(\\) \\{\\s*return Err\\(error::unavailable\\(\"The Original Changes attachment is unavailable\"\\)\\);\\s*\\}\\s*Ok\\(cut\\)",
-        "Flight's workload delivery view uses the cut returned by the poll": "let source = rtdb_session::cut::QuerySource::new\\(rtdb_types::rtdb_v1::At::Exactly\\(cut\\.basis\\), rtdb_session::cut::Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = super::workload_root\\(driver\\)\\?\\.query_workload_root\\(source, cut, now, &call\\.cancellation\\)"
+        "Flight delegates unscoped feed reading and delivery together": "let context = self\\.wire_context\\(&call, &database, false\\)\\.await\\?;\\s*driver\\.feed\\(\\)\\.changes_with_delivery\\(change, context, &call\\.cancellation\\)\\s*\\.await\\.map_err\\(error::anomaly\\)\\?",
+        "Flight's workload poll re-admits the current attachment and returns its cut": "let \\(page, cut\\) = change\\.poll_workload\\(\\s*driver\\.feed\\(\\), self\\.0\\.node\\.runtime_clock\\(\\), &call\\.cancellation,\\s*\\|\\| async \\{\\s*let \\(admitted, cut\\) = self\\.workload_root_cut\\(&call\\)\\.await\\?;\\s*if !Arc::ptr_eq\\(&admitted, &database\\) \\|\\| cut\\.custody_groups\\.is_some\\(\\) \\{\\s*return Err\\(error::unavailable\\(\"The Original Changes attachment is unavailable\"\\)\\);\\s*\\}\\s*Ok\\(cut\\)",
+        "Flight's workload delivery view uses the cut returned by the poll": "let source = rtdb_session::cut::QuerySource::new\\(rtdb_types::rtdb_v1::At::Exactly\\(cut\\.basis\\), rtdb_session::cut::Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = driver\\.query\\(\\)\\.query_workload_root\\(source, cut, now, &call\\.cancellation\\)"
       }
     },
     {
@@ -41,7 +41,14 @@
         "rust/crates/session/src/feed.rs"
       ],
       "require": {
-        "the workload poll marks progress then re-admits on each read at the admitted cut": "let mut applied = match workload \\{\\s*Some\\(workload\\) => Some\\(workload\\.watch_applied\\(\\)\\.await\\),\\s*None => None,\\s*\\};\\s*loop \\{\\s*if let Some\\(applied\\) = &mut applied \\{ applied\\.mark_seen\\(\\); \\}\\s*let cut = admit\\(\\)\\.await\\?;\\s*let workload = workload\\.ok_or_else\\(\\|\\| map_anomaly\\(rtdb_types::transaction_api::workload::denied\\(\\)\\)\\)\\?;\\s*let page = workload\\.changes_workload_root\\(self\\.clone\\(\\), cut\\.basis, cancellation\\)\\.await\\.map_err\\(&map_anomaly\\)\\?;",
+        "the workload poll marks progress then re-admits on each read at the admitted cut": "let mut applied = workload\\.watch_applied\\(\\)\\.await;\\s*loop \\{\\s*applied\\.mark_seen\\(\\);\\s*let cut = admit\\(\\)\\.await\\?;\\s*let page = workload\\.changes_workload_root\\(self\\.clone\\(\\), cut\\.basis, cancellation\\)\\.await\\.map_err\\(&map_anomaly\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/multi.rs"
+      ],
+      "require": {
         "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let context = context\\.with_plaintext\\(\\);\\s*let page = context\\.0\\.reading\\(self\\.changes\\(request, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
       }
     }

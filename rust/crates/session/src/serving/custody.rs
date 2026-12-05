@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::transaction_api::settlement::Outcome;
@@ -8,10 +6,10 @@ use rtdb_cell::{custody_reads::HeldOccurrence, read_capture::CapturedHead};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
-use super::Custody;
+use super::{CustodyPort, custody_release::CustodyOrdering};
 
 pub struct CustodyInventory<'a> {
-    custody: &'a dyn Custody,
+    custody: CustodyPort<'a>,
     head: CapturedHead,
     storage: &'a DatabaseFiles,
 }
@@ -23,9 +21,9 @@ pub struct ConfirmedCustodyOccurrence<'a> {
     pub receipt: OrderedReceipt,
 }
 
-impl dyn Custody + '_ {
-    pub async fn read_inventory<'a>(
-        &'a self, storage: &'a DatabaseFiles, cancellation: &CancellationToken,
+impl<'a> CustodyPort<'a> {
+    pub async fn read_inventory(
+        self, storage: &'a DatabaseFiles, cancellation: &CancellationToken,
     ) -> Result<CustodyInventory<'a>> {
         let head = self.current_custody(cancellation).await?;
         Ok(CustodyInventory { custody: self, head, storage })
@@ -38,7 +36,7 @@ impl CustodyInventory<'_> {
     ) -> Result<ConfirmedCustodyOccurrence<'_>> {
         let (original, occurrence) = self.head.custody_occurrence(self.storage, basis, group, commitment)?;
         let written = self.head.exact(self.storage, occurrence.written()).await?;
-        let receipt = self.custody.original_custody_receipt(occurrence.receipt_key(), occurrence.written(), cancellation).await?;
+        let receipt = self.custody.attachment().original_custody_receipt(occurrence.receipt_key(), occurrence.written(), cancellation).await?;
         if receipt.key.as_slice() != occurrence.receipt_key() || receipt.basis != written.basis
             || receipt.system_time != written.system_time || matches!(receipt.outcome, Outcome::Refused { .. })
         {

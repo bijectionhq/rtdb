@@ -2,7 +2,12 @@ use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 use rtdb_types::MemoryBudget;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::node_runtime::Database;
-use rtdb_session::serving::ServingDriver;
+use std::collections::BTreeSet;
+
+use rtdb_cell::{read_progress::InflightBasis, read_tokens::ReadTokens};
+use rtdb_session::{QueryView, cut::QuerySource, serving::Attachment};
+use rtdb_types::{Timestamp, custody_release::CustodyGroupId};
+use tokio_util::sync::CancellationToken;
 use rtdb_cell::timed_store::clock::CertifiedDecisionClock;
 use rtdb_session::QueryFiles;
 use rtdb_types::{Anomaly, Result};
@@ -35,13 +40,48 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     }
 }
 
+#[async_trait::async_trait]
+pub trait ExactReplicaRead: Send + Sync {
+    fn database_id(&self) -> [u8; 16];
+    fn read_tokens(&self) -> ReadTokens;
+
+    async fn open(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView>;
+
+    async fn check_read_delivery(
+        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+    ) -> Result<()>;
+
+    async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()>;
+}
+
+#[async_trait::async_trait]
+impl ExactReplicaRead for Attachment {
+    fn database_id(&self) -> [u8; 16] { Attachment::database_id(self) }
+
+    fn read_tokens(&self) -> ReadTokens { Attachment::read_tokens(self) }
+
+    async fn open(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
+        self.query().open(source, false, now, cancellation).await
+    }
+
+    async fn check_read_delivery(
+        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        self.query().check_read_delivery(generation, groups, cancellation).await
+    }
+
+    async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
+        self.query().check_erased_since(basis, cancellation).await
+    }
+}
+
 /// Passive handle to an enrolled warm replica serving exact-basis reads outside the writer catalog.
 #[derive(Clone)]
 pub struct ExactReplicaAttachment {
     pub database: String,
     pub installation: Uuid,
     pub instance: Uuid,
-    pub driver: Arc<dyn ServingDriver>,
+    pub read: Arc<dyn ExactReplicaRead>,
     pub files: QueryFiles,
     pub memory: Arc<MemoryBudget>,
     pub cpu: Option<rtdb_session::ReadCpuAllowance>,

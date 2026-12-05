@@ -10,7 +10,26 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::serving::{Custody, ServingDriver};
+use rtdb_cell::read_files::DatabaseFiles;
+use std::sync::Arc;
+
+#[async_trait]
+pub(crate) trait CustodyOrdering: Send + Sync {
+    fn database_id(&self) -> [u8; 16];
+
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead>;
+
+    fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<rtdb_types::MemoryBudget>);
+
+    async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+
+    async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+
+    async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
+
+    async fn check_custody_release_delivery(&self, groups: &BTreeSet<CustodyGroupId>, writer: &CustodyWriterFence,
+                                            generation: Option<u64>, cancellation: &CancellationToken) -> Result<()>;
+}
 use crate::auth::Clock;
 
 mod mounted;
@@ -31,8 +50,8 @@ use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleasePhase, 
 /// the original writer, response registration and admitted carrier at a current source barrier.
 /// Disposed requires a positive durable transport terminal.
 #[async_trait]
-pub trait CustodyCarrierLog: Send + Sync {
-    fn authority(&self, attachment: &dyn ServingDriver) -> Result<CustodyCarrierAuthority>;
+trait CustodyCarrierLog: Send + Sync {
+    fn authority(&self, attachment: &dyn CustodyOrdering) -> Result<CustodyCarrierAuthority>;
     async fn writer_fence(&self, cancellation: &CancellationToken) -> Result<CustodyWriterFence>;
     async fn observe(
         &self,
@@ -42,16 +61,15 @@ pub trait CustodyCarrierLog: Send + Sync {
 }
 
 pub struct ResponseRelease<'a> {
-    pub driver: &'a dyn ServingDriver,
-    pub original: &'a dyn CustodyCarrierLog,
-    pub clock: &'a dyn Clock,
-    pub cancellation: &'a CancellationToken,
+    driver: &'a dyn CustodyOrdering,
+    original: &'a dyn CustodyCarrierLog,
+    clock: &'a dyn Clock,
+    cancellation: &'a CancellationToken,
 }
 
 impl ResponseRelease<'_> {
-    /// The attachment's custody capability; an attachment without one cannot release.
-    pub fn custody(&self) -> Result<&dyn Custody> {
-        self.driver.custody().ok_or_else(release_unavailable)
+    pub async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
+        self.driver.current_custody(cancellation).await
     }
 
     /// A caller persists these coordinates at the original recovery registry before staging.
@@ -211,7 +229,7 @@ impl ResponseRelease<'_> {
                 _ => return Err(release_unavailable()),
             }
         }
-        self.custody()?
+        self.driver
             .check_custody_release_delivery(&groups, &writer, generation, self.cancellation)
             .await?;
         self.require_authority(first.authority)?;
@@ -231,7 +249,7 @@ impl ResponseRelease<'_> {
     ) -> Result<(CapturedHead, CustodyWriterFence)> {
         self.require_authority(authority)?;
         let writer = self.original.writer_fence(self.cancellation).await?;
-        let custody = self.custody()?;
+        let custody = self.driver;
         let head = custody.current_custody(self.cancellation).await?;
         self.require_authority(authority)?;
         if !writer_matches(custody, &head, &writer, self.clock.now(), self.cancellation).await? {
@@ -294,7 +312,7 @@ impl ResponseRelease<'_> {
 
     async fn order_command(&self, command: TrustedCustodyCommand) -> Result<OrderedReceipt> {
         let receipt = self
-            .custody()?
+            .driver
             .submit_custody_release(command, self.cancellation)
             .await?;
         match receipt.outcome {
@@ -309,21 +327,21 @@ impl ResponseRelease<'_> {
 }
 
 fn custody_read<'a>(
-    custody: &'a dyn Custody, head: &'a CapturedHead, cancellation: &'a CancellationToken,
+    custody: &'a dyn CustodyOrdering, head: &'a CapturedHead, cancellation: &'a CancellationToken,
 ) -> Result<SettlementRead<'a>> {
-    let (storage, memory) = custody.custody_read_resources().ok_or_else(release_unavailable)?;
+    let (storage, memory) = custody.custody_read_resources();
     Ok(SettlementRead::new(head, storage, memory, cancellation))
 }
 
 async fn writer_matches(
-    custody: &dyn Custody, head: &CapturedHead, writer: &CustodyWriterFence, now: Timestamp,
+    custody: &dyn CustodyOrdering, head: &CapturedHead, writer: &CustodyWriterFence, now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<bool> {
     custody_read(custody, head, cancellation)?.writer_matches(writer, now).await
 }
 
-pub async fn check_release_cut(
-    custody: &dyn Custody,
+pub(super) async fn check_release_cut(
+    custody: &dyn CustodyOrdering,
     head: &CapturedHead,
     writer: &CustodyWriterFence,
     groups: &BTreeSet<CustodyGroupId>,
@@ -368,8 +386,6 @@ mod tests {
 
     use super::*;
     use super::fixture::apply_test_transaction;
-    use crate::QueryView;
-    use crate::cut::QuerySource;
     use crate::Writer;
 
     const DATABASE_ID: [u8; 16] = [1; 16];
@@ -392,32 +408,6 @@ mod tests {
         storage: DatabaseFiles,
         memory: Arc<MemoryBudget>,
         lose_reply: AtomicBool,
-    }
-
-    #[async_trait]
-    impl ServingDriver for Driver {
-        fn database_id(&self) -> [u8; 16] {
-            DATABASE_ID
-        }
-        fn features(&self) -> &[&str] {
-            &[]
-        }
-        fn custody(&self) -> Option<&dyn Custody> {
-            Some(self)
-        }
-        fn writer(&self) -> Option<&dyn Writer> {
-            Some(self)
-        }
-
-        async fn query(
-            &self,
-            _: QuerySource,
-            _: bool,
-            _: Timestamp,
-            _: &CancellationToken,
-        ) -> Result<QueryView> {
-            unreachable!()
-        }
     }
 
     #[async_trait]
@@ -449,9 +439,11 @@ mod tests {
     }
 
     #[async_trait]
-    impl Custody for Driver {
-        fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<MemoryBudget>)> {
-            Some((&self.storage, &self.memory))
+    impl CustodyOrdering for Driver {
+        fn database_id(&self) -> [u8; 16] { DATABASE_ID }
+
+        fn custody_read_resources(&self) -> (&DatabaseFiles, &Arc<MemoryBudget>) {
+            (&self.storage, &self.memory)
         }
 
         async fn current_custody(&self, _: &CancellationToken) -> Result<CapturedHead> {
@@ -478,6 +470,10 @@ mod tests {
             }
             let head = self.current_custody(cancellation).await?;
             check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
+        }
+
+        async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
+            self.original_custody_receipt(key, basis, cancellation).await
         }
 
         async fn original_custody_receipt(&self, key: &[u8], _: Basis, cancellation: &CancellationToken) -> Result<OrderedReceipt> {

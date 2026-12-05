@@ -370,7 +370,7 @@ impl Service {
             .map(Timestamp).ok_or_else(unavailable)?;
         let mut inventory = proto::CustodyReadInventory::default();
         if !contributors.is_empty() {
-            let custody = database.serving_driver().custody().ok_or_else(unavailable)?;
+            let custody = database.serving().custody();
             let read = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
             inventory.contributors.reserve(contributors.len());
             for &(group, commitment) in &contributors {
@@ -431,7 +431,7 @@ impl Service {
     async fn resolve_scoped_contributors(
         &self, call: &Call, database: &Database, read: &ScopedRead,
     ) -> Result<Vec<OriginalContributor>, Status> {
-        let custody = database.serving_driver().custody().ok_or_else(unavailable)?;
+        let custody = database.serving().custody();
         let inventory = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
         let mut resolved = Vec::with_capacity(read.contributors.len());
         for &(group, commitment) in &read.contributors {
@@ -451,7 +451,7 @@ impl Service {
         if read.contributors.is_empty() {
             return Ok(inventory);
         }
-        let custody = database.serving_driver().custody().ok_or_else(unavailable)?;
+        let custody = database.serving().custody();
         let read_inventory = custody.read_inventory(database.storage(), &call.cancellation).await.map_err(error::anomaly)?;
         let mut encoded_length = 0;
         for &(group, commitment) in &read.contributors {
@@ -723,7 +723,7 @@ impl Service {
                             .map(|contributor| contributor.registration(authority, part, cutoff))
                             .collect::<Result<Vec<_>, _>>()?
                     } else {
-                        let head = release.custody().map_err(error::anomaly)?.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
+                        let head = release.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
                         head.promoted_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
                     };
                     if registrations.iter().any(|registration| registration.expires_at > latest_cutoff) {
@@ -795,7 +795,7 @@ impl Service {
         if !(1..=MAX_READ_PROOFS).contains(&proofs.len()) {
             return Err(unavailable());
         }
-        let tokens = database.read_tokens().map_err(error::anomaly)?;
+        let tokens = database.read_tokens();
         let session = session_binding(call);
         let mut selected = None;
         let mut contributors = CustodyContributors::new();

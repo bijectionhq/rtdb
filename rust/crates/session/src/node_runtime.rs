@@ -221,7 +221,8 @@ impl Node {
         let missed = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-basis", format!("{} did not reach the fragment's basis in time", database.name()));
         // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
         // not refuse it.
-        let head = tokio::time::timeout(catch_up, database.serving_driver().query_head(At::Exactly(basis), self.now(), cancellation));
+        let query = database.serving().query();
+        let head = tokio::time::timeout(catch_up, query.head(At::Exactly(basis), self.now(), cancellation));
         let head = cancellation.run_until_cancelled(head).await.ok_or_else(cancelled)?.map_err(|_| missed())??;
         let read = head.head.read(head.cut, &[]).await?
             .with_system_time_cap(Some(fragment.basis.system_time))?;
@@ -233,7 +234,7 @@ impl Node {
 
     /// Attaches the exact serving database selected by a placed node's host.
     pub async fn attach_multi(
-        &self, name: String, driver: Arc<crate::serving::MultiServing>, placement: PlacementAt,
+        &self, name: String, driver: Arc<crate::serving::Attachment>, placement: PlacementAt,
         permit: PlacedOpenPermit,
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;
@@ -272,7 +273,7 @@ fn same_serving_attachment(
     database: Arc<Database>, requested: &database::PlacedServingAttachment,
 ) -> Result<Arc<Database>> {
     if database.application_placement() != requested.token.at()
-        || !std::ptr::addr_eq(database.serving_driver(), requested.driver.as_ref())
+        || !std::ptr::eq(database.serving(), requested.driver.as_ref())
     {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "Another database is attached at this name"));
     }
@@ -401,7 +402,7 @@ impl rtdb_cell::agent::AgentNode for Node {
         &self, name: String, handle: Arc<rtdb_cell::database_handle::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
         access: Option<rtdb_types::tenant_access::TenantAccess>, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
-        let serving = crate::serving::MultiServing::new(handle, Arc::clone(self.memory()))
+        let serving = crate::serving::Attachment::new(handle, Arc::clone(self.memory()))
             .with_tenant_access(access)
             .with_capability_scope(pool, feed_key);
         self.attach_multi(name, Arc::new(serving), placement, permit).await.map(drop)

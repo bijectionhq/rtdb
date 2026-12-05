@@ -65,6 +65,9 @@ The readiness row still describes exact SQL independently of the separately nego
 
 ## Reading the catalogue
 
+The session attachment serves exact SQL and does not advertise native ranked-artefact verification or explicit IVF.
+The following negotiation applies when a serving implementation exposes a ranked reader.
+
 Negotiate `query.ranked-artefact-readiness` and set `verify_ranked_artefacts = true` (QueryRequest field 10) along with the clear exact-cut guard and tracking.
 Read `xt.ranked_indexes` without a Flight continuation.
 The row reports the declared options and original generation, the result of the physical proof in `artefacts_ready`, and the permitted method in `serving_mode`.

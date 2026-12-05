@@ -16,22 +16,7 @@ use tokio_util::sync::CancellationToken;
 pub trait Writer: Send + Sync {
     async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<OrderedReceipt>;
 
-    async fn transact_at_epoch(
-        &self, _: OrderedTransaction, _: u64, _: rtdb_types::Timestamp, _: &CancellationToken,
-    ) -> Result<OrderedReceipt> {
-        Err(Anomaly::unsupported("rtdb/serving-grant-writer", "The writer cannot order a scoped submit"))
-    }
-
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt>;
-}
-
-impl dyn Writer + '_ {
-    pub async fn order_store_writer(
-        &self, command: rtdb_cell::store_writer::StoreWriterCommand, database: [u8; 16],
-        memory: Arc<rtdb_types::MemoryReservation>, cancellation: &CancellationToken,
-    ) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
-        self.transact(command.transaction(database, memory), cancellation).await.map(Into::into)
-    }
 }
 
 /// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is

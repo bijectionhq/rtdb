@@ -6,7 +6,7 @@ use rtdb_cell::custody_retirement::{
 };
 
 pub(super) struct AttachedCustodyCarrierLog<'a> {
-    attachment: &'a dyn ServingDriver,
+    attachment: &'a dyn CustodyOrdering,
     authority: CustodyCarrierAuthority,
     writer: OriginalWriterPoint,
     original: &'a dyn OriginalCarrierObservations,
@@ -15,7 +15,7 @@ pub(super) struct AttachedCustodyCarrierLog<'a> {
 
 impl<'a> AttachedCustodyCarrierLog<'a> {
     pub(super) fn new(
-        attachment: &'a dyn ServingDriver,
+        attachment: &'a dyn CustodyOrdering,
         authority: CustodyCarrierAuthority,
         writer: OriginalWriterPoint,
         original: &'a dyn OriginalCarrierObservations,
@@ -45,12 +45,8 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
         Ok(self)
     }
 
-    pub(super) fn attachment(&self) -> &dyn ServingDriver {
+    pub(super) fn attachment(&self) -> &dyn CustodyOrdering {
         self.attachment
-    }
-
-    fn custody(&self) -> Result<&dyn Custody> {
-        self.attachment.custody().ok_or_else(release_unavailable)
     }
 
     fn confirm_receipt(&self, expected: &OriginalReceipt, receipt: &OrderedReceipt) -> Result<()> {
@@ -76,7 +72,7 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
         {
             return Err(release_unavailable());
         }
-        let custody = self.custody()?;
+        let custody = self.attachment;
         let receipt = custody
             .original_custody_receipt(&observed.receipt.key, observed.receipt.basis, cancellation)
             .await?;
@@ -93,7 +89,7 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
 
 #[async_trait]
 impl CustodyCarrierLog for AttachedCustodyCarrierLog<'_> {
-    fn authority(&self, attachment: &dyn ServingDriver) -> Result<CustodyCarrierAuthority> {
+    fn authority(&self, attachment: &dyn CustodyOrdering) -> Result<CustodyCarrierAuthority> {
         if self.lifetime.is_some_and(CancellationToken::is_cancelled)
             || !std::ptr::addr_eq(attachment, self.attachment)
         {
@@ -112,7 +108,7 @@ impl CustodyCarrierLog for AttachedCustodyCarrierLog<'_> {
         {
             return Err(release_unavailable());
         }
-        let receipt = self.custody()?.original_writer_receipt(&observed.key, observed.basis, cancellation).await?;
+        let receipt = self.attachment.original_writer_receipt(&observed.key, observed.basis, cancellation).await?;
         self.confirm_receipt(&observed, &receipt)?;
         if receipt.outcome != Outcome::Then { return Err(release_unavailable()); }
         Ok(CustodyWriterFence {

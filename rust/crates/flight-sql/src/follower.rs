@@ -38,7 +38,7 @@ impl FollowerRoute {
             || assignment.placement_epoch == 0
             || assignment.assignment.is_nil()
             || attachment.database_id() != *assignment.database_id.as_bytes()
-            || !reader.matches_driver(attachment.serving_driver())
+            || !reader.matches_attachment(attachment.serving())
         {
             return Err(Anomaly::incorrect(
                 "rtdb/follower-assignment",

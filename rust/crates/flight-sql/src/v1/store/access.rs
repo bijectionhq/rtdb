@@ -24,7 +24,7 @@ pub(crate) fn store_denial(caller: &Caller<rtdb_session::auth::Principal>, datab
     let Some(principal) = caller.principal.user_id().filter(|_| caller.verified_credential) else {
         return Status::unauthenticated("A Store access probe requires a verified principal");
     };
-    let driver = database.serving_driver();
+    let driver = database.serving();
     if driver.database_id() != expected {
         return Status::failed_precondition("The store database id changed");
     }

@@ -96,9 +96,8 @@ impl Service {
         if scope.is_some() {
             return Err(Status::permission_denied("A key-scoped Store credential cannot read writer handoff receipts"));
         }
-        let custody = database.serving_driver().custody()
-            .ok_or_else(|| error::unsupported(READ_WRITER_HANDOFF))?;
-        let receipt = custody.store_writer_handoff_receipt(handoff, &call.cancellation).await.map_err(error::anomaly)?;
+        let store = database.serving().store();
+        let receipt = store.store_writer_handoff_receipt(handoff, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         call.session.caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         handoff_reply(request, receipt, expected)
@@ -141,7 +140,7 @@ impl Service {
             grant.admit_placement_fence(&call.database, expected, permission, self.0.node.now()).map_err(error::anomaly)?;
             let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)?;
             let attachment = attachment.ok_or_else(|| error::unsupported(FENCE_WRITER))?;
-            let driver = attachment.serving_driver();
+            let driver = attachment.serving();
             let missing = || Status::permission_denied("The placement has no capability trust scope");
             let (pool, key) = driver.capability_scope().ok_or_else(missing)?;
             let lookup: &dyn WorkloadScopeLookup = self.0.config.workload_scope.as_deref().ok_or_else(missing)?;
@@ -156,14 +155,14 @@ impl Service {
         } else {
             self.store_database(call, DatabaseAccess::Write, Some(&expected)).await?.0
         };
-        let driver = database.serving_driver();
+        let driver = database.serving();
         if driver.database_id() != expected {
             return Err(Status::failed_precondition("The store database id changed"));
         }
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         if let Some(capability) = &capability { capability.check(self.0.node.now()).map_err(error::anomaly)?; }
-        let receipt = crate::v1::writer(driver, FENCE_WRITER)?
+        let receipt = driver.write()
             .order_store_writer(command, expected, call.request_reservation(), &call.cancellation)
             .await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;

@@ -63,18 +63,18 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let driver = attachment.serving_driver();
-        driver.check_read_delivery(None, &self.groups, cancellation).await?;
-        if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
+        let query = attachment.serving().query();
+        query.check_read_delivery(None, &self.groups, cancellation).await?;
+        if let Some(basis) = &self.inflight { query.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
     async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
-        let driver = attachment.serving_driver();
-        let permit = driver.release_read(None, &self.groups, cancellation).await?;
-        if let Some(basis) = &self.inflight { driver.check_erased_since(basis, cancellation).await?; }
+        let query = attachment.serving().query();
+        let permit = query.release_read(None, &self.groups, cancellation).await?;
+        if let Some(basis) = &self.inflight { query.check_erased_since(basis, cancellation).await?; }
         self.catalog.with_current_attachment(&attachment, || Ok(permit))
     }
 }

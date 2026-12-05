@@ -29,11 +29,11 @@ impl Service {
         call: &Call,
     ) -> Result<(Arc<Database>, rtdb_session::WorkloadReadCut), Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
-        let cut = super::workload_root(driver)?.read_workload_cut(
+        let cut = driver.write().read_workload_cut(
             point, grant.receipt_namespace(), expires_at, authority, &call.cancellation,
         ).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
@@ -49,7 +49,7 @@ impl Service {
         body: Bytes,
     ) -> Result<Vec<u8>, Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
@@ -68,7 +68,7 @@ impl Service {
             point, grant.receipt_namespace(), expires_at, key, transaction, digest, call.request_reservation(),
         ).map_err(error::anomaly)?;
         let namespace = request.namespace();
-        let reply = super::workload_root(driver)?.execute(request, &call.cancellation).await.map_err(error::anomaly)?;
+        let reply = driver.write().execute(request, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
@@ -82,12 +82,12 @@ impl Service {
         key: Vec<u8>,
     ) -> Result<Vec<u8>, Status> {
         let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let (authority, point, expires_at) = grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let request = WorkloadRequest::receipt_status(point, expires_at, authority, key).map_err(error::anomaly)?;
-        let reply = super::workload_root(driver)?.execute(request, &call.cancellation).await.map_err(error::anomaly)?;
+        let reply = driver.write().execute(request, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())

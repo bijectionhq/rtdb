@@ -91,7 +91,7 @@ impl Service {
             return false;
         }
         let Ok(database) = self.0.node.catalog().database(&call.database) else { return false; };
-        let Some(lifecycle) = database.serving_driver().lifecycle() else { return false; };
+        let lifecycle = database.serving().lifecycle();
         self.check_hold_attachment(call, &database).is_ok() && lifecycle.orders_writes().await
     }
 
@@ -103,11 +103,11 @@ impl Service {
         let principal = &call.session.caller.principal;
         let (stated, operation) = decode_request(request)?;
         let (database, database_id, _) = self.store_database(call, DatabaseAccess::Read, Some(&stated)).await?;
-        let driver = database.serving_driver();
+        let driver = database.serving();
         let reader = reader_identity(database_id, account);
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;
-        let lifecycle = driver.lifecycle().ok_or_else(|| error::anomaly(rtdb_session::serving::version_hold_unsupported()))?;
+        let lifecycle = driver.lifecycle();
         let reply = lifecycle.store_version_hold(reader, operation, &call.cancellation).await.map_err(error::anomaly)?;
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;

@@ -68,8 +68,8 @@ fn original_custody_carrier_log<'a>(
     writer: OriginalWriterPoint,
     original: &'a dyn OriginalCarrierObservations,
 ) -> Result<AttachedCustodyCarrierLog<'a>> {
-    let serving = attachment.serving_driver();
-    if attachment.custody_cancellation().is_cancelled() || !serving.features().contains(&"transact") {
+    let serving = attachment.serving();
+    if attachment.custody_cancellation().is_cancelled() {
         return Err(release_unavailable());
     }
     AttachedCustodyCarrierLog::new(serving, authority, writer, original)
@@ -126,10 +126,7 @@ impl<A: CustodyAttachment> CustodyProviderMount<A> {
             installation.writer.clone(),
             installation.observations.as_ref(),
         )?;
-        let custody = attachment
-            .serving_driver()
-            .custody()
-            .ok_or_else(release_unavailable)?;
+        let custody = attachment.serving();
         cancellation
             .run_until_cancelled(async {
                 let writer = db_log.writer_fence(cancellation).await?;
@@ -227,7 +224,7 @@ impl<A: CustodyAttachment> MountedFactRetirement<'_, '_, A> {
                 let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
                 let original_matches = match &self.original {
                     Some(original) => {
-                        let custody = release.custody()?;
+                        let custody = release.driver;
                         reader.while_mounted(async {
                             custody_read(custody, &head, reader.cancellation)?.confirms_fact_close(original).await
                         }).await?
@@ -236,7 +233,7 @@ impl<A: CustodyAttachment> MountedFactRetirement<'_, '_, A> {
                 };
                 let exact = self.writer == after && original_matches;
                 if exact && all_rebuilt && let Some(original) = &self.original {
-                    let custody = release.custody()?;
+                    let custody = release.driver;
                     receipt.set_native_coverage(optional_native_coverage(async {
                         custody_read(custody, &head, reader.cancellation)?.fact_coverage(original).await
                     }.await));
@@ -246,8 +243,8 @@ impl<A: CustodyAttachment> MountedFactRetirement<'_, '_, A> {
             }
             let page = reader.while_mounted(async {
                 let observation = installed.observations.fact_close_derivative_retirement_page(scan.request(), reader.cancellation).await?;
-                let head = release.custody()?.current_custody(reader.cancellation).await?;
-                Ok(if writer_matches(release.custody()?, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { observation } else { None })
+                let head = release.driver.current_custody(reader.cancellation).await?;
+                Ok(if writer_matches(release.driver, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { observation } else { None })
             }).await?;
             reader.owner.with_live_mount(|| release.require_authority(authority))?;
             let Some(page) = page else {
@@ -289,7 +286,7 @@ impl<A: CustodyAttachment> MountedEpochRetirement<'_, '_, A> {
             let (head, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
             let original_matches = match &self.original {
                 Some(original) => {
-                    let custody = release.custody()?;
+                    let custody = release.driver;
                         reader.while_mounted(async {
                             custody_read(custody, &head, reader.cancellation)?.confirms_epoch_close(original).await
                         }).await?
@@ -298,7 +295,7 @@ impl<A: CustodyAttachment> MountedEpochRetirement<'_, '_, A> {
             };
             let frame = if confirms_mounted_epoch_terminal(self.writer == after, original_matches) {
                 if all_rebuilt && matches!(self.source, EpochEvidenceSource::Live) && let Some(original) = &self.original {
-                    let custody = release.custody()?;
+                    let custody = release.driver;
                     epoch.set_native_coverage(optional_native_coverage(async {
                         custody_read(custody, &head, reader.cancellation)?.epoch_coverage(original).await
                     }.await));
@@ -312,8 +309,8 @@ impl<A: CustodyAttachment> MountedEpochRetirement<'_, '_, A> {
         }
         let page = reader.while_mounted(async {
             let page = scan.next_page(authority, self.writer.written, installed.observations.as_ref(), &self.source, self.memory, reader.cancellation).await?;
-            let head = release.custody()?.current_custody(reader.cancellation).await?;
-            Ok(if writer_matches(release.custody()?, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { page } else { None })
+            let head = release.driver.current_custody(reader.cancellation).await?;
+            Ok(if writer_matches(release.driver, &head, &self.writer, reader.clock.now(), reader.cancellation).await? { page } else { None })
         }).await?;
         reader.owner.with_live_mount(|| release.require_authority(authority))?;
         if page.is_none() {
@@ -413,7 +410,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
             let (head, writer) = release.current_with_writer(authority).await?;
             let observed_at = head.cut().basis.position();
             let Some(store_writer) = head.store_writer_claim_at(observed_at) else { return Ok(None); };
-            let Some(native) = custody_read(release.custody()?, &head, self.cancellation)?.native_readiness(&close, observed_at, partition).await? else { return Ok(None); };
+            let Some(native) = custody_read(release.driver, &head, self.cancellation)?.native_readiness(&close, observed_at, partition).await? else { return Ok(None); };
             drop(head);
             let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(),
                 store_generation: store_writer.generation, close, partition, native, local_enrollment, predecessor_enrollment };
@@ -421,7 +418,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
             let (head, after) = release.current_with_writer(authority).await?;
             let exact = head.store_writer_claim_at(head.cut().basis.position()) == Some(store_writer)
-                && custody_read(release.custody()?, &head, self.cancellation)?.native_readiness(&request.close, observed_at, request.partition).await?.as_ref() == Some(&request.native);
+                && custody_read(release.driver, &head, self.cancellation)?.native_readiness(&request.close, observed_at, request.partition).await?.as_ref() == Some(&request.native);
             Ok(confirms_survivor_readiness(writer == after, exact, attestation.matches(&request)).then_some(attestation))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
@@ -438,7 +435,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
         }
         let release = self.release();
         let (head, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
-        let custody = release.custody()?;
+        let custody = release.driver;
         let Some(original) = self.while_mounted(async {
             custody_read(custody, &head, self.cancellation)?.authenticate_fact_close(&request).await
         }).await? else { return Ok(None) };
@@ -483,7 +480,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
                     (None, scan, EpochEvidenceSource::Retired(retired))
                 },
                 None => {
-                    let Some(original) = custody_read(release.custody()?, &head, self.cancellation)?.authenticate_epoch_close(&close).await? else { return Ok(None) };
+                    let Some(original) = custody_read(release.driver, &head, self.cancellation)?.authenticate_epoch_close(&close).await? else { return Ok(None) };
                     let scan = EpochRetirement::new(&original);
                     (Some(original), scan, EpochEvidenceSource::Live)
                 },
@@ -641,7 +638,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
                 }
                 groups.insert(registration.group);
             }
-            release.custody()?.check_custody_release_delivery(&groups, &writer, admission.key_generation, self.cancellation).await?;
+            release.driver.check_custody_release_delivery(&groups, &writer, admission.key_generation, self.cancellation).await?;
             if promote {
                 for registration in pending {
                     release.stage(registration).await?;

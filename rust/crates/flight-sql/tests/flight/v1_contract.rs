@@ -543,7 +543,6 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
 #[tokio::test]
 async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_catalog() {
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_session::serving::ServingDriver;
 
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
@@ -586,8 +585,8 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         database: "replica-only".into(),
         installation,
         instance,
-        files: driver.files().unwrap().into(),
-        driver,
+        files: driver.files().clone().into(),
+        read: driver,
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
     });
@@ -736,8 +735,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     use rtdb_keys::storage::crypt::KeyService;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
-    use rtdb_session::serving::MultiServing;
-    use rtdb_session::serving::ServingDriver;
+    use rtdb_session::serving::Attachment;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
     let installation = uuid::Uuid::new_v4();
@@ -756,7 +754,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
 
     /// The Multi writer's reads, under page tokens from `tokens` and the key generation the test names active.
     struct FencedExactDriver {
-        inner: Arc<MultiServing>,
+        inner: Arc<Attachment>,
         tokens: rtdb_keys::storage::crypt::tokens::TokenAuthority,
         keys: Arc<dyn KeyService>,
         database: uuid::Uuid,
@@ -768,21 +766,23 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     }
 
     #[async_trait]
-    impl rtdb_session::serving::ServingDriver for FencedExactDriver {
+    impl rtdb_flight_sql::ExactReplicaRead for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
-        fn read_tokens(&self) -> Option<rtdb_cell::read_tokens::ReadTokens> { Some(self.tokens.clone().into()) }
-        fn features(&self) -> &[&str] { self.inner.features() }
-        fn writer(&self) -> Option<&dyn rtdb_session::Writer> { self.inner.writer() }
-        fn feed(&self) -> Option<&dyn rtdb_session::Feed> { self.inner.feed() }
+        fn read_tokens(&self) -> rtdb_cell::read_tokens::ReadTokens { self.tokens.clone().into() }
 
-        async fn query(
+        async fn check_erased_since(
+            &self, basis: &rtdb_cell::read_progress::InflightBasis, cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<()> {
+            self.inner.query().check_erased_since(basis, cancellation).await
+        }
+
+        async fn open(
             &self,
             source: rtdb_session::cut::QuerySource,
-            track: bool,
             now: Timestamp,
             cancellation: &tokio_util::sync::CancellationToken,
         ) -> Result<rtdb_session::QueryView> {
-            let mut view = self.inner.query(source, track, now, cancellation).await?;
+            let mut view = self.inner.query().open(source, false, now, cancellation).await?;
             view.key_generation = Some(self.active_generation.load(Ordering::SeqCst));
             Ok(view)
         }
@@ -838,7 +838,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let running = Running::start_with_placements(Some("secret"), config, &["writer-db"]).await;
     let inner = running.serving("writer-db");
     assert_eq!(inner.database_id(), *database.as_bytes());
-    let storage = inner.files().unwrap();
+    let storage = inner.files().clone();
     let fenced = Arc::new(FencedExactDriver {
         inner,
         tokens,
@@ -854,7 +854,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         database: "replica-only".into(),
         installation,
         instance: attached_instance,
-        driver: fenced.clone(),
+        read: fenced.clone(),
         files: storage.clone().into(),
         memory: Arc::clone(&running.cell.memory),
         cpu: None,
@@ -2723,115 +2723,20 @@ async fn transact_wire(
 }
 
 #[tokio::test]
-#[ignore = "multi: the test cell registers no artefact kinds, so no IVF artefact builds for the ranked read"]
-async fn native_ivf_proves_the_generation_and_ranks_the_resolved_filtered_overlay() {
-    use arrow_array::{BinaryArray, Float64Array, ListArray, types::Float32Type};
-    use rtdb_types::rtdb_v1::{Basis, RANKED_IVF};
-
+async fn an_attachment_without_a_ranked_reader_refuses_rank_verification() {
     let running = Running::start(None, FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, None).await;
-    let declaration = transact_wire(&mut client, v1::TransactRequest {
-        key: vec![1; 16],
-        ops: vec![v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
-            table: "public.vectors".into(),
-            change: Some(v1::declare::Change::Index(v1::Index {
-                name: "vectors_ivf".into(), kind: v1::IndexKind::Vector as i32,
-                columns: vec!["embedding".into(), "category".into()],
-                options: Some(v1::index::Options::Vector(v1::VectorIndexOptions {
-                    method: "ivf".into(), dimensions: 2, recall: 0.9,
-                })),
-            })),
-        })) }],
-        ..Default::default()
-    }).await.unwrap();
-    let generation = Basis::from_bytes(&declaration.basis.unwrap().value).unwrap().position();
-
-    let row = |id, vector: [f32; 2], category: &[u8]| v1::Row {
-        cells: [
-            ("_id".into(), id),
-            ("embedding".into(), scalar_cell(Arc::new(ListArray::from_iter_primitive::<Float32Type, _, _>([Some(vector.map(Some))])))),
-            ("category".into(), scalar_cell(Arc::new(BinaryArray::from_vec(vec![category])))),
-        ].into_iter().collect(),
+    let response = client.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap();
+    let capabilities = v1::CapabilitiesResponse::decode(response[0].body.as_ref()).unwrap();
+    let readiness = rtdb_types::rtdb_v1::RANKED_ARTEFACT_READINESS;
+    assert!(!capabilities.features.iter().any(|feature| feature == readiness));
+    let request = v1::QueryRequest {
+        source: Some(v1::Source { branch: "main".into(), layer: v1::Layer::Merged as i32, at: None }),
+        sql: "SELECT 1".into(),
+        verify_ranked_artefacts: true,
         ..Default::default()
     };
-    let mut rows = vec![
-        row(integer_cell(2), [1.0, 0.0], b"allow"),
-        row(integer_cell(3), [3.0, 4.0], b"allow"),
-        row(scalar_cell(Arc::new(StringArray::from(vec!["3"]))), [3.0, 4.0], b"allow"),
-        row(integer_cell(5), [1.0, 0.0], b"allow"),
-        row(integer_cell(6), [0.0, 0.0], b"allow"),
-    ];
-    rows.extend((100..170).map(|id| row(integer_cell(id), [1.0, 0.0], b"deny")));
-    let written = transact_wire(&mut client, v1::TransactRequest {
-        key: vec![2; 16],
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            table: "public.vectors".into(), branch: "main".into(), rows, if_absent: false,
-        })) }],
-        ..Default::default()
-    }).await.unwrap();
-
-    let mut request = input("");
-    request.source.as_mut().unwrap().at = Some(v1::At { selection: written.basis.clone().map(Selection::Exactly) });
-    request.track = true;
-    request.require_clear_rank_input = true;
-    request.ranked_ivf = Some(v1::RankedIvf {
-        schema: "public".into(), table: "vectors".into(), index: "vectors_ivf".into(), generation,
-        valid_at_micros: Some(written.system_time_micros), k: 8, probe: vec![1.0, 0.0],
-        filters: vec![v1::RankedIvfFilter { column: "category".into(), values: vec![b"allow".to_vec(), b"other".to_vec()] }],
-        staged: [(2, [0.0, 0.0], Some(b"allow".to_vec())), (4, [1.0, 1.0], Some(b"allow".to_vec())), (5, [1.0, 0.0], None)]
-            .into_iter().map(|(id, embedding, value)| v1::RankedIvfStaged {
-                identity_key: EntityId::Integer(id).handle_bytes(),
-                replacement: Some(v1::RankedIvfReplacement { embedding: embedding.to_vec(), filter_values: vec![v1::RankedIvfFilterCell { value }] }),
-            }).collect(),
-    });
-    assert!(get::<_, v1::QueryTrailer>(&mut client, request.clone()).await.is_err());
-
-    running.flush("xtdb").await;
-    running.compact("xtdb").await;
-    let caps = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
-    assert!(v1::CapabilitiesResponse::decode(caps[0].body.clone()).unwrap().features.iter().any(|feature| feature == RANKED_IVF));
-
-    let mut readiness = input("SELECT COUNT(*) FROM xt.ranked_indexes WHERE _id = 'vectors_ivf' AND artefacts_ready AND serving_mode = 'exact-sql' AND NOT approximate");
-    readiness.source = request.source.clone();
-    readiness.track = true;
-    readiness.require_clear_rank_input = true;
-    readiness.verify_ranked_artefacts = true;
-    let (rows, trailer) = query(&mut client, readiness).await;
-    assert_eq!(ints(&rows), [1]);
-    assert!(trailer.ranked_ivf.is_none());
-
-    let mut wrong_generation = request.clone();
-    wrong_generation.ranked_ivf.as_mut().unwrap().generation += 1;
-    assert!(get::<_, v1::QueryTrailer>(&mut client, wrong_generation).await.is_err());
-    let (batches, trailer) = query(&mut client, request.clone()).await;
-    assert_eq!(trailer.basis, written.basis);
-    assert!(trailer.claim.is_some());
-    assert_eq!(trailer.ranked_ivf, Some(v1::RankedIvfResult { generation, approximate: false, candidate_count: 3 }));
-    let hits: Vec<_> = batches.iter().flat_map(|batch| {
-        let keys = batch.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
-        let scores = batch.column(1).as_any().downcast_ref::<Float64Array>().unwrap();
-        (0..batch.num_rows()).map(move |row| (EntityId::from_handle_bytes(keys.value(row)).unwrap(), scores.value(row)))
-    }).collect();
-    assert_eq!(hits, [
-        (EntityId::Integer(4), 1.0 - 1.0 / 2.0_f64.sqrt()),
-        (EntityId::String("3".into()), 1.0 - 3.0 / 5.0),
-        (EntityId::Integer(3), 1.0 - 3.0 / 5.0),
-    ]);
-
-    let mut empty = request.clone();
-    empty.ranked_ivf.as_mut().unwrap().filters[0].values = vec![b"absent".to_vec()];
-    let (batches, trailer) = query(&mut client, empty).await;
-    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
-    assert!(trailer.claim.is_some());
-    assert_eq!(trailer.ranked_ivf, Some(v1::RankedIvfResult { generation, approximate: false, candidate_count: 0 }));
-
-    let ranked = request.ranked_ivf.as_mut().unwrap();
-    ranked.k = 1;
-    ranked.filters.clear();
-    ranked.staged.clear();
-    let (batches, trailer) = query(&mut client, request).await;
-    assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
-    assert_eq!(trailer.ranked_ivf, Some(v1::RankedIvfResult { generation, approximate: true, candidate_count: 64 }));
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err().code(), tonic::Code::Unimplemented);
     running.stop().await;
 }
 

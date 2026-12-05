@@ -14,14 +14,14 @@ use rtdb_resolve::{ScheduledOperation, ScheduledWrite, WriteOperation};
 use rtdb_cell::transaction::ResolvedEffects;
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::TransactionResult;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, Timestamp, rtdb_v1::{At, ClaimEvidence}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{At, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, QueryHead, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
 
 use crate::cut::{QuerySource, Reads};
 
-use crate::serving::{ServingAttachment, ServingDriver};
+use crate::serving::{Attachment, ServingAttachment};
 
 /// Supplies SQL resolution and the serving capability of a placed attachment.
 #[async_trait]
@@ -51,7 +51,7 @@ pub struct PlacedWrite<A: PlacedWriteHost> {
 }
 
 pub async fn open_placed_write<A: PlacedWriteHost>(database: &Arc<A>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite<A>>> {
-    let driver = database.serving_driver();
+    let driver = database.serving();
     let options = SubmitOptions { user_metadata: None, ..options };
     let (batch, groups) = open_batch(database.as_ref(), driver, options, now, cancellation).await?;
     Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), groups, batch }))
@@ -89,8 +89,8 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
     database: &Arc<A>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<A>>>,
     now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
-    let driver = database.serving_driver();
-    let writer = driver.writer().ok_or_else(no_writer)?;
+    let driver = database.serving();
+    let writer = driver.write();
     let retry = RetryKey::from_options(&options)?;
     let options = SubmitOptions { user_metadata: None, ..options };
     let operations: Vec<WriteOperation> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
@@ -107,12 +107,12 @@ pub async fn submit_placed_write<A: PlacedWriteHost>(
     };
     let memory = database.memory();
     let mut fresh = FreshRead { database, driver, operations: &operations, options: &options, now: &now, cancellation };
-    complete_write(writer, &retry, fingerprint, first, &mut fresh, memory, cancellation).await
+    complete_write(&writer, &retry, fingerprint, first, &mut fresh, memory, cancellation).await
 }
 
 struct FreshRead<'a, A, F> {
     database: &'a Arc<A>,
-    driver: &'a dyn ServingDriver,
+    driver: &'a Attachment,
     operations: &'a [WriteOperation],
     options: &'a SubmitOptions,
     now: &'a F,
@@ -131,9 +131,9 @@ impl<A: PlacedWriteHost, F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for 
 }
 
 async fn open_batch<A: PlacedWriteHost>(
-    database: &A, driver: &dyn ServingDriver, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
+    database: &A, driver: &Attachment, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<(A::Batch, BTreeSet<CustodyGroupId>)> {
-    let view = driver.query(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?;
+    let view = driver.query().open(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?;
     if view.custody_scan.is_some() {
         return Err(Anomaly::unsupported("rtdb.multi/session-custody", "A session write cannot resolve against custody-sealed rows"));
     }
@@ -143,13 +143,8 @@ async fn open_batch<A: PlacedWriteHost>(
 /// Resolves the writes and seals their footprint at the cut they read.
 async fn finish<A: PlacedWriteHost>(database: &A, batch: A::Batch, cancellation: &CancellationToken) -> Result<ResolvedWrite> {
     let (ops, evidence) = database.materialize_batch(batch).await?;
-    let authority = database.serving_driver().read_tokens()
-        .ok_or_else(|| Anomaly::fault("rtdb.multi/session-claim", "The serving driver has no claim authority"))?;
+    let authority = database.serving().read_tokens();
     let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
         .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"))??;
     Ok(ResolvedWrite { ops, claim })
-}
-
-fn no_writer() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "The attachment has no writer").with_kind(AnomalyKind::NoWriter)
 }

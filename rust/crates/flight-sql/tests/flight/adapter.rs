@@ -664,7 +664,7 @@ mod writer_scope {
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
     use rtdb_cell::PlacementAt;
-    use rtdb_session::serving::MultiServing;
+    use rtdb_session::serving::Attachment;
     use rtdb_store::PutOutcome;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::directory::{Cell, Db, Registers, registers::{
@@ -734,7 +734,7 @@ mod writer_scope {
         }
     }
 
-    async fn start(read: Arc<dyn AdapterRoute<Database>>, cell: &TestCell, registers: &Registers) -> (Running, u64, Arc<MultiServing>) {
+    async fn start(read: Arc<dyn AdapterRoute<Database>>, cell: &TestCell, registers: &Registers) -> (Running, u64, Arc<Attachment>) {
         let running = Running::start_with_options(
             Some("secret"),
             FlightConfig {
@@ -747,7 +747,7 @@ mod writer_scope {
         ).await;
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(cell.storage().clone().with_directory_registers(registers.clone()));
-        let writer = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap()), Arc::clone(&cell.memory)));
+        let writer = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(logs.writer(DATABASE, 1).await.unwrap()), Arc::clone(&cell.memory)));
         let epoch = writer.local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
@@ -945,7 +945,7 @@ mod erase {
     use rtdb_flight_sql::FlightConfig;
     use rtdb_session::node_runtime::NodeOptions;
     use rtdb_cell::PlacementAt;
-    use rtdb_session::serving::MultiServing;
+    use rtdb_session::serving::Attachment;
     use rtdb_session::cut::{QuerySource, Reads};
     use rtdb_testkit::placed::TestCell;
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
@@ -1014,10 +1014,10 @@ mod erase {
     /// The ids of `ids` that read in `name` at `at` through the node's served driver, and how many rows `name` holds.
     async fn visible(running: &Running, name: &str, at: At, ids: &[EntityId]) -> (Vec<EntityId>, u64) {
         let database = running.node.catalog().database("tenant").unwrap();
-        let driver = database.serving_driver();
-        let files = driver.files().unwrap();
+        let driver = database.serving();
+        let files = driver.files();
         let source = QuerySource::new(at, Reads::Tables(vec![table(name)]));
-        let view = driver.query(source, false, Timestamp(10), &CancellationToken::new()).await.unwrap();
+        let view = driver.query().open(source, false, Timestamp(10), &CancellationToken::new()).await.unwrap();
         let (rows, total) = rtdb_testkit::visible_rows::visible_rows(view.snapshot.engine_read(), view.cut, files.engine_files(), &table(name), ids).await.unwrap();
         (rows.into_iter().map(|(id, _)| id).collect(), total)
     }
@@ -1033,7 +1033,7 @@ mod erase {
         ).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
@@ -1127,7 +1127,7 @@ mod erase {
         ).await;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
-        let serving = Arc::new(MultiServing::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
+        let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(cell.writer(DATABASE, 1).await), Arc::clone(&cell.memory)));
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
