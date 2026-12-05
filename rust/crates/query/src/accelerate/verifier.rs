@@ -8,11 +8,11 @@ use rtdb_format::data::PutText;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionRead, PartitionScan, PointPages, PointRowRead,
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead,
     PreparedSearchQuery, basis::bounds, gather_with_funded_columns, live_match, resolved_match_column};
 use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, MemoryBudget, Result, TemporalBounds, Timestamp};
 
-use crate::{context::Execution, invalid, scan::{PushdownFilters, ScanCursor, ScanOpening, include_iid}};
+use crate::{context::Execution, invalid, scan::{PushdownFilters, ScanCursor, ScanOpening, bind_partition, include_iid}};
 
 use super::{ExecutionConstants, access_path::live_terms};
 
@@ -226,8 +226,10 @@ impl ScanVerifier<'_> {
         let mut scan = self.scan.clone();
         scan.access.restrict(iids.iter().copied().filter(|&iid| self.within_pushdowns(iid)).collect());
         scan.access.unranked();
-        let mut scan = PartitionScan::new(PartitionRead { snapshot: self.partition.clone(), storage: Arc::clone(self.storage), scan, execution: self.execution.clone(),
-            bounds, pushdowns: self.pushdowns.clone().map(PushdownFilters), canonical_entity_iids: self.canonical_entity_iids, confined: None });
+        let mut read = bind_partition(self.partition.clone(), Arc::clone(self.storage), scan, self.execution.clone(), bounds)?;
+        read.pushdowns = self.pushdowns.clone().map(PushdownFilters);
+        read.canonical_entity_iids = self.canonical_entity_iids;
+        let mut scan = PartitionScan::new(read);
         let mut resolved = Vec::new();
         while let Some(task) = scan.next_resolved_task(None).await? {
             for (group, rows) in task.groups.iter().enumerate() {

@@ -5,17 +5,17 @@ use rtdb_plan::ScanCounts;
 use rtdb_query_columnar::ColumnBatch;
 use rtdb_types::Result;
 
-use crate::{FragmentDispatch, PartitionScan, PartitionWork, ProjectionEvidence, ScanFragment, ScanFragmenter, invalid};
+use crate::{FragmentDispatch, PartitionScan, ScanEvaluator, ProjectionEvidence, ScanFragment, ScanFragmenter, invalid};
 
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
-pub enum ScanPart<W: PartitionWork> {
+pub enum ScanPart<W: ScanEvaluator> {
     Local(PartitionScan<W>),
     Fragment(Fragment<W>),
     Resolved(Option<ColumnBatch>),
 }
 
 /// A fragment dispatched to the node it belongs to, read here instead when that node is this one or does not answer.
-pub struct Fragment<W: PartitionWork> { request: Arc<ScanFragment>, fallback: PartitionScan<W>, state: FragmentState }
+pub struct Fragment<W: ScanEvaluator> { request: Arc<ScanFragment>, fallback: PartitionScan<W>, state: FragmentState }
 enum FragmentState {
     Pending,
     Dispatched(FragmentDispatch),
@@ -24,7 +24,7 @@ enum FragmentState {
     Failed,
 }
 
-impl<W: PartitionWork> Fragment<W> {
+impl<W: ScanEvaluator> Fragment<W> {
     fn dispatch(&mut self, fragmenter: &Arc<dyn ScanFragmenter>, memory: &Arc<MemoryBudget>) {
         if !matches!(self.state, FragmentState::Pending) { return; }
         let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
@@ -68,7 +68,7 @@ impl<W: PartitionWork> Fragment<W> {
     }
 }
 
-impl<W: PartitionWork> ScanPart<W> {
+impl<W: ScanEvaluator> ScanPart<W> {
     pub fn fragment(request: Arc<ScanFragment>, fallback: PartitionScan<W>) -> Self {
         Self::Fragment(Fragment { request, fallback, state: FragmentState::Pending })
     }
@@ -101,7 +101,7 @@ impl<W: PartitionWork> ScanPart<W> {
     }
 }
 
-pub struct ScanParts<W: PartitionWork> {
+pub struct ScanParts<W: ScanEvaluator> {
     parts: VecDeque<ScanPart<W>>,
     fragmenter: Option<Arc<dyn ScanFragmenter>>,
     completed: ScanCounts,
@@ -109,7 +109,7 @@ pub struct ScanParts<W: PartitionWork> {
     memory: Arc<MemoryBudget>,
 }
 
-impl<W: PartitionWork> ScanParts<W> {
+impl<W: ScanEvaluator> ScanParts<W> {
     pub fn new(parts: VecDeque<ScanPart<W>>, fragmenter: Option<Arc<dyn ScanFragmenter>>, completed: ScanCounts, memory: Arc<MemoryBudget>) -> Self {
         Self { parts, fragmenter, completed, completed_evidence: None, memory }
     }

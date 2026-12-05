@@ -43,21 +43,31 @@ pub trait PartitionFilter: Send + Sync {
 }
 
 #[async_trait]
-pub trait PartitionWork: BatchWork + Clone + Send + 'static {
+pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
     type Narrowing: PartitionNarrowing;
     type Filter: PartitionFilter;
 
-    fn source_for(&self, database: &str, storage: &Arc<BufferPool>) -> Result<Arc<dyn ScanSource>>;
-    fn bypass_temporal_pruning(&self) -> bool;
-    fn observes_operators(&self) -> bool;
-    fn admits_range_event_positions(&self, table: &QualifiedTable) -> bool;
-    fn admits_archive_history(&self, table: &QualifiedTable) -> bool;
-    fn admitted_basis(&self, database: &str, upper: Timestamp) -> Result<Option<Basis>>;
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value>;
     async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection>;
     async fn open_retained_metadata_scan(&self, snapshot: &Snapshot, storage: &Arc<BufferPool>,
         qualified: QualifiedTable, iids: Option<BTreeSet<Iid>>, names: &[&str], valid_time: TemporalFilter,
     ) -> Result<Option<BoxBatchCursor>>;
+}
+
+#[derive(Clone, Copy)]
+pub struct ScanPolicy {
+    pub history: ScanHistory,
+    pub range_event_positions: bool,
+    pub bypass_temporal_pruning: bool,
+    pub observe_operators: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum ScanHistory {
+    Legacy,
+    Admitted(Basis),
+    Archive,
+    ArchiveDenied,
 }
 
 pub fn projects_retained_metadata(scan: &Scan) -> bool {
@@ -265,9 +275,9 @@ impl<F: PartitionFilter> FilteredScan<F> {
         Self { filter, pending: None, projection_samples: 0, output_reads: 0 }
     }
 
-    async fn next_batch<W: PartitionWork<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+    async fn next_batch<W: ScanEvaluator<Filter = F>>(&mut self, scan: &mut PartitionScan<W>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         loop {
-            scan.read.execution.check_cancelled()?;
+            scan.read.evaluator.check_cancelled()?;
             let (mut task, mut group) = match self.pending.take() {
                 Some(pending) => pending,
                 None => {
@@ -282,11 +292,11 @@ impl<F: PartitionFilter> FilteredScan<F> {
                 group += 1;
                 if rows.is_empty() { continue; }
                 let filter = &self.filter;
-                let memory = scan.read.execution.memory();
+                let memory = scan.read.evaluator.memory();
                 let input = gather(&rows, &task.batches, filter.schema().fields(), memory, |_| Ok(None))?;
-                let selection = scan.read.execution.select_filter(filter, &input).await?;
+                let selection = scan.read.evaluator.select_filter(filter, &input).await?;
                 selection.validate_len(rows.len())?;
-                scan.read.execution.check_cancelled()?;
+                scan.read.evaluator.check_cancelled()?;
                 if self.projection_samples < 4 && rows.iter().any(|row| {
                     task.file_pages.get(row.source.0 as usize).and_then(|page| *page).is_some_and(|page| page.deferred)
                 }) {
@@ -351,11 +361,13 @@ fn visit_arrow_buffers(data: &arrow_data::ArrayData, visit: &mut impl FnMut(&Buf
 
 /// What one partition's scan reads, fixed when it opens.
 #[derive(Clone)]
-pub struct PartitionRead<W: PartitionWork> {
+pub struct PartitionRead<W: ScanEvaluator> {
     pub snapshot: Snapshot,
     pub storage: Arc<BufferPool>,
     pub scan: Scan,
-    pub execution: W,
+    pub evaluator: W,
+    pub source: Arc<dyn ScanSource>,
+    pub policy: ScanPolicy,
     pub bounds: TemporalBounds,
     pub pushdowns: Option<W::Narrowing>,
     pub canonical_entity_iids: bool,
@@ -363,7 +375,7 @@ pub struct PartitionRead<W: PartitionWork> {
     pub confined: Option<(Iid, Iid)>,
 }
 
-pub struct PartitionScan<W: PartitionWork> {
+pub struct PartitionScan<W: ScanEvaluator> {
     read: PartitionRead<W>,
     initialized: bool,
     files: FileDescriptors,
@@ -386,10 +398,10 @@ pub struct PartitionScan<W: PartitionWork> {
     metadata_time: Option<Option<Value>>,
 }
 
-impl<W: PartitionWork> PartitionScan<W> {
+impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>) -> Self {
         let slots = vec![None; read.scan.columns.len()];
-        let observe_join_iids = read.pushdowns.is_some() && read.execution.observes_operators();
+        let observe_join_iids = read.pushdowns.is_some() && read.policy.observe_operators;
         Self { read, matches: Vec::new(), ranking: None, candidate_iids: None, slots, metadata_time: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, evidence: None, counts: ScanCounts::default(), observe_join_iids }
     }
@@ -421,7 +433,7 @@ impl<W: PartitionWork> PartitionScan<W> {
 }
 
 #[async_trait]
-impl<W: PartitionWork> BatchCursor for PartitionScan<W> {
+impl<W: ScanEvaluator> BatchCursor for PartitionScan<W> {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
 }
 
@@ -435,12 +447,12 @@ fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String
         .chain(ranking.iter().map(|rank| &rank.source)).cloned().collect()
 }
 
-impl<W: PartitionWork> PartitionScan<W> {
+impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn can_filter_before_gather(&self) -> bool {
         self.read.scan.access.is_plain()
             && !projects_archive_history(&self.read.scan)
             && !projects_retained_metadata(&self.read.scan)
-            && !self.read.execution.admits_range_event_positions(&self.read.scan.table.name)
+            && !self.read.policy.range_event_positions
     }
 
     pub fn bounds(&self) -> TemporalBounds { self.read.bounds }
@@ -466,7 +478,7 @@ impl<W: PartitionWork> PartitionScan<W> {
         };
         PruningOptions { bounds: self.read.bounds, projects_temporal_columns: self.read.scan.columns.iter().any(|field| matches!(field.name.as_str(), "_valid_from" | "_valid_to" | "_system_from" | "_system_to")),
             clamp_valid_time: self.read.scan.clamp_valid_time,
-            bypass_temporal_pruning: self.read.execution.bypass_temporal_pruning()
+            bypass_temporal_pruning: self.read.policy.bypass_temporal_pruning
                 || projects_archive_history(&self.read.scan),
             iid }
     }
@@ -479,13 +491,13 @@ impl<W: PartitionWork> PartitionScan<W> {
         }
     }
     pub async fn initialize(&mut self) -> Result<()> {
-        self.read.execution.check_cancelled()?;
+        self.read.evaluator.check_cancelled()?;
         if self.candidate_iids.as_ref().is_some_and(CandidateIids::is_empty)
             || self.read.scan.access.points().is_some_and(BTreeSet::is_empty) || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
             self.initialized = true;
             return Ok(());
         }
-        let execution = &self.read.execution;
+        let execution = &self.read.evaluator;
         let page_test = PageTest::for_scan(&self.read.scan, self.read.snapshot.stats_seed(), |expression| async move {
             execution.evaluate_constant(expression).await
         }).await?;
@@ -500,13 +512,13 @@ impl<W: PartitionWork> PartitionScan<W> {
         let candidate_reservation = if trie_count == 0 { None } else {
             let bytes = trie_count.checked_mul(std::mem::size_of::<&CatalogTrie>()).and_then(|bytes| bytes.checked_add(256))
                 .ok_or_else(|| invalid("scan-candidate-size", "Scan trie candidate capacity exceeds addressable memory"))?;
-            Some(self.read.execution.memory().reserve(bytes)?)
+            Some(self.read.evaluator.memory().reserve(bytes)?)
         };
         let mut tries = Vec::new();
         tries.try_reserve_exact(trie_count).map_err(|error| invalid("scan-candidate-size", error))?;
         tries.extend(current_tries());
         tries.sort_unstable_by(|left, right| right.key.through().cmp(&left.key.through()).then_with(|| left.key.cmp(&right.key)));
-        let memory = self.read.execution.memory();
+        let memory = self.read.evaluator.memory();
         let mut summary_reservation = if tries.is_empty() { None } else { Some(memory.reserve(summary_bytes(tries.len())?)?) };
         let mut combined = Vec::new();
         combined.try_reserve_exact(tries.len()).map_err(|error| invalid("scan-summary-size", error))?;
@@ -536,7 +548,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                 {
                     // The merge drops rows of other IIDs, so the page never needs them located; a page left with no rows
                     // contributes nothing, and an empty summary would stop the file pages' pruning.
-                    let rows = segment.located_rows_of(leaf, iids, self.read.execution.memory())?;
+                    let rows = segment.located_rows_of(leaf, iids, self.read.evaluator.memory())?;
                     if rows.located.is_empty() { return Ok(()); }
                     rows
                 } else {
@@ -544,7 +556,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                 };
                 let temporal = summarize_headers(rows.headers.iter().copied());
                 pages.push(Page { lower, upper, priority, source: PageSource::Live { table: Arc::clone(segment), rows }, content_matches: true,
-                    summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.execution.memory())
+                    summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())
             })?;
         }
         let live_count = pages.entries.len();
@@ -600,8 +612,8 @@ impl<W: PartitionWork> PartitionScan<W> {
             let (lower, upper) = path_range(trie.key.part())?;
             if !self.path_matches(lower, upper) { continue; }
             let slug = slug.as_ref().ok_or_else(|| invalid("missing-table-slug", "Persisted trie has no recorded table registry entry"))?;
-            let source = self.read.execution.source_for(&self.read.scan.table.name.database, &self.read.storage)?;
-            let memory = self.read.execution.memory();
+            let source = &self.read.source;
+            let memory = self.read.evaluator.memory();
             let OpenedRange { metadata, file: reader } = source.open_range(slug, trie, memory,
                 &mut |descriptor_bytes| files.admit(file_count, descriptor_bytes, memory)).await?;
             let file = files.entries.len();
@@ -609,13 +621,13 @@ impl<W: PartitionWork> PartitionScan<W> {
             let metadata = &metadata.file;
             let trie_recency = recency(trie.key.recency())?;
             let trie_key = Arc::new(trie.key.clone());
-            let memory = self.read.execution.memory();
+            let memory = self.read.evaluator.memory();
             let mut pending = MetadataStack::default();
             if let Some(node) = metadata.root_index() {
                 pending.push(MetadataVisit { node, path: [0; MAX_IID_DEPTH], depth: 0, recency: trie_recency }, memory)?;
             }
             while let Some(visit) = pending.entries.pop() {
-                self.read.execution.check_cancelled()?;
+                self.read.evaluator.check_cancelled()?;
                 let path = visit.path.get(..visit.depth)
                     .ok_or_else(|| invalid("iid-path", "Trie path exceeds 64 base-four buckets"))?;
                 let (lower, upper) = path_range(path)?;
@@ -640,7 +652,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                         pages.push(Page { lower, upper, priority: live_segment_count + index, content_matches,
                             source: PageSource::File { file, page: *data_page_index, trie: Arc::clone(&trie_key), cap: trie.fork_cap },
                             summary: PageSummary { page_index: 0, temporal,
-                                recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.execution.memory())?
+                                recency: trie.fork_cap.is_none().then_some(visit.recency), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())?
                     }
                 }
             }
@@ -649,7 +661,7 @@ impl<W: PartitionWork> PartitionScan<W> {
         drop(tries);
         drop(candidate_reservation);
         for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid("page-count", error))?; }
-        self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),self.read.execution.memory())?);
+        self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),self.read.evaluator.memory())?);
         self.files = files;
         self.pages = pages;
         self.initialized = true;
@@ -658,7 +670,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     /// A redacted candidate needs temporal resolution even when no put can satisfy the predicates.
     fn leaf_matches(&self, columns: &rtdb_format::metadata::LeafStatistics<'_>, page_test: &PageTest) -> Result<bool> {
         if columns.has_redacted_assertions() { return Ok(true); }
-        Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), self.read.execution.memory())).transpose()?.unwrap_or(true)
+        Ok(self.read.pushdowns.as_ref().map(|filters| filters.page_matches(&self.read.scan.columns, columns, self.read.snapshot.stats_seed(), self.read.evaluator.memory())).transpose()?.unwrap_or(true)
             && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
     }
     async fn scan_batch(&mut self, selected: &[usize]) -> Result<Option<RangeReadBatch>> {
@@ -666,7 +678,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             return Ok(None);
         }
         let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
-        let source = self.read.execution.source_for(&self.read.scan.table.name.database, &self.read.storage)?;
+        let source = &self.read.source;
         let data = &mut self.files.entries[file];
         let columns = scan_put_columns(&self.read.scan, &self.ranking);
         if !data.can_group_reads() { return Ok(None); }
@@ -680,7 +692,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             candidates[count] = page;
             count += 1;
         }
-        data.read_grouped(&candidates[..count], &columns, self.read.execution.memory()).await
+        data.read_grouped(&candidates[..count], &columns, self.read.evaluator.memory()).await
     }
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
@@ -690,10 +702,10 @@ impl<W: PartitionWork> PartitionScan<W> {
             return Ok(None);
         }
         let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
-        let source = self.read.execution.source_for(&self.read.scan.table.name.database, &self.read.storage)?;
+        let source = &self.read.source;
         let data = &self.files.entries[file];
         let columns = scan_put_columns(&self.read.scan, &self.ranking);
-        let memory = self.read.execution.memory();
+        let memory = self.read.evaluator.memory();
         let is_loaded = |index, page| self.loaded.contains_key(&index)
             || source.cached_page(data.view_key(), page).is_some();
         let tasks = &mut self.tasks;
@@ -727,7 +739,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                     valid: (temporal.min_valid_from, temporal.max_valid_to),
                 };
                 rtdb_fold::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
-                let reservation = self.read.execution.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
+                let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
                 self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation, _charge: None });
                 Ok(())
             }
@@ -736,10 +748,10 @@ impl<W: PartitionWork> PartitionScan<W> {
     }
 
     async fn load_page(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
-        self.read.execution.check_cancelled()?;
+        self.read.evaluator.check_cancelled()?;
         if self.loaded.contains_key(&index) { return Ok(()); }
-        let reservation = self.read.execution.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
-        let source = self.read.execution.source_for(&self.read.scan.table.name.database, &self.read.storage)?;
+        let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
+        let source = &self.read.source;
         let page = &self.pages.entries[index];
         let mut charge = None;
         let mut cached = false;
@@ -756,12 +768,12 @@ impl<W: PartitionWork> PartitionScan<W> {
             (PageSource::Live { table, rows }, _) => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
             (PageSource::File { file, .. }, Some(held)) => {
                 self.files.entries[*file].record_cached_read();
-                charge = Some(self.read.execution.memory().reserve(held.bound)?);
+                charge = Some(self.read.evaluator.memory().reserve(held.bound)?);
                 cached = true;
                 ActiveRows::File(Arc::clone(&held.batch))
             }
             (PageSource::File { file, page: page_index, .. }, None) => {
-                let context = &self.read.execution;
+                let context = &self.read.evaluator;
                 let scan = &self.read.scan;
                 let columns = scan_put_columns(scan, &self.ranking);
                 let filter = filter.filter(|_| self.ranking.is_none() && scan.access.matches().is_empty());
@@ -799,7 +811,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             return result;
         }
         loop {
-            self.read.execution.check_cancelled()?;
+            self.read.evaluator.check_cancelled()?;
             if let Some(page) = self.output.pop_front() { return Ok(Some(page)); }
             self.output_reservation = None;
             let Some(task) = self.next_resolved_task(None).await? else { return Ok(None); };
@@ -838,7 +850,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     pub async fn next_resolved_task(&mut self, filter: Option<&Schema>) -> Result<Option<ResolvedScanTask>> {
         if !self.initialized { self.initialize().await?; }
         loop {
-            self.read.execution.check_cancelled()?;
+            self.read.evaluator.check_cancelled()?;
             let task = self.tasks.as_mut().map(ScanTaskPlan::next).transpose()?.flatten();
             let Some(task) = task else { self.read_ahead = None; self.loaded.clear(); return Ok(None); };
             if self.path_matches(task.range.lower, task.range.upper) {
@@ -849,7 +861,7 @@ impl<W: PartitionWork> PartitionScan<W> {
 
     async fn resolve_task(&mut self, task: ScanTask, filter: Option<&Schema>) -> Result<ResolvedScanTask> {
         let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<PageBuilder>() + std::mem::size_of::<OwnedPage>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid("scan-task-size","Scan task scratch exceeds addressable memory"))?;
-        let reservation = self.read.execution.memory().reserve(bound)?;
+        let reservation = self.read.evaluator.memory().reserve(bound)?;
         let entries = &self.pages.entries;
         let summaries = task.pages.iter().map(|&index| &entries[index].summary);
         let pruning = self.pruning();
@@ -907,7 +919,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             let rows = &self.loaded[&index].rows;
             self.counts.rows_read = self.counts.rows_read.saturating_add(rows.len() as u64);
             groups.push(Vec::new());
-            group_reservations.push(self.read.execution.memory().reserve(256)?);
+            group_reservations.push(self.read.evaluator.memory().reserve(256)?);
             let low = rows.seek(0, |header| header.iid < range_lower)?;
             if low < rows.len() {
                 let header = rows.header(low)?;
@@ -917,21 +929,19 @@ impl<W: PartitionWork> PartitionScan<W> {
         if let (Some(batch), [index]) = (batch, selected.as_slice()) {
             self.read_ahead = Some(ScanReadAhead { next_index: index + 1, batch });
         }
-        let archive_history = projects_archive_history(&self.read.scan);
-        if archive_history && !self.read.execution.admits_archive_history(&self.read.scan.table.name) {
-            return Err(invalid("archive-history", "The scan has no frozen archive authority"));
-        }
         let mut resolver_bounds = self.read.bounds;
-        if archive_history {
-            // The held SQL cap still limits input events. On those events,
-            // resolve the system dimension by transaction position.
-            resolver_bounds.system_time = Interval::ALL;
-        }
-        let admitted = if archive_history { None } else {
-            self.read.execution.admitted_basis(&self.read.scan.table.name.database, resolver_bounds.system_time.upper())?
+        let (archive_history, admitted) = match self.read.policy.history {
+            ScanHistory::Legacy => (false, None),
+            ScanHistory::Admitted(basis) => (false, Some(basis)),
+            ScanHistory::Archive => {
+                // The held SQL cap limits input events. Resolve their system dimension by transaction position.
+                resolver_bounds.system_time = Interval::ALL;
+                (true, None)
+            }
+            ScanHistory::ArchiveDenied => return Err(invalid("archive-history", "The scan has no frozen archive authority")),
         };
         let new_resolver = |bounds| {
-            let memory = Arc::clone(self.read.execution.memory());
+            let memory = Arc::clone(self.read.evaluator.memory());
             match admitted {
                 Some(basis) => HistoryResolver::new_with_basis(bounds, self.read.scan.clamp_valid_time, memory, basis),
                 None => Ok(HistoryResolver::new_in(bounds, self.read.scan.clamp_valid_time, memory)),
@@ -962,7 +972,7 @@ impl<W: PartitionWork> PartitionScan<W> {
         let mut rejected_iids = 0u64;
         let mut next = heads.pop();
         while let Some(head) = next.take() {
-            self.read.execution.check_cancelled_at(visited)?;
+            self.read.evaluator.check_cancelled_at(visited)?;
             visited += 1;
             let rows = active[head.active];
             let ordinal = head.ordinal + 1;
@@ -1028,7 +1038,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             }
             let source = (page[slot], row);
             let group: &mut Vec<_> = &mut groups[head.active];
-            let memory = self.read.execution.memory();
+            let memory = self.read.evaluator.memory();
             let mut emit = |valid_time, system_time| {
                 if group.len() == group.capacity() {
                     let capacity = group.capacity().saturating_mul(2).max(64);
@@ -1071,7 +1081,7 @@ impl<W: PartitionWork> PartitionScan<W> {
     }
 
     async fn materialize_output(&mut self, rows: &[ResolvedRow<(u32, u32)>], task: &mut ResolvedScanTask) -> Result<()> {
-        let memory = self.read.execution.memory();
+        let memory = self.read.evaluator.memory();
         for row in rows {
             let index = row.source.0 as usize;
             let Some(Some(source)) = task.file_pages.get_mut(index) else { continue; };
@@ -1101,12 +1111,12 @@ impl<W: PartitionWork> PartitionScan<W> {
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
         let archive_history = projects_archive_history(&self.read.scan);
-        let evidence = self.read.execution.admits_range_event_positions(&self.read.scan.table.name);
+        let evidence = self.read.policy.range_event_positions;
         let mut metadata = crate::retained_metadata::MetadataRead {
             read: &self.read, metadata_time: &mut self.metadata_time,
         }.retained_transaction_metadata(rows, batches).await?;
         let page = &self.pages.entries[page].source;
-        let memory = self.read.execution.memory();
+        let memory = self.read.evaluator.memory();
         let output = gather_with_funded_columns(rows, batches, &self.read.scan.columns, memory, |position| {
             let field = &self.read.scan.columns[position];
             if self.read.scan.nullness.contains(&field.id) {
@@ -1187,7 +1197,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             (Some(answers), PageSource::File { file, page, .. }) => answers.file(self.files.entries[*file].key()).map(|matches| (matches, *page)),
             _ => None,
         };
-        resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.execution.memory(), |_, row, query| {
+        resolved_match_column(&self.read.scan.access.matches()[evaluated].column, query.as_deref(), rows, batches, self.read.evaluator.memory(), |_, row, query| {
             page_answers.and_then(|(matches, page)| matches.value(page, row.source.1 as usize).ok())
                 .or_else(|| live_match(live.as_deref(), row, batches, query))
         })
@@ -1215,7 +1225,7 @@ impl<W: PartitionWork> PartitionScan<W> {
                 PutText::Missing => None,
                 PutText::Other => Some(scorer.bm25_text("")),
                 PutText::Utf8(text) => {
-                    let _tokens = self.read.execution.memory().reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
+                    let _tokens = self.read.evaluator.memory().reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
                     Some(scorer.bm25_text(text))
                 }
             });

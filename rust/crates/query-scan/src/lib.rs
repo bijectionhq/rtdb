@@ -35,7 +35,7 @@ pub use ordered::{OrderedBatches, OrderedCandidates, OrderedScan};
 pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, RankedRow, run_rank_partition};
 
 mod partition;
-pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
+pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
     ProjectionEvidence, RankProjection, ScanMatch, live_match, point_resolver, projects_archive_history, projects_retained_metadata};
 
 mod scores;

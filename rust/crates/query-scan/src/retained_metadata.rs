@@ -12,7 +12,7 @@ use rtdb_fold::temporal::ResolvedRow;
 use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
 use rtdb_query_columnar::{BoxBatchCursor, Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
-use crate::{PartitionRead, PartitionWork, invalid, projects_retained_metadata};
+use crate::{PartitionRead, ScanEvaluator, invalid, projects_retained_metadata};
 
 fn sidecar() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
 
@@ -20,18 +20,18 @@ pub fn has_retained_metadata(snapshot: &Snapshot) -> bool {
     snapshot.column_names(&sidecar()).contains("user_metadata")
 }
 
-pub(crate) struct MetadataRead<'a, W: PartitionWork> {
+pub(crate) struct MetadataRead<'a, W: ScanEvaluator> {
     pub read: &'a PartitionRead<W>,
     pub metadata_time: &'a mut Option<Option<Value>>,
 }
 
-impl<W: PartitionWork> MetadataRead<'_, W> {
+impl<W: ScanEvaluator> MetadataRead<'_, W> {
     pub(crate) async fn retained_transaction_metadata(
         &mut self, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
     ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
         if !projects_retained_metadata(&self.read.scan) || !has_retained_metadata(&self.read.snapshot) { return Ok(None); }
         let Some(head) = self.read.snapshot.tx_basis() else { return Ok(None); };
-        let memory = Arc::clone(self.read.execution.memory());
+        let memory = Arc::clone(self.read.evaluator.memory());
         let mut inventory = reserve_rows(&memory, rows.len(), 256)?;
         let snapshot = self.read.snapshot.clone().with_system_time_cap(Some(head.system_time))?;
         let time = if let Some(time) = self.metadata_time.as_ref() {
@@ -141,7 +141,7 @@ impl<W: PartitionWork> MetadataRead<'_, W> {
         names: &[&str], valid_time: TemporalFilter,
     ) -> Result<Option<BoxBatchCursor>> {
         let qualified = QualifiedTable { database: self.read.scan.table.name.database.clone(), table };
-        self.read.execution.open_retained_metadata_scan(snapshot, &self.read.storage,
+        self.read.evaluator.open_retained_metadata_scan(snapshot, &self.read.storage,
             qualified, iids, names, valid_time).await
     }
 }

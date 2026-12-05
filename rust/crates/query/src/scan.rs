@@ -1,6 +1,6 @@
 use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 
-use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
+use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
     IidProbe, PageSource, RankProjection, projects_archive_history, projects_retained_metadata};
 
 pub(crate) mod erase_gate;
@@ -281,8 +281,9 @@ impl ScanCursor {
             };
             let mut local_scan = scan.clone();
             if candidate_iids.is_some() { local_scan.access.clear_points(); }
-            let read = PartitionRead { snapshot: snapshot.clone(), storage: Arc::clone(storage), scan: local_scan, execution: execution.clone(), bounds,
-                pushdowns: pushdowns.clone().map(PushdownFilters), canonical_entity_iids, confined: None };
+            let mut read = bind_partition(snapshot.clone(), Arc::clone(storage), local_scan, execution.clone(), bounds)?;
+            read.pushdowns = pushdowns.clone().map(PushdownFilters);
+            read.canonical_entity_iids = canonical_entity_iids;
             let partition = |confined, matches| PartitionScan::new(PartitionRead { confined, ..read.clone() }).projected(
                 matches, ranking.clone(), candidate_iids.clone(), slots.clone(), observe, observe_join_iids);
             // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
@@ -311,16 +312,40 @@ impl ScanCursor {
     }
 }
 
+pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution,
+    bounds: TemporalBounds) -> Result<PartitionRead<Execution>> {
+    let context = &execution.context;
+    let database = &scan.table.name.database;
+    let history = if projects_archive_history(&scan) {
+        if context.catalog.admits_archive_history(&scan.table.name) { ScanHistory::Archive } else { ScanHistory::ArchiveDenied }
+    } else {
+        match context.catalog.read_admission(database)? {
+            Some(read) => ScanHistory::Admitted(read.for_window(bounds.system_time.upper())?),
+            None => ScanHistory::Legacy,
+        }
+    };
+    let policy = ScanPolicy {
+        history,
+        range_event_positions: context.catalog.admits_range_event_positions(&scan.table.name),
+        bypass_temporal_pruning: context.options.bypass_temporal_pruning,
+        observe_operators: crate::trace::operator_evidence_enabled(context),
+    };
+    let source = context.catalog.database(database)?.source_for(&storage);
+    Ok(PartitionRead { snapshot, storage, scan, evaluator: execution, source, policy, bounds,
+        pushdowns: None, canonical_entity_iids: false, confined: None })
+}
+
 /// `scan` of one partition's `snapshot` alone, its temporal filters evaluated here.
 pub(crate) async fn open_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan: Scan, execution: Execution) -> Result<PartitionScan<Execution>> {
     let bounds = bounds(&scan, &snapshot, &execution).await?;
-    Ok(PartitionScan::new(PartitionRead { snapshot, storage, scan, execution, bounds, pushdowns: None, canonical_entity_iids: false, confined: None }))
+    Ok(PartitionScan::new(bind_partition(snapshot, storage, scan, execution, bounds)?))
 }
 
 /// The scan another node asked this one for: its fragment's rows within the bounds that node evaluated.
 pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragment: &ScanFragment, execution: Execution) -> Result<BoxBatchCursor> {
-    let mut scan = PartitionScan::new(PartitionRead { snapshot, storage, scan: fragment.scan.clone(), execution: execution.clone(), bounds: fragment.bounds,
-        pushdowns: None, canonical_entity_iids: false, confined: Some(fragment.prefix.range()) });
+    let mut read = bind_partition(snapshot, storage, fragment.scan.clone(), execution.clone(), fragment.bounds)?;
+    read.confined = Some(fragment.prefix.range());
+    let mut scan = PartitionScan::new(read);
     let schema = Arc::new(Schema::new(fragment.scan.columns.clone())?);
     let Some(predicates) = Predicates::conjunction(Arc::clone(&schema), &fragment.scan.predicates) else {
         return Ok(Box::new(scan));
@@ -539,8 +564,8 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
             let source = if point.is_none() {
                 if self.source.is_none() {
                     let read_bounds = bounds(&self.scan, snapshot, &self.execution).await?;
-                    self.source = Some(Box::new(PartitionScan::new(PartitionRead { snapshot: snapshot.clone(), storage: Arc::clone(&database.storage),
-                        scan: self.scan.clone(), execution: self.execution.clone(), bounds: read_bounds, pushdowns: None, canonical_entity_iids: false, confined: None })));
+                    let read = bind_partition(snapshot.clone(), Arc::clone(&database.storage), self.scan.clone(), self.execution.clone(), read_bounds)?;
+                    self.source = Some(Box::new(PartitionScan::new(read)));
                 }
                 let source = self.source.as_mut().unwrap();
                 let rtdb_plan::ScanAccess::Points { iids: keys, .. } = point_scan.access else { unreachable!("Ordered candidates are a point scope"); };
@@ -722,26 +747,9 @@ impl ScanBasis for Execution {
 }
 
 #[async_trait]
-impl PartitionWork for Execution {
+impl ScanEvaluator for Execution {
     type Narrowing = PushdownFilters;
     type Filter = ScanFilter;
-
-    fn source_for(&self, database: &str, storage: &Arc<BufferPool>) -> Result<Arc<dyn rtdb_query_scan::ScanSource>> {
-        Ok(self.context.catalog.database(database)?.source_for(storage))
-    }
-
-    fn bypass_temporal_pruning(&self) -> bool { self.context.options.bypass_temporal_pruning }
-    fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(&self.context) }
-    fn admits_range_event_positions(&self, table: &rtdb_plan::QualifiedTable) -> bool {
-        self.context.catalog.admits_range_event_positions(table)
-    }
-    fn admits_archive_history(&self, table: &rtdb_plan::QualifiedTable) -> bool {
-        self.context.catalog.admits_archive_history(table)
-    }
-
-    fn admitted_basis(&self, database: &str, upper: Timestamp) -> Result<Option<rtdb_fold::temporal::basis::Basis>> {
-        self.context.catalog.read_admission(database)?.map(|read| read.for_window(upper)).transpose()
-    }
 
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value> {
         self.evaluate(&self.scope()?, expression, &Schema::default(), &[]).await
@@ -970,6 +978,20 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
         assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_partition_read_binds_its_scan_policy_from_the_capture() {
+        let (state, table, _) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let snapshot = state.value().snapshot();
+        let (scan, mut execution, _) = descriptor_scan(snapshot.clone(), table, Arc::clone(&storage));
+        Arc::make_mut(&mut execution.context).options.bypass_temporal_pruning = true;
+        let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
+
+        let read = bind_partition(snapshot, storage, scan, execution, bounds).unwrap();
+        assert!(read.policy.bypass_temporal_pruning);
+        assert!(matches!(read.policy.history, ScanHistory::Legacy));
     }
 
     #[test]
