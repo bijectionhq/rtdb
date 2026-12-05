@@ -1416,7 +1416,6 @@ async fn relay_exchange<D: AdapterAttachment>(
             request.metadata_mut().insert(header, value.clone());
         }
     }
-    request.metadata_mut().insert(PEER_RELAYED, "1".parse().expect("static relay marker"));
     let mut flight = FlightServiceClient::new(channel);
     let response = call.cancellation().run_until_cancelled(flight.do_exchange(request)).await
         .ok_or_else(cancelled)?.map_err(|error| call.error(error))?;
