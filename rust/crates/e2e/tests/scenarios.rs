@@ -1931,6 +1931,15 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads() {
+    seal_at_restore_marker(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_seal_after_pool_adoption_accepts_the_restore_cap_reported_by_heads() {
+    seal_at_restore_marker(true).await;
+}
+
+async fn seal_at_restore_marker(move_to_another_pool: bool) {
     use rtdb_cell::{head_evidence::ConfirmedKind, seam::ForkAt, wire::TerminalAnswer};
     use rtdb_store::directory::registers::terminal::TerminalCut;
 
@@ -1952,18 +1961,33 @@ async fn a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads()
     assert_eq!(observed.frame_digest, Some(marker.marker.frame_digest));
     assert_eq!(observed.time_micros, Some(cap));
 
+    let destination = if move_to_another_pool {
+        let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
+        node.move_to(parent, "parent", &destination).await.unwrap();
+        Some(destination)
+    } else {
+        None
+    };
+    let serving = destination.as_ref().unwrap_or(&node);
+    let observed = serving.head_evidence(parent).await.unwrap();
+    assert!(matches!(observed.kind, ConfirmedKind::Parked { .. }));
+    assert_eq!(observed.position, marker.mark.at);
+    assert_eq!(observed.time_micros, Some(cap));
+    assert_eq!(observed.frame_digest, Some(marker.marker.frame_digest));
+
     let from = ForkAt::Position(observed.position);
-    let successor = match node.lifecycle().fork_as("parent", "successor", from, CHILD_WINDOW, None).await.unwrap() {
+    let successor = match serving.lifecycle().fork_as("parent", "successor", from, CHILD_WINDOW, None).await.unwrap() {
         Outcome::Created { db } => db,
         other => panic!("the fork answered {other:?}"),
     };
     let expected = TerminalCut { position: observed.position, time_micros: observed.time_micros };
     let stale = TerminalCut { time_micros: Some(undone_time), ..expected };
-    let refused = seal_terminal(&node, "parent", successor, stale).await;
+    let refused = seal_terminal(serving, "parent", successor, stale).await;
     assert!(matches!(refused.terminal, Some(TerminalAnswer::HeadMoved { position, time_micros })
         if position == expected.position && time_micros == expected.time_micros));
-    let sealed = seal_terminal(&node, "parent", successor, expected).await;
+    let sealed = seal_terminal(serving, "parent", successor, expected).await;
     assert!(matches!(sealed.terminal, Some(TerminalAnswer::Sealed { decision, .. }) if decision.expected == expected));
+    if let Some(destination) = destination { destination.kill().await; }
     node.kill().await;
 }
 

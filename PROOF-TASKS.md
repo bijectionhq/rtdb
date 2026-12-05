@@ -358,7 +358,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
 - status (already-ended recovery and checked admission): written 5f9bbd6817
 - status (expected time for park and cold restore): written 48854c0988
-- status (expected time after pool adoption): blocked (the target pool reconstructs cut time from the root)
+- status (expected time after pool adoption): todo
 - question: Should pool adoption preserve the recorded cut time from the source head or resolve the adopted cut through `restore_cap_time`?
   `CellLifecycle::adopt_moved` adopts the source end's root and position without a `RecordedCut`.
   For a new target head at a positive position, `ScopedHeadRegisters::cut` falls back to `cold_root_time`; an ordinary root returns `root_publish.t_through`.
@@ -367,10 +367,14 @@ No prover runs until the final pass: a written task names its checker command in
 - answered: (design partner, 2026-12-05) The expected time at the committed Restored marker is the restore cap.
   `Timestamp::MIN` is absent, as at position zero.
   Park and cold restore publish the time from `ForkHistory::restore_cap_time` with the head, and terminal admission resolves the cut through the same function.
-- files (expected time at a restore marker): `rust/crates/writer/src/multi/restore.rs` (`restore_private`, `restore_cap_time`), `rust/crates/writer/src/multi/park.rs` (`park_cold`), `rust/crates/cell/src/head_evidence.rs` (`read`), and `rust/crates/cell/src/agent.rs` (`cold_cut_time`).
-- obligation (expected time at a restore marker): For every cut, including restore markers, `expected_time_holds(heads_time(cut), cold_cut_time(cut))`.
+- answered: (design partner, 2026-12-05) Pool adoption publishes the time from the shared cut-time lookup, including the restore cap and its absence.
+  The moved End carries the frame digest for the adopted cut.
+- files (expected time at a restore marker): `rust/crates/writer/src/multi/restore.rs` (`restore_private`, `restore_cap_time`), `rust/crates/writer/src/multi/park.rs` (`park_cold`), `rust/crates/cell/src/head_evidence.rs` (`read`), `rust/crates/cell/src/agent.rs` (`cold_cut_time`), `rust/crates/cell/src/lifecycle/pool_move.rs` (`adopt_moved`), and `rust/crates/log/src/scoped_head.rs` (`cut`).
+- obligation (expected time at a restore marker): For every cut, including restore markers and newly adopted cuts, `expected_time_holds(heads_time(cut), cold_cut_time(cut))`.
 - mutation control (expected time at a restore marker): Remove the marker branch of `restore_cap_time` so it falls through to `recorded_time`.
   `a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads` must fail.
+- mutation control (expected time after pool adoption): In `rust/crates/log/src/scoped_head.rs` (`cut`), remove the `ADOPT_CUT` branch so a newly adopted Cold head uses the root publication time.
+  `a_terminal_seal_after_pool_adoption_accepts_the_restore_cap_reported_by_heads` must fail.
 - question: Will the already-ended route refuse a new order before taking `Begin::Decide`?
   In `07bfc55904`, `Place::Ended { moved: None }` still reaches `order::seal_terminal` without the parked cut and child checks.
   With an absent register, `Begin::Decide` writes `Deciding` before `seal` observes the plain-drop end and refuses it.

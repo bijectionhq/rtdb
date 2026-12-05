@@ -314,7 +314,8 @@ contract DomainCollection {
         -- While neither Exact nor admissible FenceBacked evidence is available at a positive cut, the request receives `rtdb/terminal-unsealed` within the bounded lifecycle retry policy and the register stays in `Deciding`.
         -- Before beginning a new decision in the register, the node checks a parked head, parking the writer first if needed.
         -- It refuses with nothing decided unless the parked head matches the expected position and cut time.
-        -- The expected time equals the cut time reported by Heads at that position, including absence.
+        -- The expected time equals the cut time reported by Heads at that position, including after pool adoption.
+        -- At a restore marker the cut time is the restore cap, with an absent cap reported as an absent time.
         -- It refuses likewise unless the successor is a direct fork of the database at the expected cut, read from the lineage manifests of the database's storage domain, never from the successor's head, so the check is the same wherever the successor is placed and whether or not it is awake.
         -- A fork at another position, or one read as of a time before the expected head's, is `NotForkedAt` with its cut, and a database the manifests do not record as a fork of it is `NotForkedAt` with none.
         -- A successor whose fork cut is missing from this storage domain receives the retryable `rtdb.multi/terminal-successor-unrecorded`.
@@ -1821,6 +1822,7 @@ rule PoolMoveStaysInsideOneDomain {
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.
     -- Leaving a domain is the planned cross-domain move (BoundedPreparedCutover), never a pool move.
     -- The successor pool's adopt arms there, before it adopts the head, every sweep, pin expiry, erasure and collect timer the database still has in the old pool, at the time each was due, since the old pool's runners settle a sweep or a pin expiry on the moved `End` without acting.
+    -- The adopted head records the cut time resolved by the same lookup as terminal admission, and carries the moved cut's frame digest.
     -- See: directory/src/registers.rs (bind_pool_domain), cell/src/agent/member.rs, multi/src/control.rs (same_domain), cell/src/lifecycle/pool_move.rs (adopt_moved)
     when: PoolMoveRequested(database, from, to)
 

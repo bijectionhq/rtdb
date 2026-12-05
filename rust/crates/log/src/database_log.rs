@@ -10,7 +10,7 @@ use logkeeper_contract::{
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{LogLimits, scoped_head::{HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
+use crate::{LogLimits, scoped_head::{ADOPT_CUT, HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};
 use rtdb_types::log_address;
 
 /// One pool's log, as one node holds it: the four roles of the pool's log handle, the verifier every head read through
@@ -195,7 +195,14 @@ impl DatabaseLog {
         }
     }
 
-    pub async fn adopt(&self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
+    pub async fn adopt_moved(
+        &self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion,
+        cut: RecordedCut,
+    ) -> WriteResult<Versioned<Head>> {
+        ADOPT_CUT.scope((self.db.clone(), through, cut), self.adopt(root, through, chain, basis, last_masking, after)).await
+    }
+
+    async fn adopt(&self, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> WriteResult<Versioned<Head>>
     {
         match &self.keyed_heads {

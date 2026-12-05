@@ -80,6 +80,7 @@ pub(crate) fn read_error(error: RegisterError) -> Refusal {
 tokio::task_local! {
     pub(crate) static ROLLING_FROM: SegmentId;
     pub(crate) static PARK_CUT: (DbRef, HeadVersion, Lsn, RecordedCut);
+    pub(crate) static ADOPT_CUT: (DbRef, Lsn, RecordedCut);
     static SEAL_READ_HEAD: ObservedRegister;
 }
 
@@ -91,6 +92,10 @@ pub struct RecordedCut {
 }
 
 impl RecordedCut {
+    pub fn adopted(time_micros: Option<i64>, frame_digest: Option<Digest32>) -> Self {
+        Self { time_micros, frame_digest, pending: None }
+    }
+
     pub fn parked(time_micros: Option<i64>, frame_digest: Digest32) -> Self {
         Self { time_micros, frame_digest: Some(frame_digest), pending: None }
     }
@@ -386,13 +391,21 @@ fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: &[u8], 
 impl ScopedHeadRegisters {
     async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> Result<RecordedCut, RegisterError> {
         let at = next.head.recorded();
-        let split = matches!(next.head, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. });
-        if at == Lsn(0) || matches!(next.head, Head::End { .. }) && !split { return Ok(RecordedCut::default()); }
+        let keeps_cut = matches!(next.head, Head::End {
+            cause: logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }, ..
+        });
+        if at == Lsn(0) || matches!(next.head, Head::End { .. }) && !keeps_cut { return Ok(RecordedCut::default()); }
         if let Some((current, _, cut, last_seal)) = before {
             if let Ok(park) = PARK_CUT.try_with(|(db, version, position, cut)| {
                 (*db == next.db && (*last_seal..=current.version).contains(version) && *position == at).then_some(*cut)
             }) && let Some(park) = park { return Ok(park); }
             if current.head.recorded() == at { return Ok(*cut); }
+        } else if matches!(next.head, Head::Cold { .. })
+            && let Ok(Some(cut)) = ADOPT_CUT.try_with(|(db, position, cut)| {
+                (*db == next.db && *position == at).then_some(*cut)
+            })
+        {
+            return Ok(cut);
         }
         let Some((log, codec)) = self.source.get() else { return Ok(RecordedCut::default()); };
         match (&next.head, before) {
