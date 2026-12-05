@@ -6,7 +6,7 @@ use rtdb_types::{Result, StorageEpoch};
 use crate::TestHostClock;
 
 pub fn open(path: impl AsRef<Path>) -> Result<LocalStore> {
-    LocalStore::open(path, &TestHostClock)
+    LocalStore::open(path, &TestHostClock).map_err(Into::into)
 }
 
 pub fn open_catalog(path: impl AsRef<Path>, replica_epoch: StorageEpoch) -> Result<LocalStore> {
