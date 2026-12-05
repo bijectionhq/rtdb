@@ -9,7 +9,9 @@ use sha2::{Digest, Sha256};
 
 use super::{Db, cas_at, component, encode_at, list_all, read_at};
 use crate::directory::{Millis, Pool};
-use crate::directory::store::{ConditionalStore, Expect, Put};
+use crate::directory::RegisterObjects;
+use crate::{Condition, PutOutcome};
+
 
 
 const DUE_FORMAT: u32 = 2;
@@ -279,7 +281,7 @@ fn split_prefix(pool: &Pool) -> String { format!("due/{pool}/split/") }
 fn split_key(pool: &Pool, shard: &DueShard) -> String { format!("{}{}", split_prefix(pool), shard.as_str()) }
 
 pub struct DueRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl DueRegisters<'_> {
@@ -305,14 +307,14 @@ impl DueRegisters<'_> {
                 return self.enqueue(marker, entry).await;
             }
             let mut shard = marker.prefix();
-            while self.store.get(&split_key(&marker.pool, &shard)).await?.is_some() {
+            while self.store.get_tagged(&split_key(&marker.pool, &shard)).await?.is_some() {
                 let Some(child) = shard.child(marker) else { break };
                 shard = child;
             }
             let entry = IndexedMarker { generation: uuid::Uuid::new_v4(), shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
-            if let Put::Applied(_) = cas_at(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
+            if let PutOutcome::Applied(_) = cas_at(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
                 return self.enqueue(marker, &entry).await;
             }
         }
@@ -321,7 +323,7 @@ impl DueRegisters<'_> {
     async fn enqueue(&self, marker: &DueMarker, entry: &IndexedMarker) -> Result<()> {
         let normalized = DueMarker { at: marker.at.max(0), ..marker.clone() };
         let key = DueWork { marker: normalized, shard: entry.shard.clone(), generation: entry.generation }.key();
-        self.store.put(&key, encode_at(DUE_FORMAT, &())?, Expect::Absent).await?;
+        self.store.put_if(&key, encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
         Ok(())
     }
 
@@ -346,11 +348,11 @@ impl DueRegisters<'_> {
     pub async fn armed(&self, marker: &DueMarker) -> Result<bool> {
         let Some(entry) = self.entry(marker).await? else { return Ok(false) };
         let work = DueWork { marker: marker.clone(), shard: entry.shard, generation: entry.generation };
-        Ok(self.store.get(&work.key()).await?.is_some())
+        Ok(self.store.get_tagged(&work.key()).await?.is_some())
     }
 
     pub async fn migration_complete(&self, pool: &Pool) -> Result<bool> {
-        Ok(self.store.get(&format!("due/{pool}/migration/format-2")).await?.is_some())
+        Ok(self.store.get_tagged(&format!("due/{pool}/migration/format-2")).await?.is_some())
     }
 
     pub async fn migrate(&self, pool: &Pool) -> Result<()> {
@@ -371,7 +373,7 @@ impl DueRegisters<'_> {
                 let keys = self.store.list(&prefix, None, 64).await?;
                 if keys.is_empty() { break; }
                 for key in keys {
-                    let Some((bytes, _)) = self.store.get(&key).await? else { continue };
+                    let Some((bytes, _)) = self.store.get_tagged(&key).await? else { continue };
                     let parts: Vec<_> = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(&key))?.split('/').collect();
                     let [at, kind, id] = parts.as_slice() else { return Err(invalid_key(&key)) };
                     let marker = DueMarker::from_index(pool, id, &format!("{at}/{kind}")).ok_or_else(|| invalid_key(&key))?;
@@ -386,7 +388,7 @@ impl DueRegisters<'_> {
                 }
             }
         }
-        self.store.put(&format!("due/{pool}/migration/format-2"), encode_at(DUE_FORMAT, &())?, Expect::Absent).await?;
+        self.store.put_if(&format!("due/{pool}/migration/format-2"), encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
         Ok(())
     }
 
@@ -413,7 +415,7 @@ impl DueRegisters<'_> {
     pub async fn split(&self, pool: &Pool, shard: &DueShard) -> Result<bool> {
         component("pool", pool.as_str())?;
         if shard.children().is_none() { return Ok(false); }
-        self.store.put(&split_key(pool, shard), encode_at(DUE_FORMAT, &())?, Expect::Absent).await?;
+        self.store.put_if(&split_key(pool, shard), encode_at(DUE_FORMAT, &())?, Condition::Absent).await?;
         Ok(true)
     }
 
@@ -443,7 +445,7 @@ impl DueRegisters<'_> {
             }
             entry.shard = child.clone();
             let entry = entry.clone();
-            if let Put::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
+            if let PutOutcome::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
                 self.enqueue(&work.marker, &entry).await?;
                 break;
             }
@@ -498,7 +500,7 @@ impl DueRegisters<'_> {
         let item = marker.index_key();
         while let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
             let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
-            if let Put::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
+            if let PutOutcome::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
                 let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
                 return self.store.delete(&work.key()).await;
             }
@@ -513,8 +515,10 @@ mod tests {
 
     use super::*;
     use super::super::tests::db;
-    use crate::directory::{FileStore, Registers};
-    use crate::directory::store::Tag;
+    use crate::directory::{Registers, test_store::MemoryStore};
+    use crate::{ObjectRead, ObjectStore, StoredObject, Tag};
+    use rtdb_types::store::{ObjectKey, Result as StoreResult};
+    use bytes::Bytes;
 
     #[test]
     fn marker_keys_round_trip_and_keep_segment_ids_distinct() {
@@ -525,19 +529,22 @@ mod tests {
         assert_eq!(DueMarker::parse(&segment.key()).unwrap().db(), None);
     }
 
-    struct NoList(FileStore);
+    struct NoList(MemoryStore);
 
     #[async_trait::async_trait]
-    impl ConditionalStore for NoList {
-        async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, Tag)>> { self.0.get(key).await }
-        async fn put(&self, key: &str, bytes: Vec<u8>, expect: Expect) -> Result<Put> { self.0.put(key, bytes, expect).await }
-        async fn delete(&self, key: &str) -> Result<()> { self.0.delete(key).await }
-        async fn list(&self, _: &str, _: Option<&str>, _: usize) -> Result<Vec<String>> { panic!("listed the timer queue") }
+    impl ObjectStore for NoList {
+        async fn get_tagged(&self, key: &ObjectKey) -> StoreResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key).await }
+        async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> StoreResult<PutOutcome> { self.0.put_if(key, bytes, condition).await }
+        async fn delete(&self, key: &ObjectKey) -> StoreResult<()> { self.0.delete(key).await }
+        async fn list(&self, _: Option<&ObjectKey>) -> StoreResult<Vec<StoredObject>> { panic!("listed the timer queue") }
+        async fn head(&self, key: &ObjectKey) -> StoreResult<StoredObject> { self.0.head(key).await }
+        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StoreResult<Bytes> { self.0.read_object(key, read).await }
+        async fn put_file(&self, key: &ObjectKey, file: &std::path::Path) -> StoreResult<()> { self.0.put_file(key, file).await }
     }
 
     #[tokio::test]
     async fn markers_of_reads_exact_subject_keys_without_listing() {
-        let registers = Registers::new(Arc::new(NoList(FileStore::in_memory())));
+        let registers = Registers::new(Arc::new(NoList(MemoryStore::default())));
         let pool = Pool::new("p");
         let timers = registers.timers();
         let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Fork, db(1));
@@ -553,18 +560,18 @@ mod tests {
 
     #[tokio::test]
     async fn due_registers_refuse_the_previous_format() {
-        let store = FileStore::in_memory();
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let subject = db(1).to_string();
         let key = subject_key(&pool, &subject).unwrap();
-        store.put(&key, encode_at(1, &MarkerIndex::new()).unwrap(), Expect::Absent).await.unwrap();
+        store.put_if(&key, encode_at(1, &MarkerIndex::new()).unwrap(), Condition::Absent).await.unwrap();
         let error = DueRegisters { store: &store }.markers_of(&pool, &subject).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
     async fn a_split_moves_an_existing_invitation_and_routes_new_ones_to_its_children() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let timers = registers.timers();
         let pool = Pool::new("p");
         let marker = DueMarker::of_db(pool.clone(), 10, DueKind::Fork, db(1));
@@ -585,7 +592,7 @@ mod tests {
 
     #[tokio::test]
     async fn cutover_imports_a_legacy_segment_timer_with_its_subject() {
-        let store = FileStore::in_memory();
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let timers = DueRegisters { store: &store };
         let pool = Pool::new("p");
         let marker = DueMarker::of_segment(pool.clone(), 5, DueKind::Fence, 7);
@@ -594,11 +601,11 @@ mod tests {
             "format": 1, "kind": "fence", "armed_by": "x",
             "segment": {"db": db(9), "members": [{"keeper": "3", "zone": "a", "key": "0a".repeat(32)}]},
         })).unwrap();
-        store.put(&key, bytes, Expect::Absent).await.unwrap();
+        store.put_if(&key, bytes, Condition::Absent).await.unwrap();
         timers.migrate(&pool).await.unwrap();
         assert!(timers.migration_complete(&pool).await.unwrap());
         assert!(timers.armed(&marker).await.unwrap());
         assert_eq!(timers.marker_segment(&marker).await.unwrap().unwrap().db, db(9));
-        assert!(store.get(&key).await.unwrap().is_none());
+        assert!(store.get_tagged(&key).await.unwrap().is_none());
     }
 }

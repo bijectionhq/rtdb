@@ -49,7 +49,9 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
-use crate::directory::store::{ConditionalStore, Expect, Put, Tag};
+use crate::directory::RegisterObjects;
+use crate::{Condition, PutOutcome, Tag};
+
 
 pub mod route;
 pub mod name;
@@ -138,31 +140,31 @@ fn component(what: &str, value: &str) -> Result<()> {
     if value.contains('/') {
         return Err(Anomaly::incorrect("rtdb.directory/key", format!("A {what} cannot contain '/'")));
     }
-    crate::directory::store::check_key(value)
+    crate::directory::objects::register_key(value).map(drop)
 }
 
-async fn read<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
+async fn read<T: DeserializeOwned>(store: &RegisterObjects, key: &str) -> Result<Option<Tagged<T>>> {
     read_at(store, key, FORMAT).await
 }
 
-async fn read_at<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
-    match store.get(key).await? {
+async fn read_at<T: DeserializeOwned>(store: &RegisterObjects, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
+    match store.get_tagged(key).await? {
         None => Ok(None),
         Some((bytes, tag)) => Ok(Some(Tagged { value: decode_at(format, &bytes)?, tag })),
     }
 }
 
-async fn cas<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
+async fn cas<T: Serialize>(store: &RegisterObjects, key: &str, observed: Option<&Tag>, value: &T) -> Result<PutOutcome> {
     cas_at(store, key, observed, value, FORMAT).await
 }
 
-async fn cas_at<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<Put> {
-    let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
-    store.put(key, encode_at(format, value)?, expect).await
+async fn cas_at<T: Serialize>(store: &RegisterObjects, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<PutOutcome> {
+    let expect = observed.map_or(Condition::Absent, |tag| Condition::Matches(tag.clone()));
+    store.put_if(key, encode_at(format, value)?, expect).await
 }
 
 /// Every key under `prefix`, paging through the listing.
-async fn list_all(store: &dyn ConditionalStore, prefix: &str) -> Result<Vec<String>> {
+async fn list_all(store: &RegisterObjects, prefix: &str) -> Result<Vec<String>> {
     let mut keys = Vec::new();
     let mut after: Option<String> = None;
     loop {
@@ -178,74 +180,78 @@ async fn list_all(store: &dyn ConditionalStore, prefix: &str) -> Result<Vec<Stri
 /// `masking-mark/` and `due/` (SPEC r4 §9 Q18).
 #[derive(Clone)]
 pub struct Registers {
-    store: Arc<dyn ConditionalStore>,
+    store: RegisterObjects,
 }
 
 impl Registers {
-    pub fn new(store: Arc<dyn ConditionalStore>) -> Self { Self { store } }
+    pub fn new(store: Arc<dyn crate::ObjectStore>) -> Self { Self::on(RegisterObjects::new(store)) }
+
+    pub fn on(store: RegisterObjects) -> Self { Self { store } }
+
+    pub fn objects(&self) -> &RegisterObjects { &self.store }
 
     pub fn retries(&self) -> retry::RetryRegisters<'_> {
-        retry::RetryRegisters { store: self.store.as_ref() }
+        retry::RetryRegisters { store: &self.store }
     }
 
     pub fn source_watches(&self) -> source_watch::SourceWatchRegisters<'_> {
-        source_watch::SourceWatchRegisters { store: self.store.as_ref() }
+        source_watch::SourceWatchRegisters { store: &self.store }
     }
 
     pub fn grant_roots(&self) -> grant_roots::GrantRootRegisters<'_> {
-        grant_roots::GrantRootRegisters { store: self.store.as_ref() }
+        grant_roots::GrantRootRegisters { store: &self.store }
     }
 
     pub fn deadlines(&self) -> deadline::DeadlineRegisters<'_> {
-        deadline::DeadlineRegisters { store: self.store.as_ref() }
+        deadline::DeadlineRegisters { store: &self.store }
     }
 
     pub fn timers(&self) -> due::DueRegisters<'_> {
-        due::DueRegisters { store: self.store.as_ref() }
+        due::DueRegisters { store: &self.store }
     }
 
     pub fn named_records(&self) -> named::NamedRegisters<'_> {
-        named::NamedRegisters { store: self.store.as_ref() }
+        named::NamedRegisters { store: &self.store }
     }
 
     pub fn masking_marks(&self) -> masking_mark::MaskingMarkRegisters<'_> {
-        masking_mark::MaskingMarkRegisters { store: self.store.as_ref() }
+        masking_mark::MaskingMarkRegisters { store: &self.store }
     }
 
     pub fn members(&self) -> member::MemberRegisters<'_> {
-        member::MemberRegisters { store: self.store.as_ref() }
+        member::MemberRegisters { store: &self.store }
     }
 
     pub fn pool_domains(&self) -> pool_domain::PoolDomainRegisters<'_> {
-        pool_domain::PoolDomainRegisters { store: self.store.as_ref() }
+        pool_domain::PoolDomainRegisters { store: &self.store }
     }
 
     pub fn names(&self) -> name::NameRegisters<'_> {
-        name::NameRegisters { store: self.store.as_ref() }
+        name::NameRegisters { store: &self.store }
     }
 
     pub fn routes(&self) -> route::RouteRegisters<'_> {
-        route::RouteRegisters { store: self.store.as_ref() }
+        route::RouteRegisters { store: &self.store }
     }
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
-        terminal::TerminalRegisters { store: self.store.as_ref() }
+        terminal::TerminalRegisters { store: &self.store }
     }
 
     pub fn suspensions(&self) -> suspension::SuspensionRegisters<'_> {
-        suspension::SuspensionRegisters { store: self.store.as_ref() }
+        suspension::SuspensionRegisters { store: &self.store }
     }
 
     pub fn quarantines(&self) -> quarantine::QuarantineRegisters<'_> {
-        quarantine::QuarantineRegisters { store: self.store.as_ref() }
+        quarantine::QuarantineRegisters { store: &self.store }
     }
 
     pub fn drops(&self) -> dropped::DropRegisters<'_> {
-        dropped::DropRegisters { store: self.store.as_ref() }
+        dropped::DropRegisters { store: &self.store }
     }
 
     pub fn parked_seals(&self) -> parked_seal::ParkedSealRegisters<'_> {
-        parked_seal::ParkedSealRegisters { store: self.store.as_ref() }
+        parked_seal::ParkedSealRegisters { store: &self.store }
     }
 }
 
@@ -258,9 +264,9 @@ mod tests {
     }
 
     use super::*;
-    use crate::directory::store::FileStore;
+    use crate::directory::test_store::MemoryStore;
 
-    pub(super) fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
+    pub(super) fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
 
     pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
 }

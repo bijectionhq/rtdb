@@ -10,7 +10,9 @@ use crate::protocol::{LifecycleBackend, SuspensionRead};
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Redirect, Rescope, Unsupported};
 use rtdb_types::source::CredentialRef;
-use rtdb_store::directory::{Cell, ConditionalStore, Db, Expect, FileStore, Pool, Put, Registers, Tag};
+use rtdb_store::directory::{Cell, Db, Pool, Registers};
+use rtdb_store::{ObjectStore, PutOutcome};
+use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::registers::retry::RetryId;
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
@@ -119,40 +121,44 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
     (api, local)
 }
 
-struct NodeRegisters(Arc<FileStore>);
+struct NodeRegisters(Arc<MemoryStore>);
 
 impl NodeRegisters {
-    fn protect(key: &str) -> rtdb_types::Result<()> {
+    fn protect(key: &str) -> rtdb_types::store::Result<()> {
         if key.starts_with("route/") || key.starts_with("named/") {
-            return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "test/iam",
-                "The pool role can only create route and birth records"));
+            return Err(rtdb_types::store::Error::PermissionDenied {
+                key: key.to_owned(), message: "The pool role can only create route and birth records".into(),
+            });
         }
         Ok(())
     }
 }
 
 #[async_trait::async_trait]
-impl ConditionalStore for NodeRegisters {
-    async fn get(&self, key: &str) -> rtdb_types::Result<Option<(Vec<u8>, Tag)>> { self.0.get(key).await }
+impl ObjectStore for NodeRegisters {
+    async fn get_tagged(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.0.get_tagged(key).await }
 
-    async fn put(&self, key: &str, bytes: Vec<u8>, expect: Expect) -> rtdb_types::Result<Put> {
-        if expect != Expect::Absent { Self::protect(key)?; }
-        self.0.put(key, bytes, expect).await
+    async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+        if condition != rtdb_store::Condition::Absent { Self::protect(key.as_str())?; }
+        self.0.put_if(key, bytes, condition).await
     }
 
-    async fn delete(&self, key: &str) -> rtdb_types::Result<()> {
-        Self::protect(key)?;
+    async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> {
+        Self::protect(key.as_str())?;
         self.0.delete(key).await
     }
 
-    async fn delete_version(&self, key: &str, tag: &Tag) -> rtdb_types::Result<bool> {
-        Self::protect(key)?;
-        self.0.delete_version(key, tag).await
+    async fn delete_tagged(&self, key: &rtdb_types::store::ObjectKey, tag: &rtdb_store::Tag) -> rtdb_types::store::Result<bool> {
+        Self::protect(key.as_str())?;
+        self.0.delete_tagged(key, tag).await
     }
 
-    async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> rtdb_types::Result<Vec<String>> {
-        self.0.list(prefix, after, limit).await
+    async fn list(&self, prefix: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> {
+        self.0.list(prefix).await
     }
+    async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.0.head(key).await }
+    async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> { self.0.read_object(key, read).await }
+    async fn put_file(&self, key: &rtdb_types::store::ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.0.put_file(key, file).await }
 }
 
 /// [`local`], with the storage double its node writes through.
@@ -182,7 +188,7 @@ fn create(name: &str, key: u8) -> proto::CreateRequest {
 
 #[tokio::test]
 async fn pool_create_drop_and_rebind_reuse_the_route_and_an_operator_can_repoint_it() {
-    let store = Arc::new(FileStore::in_memory());
+    let store = Arc::new(MemoryStore::default());
     let node_registers = Registers::new(Arc::new(NodeRegisters(store.clone())));
     let control_registers = Registers::new(store);
     let (api, _) = local(&node_registers);
@@ -992,7 +998,7 @@ async fn a_fork_cut_with_another_system_time_cannot_adopt_the_child() {
 
 #[tokio::test]
 async fn a_fork_stays_hidden_until_the_ordering_principal_attaches_it() {
-    let registers = Registers::new(Arc::new(NodeRegisters(Arc::new(FileStore::in_memory()))));
+    let registers = Registers::new(Arc::new(NodeRegisters(Arc::new(MemoryStore::default()))));
     let (api, local) = local(&registers);
     let cell = Cell::new("c");
     let backend = api.bind("alice");

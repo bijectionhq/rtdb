@@ -141,7 +141,8 @@ mod grant_rotation_tests {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_keys::storage::crypt::due_signing::DueSigningKeys;
     use rtdb_session::auth::grant_follower::RootFollower;
-    use rtdb_store::directory::{FileStore, Pool, Registers};
+    use rtdb_store::directory::{Pool, Registers};
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{Timestamp, capability::{DueSigner, Target}};
 
     fn pool_tls_key() -> rcgen::KeyPair {
@@ -159,7 +160,7 @@ mod grant_rotation_tests {
         let home = || DueSigningKeys::new("domain", "cell", "pool", primary.clone(), replica.clone(), kms.clone()).unwrap();
         let root = home().stage(1).await.unwrap().root();
         let clock = crate::process_runtime::process_clock();
-        let store = Arc::new(FileStore::in_memory());
+        let store = Arc::new(MemoryStore::default());
         let pool = Pool::new("pool");
         GrantRoots::new(store.clone()).replace_due(&pool, root).await.unwrap();
         let registers = Registers::new(store);

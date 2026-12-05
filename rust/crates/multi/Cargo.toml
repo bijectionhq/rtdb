@@ -10,7 +10,7 @@ publish.workspace = true
 [features]
 default = []
 hosted = ["multi", "s3", "backup-object-holds", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store"]
-registers-s3 = ["hosted", "rtdb-store/s3"]
+registers-s3 = ["hosted"]
 aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
 gcs = ["hosted", "dep:rtdb-gcs"]

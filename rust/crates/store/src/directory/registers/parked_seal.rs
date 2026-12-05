@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Db, SEAL_REGISTER_FORMAT, cas_at, component, read_at};
 use crate::directory::Cell;
-use crate::directory::store::{ConditionalStore, Put};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome};
+
 use rtdb_types::{Result, fence_backed::FenceBacked};
 
 /// The evidence retained at the parked head's epoch.
@@ -25,7 +27,7 @@ impl ParkedSeal {
 }
 
 pub struct ParkedSealRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl ParkedSealRegisters<'_> {
@@ -40,12 +42,12 @@ impl ParkedSealRegisters<'_> {
     }
 
     /// Keeps `seal` for `db`, replacing the previous park's. A racing write refuses: the parker retries its park.
-    pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<Put> {
+    pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<PutOutcome> {
         let key = Self::parked_seal_key(cell, db)?;
         let observed = read_at::<ParkedSeal>(self.store, &key, SEAL_REGISTER_FORMAT).await?;
         if let Some(kept) = &observed {
-            if kept.value == *seal { return Ok(Put::Applied(kept.tag.clone())); }
-            if kept.value.writer_epoch() >= seal.writer_epoch() { return Ok(Put::Conflict); }
+            if kept.value == *seal { return Ok(PutOutcome::Applied(kept.tag.clone())); }
+            if kept.value.writer_epoch() >= seal.writer_epoch() { return Ok(PutOutcome::Conflict); }
         }
         cas_at(self.store, &key, observed.as_ref().map(|kept| &kept.tag), seal, SEAL_REGISTER_FORMAT).await
     }
@@ -65,10 +67,10 @@ mod tests {
         let newer = ParkedSeal::FenceBacked(FenceBacked { writer_epoch: 2, checkpoint: vec![2] });
         for seal in [&older, &newer] {
             let put = registers.parked_seals().keep_parked_seal(&cell, db(1), seal).await.unwrap();
-            assert!(matches!(put, Put::Applied(_)));
+            assert!(matches!(put, PutOutcome::Applied(_)));
             assert_eq!(registers.parked_seals().parked_seal(&cell, db(1)).await.unwrap().as_ref(), Some(seal));
         }
-        assert_eq!(registers.parked_seals().keep_parked_seal(&cell, db(1), &older).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.parked_seals().keep_parked_seal(&cell, db(1), &older).await.unwrap(), PutOutcome::Conflict);
         assert_eq!(registers.parked_seals().parked_seal(&cell, db(1)).await.unwrap(), Some(newer));
     }
 

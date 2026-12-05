@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
 use crate::directory::{Cell, Pool};
-use crate::directory::store::{ConditionalStore, Put, Tag};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome, Tag};
+
 
 /// `route/<cell>/v2/<hh>/<name>`: the pool a name lives in, and its tier. Written by pool lifecycle acts and the operator API.
 ///
@@ -70,7 +72,7 @@ impl fmt::Display for Tier {
 }
 
 pub struct RouteRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl RouteRegisters<'_> {
@@ -89,7 +91,7 @@ impl RouteRegisters<'_> {
         let wanted = RouteRecord::new(pool.clone(), tier);
         let mut observed = self.route(cell, name).await?;
         if observed.is_none() {
-            if let Put::Applied(_) = self.put_route(cell, name, None, &wanted).await? {
+            if let PutOutcome::Applied(_) = self.put_route(cell, name, None, &wanted).await? {
                 return Ok(());
             }
             observed = self.route(cell, name).await?;
@@ -105,7 +107,7 @@ impl RouteRegisters<'_> {
     }
 
     /// An operator creates a route or replaces its exact observed version.
-    pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<Put> {
+    pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<PutOutcome> {
         component("pool", record.pool.as_str())?;
         cas_at(self.store, &Self::route_key(cell, name)?, observed, record, ROUTING_FORMAT).await
     }

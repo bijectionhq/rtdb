@@ -28,7 +28,8 @@ use rtdb_types::lineage::LineageDbId;
 mod drop_record_tests {
     use std::sync::Arc;
 
-    use rtdb_store::directory::{Db, FileStore, Pool, Registers, registers::{dropped::DropRecord, due::DueKind}};
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::directory::{Db, Pool, Registers, registers::{dropped::DropRecord, due::DueKind}};
     use rtdb_log::{SignedTime, WitnessSource};
     use rtdb_types::{Anomaly, Result, Timestamp};
 
@@ -47,7 +48,7 @@ mod drop_record_tests {
 
     #[tokio::test]
     async fn a_drop_record_waits_for_the_witnessed_deadline_plus_the_retry_window() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
@@ -69,7 +70,7 @@ mod drop_record_tests {
 
     #[tokio::test]
     async fn restoring_drop_timers_pages_only_the_local_pools_records() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let other_pool = Pool::new("other");
         let [first, second, other] = [1, 2, 3].map(|id| Db(uuid::Uuid::from_u128(id)));
@@ -300,7 +301,8 @@ mod tests {
     use rtdb_store::directory::log_ended::LogEnded;
     use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
     use rtdb_store::directory::registers::due::{DueKind, DueMarker};
-    use rtdb_store::directory::{FileStore, Millis, Pool, Registers};
+    use rtdb_store::directory::{Millis, Pool, Registers};
+    use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;
     use rtdb_types::Timestamp;
@@ -336,7 +338,7 @@ use rtdb_identity::{Clock as _, SystemClock};
     /// and the pool's timer pass runs its job at the marker's time with no append, no wake and no writer tick.
     #[tokio::test]
     async fn an_awake_idle_database_owing_an_erase_gets_its_pass_at_its_time_without_an_append() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(7));
         let due = SystemClock.unix_millis() + 60_000;
@@ -358,7 +360,7 @@ use rtdb_identity::{Clock as _, SystemClock};
 
     #[tokio::test]
     async fn backlog_splits_a_shard_and_transfers_due_invitations() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(7));
         let first = DueMarker::of_db(pool.clone(), 20, DueKind::Erasure, db);
@@ -410,7 +412,7 @@ use rtdb_identity::{Clock as _, SystemClock};
             fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
             fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
         }
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(8));
         let due = SystemClock.unix_millis();
@@ -473,7 +475,7 @@ use rtdb_identity::{Clock as _, SystemClock};
             fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
             fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
         }
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let db = Db(uuid::Uuid::from_u128(9));
         let due = SystemClock.unix_millis();

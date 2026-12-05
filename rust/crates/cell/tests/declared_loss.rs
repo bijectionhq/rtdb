@@ -7,7 +7,8 @@ use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
 use rtdb_log::PoolLog;
 use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::{Cell, Db, NodeId, Pool, Put};
+use rtdb_store::directory::{Cell, Db, NodeId, Pool};
+use rtdb_store::{PutOutcome};
 use rtdb_testkit::cell::{FakeStorage, SharedLog, evidence, key, registers};
 
 const QUIET_MS: u64 = 100;
@@ -46,7 +47,7 @@ async fn lost_database(
         let log = writer.database(db.0);
         log.heads.create(&log.db, bytes::Bytes::from_static(b"empty")).await.unwrap();
         let bound = lifecycle.registers().names().put_name(lifecycle.pool(), name, None, &NameRecord::bound(db)).await.unwrap();
-        assert!(matches!(bound, Put::Applied(_)));
+        assert!(matches!(bound, PutOutcome::Applied(_)));
         db
     };
     let log = writer.database(db.0);

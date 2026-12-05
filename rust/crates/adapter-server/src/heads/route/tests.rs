@@ -13,7 +13,8 @@ use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, 
 use rtdb_types::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
 use rtdb_cell::Logs;
-use rtdb_store::directory::{Cell, Db, FileStore, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Pool, Registers};
+use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
 use rtdb_types::writer_seal::WriterSeal;
@@ -142,7 +143,7 @@ impl RootFetch for WatchRoots {
 
 impl Fixture {
     fn new() -> Self {
-        Self::with_registers(Registers::new(Arc::new(FileStore::in_memory())))
+        Self::with_registers(Registers::new(Arc::new(MemoryStore::default())))
     }
 
     fn with_registers(registers: Registers) -> Self {
@@ -219,7 +220,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 
     let cell = TestCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
-    let registers = Registers::new(Arc::new(FileStore::in_memory()));
+    let registers = Registers::new(Arc::new(MemoryStore::default()));
     let fixture = Fixture::with_root_fetch(registers, Some(storage.parent_roots()));
     let parent = fixture.bind("parent", 1).await.0;
     let child = fixture.bind("child", 2).await.0;
@@ -312,7 +313,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_session::auth::Clock as _;
     use rtdb_types::capability::{DUE_ROOT_ID, DueSigner, RootRule, Scope};
 
-    let store = Arc::new(FileStore::in_memory());
+    let store = Arc::new(MemoryStore::default());
     let fixture = Fixture::with_registers(Registers::new(store.clone()));
     let grants = GrantRoots::new(store);
     let pool = Pool::new("pool");

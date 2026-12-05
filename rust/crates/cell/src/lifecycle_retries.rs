@@ -2,7 +2,8 @@ use std::{sync::Arc, time::Duration};
 
 use futures::{StreamExt, stream};
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::{Db, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_store::directory::{Db, Millis, NodeId, Pool, Registers, Tagged};
+use rtdb_store::{PutOutcome};
 use rtdb_store::directory::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
 use rtdb_store::directory::registers::route::Tier;
 use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result};
@@ -51,7 +52,7 @@ impl LifecycleRetries {
 
     pub async fn record_outcome(
         &self, id: &RetryId, record: &Tagged<RetryRecord>, outcome: String,
-    ) -> Result<Put> {
+    ) -> Result<PutOutcome> {
         let value = RetryRecord { outcome: Some(outcome), ..record.value.clone() };
         self.registers().retries().put_retry(&self.retry_pool, id, Some(&record.tag), &value).await
     }
@@ -82,12 +83,12 @@ impl LifecycleRetries {
                     let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier, expired: false });
                     let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, fork };
                     match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
-                        Put::Applied(tag) => {
+                        PutOutcome::Applied(tag) => {
                             self.registers().retries().arm_retry(&timer, &self.armed_by).await?;
                             return Ok(Begun::Drive { record: Tagged { value, tag }, again: false });
                         }
                         // A concurrent first attempt stored it: read it as a retry does.
-                        Put::Conflict => continue,
+                        PutOutcome::Conflict => continue,
                     }
                 }
             }
@@ -99,8 +100,8 @@ impl LifecycleRetries {
     pub async fn replan(&self, id: &RetryId, record: &Tagged<RetryRecord>) -> Result<Tagged<RetryRecord>> {
         let value = RetryRecord { planned: Some(Db(uuid::Uuid::new_v4())), ..record.value.clone() };
         match self.registers().retries().put_retry(&self.retry_pool, id, Some(&record.tag), &value).await? {
-            Put::Applied(tag) => Ok(Tagged { value, tag }),
-            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed; retry")),
+            PutOutcome::Applied(tag) => Ok(Tagged { value, tag }),
+            PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed; retry")),
         }
     }
 

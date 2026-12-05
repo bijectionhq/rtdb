@@ -12,7 +12,6 @@
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
 //! database), and read through pgwire on the node that writes them.
 
-use rtdb_store::ObjectStore as _;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -23,7 +22,8 @@ use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_store::directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
+use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects, Registers};
+use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_store::directory::registers::due::DueKind;
 use rtdb_testkit::identity::FakeAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
@@ -144,7 +144,7 @@ const ALLOCATION_LIMIT: usize = 512 << 20;
 pub struct Cell {
     keepers: MemoryKeepers,
     registers: Registers,
-    register_store: Arc<dyn ConditionalStore>,
+    register_store: RegisterObjects,
     authority: Arc<FakeAuthority>,
     /// The storage domain's objects: the S3 bucket every node of the pool opens.
     objects: Arc<MemoryStore>,
@@ -182,10 +182,11 @@ impl Cell {
         let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms)
             .in_cell(CellId::new(CELL).expect("a valid cell name"))
             .expect("fresh keepers take a cell");
-        let register_store: Arc<dyn ConditionalStore> = Arc::new(FileStore::in_memory());
+        let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let register_store = RegisterObjects::new(objects.clone());
         Self {
             keepers,
-            registers: Registers::new(Arc::clone(&register_store)),
+            registers: Registers::new(objects.clone()),
             register_store,
             authority: FakeAuthority::new(Arc::new(SystemClock), Duration::from_secs(3600)).expect("a fake cell CA"),
             objects: Arc::new(MemoryStore::default()),
@@ -201,7 +202,7 @@ impl Cell {
     /// The directory the domain's key media live under.
     pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
 
-    pub fn register_store(&self) -> &dyn ConditionalStore { self.register_store.as_ref() }
+    pub fn register_store(&self) -> &RegisterObjects { &self.register_store }
 
     /// The storage domain's object store, as S3 holds it.
     pub fn objects(&self) -> &Arc<MemoryStore> { &self.objects }
@@ -514,7 +515,7 @@ impl Logs for TierLogs {
 /// Logkeeper's head registers, `head/<pool>/<hh>/<db>`, beside the directory's own registers on the cell's registers
 /// store, as `rtdb_cell::LogkeeperLogs` keeps them.
 struct HeadRegisters {
-    store: Arc<dyn ConditionalStore>,
+    store: RegisterObjects,
     cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 
@@ -574,24 +575,24 @@ fn register_error(error: Anomaly) -> RegisterError {
 impl RegisterStore for HeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
-            let held = self.store.get(key).await.map_err(register_error)?;
-            Ok(held.map(|(bytes, tag)| (bytes::Bytes::from(bytes), Tag(tag.0))))
+            let held = self.store.get_tagged(key).await.map_err(register_error)?;
+            Ok(held.map(|(bytes, tag)| (bytes, Tag(tag.entity_tag().unwrap().to_owned()))))
         })
     }
 
     fn put<'a>(&'a self, key: &'a str, bytes: bytes::Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
             let expect = match condition {
-                Condition::Absent => Expect::Absent,
-                Condition::Matches(tag) => Expect::Tag(rtdb_store::directory::Tag(tag.0)),
+                Condition::Absent => RegisterCondition::Absent,
+                Condition::Matches(tag) => RegisterCondition::Matches(rtdb_store::Tag::new(tag.0)),
             };
             let record = rtdb_log::scoped_head::decode_head_record(&bytes).expect("a head register holds a head record");
-            match self.store.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
-                Put::Applied(tag) => {
+            match self.store.put_if(key, bytes, expect).await.map_err(register_error)? {
+                PutOutcome::Applied(tag) => {
                     self.cases.lock().unwrap().applied.push(record);
-                    Ok(Tag(tag.0))
+                    Ok(Tag(tag.entity_tag().unwrap().to_owned()))
                 }
-                Put::Conflict => {
+                PutOutcome::Conflict => {
                     self.cases.lock().unwrap().lost.push(record);
                     Err(RegisterError::Lost)
                 }

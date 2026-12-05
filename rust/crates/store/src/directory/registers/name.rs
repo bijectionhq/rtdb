@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
 use crate::directory::Pool;
-use crate::directory::store::{ConditionalStore, Put};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome};
+
 
 /// `name/<pool>/v2/<hh>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
 /// is a seal on the database's head, and the name changes only around it (create-only bind after the head exists,
@@ -40,7 +42,7 @@ impl NameRecord {
 }
 
 pub struct NameRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl NameRegisters<'_> {
@@ -68,7 +70,7 @@ impl NameRegisters<'_> {
     /// - drop: `Bound{db}` → `Dropped{db}`;
     /// - move: `Bound{db}` → `Moved{pool}`;
     /// - declared loss: `Bound{D}` → `Bound{D′}`.
-    pub async fn put_name(&self, pool: &Pool, name: &str, observed: Option<&Tagged<NameRecord>>, record: &NameRecord) -> Result<Put> {
+    pub async fn put_name(&self, pool: &Pool, name: &str, observed: Option<&Tagged<NameRecord>>, record: &NameRecord) -> Result<PutOutcome> {
         use NameRecord::*;
         let legal = match (observed.map(|observed| &observed.value), record) {
             (None, Bound { .. }) => true,
@@ -108,8 +110,8 @@ mod tests {
         assert_eq!(first, vec![expected[0]]);
         assert_eq!(names.page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
         let old_key = NameRegisters::name_key(&pool, "old").unwrap();
-        names.store.put(&old_key, super::super::encode(&NameRecord::bound(db(2))).unwrap(),
-            crate::directory::store::Expect::Absent).await.unwrap();
+        names.store.put_if(&old_key, super::super::encode(&NameRecord::bound(db(2))).unwrap(),
+            crate::Condition::Absent).await.unwrap();
         assert_eq!(names.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
@@ -120,7 +122,7 @@ mod tests {
         let first = NameRecord::bound(db(1));
         assert!(registers.names().put_name(&pool, "orders", None, &first).await.unwrap().applied().is_some());
         // A second create loses: the name is taken.
-        assert_eq!(registers.names().put_name(&pool, "orders", None, &first).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.names().put_name(&pool, "orders", None, &first).await.unwrap(), PutOutcome::Conflict);
         let bound = registers.names().name(&pool, "orders").await.unwrap().unwrap();
         assert!(registers.names().put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db(2) }).await.is_err());
         registers.names().put_name(&pool, "orders", Some(&bound), &NameRecord::Dropped { db: db(1) }).await.unwrap().applied().unwrap();
@@ -128,6 +130,6 @@ mod tests {
         assert!(registers.names().put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(1))).await.is_err(), "a dropped db is not rebound");
         registers.names().put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(2))).await.unwrap().applied().unwrap();
         // A stale tag loses.
-        assert_eq!(registers.names().put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(3))).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.names().put_name(&pool, "orders", Some(&dropped), &NameRecord::bound(db(3))).await.unwrap(), PutOutcome::Conflict);
     }
 }

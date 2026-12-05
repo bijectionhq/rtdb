@@ -1,5 +1,7 @@
 mod credential;
 #[cfg(feature = "versioning")]
+pub mod registers;
+#[cfg(feature = "versioning")]
 mod versions;
 #[cfg(feature = "versioning")]
 mod terminal;

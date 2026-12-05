@@ -1,11 +1,4 @@
-//! The cell's registers on the object store (IDEAL draft 4 §7 to §9, SPEC r4 §5): `route/`, `name/`, `member/` and
-//! `due/`, each key a conditional-put register ([`registers`]) over a [`ConditionalStore`] ([`store`]).
-//!
-//! Who writes a database is decided by its head register alone, through Logkeeper's seal; nothing here does. Routes,
-//! members and timers are inert hints (T9), and a name record has three states, none an intent.
-//!
-//! Backends: [`FileStore`] for development and simulation, and `S3Store` (feature `s3`) in production, on S3's
-//! conditional writes.
+//! Register encodings shared by the cell, writer and fold.
 
 use std::fmt;
 
@@ -15,14 +8,12 @@ use serde::{Deserialize, Serialize};
 pub mod registers;
 pub mod log_ended;
 pub mod obligations;
-pub mod store;
-#[cfg(feature = "s3")]
-pub mod s3;
+pub mod objects;
+#[cfg(test)]
+mod test_store;
 
 pub use registers::{Db, Registers, Tagged};
-pub use store::{ConditionalStore, Expect, FileStore, Put, Tag};
-#[cfg(feature = "s3")]
-pub use s3::S3Store;
+pub use objects::RegisterObjects;
 
 /// A record or page format version (OD-SP22).
 pub type FormatVersion = u32;

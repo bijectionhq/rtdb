@@ -2,7 +2,8 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
-use rtdb_store::directory::{ConditionalStore, FileStore, Pool};
+use rtdb_store::directory::{Pool, RegisterObjects};
+use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_log::{LogId, LogLimits};
 use rtdb_testkit::cell::wake_as;
 
@@ -11,7 +12,7 @@ use crate::{Logs, pool_id};
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
     use logkeeper::{Condition, RegisterError, RegisterStore};
-    let heads = crate::HeadRegisters(Arc::new(FileStore::in_memory()));
+    let heads = crate::HeadRegisters(RegisterObjects::new(Arc::new(MemoryStore::default())));
     let key = "head/pool/0a/00000000000000000000000000000007";
     assert_eq!(heads.get(key).await, Ok(None));
     let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
@@ -64,8 +65,8 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
 async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper::HintStore;
     use logkeeper_proto::{HintBucket, hint_members_key};
-    let store = Arc::new(FileStore::in_memory());
-    let hints = crate::HintRegisters(Arc::clone(&store) as Arc<dyn rtdb_store::directory::ConditionalStore>);
+    let store = Arc::new(MemoryStore::default());
+    let hints = crate::HintRegisters(RegisterObjects::new(store.clone()));
     let now = u64::try_from(rtdb_identity::Clock::unix_millis(&rtdb_identity::SystemClock)).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
@@ -73,7 +74,7 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         hints.publish("cell", hint).await.unwrap();
     }
     hints.publish("other", &hint(9, "a", far)).await.unwrap();
-    store.put("hint/cell/a/b/stray", b"not a hint".to_vec(), rtdb_store::directory::Expect::Absent).await.unwrap();
+    RegisterObjects::new(store.clone()).put_if("hint/cell/a/b/stray", bytes::Bytes::from_static(b"not a hint"), rtdb_store::Condition::Absent).await.unwrap();
 
     let directory = directory_over(Arc::new(hints));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);
@@ -106,7 +107,7 @@ async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, KeyDigest) {
     let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
-    let store = Arc::new(FileStore::in_memory());
+    let store = Arc::new(MemoryStore::default());
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, pool_id(&Pool::new("pool")).unwrap());
@@ -170,7 +171,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, pool_id(&Pool::new("pool")).unwrap());
     let directory = directory();
     let transport = rtdb_log::keeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
-    let refused = crate::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(FileStore::in_memory()), keepers.members(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
+    let refused = crate::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(MemoryStore::default()), keepers.members(), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
     assert_eq!(refused.code, crate::WRITER_KEY_MISMATCH);
 }
@@ -179,7 +180,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
-    let logs = crate::LogkeeperLogs::connect(&identity, Arc::new(FileStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
+    let logs = crate::LogkeeperLogs::connect(&identity, Arc::new(MemoryStore::default()), LIMITS, rtdb_log::keeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
     assert_eq!(logs.of(&Pool::new("pool")).unwrap().limits, Some(LIMITS));
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();

@@ -9,7 +9,9 @@ use super::retry::RetryId;
 use super::{Db, Tagged, cas_at, component, read_at};
 use crate::directory::{Cell, Pool};
 use super::route::Tier;
-use crate::directory::store::{ConditionalStore, Put, Tag};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome, Tag};
+
 
 const NAMED_FORMAT: u32 = 4;
 const FORK_ATTACHMENT_FORMAT: u32 = 1;
@@ -88,7 +90,7 @@ pub struct SurvivingCut {
 }
 
 pub struct NamedRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl NamedRegisters<'_> {
@@ -124,7 +126,7 @@ impl NamedRegisters<'_> {
             .map(|record| record.value))
     }
 
-    pub async fn create_fork_attachment(&self, pool: &Pool, db: Db, attachment: &ForkAttachment) -> Result<Put> {
+    pub async fn create_fork_attachment(&self, pool: &Pool, db: Db, attachment: &ForkAttachment) -> Result<PutOutcome> {
         component("name", &attachment.name)?;
         cas_at(self.store, &Self::fork_attachment_key(pool, db)?, None, attachment, FORK_ATTACHMENT_FORMAT).await
     }
@@ -134,16 +136,16 @@ impl NamedRegisters<'_> {
             .is_none_or(|provisioned| provisioned.access.admits(principal)))
     }
 
-    pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<Put> {
+    pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<PutOutcome> {
         self.put_named(cell, db, None, record).await
     }
 
     /// The operator replaces a birth record to record or resolve a declared loss.
-    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<Put> {
+    pub async fn replace_named(&self, cell: &Cell, db: Db, observed: &Tag, record: &NamedRecord) -> Result<PutOutcome> {
         self.put_named(cell, db, Some(observed), record).await
     }
 
-    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
+    async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<PutOutcome> {
         component("name", &record.name)?;
         let key = Self::named_key(cell, db)?;
         let mut record = record.clone();
@@ -154,8 +156,8 @@ impl NamedRegisters<'_> {
             return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
         }
         if let Some(expected) = observed {
-            let Some(current) = self.named(cell, db).await? else { return Ok(Put::Conflict) };
-            if &current.tag != expected { return Ok(Put::Conflict); }
+            let Some(current) = self.named(cell, db).await? else { return Ok(PutOutcome::Conflict) };
+            if &current.tag != expected { return Ok(PutOutcome::Conflict); }
             if current.value.feed_key != record.feed_key {
                 return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
             }
@@ -205,7 +207,7 @@ mod tests {
         let registers = registers();
         let cell = Cell::new("c");
         registers.named_records().create_named(&cell, db(1), &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
-        assert_eq!(registers.named_records().create_named(&cell, db(1), &NamedRecord::new("other")).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.named_records().create_named(&cell, db(1), &NamedRecord::new("other")).await.unwrap(), PutOutcome::Conflict);
         let observed = registers.named_records().named(&cell, db(1)).await.unwrap().unwrap();
         let loss = LossRecord { successor: db(2), surviving: SurvivingCut { position: 7, time_micros: Some(70) }, stage: LossStage::Decided };
         let lost = NamedRecord { loss: Some(loss), ..observed.value.clone() };

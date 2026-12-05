@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas, cas_at, component, decode_at, list_all, read, ring_position};
 use crate::directory::{FormatVersion, Millis, NodeId, Pool};
-use crate::directory::store::{ConditionalStore, Put, ReadVersion, Tag};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome, TaggedRead, Tag};
+
 
 /// What a member of a pool is. Both write `member/<pool>/`; only nodes are routing, waking and timer candidates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -132,7 +134,7 @@ pub enum SnapshotRead {
 }
 
 pub struct MemberRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl MemberRegisters<'_> {
@@ -149,16 +151,21 @@ impl MemberRegisters<'_> {
     }
 
     pub async fn snapshot(&self, pool: &Pool, known: Option<&Tag>) -> Result<SnapshotRead> {
-        Ok(match self.store.get_version(&Self::snapshot_key(pool)?, known).await? {
-            ReadVersion::Missing => SnapshotRead::Missing,
-            ReadVersion::Unchanged => SnapshotRead::Unchanged,
-            ReadVersion::Changed(bytes, tag) => {
+        let key = Self::snapshot_key(pool)?;
+        let observed = match known {
+            Some(tag) => self.store.read_tagged(&key, tag).await?,
+            None => self.store.get_tagged(&key).await?.map_or(TaggedRead::Missing, |(bytes, tag)| TaggedRead::Changed(bytes, tag)),
+        };
+        Ok(match observed {
+            TaggedRead::Missing => SnapshotRead::Missing,
+            TaggedRead::Unchanged => SnapshotRead::Unchanged,
+            TaggedRead::Changed(bytes, tag) => {
                 SnapshotRead::Changed(Tagged { value: decode_at(SNAPSHOT_FORMAT, &bytes)?, tag })
             }
         })
     }
 
-    pub async fn put_snapshot(&self, pool: &Pool, observed: Option<&Tag>, snapshot: &MembershipSnapshot) -> Result<Put> {
+    pub async fn put_snapshot(&self, pool: &Pool, observed: Option<&Tag>, snapshot: &MembershipSnapshot) -> Result<PutOutcome> {
         cas_at(self.store, &Self::snapshot_key(pool)?, observed, snapshot, SNAPSHOT_FORMAT).await
     }
 
@@ -233,7 +240,7 @@ impl MemberRegisters<'_> {
     }
 
     async fn put_over<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
-        let observed = self.store.get(key).await?.map(|(_, tag)| tag);
+        let observed = self.store.get_tagged(key).await?.map(|(_, tag)| tag);
         let _ = cas(self.store, key, observed.as_ref(), value).await?;
         Ok(())
     }

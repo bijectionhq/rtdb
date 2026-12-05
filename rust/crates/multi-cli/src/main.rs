@@ -76,7 +76,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let ready = local_ready_file(&arguments)?;
             if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
             let (identity, _standing, _renewal) = identity(&arguments, clock).await?;
-            let store = rtdb_host::command::register_store(arguments.required("registers")?).await?;
+            let store = rtdb_host::command::register_store(arguments.required("registers")?, clock).await?;
             let cancellation = process_cancellation(&arguments)?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
             if let Some(path) = ready {
@@ -162,7 +162,7 @@ async fn publish_local_node(
 async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
     let mut configuration = configuration(arguments, "listen", clock)?;
     let (identity, _standing, _renewal) = identity(arguments, clock).await?;
-    let registers = registers(arguments.required("registers")?).await?;
+    let registers = registers(arguments.required("registers")?, clock).await?;
     // `--cache`, like the node's, when the configuration names no disk cache.
     if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
         configuration.disk_cache = Some(DiskCacheSettings { path: path.into(), maximum_bytes: Some(WORKER_CACHE_BYTES), maximum_ratio: 0.5 });
@@ -214,7 +214,7 @@ const WORKER_CACHE_BYTES: u64 = 1 << 30;
 
 async fn ingress(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock) -> Result<()> {
     let cell = rtdb_store::directory::Cell::new(arguments.required("cell")?);
-    let registers = registers(arguments.required("registers")?).await?;
+    let registers = registers(arguments.required("registers")?, clock).await?;
     let mut listeners = vec![tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?];
     if arguments.optional("flight-listen").is_some() {
         listeners.push(tokio::net::TcpListener::bind(arguments.address("flight-listen")?).await.map_err(io)?);

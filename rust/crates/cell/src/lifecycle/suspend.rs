@@ -1,7 +1,8 @@
 use logkeeper::{Condition, RegisterError, Tag};
 use logkeeper_contract::Refusal;
 use rtdb_log::{head_feed::ChangeKind, log_error};
-use rtdb_store::directory::{Db, Put, Tagged};
+use rtdb_store::directory::{Db, Tagged};
+use rtdb_store::{PutOutcome};
 use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -32,17 +33,17 @@ fn refused(refusal: SuspensionRefusal) -> Result<(Outcome, Option<SuspensionAnsw
 impl CellLifecycle {
     async fn finish_suspension(
         &self, db: Db, before: &Tagged<SuspensionRecord>, record: &SuspensionRecord, kind: ChangeKind,
-    ) -> Result<Put> {
+    ) -> Result<PutOutcome> {
         let Some(feed) = self.logs.pool_head_feed(self.pool()) else {
             return self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&before.tag), record).await;
         };
         let log = self.db_log(db);
         let key = SuspensionRegisters::suspension_key(&self.options.cell, db)?;
         let bytes = SuspensionRegisters::encode_feed_change(record)?;
-        let expected = Condition::Matches(Tag(before.tag.0.clone()));
+        let expected = Condition::Matches(Tag(before.tag.entity_tag().expect("Logkeeper registers supply entity tags").to_owned()));
         match feed.put_lifecycle(&log.db, key, bytes.into(), expected, kind).await {
-            Ok(tag) => Ok(Put::Applied(rtdb_store::directory::Tag(tag.0))),
-            Err(RegisterError::Lost) => Ok(Put::Conflict),
+            Ok(tag) => Ok(PutOutcome::Applied(rtdb_store::Tag::new(tag.0))),
+            Err(RegisterError::Lost) => Ok(PutOutcome::Conflict),
             Err(_) => Err(busy()),
         }
     }
@@ -97,8 +98,8 @@ impl CellLifecycle {
         if let Some(retired_through) = deciding {
             let suspending = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through };
             match self.registers.suspensions().put_suspension(&self.options.cell, db, current.as_ref().map(|record| &record.tag), &suspending).await? {
-                Put::Applied(_) => {}
-                Put::Conflict => return Err(busy()),
+                PutOutcome::Applied(_) => {}
+                PutOutcome::Conflict => return Err(busy()),
             }
         }
         let parked = match self.park_here(db).await? {
@@ -114,8 +115,8 @@ impl CellLifecycle {
         let suspending = self.registers.suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
         let suspended = suspending.value.suspended(suspension.clone()).ok_or_else(busy)?;
         match self.finish_suspension(db, &suspending, &suspended, ChangeKind::Suspended).await? {
-            Put::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Suspended { suspension }))),
-            Put::Conflict => Err(busy()),
+            PutOutcome::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Suspended { suspension }))),
+            PutOutcome::Conflict => Err(busy()),
         }
     }
 
@@ -172,8 +173,8 @@ impl CellLifecycle {
                 let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;
                 let next = read.resuming(resume, retired_through).ok_or_else(busy)?;
                 match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
-                    Put::Applied(tag) => Tagged { value: next, tag },
-                    Put::Conflict => return Err(busy()),
+                    PutOutcome::Applied(tag) => Tagged { value: next, tag },
+                    PutOutcome::Conflict => return Err(busy()),
                 }
             }
         };
@@ -192,8 +193,8 @@ impl CellLifecycle {
         let resumed = resuming.value.resumed(successor_epoch).ok_or_else(|| Anomaly::fault("rtdb.multi/suspension-epoch",
             format!("{name}: the epoch {successor_epoch} after a resume is not above the epochs it retired")))?;
         match self.finish_suspension(db, &resuming, &resumed, ChangeKind::Resumed).await? {
-            Put::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Resumed { resume, successor_epoch }))),
-            Put::Conflict => Err(busy()),
+            PutOutcome::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Resumed { resume, successor_epoch }))),
+            PutOutcome::Conflict => Err(busy()),
         }
     }
 

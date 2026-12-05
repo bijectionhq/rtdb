@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_store::directory::{Cell, Db, FileStore, Millis, NodeId, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Registers};
+use crate::memory_store::MemoryStore;
 #[cfg(test)]
-use rtdb_store::directory::Expect;
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
@@ -1156,7 +1156,7 @@ pub fn node_with_head_feed(
     Node { lifecycle, log, handle }
 }
 
-pub fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
+pub fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
 
 pub fn pool(name: &str) -> Pool { Pool::new(name) }
 

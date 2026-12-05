@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Db, Tagged, cas_at, component, read_at};
-use crate::directory::{Cell, Millis, Pool, store::{ConditionalStore, Put, Tag}};
+use crate::directory::{Cell, Millis, Pool, RegisterObjects};
+use crate::{PutOutcome, Tag};
 
 const DEADLINE_FORMAT: u32 = 1;
 pub const DEADLINE_SLOTS: usize = 4;
@@ -87,7 +88,7 @@ impl DeadlineState {
 }
 
 pub struct DeadlineRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 fn state_key(pool: &Pool, db: Db) -> Result<String> {
@@ -105,7 +106,7 @@ impl DeadlineRegisters<'_> {
         read_at(self.store, &state_key(pool, db)?, DEADLINE_FORMAT).await
     }
 
-    pub async fn swap(&self, pool: &Pool, db: Db, tag: Option<&Tag>, state: &DeadlineState) -> Result<Put> {
+    pub async fn swap(&self, pool: &Pool, db: Db, tag: Option<&Tag>, state: &DeadlineState) -> Result<PutOutcome> {
         cas_at(self.store, &state_key(pool, db)?, tag, state, DEADLINE_FORMAT).await
     }
 
@@ -122,7 +123,7 @@ impl DeadlineRegisters<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::directory::{FileStore, registers::encode_at, store::Expect};
+    use crate::{Condition, directory::{registers::encode_at, test_store::MemoryStore}};
 
     #[test]
     fn slots_accept_only_four_names_and_moved_or_cancelled_generations_cannot_fire() {
@@ -143,10 +144,10 @@ mod tests {
 
     #[tokio::test]
     async fn deadline_slots_refuse_an_unknown_format() {
-        let store = FileStore::in_memory();
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let db = Db(Uuid::from_u128(1));
         let pool = Pool::new("p");
-        store.put(&state_key(&pool, db).unwrap(), encode_at(DEADLINE_FORMAT + 1, &DeadlineState::default()).unwrap(), Expect::Absent)
+        store.put_if(&state_key(&pool, db).unwrap(), encode_at(DEADLINE_FORMAT + 1, &DeadlineState::default()).unwrap(), Condition::Absent)
             .await.unwrap();
         assert_eq!(DeadlineRegisters { store: &store }.state(&pool, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }

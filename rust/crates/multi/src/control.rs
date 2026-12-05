@@ -20,7 +20,7 @@ impl GrantRootAdmin for RootAdmin {
 
 /// Runs the operator API under the control pool's identity.
 pub async fn run_control(
-    identity: NodeIdentity, store: Arc<dyn rtdb_store::directory::ConditionalStore>, listener: TcpListener, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
+    identity: NodeIdentity, store: Arc<dyn rtdb_store::ObjectStore>, listener: TcpListener, clock: &'static dyn rtdb_types::HostClock, cancellation: CancellationToken,
 ) -> Result<()> {
     if !identity.scope().is_control() {
         return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/control-pool", "The control process needs a certificate of the cell's control pool"));

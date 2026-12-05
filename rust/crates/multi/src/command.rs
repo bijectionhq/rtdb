@@ -10,7 +10,8 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_log::keeper::{Scale, Zones};
 use rtdb_cell::zone_peers;
-use rtdb_store::directory::{ConditionalStore, Registers};
+use rtdb_store::directory::{Registers};
+use rtdb_store::{ObjectStore};
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::{LogId, LogLimits};
 use crate::config::NodeConfiguration;
@@ -91,7 +92,7 @@ impl StartedNode {
 /// and the serving engine.
 pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<StartedNode> {
     let (identity, standing, renewal) = identity(arguments, runtime_clock).await?;
-    let store = register_store(arguments.required("registers")?).await?;
+    let store = register_store(arguments.required("registers")?, runtime_clock).await?;
     let registers = Registers::new(Arc::clone(&store));
     let limits = LogLimits {
         quiet_ms: arguments.required_number("q-cell-ms")?,
@@ -177,7 +178,7 @@ pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_typ
         else { NodeConfiguration::from_hosted_yaml(&yaml, clock.wall_now())? };
     let domain = config.domain_storage.as_ref()
         .ok_or_else(|| usage("A due signing key is kept in the key home of the configuration's domain storage".into()))?;
-    let store = register_store(arguments.required("registers")?).await?;
+    let store = register_store(arguments.required("registers")?, clock).await?;
     let registers = Registers::new(store.clone());
     if registers.pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
@@ -258,14 +259,14 @@ fn client_tls(certificate: &str, private_key: &[u8]) -> Result<Arc<rustls::Serve
     Ok(Arc::new(crate::tls::pool_identity(&certificate, private_key)?))
 }
 
-pub async fn registers(spec: &str) -> Result<Registers> {
-    Ok(Registers::new(register_store(spec).await?))
+pub async fn registers(spec: &str, clock: &'static dyn rtdb_types::HostClock) -> Result<Registers> {
+    Ok(Registers::new(register_store(spec, clock).await?))
 }
 
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
-pub async fn register_store(spec: &str) -> Result<Arc<dyn ConditionalStore>> {
+pub async fn register_store(spec: &str, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<dyn ObjectStore>> {
     if let Some(path) = spec.strip_prefix("file:") {
-        return Ok(Arc::new(rtdb_store::directory::FileStore::open(Path::new(path))?));
+        return Ok(Arc::new(rtdb_store_fs::LocalStore::open(Path::new(path), clock)?));
     }
     if let Some(location) = spec.strip_prefix("s3://") {
         let (bucket, root) = location.split_once('/').unwrap_or((location, ""));
@@ -275,13 +276,12 @@ pub async fn register_store(spec: &str) -> Result<Arc<dyn ConditionalStore>> {
 }
 
 #[cfg(feature = "registers-s3")]
-async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ConditionalStore>> {
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    Ok(Arc::new(rtdb_store::directory::S3Store::from_sdk_config(&config, bucket, root)))
+async fn s3_register_store(bucket: &str, root: &str) -> Result<Arc<dyn ObjectStore>> {
+    rtdb_s3::registers::open(bucket, root).await
 }
 
 #[cfg(not(feature = "registers-s3"))]
-async fn s3_register_store(_: &str, _: &str) -> Result<Arc<dyn ConditionalStore>> {
+async fn s3_register_store(_: &str, _: &str) -> Result<Arc<dyn ObjectStore>> {
     Err(Anomaly::unsupported("rtdb.multi/s3", "This binary was built without the s3 feature"))
 }
 

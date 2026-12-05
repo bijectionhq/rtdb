@@ -17,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use super::{Db, Tagged, cas, component, read};
 use super::terminal::TerminalCut;
 use crate::directory::Cell;
-use crate::directory::store::{ConditionalStore, Put, Tag};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome, Tag};
+
 use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
@@ -289,7 +291,7 @@ impl SuspensionRecord {
 }
 
 pub struct SuspensionRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl SuspensionRegisters<'_> {
@@ -316,7 +318,7 @@ impl SuspensionRegisters<'_> {
     }
 
     /// The CAS on `suspension/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<Put> {
+    pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<PutOutcome> {
         cas(self.store, &Self::suspension_key(cell, db)?, observed, record).await
     }
 }

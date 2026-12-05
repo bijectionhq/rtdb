@@ -9,7 +9,7 @@ use rtdb_keys::storage::peer_cache::NodeId as CacheId;
 use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool, Registers};
 use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MembershipSnapshot, SnapshotRead, records_format_gate};
 use rtdb_store::directory::registers::ring_position;
-use rtdb_store::directory::store::Tag;
+use rtdb_store::Tag;
 use rtdb_types::{HostClock, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -192,7 +192,7 @@ impl Membership {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::directory::FileStore;
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::directory::registers::member::MemberRole;
 
     use super::*;
@@ -205,9 +205,9 @@ mod tests {
         let record = MemberRecord { role: MemberRole::Worker, zone: "a".into(), addr: "localhost:1".into(), key_digest: "aa".into(),
             peer_cache: Some("127.0.0.1:3003".into()), cache: None, reads_up_to: 2, draining: false, utilization: 0.0, expires_at: 20 };
         let drained = MembershipSnapshot { refresh_by: 10, members: vec![(key.clone(), MemberRecord { draining: true, ..record.clone() })] };
-        let draining = PoolSnapshot::new(Tag("draining".into()), drained);
+        let draining = PoolSnapshot::new(Tag::new("draining".into()), drained);
         assert!(draining.cache_peers("a", 5).is_empty());
-        let active = PoolSnapshot::new(Tag("active".into()), MembershipSnapshot { refresh_by: 10, members: vec![(key, record)] });
+        let active = PoolSnapshot::new(Tag::new("active".into()), MembershipSnapshot { refresh_by: 10, members: vec![(key, record)] });
         assert_eq!(active.cache_peers("a", 5), vec![(CacheId(id.as_u128()), "127.0.0.1:3003".parse().unwrap())]);
         assert!(active.cache_peers("b", 5).is_empty());
         assert!(active.cache_peers("a", 20).is_empty());
@@ -223,7 +223,7 @@ mod tests {
                 peer_cache: None, cache: None, reads_up_to, draining: role == MemberRole::Worker, utilization: 0.0, expires_at: 20 };
             (key, record)
         }).collect();
-        let snapshot = PoolSnapshot::new(Tag("snapshot".into()), MembershipSnapshot { refresh_by: 10, members });
+        let snapshot = PoolSnapshot::new(Tag::new("snapshot".into()), MembershipSnapshot { refresh_by: 10, members });
         assert_eq!(snapshot.read_format(&node, 5), Some(2));
         assert_eq!(snapshot.read_format(&node, 10), None);
         let candidates = snapshot.rank("database", 5, None);
@@ -244,7 +244,7 @@ mod tests {
                 expires_at: if index < K && index % 2 == 1 { 5 } else { 20 } };
             (key, record)
         }).collect();
-        let snapshot = PoolSnapshot::new(Tag("snapshot".into()), MembershipSnapshot { refresh_by: 10, members });
+        let snapshot = PoolSnapshot::new(Tag::new("snapshot".into()), MembershipSnapshot { refresh_by: 10, members });
         assert!(snapshot.rank(key, 5, None).is_empty());
         assert!(snapshot.ranks_first(&runner, key, 5));
         assert!(!snapshot.ranks_first(&runner, key, 20));
@@ -252,7 +252,7 @@ mod tests {
 
     #[tokio::test]
     async fn membership_keeps_one_version_and_ranks_without_rereading_the_store() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let node = NodeId::new("node");
         let worker = NodeId::new("worker");

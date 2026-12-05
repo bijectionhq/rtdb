@@ -4,7 +4,8 @@ use uuid::Uuid;
 
 use crate::directory::Pool;
 
-use super::{ConditionalStore, Tagged, component, encode_at, read_at};
+use super::{Tagged, component, encode_at, read_at};
+use crate::directory::RegisterObjects;
 
 const FORMAT: u32 = 2;
 
@@ -16,7 +17,7 @@ struct Snapshot {
 }
 
 pub struct GrantRootRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl GrantRootRegisters<'_> {
@@ -43,14 +44,14 @@ fn invalid() -> Anomaly { Anomaly::incorrect("rtdb.directory/grant-roots", "Inva
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::directory::{Expect, FileStore};
+    use crate::{Condition, directory::test_store::MemoryStore};
 
     #[tokio::test]
     async fn root_set_format_refuses_the_previous_snapshot() {
-        let store = FileStore::in_memory();
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let pool = Pool::new("p");
         let legacy = Snapshot { write_id: Uuid::new_v4(), roots: RootSet { version: 1, roots: Default::default() } };
-        store.put(&GrantRootRegisters::key(&pool).unwrap(), encode_at(1, &legacy).unwrap(), Expect::Absent).await.unwrap();
+        store.put_if(&GrantRootRegisters::key(&pool).unwrap(), encode_at(1, &legacy).unwrap(), Condition::Absent).await.unwrap();
         let error = GrantRootRegisters { store: &store }.current(&pool).await.err().unwrap();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
     }

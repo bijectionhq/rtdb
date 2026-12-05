@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Db, cas, component, read};
 use crate::directory::Pool;
-use crate::directory::store::{ConditionalStore, Put};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome};
+
 use rtdb_types::{Anomaly, Result};
 
 /// The value of `dropped/<pool>/<db>`.
@@ -39,7 +41,7 @@ fn caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::resul
 }
 
 pub struct DropRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl DropRegisters<'_> {
@@ -68,8 +70,8 @@ impl DropRegisters<'_> {
     pub async fn record_drop(&self, pool: &Pool, db: Db, record: &DropRecord) -> Result<DropRecord> {
         let key = Self::drop_key(pool, db)?;
         match cas(self.store, &key, None, record).await? {
-            Put::Applied(_) => Ok(record.clone()),
-            Put::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)
+            PutOutcome::Applied(_) => Ok(record.clone()),
+            PutOutcome::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)
                 .ok_or_else(|| crate::directory::outcome_unknown("A recorded drop vanished; retry")),
         }
     }

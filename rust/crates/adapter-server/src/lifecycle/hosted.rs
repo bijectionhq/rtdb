@@ -19,7 +19,8 @@
 //! | suspend | resolve the scope's id | `Suspend{writer_epoch, retry_key}` on a node of the pool | `SuspensionReceipt`, or `Suspended`, `Fenced`, `Gone` |
 //! | read_suspension | resolve the scope's id | none: the suspension register, read here | the receipt, the scope as asked when nothing suspends it, or `Suspended`, `Gone` |
 //! | resume | resolve the scope's id | `Resume{writer_epoch, retry_key}` on a node of the pool | `ResumptionReceipt`, or `Suspended`, `NoDecision`, `Gone` |
-//! | `rtdb.admin.v1` CreateDeployment | refuse an id another name binds | as create, born under the request's id | `Created{db}` |
+//! | `rtdb.admin.v1` CreateDeployment | refuse rtdb_store::PutOutcome;
+use an id another name binds | as create, born under the request's id | `Created{db}` |
 //! | `rtdb.admin.v1` DeleteDeployment | resolve the name, bound or dropped | as drop | `Dropped{db, unreadable_by}` |
 //!
 //! A suspend and a resume are keyed by the client's retry key twice over: their retry record here, and the suspension
@@ -250,8 +251,8 @@ impl LifecycleApi {
             let saved = self.retries().record_outcome(id, &record, hex(&encode_reply(verb, &reply))).await;
             if matches!(&reply, Ok(Done::Dropped(_))) || verb == Verb::Fork {
                 match saved {
-                    Ok(Put::Applied(_)) => {}
-                    Ok(Put::Conflict) => return self.replay(id, request).await,
+                    Ok(PutOutcome::Applied(_)) => {}
+                    Ok(PutOutcome::Conflict) => return self.replay(id, request).await,
                     Err(error) => return Err(refusal(&error)),
                 }
             } else if let Err(error) = saved {

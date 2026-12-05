@@ -24,7 +24,7 @@
         "rust/crates/store/src/directory/registers/dropped.rs"
       ],
       "require": {
-        "the per-pool drop CAS preserves and returns its first record": "Ok\\(format!\\(\"dropped/\\{pool\\}/\\{db\\}\"\\)\\)[\\s\\S]*?let\\s+key\\s+=\\s+Self::drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+cas\\(self\\.store,\\s+\\&key,\\s+None,\\s+record\\)\\.await\\?\\s+\\{\\s+Put::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+Put::Conflict\\s+=>\\s+read::<DropRecord>\\(self\\.store,\\s+\\&key\\)\\.await\\?\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
+        "the per-pool drop CAS preserves and returns its first record": "Ok\\(format!\\(\"dropped/\\{pool\\}/\\{db\\}\"\\)\\)[\\s\\S]*?let\\s+key\\s+=\\s+Self::drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+cas\\(self\\.store,\\s+\\&key,\\s+None,\\s+record\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+PutOutcome::Conflict\\s+=>\\s+read::<DropRecord>\\(self\\.store,\\s+\\&key\\)\\.await\\?\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
       }
     },
     {

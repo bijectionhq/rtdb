@@ -1,6 +1,7 @@
+use rtdb_store::PutOutcome;
 use std::{sync::Arc, time::Duration};
 
-pub use rtdb_store::directory::{Cell, Db, Pool, Put};
+pub use rtdb_store::directory::{Cell, Db, Pool};
 pub use rtdb_store::directory::registers::deadline::{DeadlineCommand, DeadlineEdit};
 pub use rtdb_store::directory::registers::dropped::DropOrigin;
 use rtdb_store::directory::registers::named::{ForkAttachment, NamedRecord, Provisioned};
@@ -190,7 +191,7 @@ impl LifecycleDirectory {
                 if !admitted.as_deref().is_some_and(committed) {
                     return Ok(Err(LifecycleRefusal::ForkNeverAdmitted));
                 }
-                if records.create_fork_attachment(&pool, db, &attachment).await? == Put::Conflict
+                if records.create_fork_attachment(&pool, db, &attachment).await? == PutOutcome::Conflict
                     && records.fork_attachment(&pool, db).await?.as_ref() != Some(&attachment)
                 {
                     return Ok(Err(LifecycleRefusal::KeyConflict));
@@ -207,7 +208,7 @@ impl LifecycleDirectory {
         provisioned.is_fork = false;
         let birth = NamedRecord { provisioned: Some(provisioned), ..NamedRecord::new(keep_as) };
         let records = self.registers.named_records();
-        Ok(records.create_named(&self.cell, kept, &birth).await? != Put::Conflict
+        Ok(records.create_named(&self.cell, kept, &birth).await? != PutOutcome::Conflict
             || records.named(&self.cell, kept).await?.is_some_and(|record|
                 record.value.name == birth.name && record.value.provisioned == birth.provisioned))
     }
@@ -338,8 +339,8 @@ impl LifecycleDirectory {
         }
         let value = NamedRecord { provisioned: Some(provisioned.clone()), feed_key: feed_key.clone(), ..NamedRecord::new(name) };
         match records.create_named(&self.cell, db, &value).await? {
-            Put::Applied(_) => Ok(()),
-            Put::Conflict => {
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => {
                 if records.named(&self.cell, db).await?.is_some_and(|current| current.value.feed_key == feed_key && current.value.provisioned.as_ref() == Some(&provisioned)) {
                     Ok(())
                 } else {

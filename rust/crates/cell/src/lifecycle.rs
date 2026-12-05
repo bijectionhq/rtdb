@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use rtdb_store::directory::registers::member::MemberRole;
 use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Registers, Tagged};
+use rtdb_store::{PutOutcome};
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::parked_seal::ParkedSeal;
@@ -323,8 +324,8 @@ impl CellLifecycle {
             }
         }
         match self.registers.names().put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(db)).await? {
-            Put::Applied(_) => Ok(()),
-            Put::Conflict => Err(name_taken(name)),
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => Err(name_taken(name)),
         }
     }
 
@@ -589,8 +590,8 @@ impl CellLifecycle {
         };
         let next = next.ok_or_else(moved)?;
         match suspensions.put_suspension(&self.options.cell, db, Some(&current.tag), &next).await? {
-            Put::Applied(_) => Ok(Reading::Extended),
-            Put::Conflict => Err(moved()),
+            PutOutcome::Applied(_) => Ok(Reading::Extended),
+            PutOutcome::Conflict => Err(moved()),
         }
     }
 
@@ -1015,7 +1016,7 @@ async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog
 
 async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
     match registers.parked_seals().keep_parked_seal(cell, db, kept).await? {
-        Put::Applied(_) => Ok(()),
-        Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
+        PutOutcome::Applied(_) => Ok(()),
+        PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
     }
 }

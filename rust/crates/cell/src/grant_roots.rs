@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_log::head_feed::HeadFeed;
-use rtdb_store::directory::{Cell, ConditionalStore, Db, Pool, Registers, registers::grant_roots::GrantRootRegisters};
+use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers, registers::grant_roots::GrantRootRegisters};
+use rtdb_store::{ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, capability::{Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
 
 pub struct GrantRoots {
@@ -11,8 +12,8 @@ pub struct GrantRoots {
 }
 
 impl GrantRoots {
-    pub fn new(store: Arc<dyn ConditionalStore>) -> Self {
-        Self { registers: Registers::new(store.clone()), feed: HeadFeed::new(Arc::new(crate::HeadRegisters(store))) }
+    pub fn new(store: Arc<dyn ObjectStore>) -> Self {
+        Self { registers: Registers::new(store.clone()), feed: HeadFeed::new(Arc::new(crate::HeadRegisters(RegisterObjects::new(store)))) }
     }
 
     pub async fn replace(&self, pool: &Pool, version: u64, roots: BTreeMap<String, RootDefinition>) -> Result<()> {
@@ -49,7 +50,7 @@ impl GrantRoots {
     async fn current(&self, pool: &Pool) -> Result<(RootSet, Condition)> {
         let held = self.registers.grant_roots().current(pool).await?;
         Ok(held.map_or_else(|| (RootSet::default(), Condition::Absent), |held| {
-            (held.value, Condition::Matches(Tag(held.tag.0)))
+            (held.value, Condition::Matches(Tag(held.tag.entity_tag().expect("Logkeeper registers supply entity tags").to_owned())))
         }))
     }
 
@@ -69,14 +70,14 @@ impl GrantRoots {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::directory::FileStore;
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{Timestamp, capability::{DUE_ROOT_ID, DueSigner, Target}};
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {
         use rtdb_store::directory::registers::named::NamedRecord;
 
-        let grants = GrantRoots::new(Arc::new(FileStore::in_memory()));
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
         let cell = Cell::new("cell");
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
@@ -120,7 +121,7 @@ mod tests {
 
     #[tokio::test]
     async fn concurrent_admin_updates_publish_only_the_winning_version_to_the_pool_feed() {
-        let grants = GrantRoots::new(Arc::new(FileStore::in_memory()));
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
         let roots = |seed| BTreeMap::from([("root".into(), DueSigner::new(1, &[seed; 32]).root().definition)]);
@@ -138,7 +139,7 @@ mod tests {
 
     #[tokio::test]
     async fn due_root_rotation_publishes_the_version_that_refuses_old_tickets() {
-        let grants = GrantRoots::new(Arc::new(FileStore::in_memory()));
+        let grants = GrantRoots::new(Arc::new(MemoryStore::default()));
         let pool = Pool::new("pool");
         let scope = crate::pool_id(&pool).unwrap();
         let first = DueSigner::new(1, &[1; 32]);

@@ -1,5 +1,6 @@
 use logkeeper_contract::{BatchSeal, Head, Lsn, Predecessor, SegmentGenesis, SegmentRef};
-use rtdb_store::directory::{Db, Put, registers::quarantine::{QuarantineBound, QuarantineStatus, quarantined}};
+use rtdb_store::PutOutcome;
+use rtdb_store::directory::{Db, registers::quarantine::{QuarantineBound, QuarantineStatus, quarantined}};
 use rtdb_log::{log_error, write_error, segment_continuity::SegmentContinuation};
 use rtdb_types::{Anomaly, Result};
 
@@ -47,7 +48,7 @@ impl CellLifecycle {
         }
         let current = if current.value.status == QuarantineStatus::Pending {
             let status = QuarantineStatus::Verified(bound.clone());
-            let Put::Applied(tag) = quarantines.advance(&self.options.cell, db, &current, status.clone()).await? else {
+            let PutOutcome::Applied(tag) = quarantines.advance(&self.options.cell, db, &current, status.clone()).await? else {
                 return Err(quarantined(db));
             };
             rtdb_store::directory::Tagged { value: rtdb_store::directory::registers::quarantine::QuarantineRecord { status, ..current.value }, tag }
@@ -76,7 +77,7 @@ impl CellLifecycle {
         };
 
         let accepted = QuarantineStatus::Accepted { bound, successor: successor.id.0.to_be_bytes() };
-        if let Put::Conflict = quarantines.advance(&self.options.cell, db, &current, accepted).await? {
+        if let PutOutcome::Conflict = quarantines.advance(&self.options.cell, db, &current, accepted).await? {
             return Err(quarantined(db));
         }
         self.drop_writer(db).await;

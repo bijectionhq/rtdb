@@ -1,5 +1,6 @@
 //! Orders a terminal decision through the terminal register and settles it against the Logkeeper head.
 
+use rtdb_store::PutOutcome;
 use logkeeper_contract::{Checkpoint, CheckpointEvidence, DbId, DbRef, EndCause, Ending, Head, Lsn, Next, PoolId,
     Refusal, Versioned, WriteError};
 use rtdb_store::directory::{
@@ -104,8 +105,8 @@ pub(super) async fn seal_terminal(
                 pool: Pool::new(log.db.pool.as_str()), name: name.to_owned(), record: TerminalRecord::Deciding(decision.clone()),
             };
             match registers.terminals().put_terminal(cell, db, current.as_ref().map(|current| &current.tag), &record).await? {
-                Put::Applied(tag) => Tagged { value: record, tag },
-                Put::Conflict => return Err(busy()),
+                PutOutcome::Applied(tag) => Tagged { value: record, tag },
+                PutOutcome::Conflict => return Err(busy()),
             }
         }
     };
@@ -224,8 +225,8 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
     };
     let Some(evidence) = evidence.filter(&check) else { return Ok(false) };
     match terminals.keep_terminal_seal(cell, db, &evidence).await? {
-        Put::Applied(_) => Ok(true),
-        Put::Conflict => Ok(terminals.terminal_seal(cell, db).await?.as_ref().is_some_and(check)),
+        PutOutcome::Applied(_) => Ok(true),
+        PutOutcome::Conflict => Ok(terminals.terminal_seal(cell, db).await?.as_ref().is_some_and(check)),
     }
 }
 
@@ -249,9 +250,9 @@ async fn settle(registers: &Registers, cell: &Cell, db: Db, observed: &Tagged<Sc
     let record = next.ok_or_else(|| Anomaly::fault("rtdb/terminal-register", "A terminal register settles only a decision being decided"))?;
     let next = ScopedTerminalRecord { record, ..observed.value.clone() };
     match registers.terminals().put_terminal(cell, db, Some(&observed.tag), &next).await? {
-        Put::Applied(_) => Ok(()),
+        PutOutcome::Applied(_) => Ok(()),
         // A retry of the same decision settled it first; the next request reads what it wrote.
-        Put::Conflict => Ok(()),
+        PutOutcome::Conflict => Ok(()),
     }
 }
 
@@ -326,7 +327,8 @@ mod tests {
         CellId, DbRef, Digest32, FetchedRoot, Head, NoRoots, NodeId, PoolId, Record, RootBasis, RootFetch, Scope, root_digest,
     };
     use logkeeper_testkit::MemoryLog;
-    use rtdb_store::directory::{FileStore, registers::terminal::TerminalCut};
+    use rtdb_store::directory::{registers::terminal::TerminalCut};
+    use rtdb_testkit::memory_store::MemoryStore;
     use uuid::Uuid;
 
     use super::*;
@@ -365,7 +367,7 @@ mod tests {
         let verifier = world.lock().unwrap().identities();
         let log = DatabaseLog::open(Arc::new(handle), verifier, None, &scope, Uuid::from_u128(1));
         log.heads.create(&log.db, Bytes::from_static(b"root")).await.unwrap();
-        Fixture { registers: Registers::new(Arc::new(FileStore::in_memory())), cell: Cell::new("cell"), log }
+        Fixture { registers: Registers::new(Arc::new(MemoryStore::default())), cell: Cell::new("cell"), log }
     }
 
     fn decision(successor: u128, position: u64) -> TerminalDecision {
@@ -420,7 +422,7 @@ mod tests {
         let original = decision(2, at.0);
         let deciding = TerminalRecord::Deciding(original.clone());
         let terminals = x.registers.terminals();
-        assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(deciding.clone())).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(deciding.clone())).await.unwrap(), PutOutcome::Applied(_)));
         assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: at });
         assert!(x.log.seal_holding(at).await.unwrap().is_none());
         let contender = decision(3, 0);
@@ -450,7 +452,7 @@ mod tests {
         let terminals = x.registers.terminals();
         let original = decision(2, 0);
         let deciding = TerminalRecord::Deciding(original.clone());
-        assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(deciding.clone())).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(deciding.clone())).await.unwrap(), PutOutcome::Applied(_)));
         assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: Lsn(0) });
         assert!(matches!(x.log.head().await.unwrap().value, Head::End { basis: RootBasis::Empty, .. }));
 
@@ -502,7 +504,7 @@ mod tests {
             let original = decision(2, at.0);
             let terminals = x.registers.terminals();
             if recover.is_some() {
-                assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(TerminalRecord::Deciding(original.clone()))).await.unwrap(), Put::Applied(_)));
+                assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(TerminalRecord::Deciding(original.clone()))).await.unwrap(), PutOutcome::Applied(_)));
                 assert_eq!(seal(&x.registers, &x.cell, &x.log, &original).await.unwrap(), Answer::Sealed { end: at });
             }
             if recover == Some(true) {
@@ -598,7 +600,7 @@ mod tests {
         let original = decision(2, at.0);
         let deciding = TerminalRecord::Deciding(original.clone());
         let terminals = x.registers.terminals();
-        assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(deciding.clone())).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(terminals.put_terminal(&x.cell, db, None, &x.scoped(deciding.clone())).await.unwrap(), PutOutcome::Applied(_)));
         x.log.heads.seal(&x.log.db, parked.version, Next::End(terminal::decision(at, original.memo().unwrap().encode()))).await.unwrap();
 
         let refusal = seal_terminal(&x.registers, &x.cell, &x.log, "orders", original.clone(), TerminalMode::Order, None).await.unwrap_err();

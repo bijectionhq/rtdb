@@ -2,7 +2,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
-use crate::directory::{Cell, ConditionalStore, Put};
+use crate::directory::{Cell, RegisterObjects};
+use crate::PutOutcome;
 
 /// Evidence for the first reported equivocation of a database. The byte strings use Logkeeper's canonical codecs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +41,7 @@ pub fn quarantined(db: Db) -> Anomaly {
 }
 
 pub struct QuarantineRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl QuarantineRegisters<'_> {
@@ -71,7 +72,7 @@ impl QuarantineRegisters<'_> {
             if current.as_ref().is_some_and(|current| current.value.active() || current.value.genesis == incident.genesis) {
                 return Ok(());
             }
-            if let Put::Applied(_) = cas(self.store, &key, current.as_ref().map(|current| &current.tag), incident).await? {
+            if let PutOutcome::Applied(_) = cas(self.store, &key, current.as_ref().map(|current| &current.tag), incident).await? {
                 return Ok(());
             }
         }
@@ -80,7 +81,7 @@ impl QuarantineRegisters<'_> {
 
     pub async fn advance(
         &self, cell: &Cell, db: Db, current: &Tagged<QuarantineRecord>, status: QuarantineStatus,
-    ) -> Result<Put> {
+    ) -> Result<PutOutcome> {
         cas(self.store, &Self::key(cell, db)?, Some(&current.tag), &QuarantineRecord { status, ..current.value.clone() }).await
     }
 }
@@ -114,7 +115,7 @@ mod tests {
         let current = quarantines.observe(&cell, db(1)).await.unwrap().unwrap();
         let bound = QuarantineBound { through: 3, seal: vec![2] };
         let status = QuarantineStatus::Accepted { bound, successor: [4; 16] };
-        assert!(matches!(quarantines.advance(&cell, db(1), &current, status.clone()).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(quarantines.advance(&cell, db(1), &current, status.clone()).await.unwrap(), PutOutcome::Applied(_)));
         quarantines.record(&cell, db(1), &incident).await.unwrap();
         assert_eq!(quarantines.quarantine(&cell, db(1)).await.unwrap().unwrap().status, status);
         quarantines.require_clear(&cell, db(1)).await.unwrap();

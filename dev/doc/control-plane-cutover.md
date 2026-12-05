@@ -350,9 +350,10 @@ writes no seal of its own.
 
 **Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/v2/<hh>/<name>`, `name/<pool>/v2/<hh>/<name>`
 (`Bound{db} | Dropped{db} | Moved{pool}`, no intent states, no fork depth), `member/<pool>/<ring>/<node>` and
-`due/<pool>/<hh>/<at>/<kind>/<id>`, on a `ConditionalStore`: `FileStore` for development, `S3Store` (feature `s3`)
-in production. Every put sends `If-None-Match: *` or `If-Match`. `SlowDown`/503 answers `Overloaded`, so callers
-queue rather than fail. `rtdb-multi node --registers file:PATH | s3://BUCKET/PREFIX`.
+`due/<pool>/<hh>/<at>/<kind>/<id>` use the byte store's `put_if` and `get_tagged` operations.
+The registers use the filesystem for development and S3 conditional writes in production.
+The node queues when the provider signals overload.
+Set `rtdb-multi node --registers file:PATH | s3://BUCKET/PREFIX`.
 
 **The cell module** (`cell/src/`).
 - `lifecycle.rs`: create, wake and failover, park, planned move, drop, pool move, fork, restore and declared loss,
@@ -609,7 +610,7 @@ Ingress has membership snapshot discovery and exact snapshot reads.
 | --- | --- | --- |
 | `rtdb-identity` | P6: node key, certificate, trust, renewal standing, issuance | none |
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
-| `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) on a `ConditionalStore` | none |
+| `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) over conditional object puts and tagged reads | none |
 | the writer-session crate (since removed) | The writer session Kafka replication's writer driver runs | none |
 | `rtdb-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
 | `rtdb_types::lineage` | `LineageDbId`, `Digest`, `validate_deployment_name` | none |

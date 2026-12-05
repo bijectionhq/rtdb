@@ -665,7 +665,9 @@ mod writer_scope {
     use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
-    use rtdb_store::directory::{Cell, Db, FileStore, Put, Registers, registers::{
+    use rtdb_store::PutOutcome;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::directory::{Cell, Db, Registers, registers::{
         suspension::{Resume, ScopeRef, Suspension, SuspensionRecord}, terminal::TerminalCut,
     }};
     use rtdb_testkit::placed::TestCell;
@@ -781,7 +783,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn writer_epoch_mismatch_refuses_reads_retained_reads_range_batches_and_changes() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (running, epoch, _) = start(Arc::new(NodeRead), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
@@ -816,7 +818,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_read_delayed_past_writer_retirement_returns_gone_without_a_page() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, _) = start(delay.clone(), &cell, &registers).await;
@@ -838,7 +840,7 @@ mod writer_scope {
             resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
             successor_epoch, retired_through: epoch,
         };
-        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         let read_reply::Outcome::Refusal(refused) = reply else { panic!("a retired epoch must never serve a page: {reply:?}") };
@@ -849,7 +851,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_successor_fencing_before_the_final_scope_check_refuses_the_captured_read() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -875,7 +877,7 @@ mod writer_scope {
             resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut, sealed: None },
             successor_epoch, retired_through: epoch,
         };
-        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), PutOutcome::Applied(_)));
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
@@ -886,7 +888,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_read_valid_at_its_final_scope_check_hands_off_after_a_successor_fence() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedGrant::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -911,7 +913,7 @@ mod writer_scope {
 
     #[tokio::test]
     async fn a_suspend_during_a_scoped_read_refuses_delivery_on_the_same_segment() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
         let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
@@ -925,7 +927,7 @@ mod writer_scope {
         let suspending = SuspensionRecord::Suspending {
             scope: ScopeRef { database_id: db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
         };
-        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), Put::Applied(_)));
+        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), PutOutcome::Applied(_)));
         delay.release.notify_one();
         let reply = read_outcome(pending.await.unwrap());
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));

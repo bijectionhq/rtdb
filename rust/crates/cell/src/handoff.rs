@@ -70,7 +70,8 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use rtdb_store::directory::{FileStore, Registers};
+    use rtdb_store::directory::{Registers};
+    use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::directory::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
@@ -116,7 +117,7 @@ mod tests {
     async fn a_handoff_asks_the_rank_successor_to_seal_rather_than_its_own_node() {
         let authority = rtdb_testkit::identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
         let (old, successor) = (certified(&authority).await, certified(&authority).await);
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         advertise(&registers, &old, "127.0.0.1:1".into()).await;

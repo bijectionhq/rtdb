@@ -6,7 +6,8 @@ use std::time::Duration;
 use rtdb_cell::edge::Edge;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_identity::{Clock as _, SystemClock};
-use rtdb_store::directory::{Cell, Db, FileStore, NodeId, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, NodeId, Pool, Registers};
+use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::directory::registers::member::{MemberRecord, MemberRole};
 use rtdb_store::directory::registers::name::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -17,7 +18,7 @@ struct Cluster { registers: Registers, cell: Cell, db: Db }
 
 impl Cluster {
     async fn new() -> Self {
-        let cluster = Self { registers: Registers::new(Arc::new(FileStore::in_memory())), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
+        let cluster = Self { registers: Registers::new(Arc::new(MemoryStore::default())), cell: Cell::new("cell-a"), db: Db(uuid::Uuid::from_u128(7)) };
         cluster.bind("pool-a").await;
         cluster
     }

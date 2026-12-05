@@ -10,7 +10,8 @@
 use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
-use rtdb_store::directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged};
+use rtdb_store::directory::{Cell, Db, FormatVersion, Millis, Pool, Registers, Tagged};
+use rtdb_store::{PutOutcome};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::{RouteRecord, Tier};
@@ -21,7 +22,7 @@ use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, millis};
 use super::membership::Membership;
 use super::rank::{Candidate, K};
-use rtdb_store::directory::store::Tag;
+use rtdb_store::Tag;
 use super::seam::Fut;
 
 /// A name as the edge resolved it: its pool, its database, and the members to try, best first.
@@ -247,8 +248,8 @@ impl Control {
         // A repaired route keeps the tier it had; a name with no route left is `Standard` until `set_tier` says otherwise.
         let tier = observed.as_ref().map_or_else(Tier::default, |route| route.value.tier);
         match self.registers.routes().put_route(&self.cell, name, observed.as_ref().map(|route| &route.tag), &RouteRecord::new(pool.clone(), tier)).await? {
-            Put::Applied(_) => Ok(()),
-            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
         }
     }
 
@@ -265,8 +266,8 @@ impl Control {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move", format!("{name} routes to {}, not {from}", route.value.pool)));
         }
         match self.registers.routes().put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(to.clone(), route.value.tier)).await? {
-            Put::Applied(_) => Ok(()),
-            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
+            PutOutcome::Applied(_) => Ok(()),
+            PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route moved; retry"))),
         }
     }
 
@@ -284,8 +285,8 @@ impl Control {
         let route = self.route_record(name).await?;
         if route.value.tier != tier {
             match self.registers.routes().put_route(&self.cell, name, Some(&route.tag), &RouteRecord::new(route.value.pool.clone(), tier)).await? {
-                Put::Applied(_) => {}
-                Put::Conflict => {
+                PutOutcome::Applied(_) => {}
+                PutOutcome::Conflict => {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/lifecycle-conflict", format!("{name}'s route changed; retry")));
                 }
             }

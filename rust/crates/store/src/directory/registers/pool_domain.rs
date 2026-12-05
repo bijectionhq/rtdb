@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{cas, component, read};
 use crate::directory::{Domain, Pool};
-use crate::directory::store::{ConditionalStore, Put};
+use crate::directory::RegisterObjects;
+use crate::{PutOutcome};
+
 
 /// `domain/<pool>/domain`: the storage domain a pool's nodes serve. Written once, by the pool's first node.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,7 +17,7 @@ pub struct PoolDomainRecord {
 }
 
 pub struct PoolDomainRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl PoolDomainRegisters<'_> {
@@ -37,8 +39,8 @@ impl PoolDomainRegisters<'_> {
         let bound = match read::<PoolDomainRecord>(self.store, &key).await? {
             Some(bound) => bound.value.domain,
             None => match cas(self.store, &key, None, &PoolDomainRecord { domain: domain.clone() }).await? {
-                Put::Applied(_) => return Ok(()),
-                Put::Conflict => self.pool_domain(pool).await?
+                PutOutcome::Applied(_) => return Ok(()),
+                PutOutcome::Conflict => self.pool_domain(pool).await?
                     .ok_or_else(|| crate::directory::outcome_unknown(format!("{key} conflicted and then read as absent")))?,
             },
         };

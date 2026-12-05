@@ -1,12 +1,13 @@
 use rtdb_types::{Anomaly, Result, source::SourceBinding};
 
 use super::{Db, cas_at, component, read_at};
-use crate::directory::{Pool, store::{ConditionalStore, Put}};
+use crate::directory::{Pool, RegisterObjects};
+use crate::PutOutcome;
 
 const SOURCE_WATCH_FORMAT: u32 = 1;
 
 pub struct SourceWatchRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 #[derive(Clone, Debug)]
@@ -27,7 +28,7 @@ impl SourceWatchRegisters<'_> {
         component("pool", pool.as_str())?;
         component("source stream", stream)?;
         let key = format!("{}{stream}", streams(pool));
-        if self.store.get(&key).await?.is_none() {
+        if self.store.get_tagged(&key).await?.is_none() {
             cas_at(self.store, &key, None, binding, SOURCE_WATCH_FORMAT).await?;
         }
         let key = format!("{}{cursor:020}/{db}/{epoch:020}", waiting(pool, stream));
@@ -55,7 +56,7 @@ impl SourceWatchRegisters<'_> {
         loop {
             let previous = read_at::<u64>(self.store, &key, SOURCE_WATCH_FORMAT).await?;
             if let Some(record) = &previous && record.value >= offset { return Ok(record.value); }
-            if let Put::Applied(_) = cas_at(self.store, &key, previous.as_ref().map(|record| &record.tag), &offset, SOURCE_WATCH_FORMAT).await? {
+            if let PutOutcome::Applied(_) = cas_at(self.store, &key, previous.as_ref().map(|record| &record.tag), &offset, SOURCE_WATCH_FORMAT).await? {
                 return Ok(offset);
             }
         }
@@ -82,15 +83,15 @@ impl SourceWatchRegisters<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::directory::FileStore;
+    use crate::directory::test_store::MemoryStore;
 
     #[tokio::test]
     async fn a_source_watch_refuses_the_previous_register_format() {
-        let store = FileStore::in_memory();
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let registers = SourceWatchRegisters { store: &store };
         let pool = Pool::new("p");
-        store.put("source-watch/p/observed/example", super::super::encode_at(0, &5u64).unwrap(),
-            crate::directory::store::Expect::Absent).await.unwrap();
+        store.put_if("source-watch/p/observed/example", super::super::encode_at(0, &5u64).unwrap(),
+            crate::Condition::Absent).await.unwrap();
         assert_eq!(registers.observed(&pool, "example").await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 }
@@ -98,13 +99,13 @@ mod tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::directory::{FileStore, store::Expect};
+    use crate::{Condition, directory::test_store::MemoryStore};
     use crate::directory::registers::encode_at;
 
     #[tokio::test]
     async fn source_watch_refuses_an_unknown_offset_format() {
-        let store = FileStore::in_memory();
-        store.put("source-watch/p/observed/example", encode_at(SOURCE_WATCH_FORMAT + 1, &10_u64).unwrap(), Expect::Absent)
+        let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
+        store.put_if("source-watch/p/observed/example", encode_at(SOURCE_WATCH_FORMAT + 1, &10_u64).unwrap(), Condition::Absent)
             .await.unwrap();
         let error = SourceWatchRegisters { store: &store }.observed(&Pool::new("p"), "example").await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");

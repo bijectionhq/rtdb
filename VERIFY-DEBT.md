@@ -60,6 +60,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query-operators): own spill fragment replay` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib spill and cargo test --locked -p rtdb-query-columnar --lib fragment.
 
 - `refactor(query): put list batches beside their operators` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-aggregate --lib cursor and cargo test --locked -p rtdb-query-operators --lib list and cargo test --locked -p rtdb-query --lib list_tests.
+- `refactor(store): route directory registers through the byte store` (w2-cas). Built: no. Run `cargo test --locked -p rtdb-s3 --features versioning scoped_registers`, `cargo test --locked -p rtdb-cell logkeepers_head_registers`, and `cargo check --locked -p rtdb-multi -p rtdb-e2e --all-targets`.
 
 - `refactor(query-operators): own columnar unnest assembly` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query --lib list_tests and cargo test --locked -p rtdb-query-operators --lib unnest.
 

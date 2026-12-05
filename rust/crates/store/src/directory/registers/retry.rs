@@ -8,7 +8,9 @@ use super::due::due_prefix;
 use super::route::Tier;
 use super::{Db, Tagged, cas_at, component, read_at};
 use crate::directory::{Millis, Pool};
-use crate::directory::store::{ConditionalStore, Expect, Put, Tag};
+use crate::directory::RegisterObjects;
+use crate::{Condition, PutOutcome, Tag};
+
 
 const RETRY_FORMAT: u32 = 3;
 
@@ -104,7 +106,7 @@ impl RetryTimer {
 }
 
 pub struct RetryRegisters<'a> {
-    pub(super) store: &'a dyn ConditionalStore,
+    pub(super) store: &'a RegisterObjects,
 }
 
 impl RetryRegisters<'_> {
@@ -114,7 +116,7 @@ impl RetryRegisters<'_> {
     }
 
     /// The pool's CAS on a retry record: create-only from absent, then once more to add the outcome.
-    pub async fn put_retry(&self, pool: &Pool, id: &RetryId, observed: Option<&Tag>, record: &RetryRecord) -> Result<Put> {
+    pub async fn put_retry(&self, pool: &Pool, id: &RetryId, observed: Option<&Tag>, record: &RetryRecord) -> Result<PutOutcome> {
         cas_at(self.store, &id.record_key(pool)?, observed, record, RETRY_FORMAT).await
     }
 
@@ -122,8 +124,8 @@ impl RetryRegisters<'_> {
     pub async fn arm_retry(&self, timer: &RetryTimer, armed_by: &str) -> Result<()> {
         let body = serde_json::json!({ "format": RETRY_FORMAT, "kind": RETRY_KIND, "armed_by": armed_by });
         let bytes = serde_json::to_vec(&body).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))?;
-        match self.store.put(&timer.key()?, bytes, Expect::Absent).await? {
-            Put::Applied(_) | Put::Conflict => Ok(()),
+        match self.store.put_if(&timer.key()?, bytes, Condition::Absent).await? {
+            PutOutcome::Applied(_) | PutOutcome::Conflict => Ok(()),
         }
     }
 
@@ -149,13 +151,13 @@ impl RetryRegisters<'_> {
                 Some(fork) if !fork.expired => {
                     fork.expired = true;
                     observed.value.outcome = None;
-                    if matches!(self.put_retry(&timer.pool, &timer.id, Some(&observed.tag), &observed.value).await?, Put::Conflict) {
+                    if matches!(self.put_retry(&timer.pool, &timer.id, Some(&observed.tag), &observed.value).await?, PutOutcome::Conflict) {
                         return Ok(false);
                     }
                 }
                 Some(_) => {}
                 None => {
-                    if !self.store.delete_version(&timer.id.record_key(&timer.pool)?, &observed.tag).await? {
+                    if !self.store.delete_tagged(&timer.id.record_key(&timer.pool)?, &observed.tag).await? {
                         return Ok(false);
                     }
                 }
@@ -187,7 +189,7 @@ mod tests {
         registers.retries().arm_retry(&timer, "node").await.unwrap();
         let record = RetryRecord { request: "ab".into(), planned: Some(db(3)), outcome: None, expires_at: 50, fork: None };
         registers.retries().put_retry(&pool, &alice, None, &record).await.unwrap().applied().unwrap();
-        assert_eq!(registers.retries().put_retry(&pool, &alice, None, &record).await.unwrap(), Put::Conflict, "create-only");
+        assert_eq!(registers.retries().put_retry(&pool, &alice, None, &record).await.unwrap(), PutOutcome::Conflict, "create-only");
         let observed = registers.retries().retry(&pool, &alice).await.unwrap().unwrap();
         let finished = RetryRecord { outcome: Some("0a".into()), ..record };
         registers.retries().put_retry(&pool, &alice, Some(&observed.tag), &finished).await.unwrap().applied().unwrap();
@@ -217,7 +219,7 @@ mod tests {
         assert!(!retries.expire_retry(&timer, observed).await.unwrap());
         assert_eq!(retries.retry(&pool, &id).await.unwrap().unwrap().value, next);
         let old = RetryId::new("alice", &[9; 16]);
-        retries.store.put(&old.record_key(&pool).unwrap(), super::super::encode_at(2, &record).unwrap(), Expect::Absent).await.unwrap();
+        retries.store.put_if(&old.record_key(&pool).unwrap(), super::super::encode_at(2, &record).unwrap(), Condition::Absent).await.unwrap();
         assert_eq!(retries.retry(&pool, &old).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 
@@ -236,7 +238,7 @@ mod tests {
         let observed = registers.retries().retry(&pool, &id).await.unwrap();
         assert!(registers.retries().expire_retry(&timer, observed).await.unwrap());
         let reply = RetryRecord { outcome: Some("0a".into()), ..record };
-        assert_eq!(registers.retries().put_retry(&pool, &id, Some(&tag), &reply).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.retries().put_retry(&pool, &id, Some(&tag), &reply).await.unwrap(), PutOutcome::Conflict);
         assert!(registers.retries().retry(&pool, &id).await.unwrap().unwrap().value.fork.unwrap().expired);
         assert!(registers.retries().due_retries(&pool, id.prefix(), i64::MAX, 10).await.unwrap().is_empty());
     }

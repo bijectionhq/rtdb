@@ -124,7 +124,7 @@
       ],
       "require": {
         "the original decider checks the cut and uses the shared settlement": "\\n\\s*Answer::Sealed\\s+\\{\\s*end\\s*\\}\\s+if\\s+end\\s*==\\s*at\\s*=>\\s*\\{\\s*settle_sealed\\(registers,\\s*cell,\\s*log,\\s*&deciding,\\s*&decision,\\s*parked\\)\\.await\\?;\\s*Ok\\(TerminalReply::Sealed\\(decision\\)\\)",
-        "terminal recovery uses a competing seal only after checking the stored winner": "let\\s+Some\\(evidence\\)\\s+=\\s+evidence\\.filter\\(\\&check\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+match\\s+terminals\\.keep_terminal_seal\\(cell,\\s+db,\\s+\\&evidence\\)\\.await\\?\\s+\\{\\s+Put::Applied\\(_\\)\\s+=>\\s+Ok\\(true\\),\\s+Put::Conflict\\s+=>\\s+Ok\\(terminals\\.terminal_seal\\(cell,\\s+db\\)\\.await\\?\\.as_ref\\(\\)\\.is_some_and\\(check\\)\\),\\s+\\}",
+        "terminal recovery uses a competing seal only after checking the stored winner": "let\\s+Some\\(evidence\\)\\s+=\\s+evidence\\.filter\\(\\&check\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+match\\s+terminals\\.keep_terminal_seal\\(cell,\\s+db,\\s+\\&evidence\\)\\.await\\?\\s+\\{\\s+PutOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(true\\),\\s+PutOutcome::Conflict\\s+=>\\s+Ok\\(terminals\\.terminal_seal\\(cell,\\s+db\\)\\.await\\?\\.as_ref\\(\\)\\.is_some_and\\(check\\)\\),\\s+\\}",
         "terminal recovery keeps verified evidence before settling another decision": "Some\\(Answer::Sealed\\s*\\{\\s*end\\s*\\}\\)\\s*if\\s*end\\s*==\\s*at\\s*=>\\s*\\{\\s*settle_sealed\\(registers,\\s*cell,\\s*log,\\s*\\&deciding,\\s*other,\\s*parked\\)\\.await\\?;\\s*Ok\\(standing\\(other\\.clone\\(\\),\\s*asked\\)\\)",
         "terminal settlement requires verified evidence except for an empty log": "async fn settle_sealed\\([\\s\\S]*?let\\s+at\\s*=\\s*Lsn\\(decision\\.expected\\.position\\);\\s*if\\s+at\\s*!=\\s*Lsn\\(0\\)\\s*&&\\s*!keep_seal\\(registers,\\s*cell,\\s*log,\\s*decision,\\s*parked\\)\\.await\\?\\s*\\{[\\s\\S]*?return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Unavailable,\\s*TERMINAL_UNSEALED,\\s*\"[^\"]+\"\\)\\);\\s*\\}\\s*settle\\(registers,\\s*cell,\\s*Db\\(log\\.database\\(\\)\\),\\s*deciding,\\s*deciding\\.value\\.record\\.sealed\\(\\)\\)\\.await",
         "the kept writer seal verifies and its batch holds the cut": "fn\\s+exact\\(writer:\\s+\\&WriterSeal,\\s+at:\\s+Lsn\\)\\s+\\->\\s+bool\\s+\\{\\s+writer\\.seal\\.is_some_and\\(\\|seal\\|\\s+seal\\.holds\\(at\\)\\s+\\&\\&\\s+seal\\.span_valid\\(writer\\.genesis\\.base\\)\\s+\\&\\&\\s+seal\\.verifies_batch\\(\\&writer\\.genesis\\.header\\(\\)\\)\\)\\s+\\}",
@@ -139,7 +139,7 @@
         "rust/crates/store/src/directory/registers/terminal.rs"
       ],
       "require": {
-        "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalEvidence\\)\\s+\\->\\s+Result<Put>\\s+\\{\\s+cas_at\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal,\\s+SEAL_REGISTER_FORMAT\\)\\.await"
+        "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalEvidence\\)\\s+\\->\\s+Result<PutOutcome>\\s+\\{\\s+cas_at\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal,\\s+SEAL_REGISTER_FORMAT\\)\\.await"
       }
     },
     {

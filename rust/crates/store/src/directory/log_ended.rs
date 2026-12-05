@@ -99,7 +99,7 @@ mod tests {
     use bytes::Bytes;
     use logkeeper_contract::{DbId, PoolId, RootBasis};
     use crate::directory::{
-        FileStore,
+        test_store::MemoryStore,
         registers::terminal::{TerminalCut, TerminalDecision, TerminalRecord},
     };
 
@@ -139,7 +139,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_terminally_sealed_database_is_disposed_only_after_its_drop() {
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let cell = Cell::new("cell");
         let db = Uuid::from_u128(1);
         let head = decided_head();

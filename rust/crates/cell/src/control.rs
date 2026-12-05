@@ -31,7 +31,8 @@ use std::time::Duration;
 
 use futures::{StreamExt, stream};
 
-use rtdb_store::directory::{Cell, Db, Domain, Pool, Put, Registers};
+use rtdb_store::directory::{Cell, Db, Domain, Pool, Registers};
+use rtdb_store::{PutOutcome};
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
@@ -78,7 +79,7 @@ pub struct ControlPlane {
 
 impl ControlPlane {
     /// `dialer` presents the process's control pool certificate; nodes refuse an act from any other pool.
-    pub fn new(store: Arc<dyn rtdb_store::directory::ConditionalStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+    pub fn new(store: Arc<dyn rtdb_store::ObjectStore>, cell: Cell, dialer: Dialer, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
         let registers = Registers::new(store.clone());
         Arc::new(Self {
             grant_roots: crate::grant_roots::GrantRoots::new(store),
@@ -483,7 +484,7 @@ pub async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: 
     let records = registers.named_records();
     let mut existing = records.binding(cell, db).await?;
     if existing.is_none() {
-        if let Put::Applied(_) = records.create_named(cell, db, &NamedRecord::new(name)).await? { return Ok(()); }
+        if let PutOutcome::Applied(_) = records.create_named(cell, db, &NamedRecord::new(name)).await? { return Ok(()); }
         existing = records.binding(cell, db).await?;
     }
     if existing.is_some_and(|record| record.name == name) { return Ok(()); }
@@ -587,7 +588,7 @@ async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, ch
             Some(observed) => records.replace_named(cell, db, &observed.tag, &record).await?,
             None => records.create_named(cell, db, &record).await?,
         };
-        if let Put::Applied(_) = written {
+        if let PutOutcome::Applied(_) = written {
             return Ok(());
         }
     }
@@ -625,8 +626,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_move_between_pools_of_different_storage_domains_is_refused() {
-        use rtdb_store::directory::FileStore;
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        use rtdb_testkit::memory_store::MemoryStore;
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
         registers.pool_domains().bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
         registers.pool_domains().bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();

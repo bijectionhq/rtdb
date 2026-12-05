@@ -49,31 +49,34 @@ macro_rules! writer_cell_fixture {
 
         /// The directory's conditional store, whose puts fail while `failing` is set.
         pub struct Marks {
-            inner: rtdb_store::directory::FileStore,
+            inner: $crate::memory_store::MemoryStore,
             pub failing: std::sync::atomic::AtomicBool,
             pub reads: std::sync::atomic::AtomicU64,
             pub suspension_reads: std::sync::atomic::AtomicU64,
         }
 
         #[async_trait::async_trait]
-        impl rtdb_store::directory::ConditionalStore for Marks {
-            async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_store::directory::Tag)>> {
-                if key.starts_with("masking-mark/") {
+        impl rtdb_store::ObjectStore for Marks {
+            async fn get_tagged(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
+                if key.as_str().starts_with("masking-mark/") {
                     self.reads.fetch_add(1, Ordering::SeqCst);
                 }
-                if key.starts_with("suspension/") {
+                if key.as_str().starts_with("suspension/") {
                     self.suspension_reads.fetch_add(1, Ordering::SeqCst);
                 }
-                self.inner.get(key).await
+                self.inner.get_tagged(key).await
             }
-            async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_store::directory::Expect) -> Result<rtdb_store::directory::Put> {
+            async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
                 if self.failing.load(Ordering::SeqCst) {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/marks", "The directory is unavailable"));
+                    return Err(rtdb_types::store::Error::Remote { key: key.to_string(), message: "The directory is unavailable".into() });
                 }
-                self.inner.put(key, bytes, expect).await
+                self.inner.put_if(key, bytes, condition).await
             }
-            async fn delete(&self, key: &str) -> Result<()> { self.inner.delete(key).await }
-            async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> { self.inner.list(prefix, after, limit).await }
+            async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
+            async fn list(&self, prefix: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { self.inner.list(prefix).await }
+            async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+            async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
+            async fn put_file(&self, key: &rtdb_types::store::ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, file).await }
         }
 
         /// One cell: a head register, a domain store and key service, and a clock the test moves.
@@ -105,7 +108,7 @@ macro_rules! writer_cell_fixture {
                 ).unwrap()
                     .with_witnesses(self.time_witnesses.clone())
                     .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
-                    .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())))
+                    .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new($crate::memory_store::MemoryStore::default())))
             }
 
             pub fn ledger_lists(&self) -> u64 {
@@ -185,7 +188,7 @@ macro_rules! writer_cell_fixture {
                     erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
                 };
                 let marks = Arc::new(Marks {
-                    inner: rtdb_store::directory::FileStore::in_memory(), failing: Default::default(),
+                    inner: $crate::memory_store::MemoryStore::default(), failing: Default::default(),
                     reads: Default::default(), suspension_reads: Default::default(),
                 });
                 $(let $passes = $crate::collection_fixture(
@@ -196,7 +199,7 @@ macro_rules! writer_cell_fixture {
                 let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
                     Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(($collection)($(&$passes)?))).unwrap().with_witnesses(time_witnesses.clone())
                     .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
-                    .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())));
+                    .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new($crate::memory_store::MemoryStore::default())));
                 let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
                 // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
                 logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));

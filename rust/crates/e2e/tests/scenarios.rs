@@ -2013,7 +2013,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         }
     }
     let register = cell.register_store();
-    let (head_bytes, _) = register.get(&logkeeper::head_key(&log.db)).await.unwrap().unwrap();
+    let (head_bytes, _) = register.get_tagged(&logkeeper::head_key(&log.db)).await.unwrap().unwrap();
     for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
         assert!(!head_bytes.windows(clear.len()).any(|part| part == clear));
     }

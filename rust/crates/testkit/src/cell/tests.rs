@@ -9,7 +9,7 @@ use rtdb_store::ObjectRead;
 use super::*;
 
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
-use rtdb_store::directory::ConditionalStore;
+use rtdb_store::ObjectStore;
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
 
 use rtdb_cell::wire::{self, Act, TerminalAnswer};
@@ -1197,13 +1197,13 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
 /// A route written before the tier existed reads as `standard`, and a repair or move keeps the tier it has.
 #[tokio::test]
 async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
-    let store: Arc<dyn ConditionalStore> = Arc::new(FileStore::in_memory());
+    let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let registers = Registers::new(Arc::clone(&store));
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let old = rtdb_store::directory::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
-    store.put(&old, br#"{"format":1,"value":{"pool":"p"}}"#.to_vec(), Expect::Absent).await.expect("old route");
+    rtdb_store::directory::RegisterObjects::new(store).put_if(&old, br#"{"format":1,"value":{"pool":"p"}}"#.as_slice(), rtdb_store::Condition::Absent).await.expect("old route");
     assert_eq!(x.lifecycle.tier("old").await.expect("tier"), Tier::Standard);
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     assert_eq!(control.route_record("old").await.expect("route").value.tier, Tier::Standard);
@@ -1905,38 +1905,41 @@ mod suspension {
     /// The registers over a store that loses one write to a suspension register when armed, as a CAS another writer won
     /// or a crash between a park's seal and its write would.
     struct LosesASuspensionWrite {
-        inner: FileStore,
+        inner: MemoryStore,
         /// Suspension writes still to apply before the one lost; negative while disarmed.
         before_lost: std::sync::atomic::AtomicI64,
     }
 
     impl LosesASuspensionWrite {
-        fn new() -> Arc<Self> { Arc::new(Self { inner: FileStore::in_memory(), before_lost: std::sync::atomic::AtomicI64::new(-1) }) }
+        fn new() -> Arc<Self> { Arc::new(Self { inner: MemoryStore::default(), before_lost: std::sync::atomic::AtomicI64::new(-1) }) }
 
         fn lose_after(&self, applied: i64) { self.before_lost.store(applied, Ordering::SeqCst); }
     }
 
     #[async_trait::async_trait]
-    impl ConditionalStore for LosesASuspensionWrite {
-        async fn get(&self, key: &str) -> rtdb_types::Result<Option<(Vec<u8>, rtdb_store::directory::Tag)>> { self.inner.get(key).await }
+    impl ObjectStore for LosesASuspensionWrite {
+        async fn get_tagged(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> { self.inner.get_tagged(key).await }
 
-        async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_store::directory::Expect) -> rtdb_types::Result<rtdb_store::directory::Put> {
-            if key.starts_with("suspension/") {
+        async fn put_if(&self, key: &rtdb_types::store::ObjectKey, bytes: bytes::Bytes, condition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> {
+            if key.as_str().starts_with("suspension/") {
                 let left = self.before_lost.load(Ordering::SeqCst);
                 if left == 0 {
                     self.before_lost.store(-1, Ordering::SeqCst);
-                    return Ok(rtdb_store::directory::Put::Conflict);
+                    return Ok(rtdb_store::PutOutcome::Conflict);
                 }
                 if left > 0 { self.before_lost.store(left - 1, Ordering::SeqCst); }
             }
-            self.inner.put(key, bytes, expect).await
+            self.inner.put_if(key, bytes, condition).await
         }
 
-        async fn delete(&self, key: &str) -> rtdb_types::Result<()> { self.inner.delete(key).await }
+        async fn delete(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<()> { self.inner.delete(key).await }
 
-        async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> rtdb_types::Result<Vec<String>> {
-            self.inner.list(prefix, after, limit).await
+        async fn list(&self, prefix: Option<&rtdb_types::store::ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> {
+            self.inner.list(prefix).await
         }
+        async fn head(&self, key: &rtdb_types::store::ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.inner.head(key).await }
+        async fn read_object(&self, key: &rtdb_types::store::ObjectKey, read: rtdb_store::ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> { self.inner.read_object(key, read).await }
+        async fn put_file(&self, key: &rtdb_types::store::ObjectKey, file: &std::path::Path) -> rtdb_types::store::Result<()> { self.inner.put_file(key, file).await }
     }
 
     async fn suspended_over(registers: Registers) -> Suspended {
@@ -2197,7 +2200,7 @@ mod suspension {
     async fn a_park_whose_tail_reading_was_not_recorded_keeps_its_segment_for_the_next_writer_to_read_record_and_drop() {
         let store = LosesASuspensionWrite::new();
         let Suspended { storage, registers, shared, x, db, epoch, .. } =
-            suspended_over(Registers::new(Arc::clone(&store) as Arc<dyn ConditionalStore>)).await;
+            suspended_over(Registers::new(Arc::clone(&store) as Arc<dyn ObjectStore>)).await;
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
         append_one(&x, db).await;
         let parked_on = head(&x.log, db).await.value.segment().expect("awake");

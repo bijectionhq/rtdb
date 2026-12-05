@@ -68,6 +68,12 @@ pub enum PublicationResult {
     Conflict,
 }
 
+/// Deletes an object using the provider's conditional delete operation.
+#[async_trait]
+pub trait TaggedDelete: Send + Sync {
+    async fn delete_tagged(&self, path: &Path, tag: &Tag) -> Result<bool>;
+}
+
 /// A provider with a durable, independently abortable upload capability.
 #[async_trait]
 pub trait PublicationUploads: Send + Sync {
@@ -134,7 +140,8 @@ impl RemoteStore {
         Self {
             objects: Arc::new(RemoteObjects {
                 client,
-                prefix,
+                path_prefix: prefix.map_or_else(String::new, |prefix| format!("{prefix}/")),
+                registers: None,
                 uploads: None,
                 hide_tombstones: false,
                 ledger_listing: None,
@@ -147,6 +154,18 @@ impl RemoteStore {
             classic_versions: None,
             allocation_deletion: None,
         }
+    }
+
+    /// S3 register prefixes are literal prefixes. A configured slash is kept as part of the prefix.
+    pub fn new_registers(
+        client: Arc<dyn ProviderStore>, listing: Arc<dyn PaginatedListStore>, path_prefix: String,
+        tagged_delete: Arc<dyn TaggedDelete>,
+    ) -> Self {
+        let mut store = Self::new(client, None);
+        let objects = Arc::make_mut(&mut store.objects);
+        objects.path_prefix = path_prefix;
+        objects.registers = Some(RegisterProtocol { listing, delete: tagged_delete });
+        store
     }
 
     pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>) -> Self {
@@ -163,7 +182,8 @@ impl RemoteStore {
         Self {
             objects: Arc::new(RemoteObjects {
                 client,
-                prefix: Some(prefix),
+                path_prefix: format!("{prefix}/"),
+                registers: None,
                 uploads: None,
                 hide_tombstones: true,
                 ledger_listing: None,
@@ -187,7 +207,8 @@ impl RemoteStore {
     ) -> Self {
         let objects = Arc::new(RemoteObjects {
             client,
-            prefix: Some(prefix),
+            path_prefix: format!("{prefix}/"),
+            registers: None,
             uploads: Some(uploads),
             hide_tombstones: true,
             ledger_listing: None,
@@ -323,7 +344,10 @@ impl RemoteStore {
         let namespace = self.version_namespace.clone();
         let terminal_allocation = self.terminal_allocation;
         self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
-            let options = GetOptions { if_none_match: known.as_ref().and_then(Tag::entity_tag).map(str::to_owned), ..Default::default() };
+            let if_none_match = known.as_ref()
+                .filter(|tag| objects.registers.is_some() || tag.generation().is_none())
+                .and_then(Tag::entity_tag).map(str::to_owned);
+            let options = GetOptions { if_none_match, ..Default::default() };
             let response = match objects.get_tagged_response(&key, options).await? {
                 TaggedResponse::Missing => return Ok(TaggedRead::Missing),
                 TaggedResponse::Unchanged => return Ok(TaggedRead::Unchanged),
@@ -471,6 +495,13 @@ impl rtdb_store::ObjectStore for RemoteStore {
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> Result<PutOutcome> {
         self.put_conditional(key, bytes, condition).await
     }
+    async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+        let delete = self.objects.registers.as_ref().map(|registers| registers.delete.clone())
+            .ok_or_else(|| Error::Closed("The store does not support conditional deletion".into()))?;
+        let (path, tag) = (self.objects.path(key)?, tag.clone());
+        self.io.run_async(async move { delete.delete_tagged(&path, &tag).await }).await
+    }
+
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
@@ -495,7 +526,7 @@ impl rtdb_store::ObjectStore for RemoteStore {
         self.io.read_async(self.objects.clone(), directory.cloned(), |objects, directory| async move { objects.list(directory.as_ref()).await }).await
     }
     async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
-        if !self.cell || self.version_namespace.is_none() {
+        if self.objects.registers.is_none() && (!self.cell || self.version_namespace.is_none()) {
             return Ok(self.list(Some(directory)).await?.into_iter()
                 .filter(|object| after.is_none_or(|after| &object.key > after)).take(limit).collect());
         }
@@ -646,10 +677,17 @@ impl crate::storage::retirement::Retirement for RemoteStore {
 #[derive(Clone)]
 struct RemoteObjects {
     client: Arc<dyn ProviderStore>,
-    prefix: Option<ObjectKey>,
+    path_prefix: String,
+    registers: Option<RegisterProtocol>,
     uploads: Option<Arc<dyn PublicationUploads>>,
     hide_tombstones: bool,
     ledger_listing: Option<Arc<dyn PaginatedListStore>>,
+}
+
+#[derive(Clone)]
+struct RegisterProtocol {
+    listing: Arc<dyn PaginatedListStore>,
+    delete: Arc<dyn TaggedDelete>,
 }
 
 impl RemoteObjects {
@@ -779,10 +817,7 @@ impl RemoteObjects {
     }
 
     fn path_for(&self, relative: &str) -> Result<Path> {
-        match &self.prefix {
-            Some(prefix) => provider_path(&format!("{prefix}/{relative}")),
-            None => provider_path(relative),
-        }
+        provider_path(&format!("{}{relative}", self.path_prefix))
     }
 
     async fn compare_file(&self, key: &ObjectKey, file: &mut tokio::fs::File, source: &std::path::Path,
@@ -856,6 +891,11 @@ fn publication_tag(
 }
 
 pub(crate) fn provider_error(key: &ObjectKey, error: object_store::Error) -> Error {
+    let mut cause = std::error::Error::source(&error);
+    while let Some(source) = cause {
+        if matches!(source.downcast_ref::<Error>(), Some(Error::IoLaneFull)) { return Error::IoLaneFull; }
+        cause = source.source();
+    }
     match error {
         object_store::Error::NotFound { .. } => Error::MissingObject(key.to_string()),
         error @ object_store::Error::PermissionDenied { .. } => Error::PermissionDenied { key: key.to_string(), message: error.to_string() },
@@ -893,11 +933,24 @@ enum TaggedResponse {
 
 impl RemoteObjects {
     async fn get_tagged_response(&self, key: &ObjectKey, options: GetOptions) -> Result<TaggedResponse> {
-        match self.client.get_opts(&self.path(key)?, options).await {
+        let path = self.path(key)?;
+        match self.client.get_opts(&path, options).await {
             Ok(response) if self.is_tombstone(&response) => Ok(TaggedResponse::Missing),
             Ok(response) => Ok(TaggedResponse::Current(response)),
             Err(object_store::Error::NotFound { .. }) => Ok(TaggedResponse::Missing),
             Err(object_store::Error::NotModified { .. }) => Ok(TaggedResponse::Unchanged),
+            Err(error @ object_store::Error::PermissionDenied { .. }) => {
+                // A prefix-scoped S3 role can get 403 for a missing register.
+                if let Some(registers) = &self.registers {
+                    let options = PaginatedListOptions { max_keys: Some(1), ..Default::default() };
+                    if registers.listing.list_paginated(Some(path.as_ref()), options).await.is_ok_and(|page| {
+                        page.result.objects.first().is_none_or(|object| object.location != path)
+                    }) {
+                        return Ok(TaggedResponse::Missing);
+                    }
+                }
+                Err(provider_error(key, error))
+            }
             Err(error) => Err(provider_error(key, error)),
         }
     }
@@ -1095,7 +1148,11 @@ impl RemoteObjects {
     }
 
     async fn compare_existing(&self, key: &ObjectKey, bytes: Bytes) -> Result<ProviderPublication> {
-        let object = self.client.get(&self.path(key)?).await.map_err(|error| provider_error(key, error))?;
+        let object = match self.client.get(&self.path(key)?).await {
+            Ok(object) => object,
+            Err(object_store::Error::NotFound { .. }) => return Err(Error::ConflictingObject(key.to_string())),
+            Err(error) => return Err(provider_error(key, error)),
+        };
         let version = object.meta.version.clone();
         let etag = object.meta.e_tag.clone();
         if self.is_tombstone(&object) || object.bytes().await.map_err(|error| provider_error(key, error))? != bytes {
@@ -1179,7 +1236,10 @@ impl RemoteObjects {
     }
 
     async fn list_bounded(&self, directory: Option<&ObjectKey>, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
-        let namespace = self.prefix.as_ref().map(|key| provider_path(key.as_str())).transpose()?;
+        if let Some(registers) = &self.registers {
+            return self.list_registers(registers.listing.as_ref(), directory, after, limit).await;
+        }
+        let namespace = (!self.path_prefix.is_empty()).then(|| provider_path(self.path_prefix.trim_end_matches('/'))).transpose()?;
         let path = directory.map(|key| self.path(key)).transpose()?.or_else(|| namespace.clone());
         let prefix = namespace.map(|path| format!("{path}/"));
         let mut stream = match after {
@@ -1218,6 +1278,43 @@ impl RemoteObjects {
             result.push(StoredObject { key, size: metadata.size });
         }
         result.sort_by(|left, right| left.key.cmp(&right.key));
+        Ok(result)
+    }
+
+    async fn list_registers(
+        &self, listing: &dyn PaginatedListStore, directory: Option<&ObjectKey>, after: Option<&ObjectKey>, limit: usize,
+    ) -> Result<Vec<StoredObject>> {
+        let base = provider_path(self.path_prefix.trim_end_matches('/'))?;
+        let prefix = directory.map(|directory| self.path(directory).map(|path| format!("{path}/"))).transpose()?
+            .unwrap_or_else(|| if self.path_prefix.ends_with('/') { format!("{base}/") } else { base.to_string() });
+        let offset = after.map(|after| self.path(after).map(|path| path.to_string())).transpose()?;
+        let mut page_token = None;
+        let mut result = Vec::new();
+        let base = if self.path_prefix.ends_with('/') { format!("{base}/") } else { base.to_string() };
+        while result.len() < limit {
+            let options = PaginatedListOptions {
+                offset: if page_token.is_none() { offset.clone() } else { None },
+                page_token: page_token.take(),
+                max_keys: Some((limit - result.len()).min(1_000)),
+                ..Default::default()
+            };
+            let page = listing.list_paginated(Some(&prefix), options).await.map_err(|error| {
+                let key = directory.map_or_else(|| prefix.clone(), ToString::to_string);
+                match error {
+                    error @ object_store::Error::PermissionDenied { .. } => Error::PermissionDenied { key, message: error.to_string() },
+                    error => Error::Remote { key, message: error.to_string() },
+                }
+            })?;
+            for object in page.result.objects {
+                let Some(relative) = object.location.as_ref().strip_prefix(&base) else { continue; };
+                let key = decode_provider_key(relative)?;
+                result.push(StoredObject { key, size: object.size });
+            }
+            page_token = page.page_token;
+            if page_token.is_none() { break; }
+        }
+        result.sort_by(|left, right| left.key.cmp(&right.key));
+        result.truncate(limit);
         Ok(result)
     }
 

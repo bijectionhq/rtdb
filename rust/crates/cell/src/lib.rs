@@ -97,7 +97,8 @@ use rtdb_writer::parent_roots::ParentRoots;
 use logkeeper::{Condition, HintStore, KeeperDirectory, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
-use rtdb_store::directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
+use rtdb_store::directory::{OUTCOME_UNKNOWN, Pool, RegisterObjects};
+use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Scale, Zones};
@@ -186,10 +187,10 @@ impl LogkeeperLogs {
     /// must be the keepers' own `q`. It reads the hints once before it returns, and [`LogkeeperLogs::run_keepers`] keeps
     /// them fresh. `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
     pub async fn connect(
-        identity: &NodeIdentity, store: Arc<dyn ConditionalStore>, limits: LogLimits, scale: Scale, zones: Zones,
+        identity: &NodeIdentity, store: Arc<dyn ObjectStore>, limits: LogLimits, scale: Scale, zones: Zones,
         segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
-        let hints: Arc<dyn HintStore> = Arc::new(HintRegisters(Arc::clone(&store)));
+        let hints: Arc<dyn HintStore> = Arc::new(HintRegisters(RegisterObjects::new(Arc::clone(&store))));
         let cell = identity.scope().cell.to_string();
         let discovery = rtdb_log::keeper::keeper_discovery(Arc::clone(&hints), &cell, &zones);
         let directory = rtdb_log::keeper::keeper_directory(Arc::clone(&hints), &cell, &zones, Arc::clone(&discovery));
@@ -236,7 +237,7 @@ impl LogkeeperLogs {
         hint_store: Arc<dyn HintStore>,
         zones: Zones,
         port: Arc<dyn KeeperPort>,
-        store: Arc<dyn ConditionalStore>,
+        store: Arc<dyn ObjectStore>,
         members: Vec<Member>,
         limits: LogLimits,
         scale: Scale,
@@ -267,7 +268,7 @@ impl LogkeeperLogs {
             }
             Err(_) => ParentRoots::cached(),
         });
-        let heads = Arc::new(HeadRegisters(store));
+        let heads = Arc::new(HeadRegisters(RegisterObjects::new(store)));
         let tier = LogTier::new(
             port,
             heads.clone(),
@@ -351,25 +352,25 @@ impl Logs for LogkeeperLogs {
 
 /// The keepers' hints on the node's conditional store, `hint/<cell>/<zone>/b<prefix>/<keeper>` beside its registers.
 /// Read by GETs only: nothing lists them.
-struct HintRegisters(Arc<dyn ConditionalStore>);
+struct HintRegisters(RegisterObjects);
 
 impl HintStore for HintRegisters {
     /// Keepers write hints; the node writes one only in tests, as `HintStore::publish_at` does.
     fn put<'a>(&'a self, key: String, bytes: Vec<u8>) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
         Box::pin(async move {
-            let expect = match self.0.get(&key).await.map_err(register_error)? {
-                Some((_, tag)) => Expect::Tag(tag),
-                None => Expect::Absent,
+            let expect = match self.0.get_tagged(&key).await.map_err(register_error)? {
+                Some((_, tag)) => RegisterCondition::Matches(tag),
+                None => RegisterCondition::Absent,
             };
-            match self.0.put(&key, bytes, expect).await.map_err(register_error)? {
-                Put::Applied(_) => Ok(()),
-                Put::Conflict => Err(RegisterError::Lost),
+            match self.0.put_if(&key, bytes, expect).await.map_err(register_error)? {
+                PutOutcome::Applied(_) => Ok(()),
+                PutOutcome::Conflict => Err(RegisterError::Lost),
             }
         })
     }
 
     fn get<'a>(&'a self, key: String) -> BoxFuture<'a, std::result::Result<Option<Vec<u8>>, RegisterError>> {
-        Box::pin(async move { Ok(self.0.get(&key).await.map_err(register_error)?.map(|(bytes, _)| bytes)) })
+        Box::pin(async move { Ok(self.0.get_tagged(&key).await.map_err(register_error)?.map(|(bytes, _)| bytes.to_vec())) })
     }
 }
 
@@ -383,7 +384,12 @@ fn tier_error(error: std::io::Error) -> Anomaly {
 
 /// Logkeeper's head registers on the node's conditional store: `head/<pool>/<hh>/<db>` beside the directory's own
 /// registers.
-struct HeadRegisters(Arc<dyn ConditionalStore>);
+struct HeadRegisters(RegisterObjects);
+
+fn keeper_tag(tag: rtdb_store::Tag) -> std::result::Result<Tag, RegisterError> {
+    tag.entity_tag().map(|etag| Tag(etag.to_owned()))
+        .ok_or_else(|| RegisterError::Failed("Logkeeper registers require an entity tag".into()))
+}
 
 fn register_error(error: Anomaly) -> RegisterError {
     if error.code == OUTCOME_UNKNOWN {
@@ -398,20 +404,20 @@ fn register_error(error: Anomaly) -> RegisterError {
 impl RegisterStore for HeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
-            let held = self.0.get(key).await.map_err(register_error)?;
-            Ok(held.map(|(bytes, tag)| (Bytes::from(bytes), Tag(tag.0))))
+            let held = self.0.get_tagged(key).await.map_err(register_error)?;
+            held.map(|(bytes, tag)| Ok((bytes, keeper_tag(tag)?))).transpose()
         })
     }
 
     fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
         Box::pin(async move {
             let expect = match condition {
-                Condition::Absent => Expect::Absent,
-                Condition::Matches(tag) => Expect::Tag(rtdb_store::directory::Tag(tag.0)),
+                Condition::Absent => RegisterCondition::Absent,
+                Condition::Matches(tag) => RegisterCondition::Matches(rtdb_store::Tag::new(tag.0)),
             };
-            match self.0.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
-                Put::Applied(tag) => Ok(Tag(tag.0)),
-                Put::Conflict => Err(RegisterError::Lost),
+            match self.0.put_if(key, bytes, expect).await.map_err(register_error)? {
+                PutOutcome::Applied(tag) => keeper_tag(tag),
+                PutOutcome::Conflict => Err(RegisterError::Lost),
             }
         })
     }
@@ -421,7 +427,7 @@ impl rtdb_log::head_feed::FeedRegisters for HeadRegisters {
     fn feed_key<'a>(&'a self, db: &'a logkeeper_contract::DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
         Box::pin(async move {
             let id = rtdb_types::log_address::database(db);
-            let registers = rtdb_store::directory::Registers::new(self.0.clone());
+            let registers = rtdb_store::directory::Registers::on(self.0.clone());
             let birth = registers.named_records().named(&rtdb_store::directory::Cell::new(db.cell.as_str()), rtdb_store::directory::Db(id))
                 .await.map_err(register_error)?;
             Ok(birth.map_or_else(|| id.as_bytes().to_vec(), |record| record.value.feed_key))
