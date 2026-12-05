@@ -342,10 +342,6 @@ impl SearchBuilder {
         }
     }
 
-    async fn hold_logical_input(&self, snapshot: &Snapshot) -> Result<Arc<HeldView>> {
-        HeldView::catalog(self.store.as_ref(), Arc::new(snapshot.clone()), snapshot.catalog_cut()).await
-    }
-
     async fn recover_from_history(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot,
         blocks: &[i64], expected: Option<&SearchRun>, cancellation: &CancellationToken) -> Result<Option<RecoveredRun>> {
         let Some(source) = &self.history else { return Ok(None); };
@@ -463,7 +459,7 @@ impl SearchBuilder {
     async fn directory_change(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, prepared: PreparedLogicalRun,
         replaces: Vec<Vec<u8>>, cancellation: &CancellationToken) -> Result<PreparedChange> {
         let PreparedLogicalRun { run, summaries, file } = prepared;
-        let hold = self.hold_logical_input(snapshot).await?;
+        let hold = HeldView::new(Arc::new((*snapshot).clone()));
         let update = IoRegion::reading(hold, self.prepare_term_directory(index, columns, snapshot,
             DirectoryUpdate::Adopt { run: &run, summaries: &summaries, replaces: &replaces }, cancellation)).await;
         let mut change = SearchRunChange { run: Some(run), replaces, ..Default::default() };
@@ -559,7 +555,7 @@ impl SearchBuilder {
         if index.term_directory(&snapshot).is_some() && !self.runtime.repairs().term_directory_suspect(&self.database, &index.table, &index.id, index.version) {
             return Ok(());
         }
-        let hold = self.hold_logical_input(&snapshot).await?;
+        let hold = HeldView::new(Arc::new(snapshot.clone()));
         let (root, basis, file) = IoRegion::reading(hold, async {
             let (root, basis) = self.prepare_term_directory(index, columns, &snapshot, DirectoryUpdate::Rebuild, cancellation).await?;
             let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
@@ -671,7 +667,7 @@ impl SearchBuilder {
                 let [left, right] = pair.map(SearchRun::identity);
                 let digests = [left?, right?];
                 if self.unmergeable.lock().touch(index, digests) { continue; }
-                let hold = self.hold_logical_input(&snapshot).await?;
+                let hold = HeldView::new(Arc::new(snapshot.clone()));
                 let merged = IoRegion::reading(hold, self.merge_logical(index, columns, &snapshot, pair, cancellation)).await;
                 let prepared = match merged {
                     Ok(Some(run)) => run,
@@ -701,7 +697,7 @@ impl SearchBuilder {
         for run in &runs { digest.update(run.digest()); }
         let fingerprint = digest.finalize().into();
         if self.scrubbed.lock().get(&cache_key) == Some(&fingerprint) { return Ok(()); }
-        let hold = self.hold_logical_input(&snapshot).await?;
+        let hold = HeldView::new(Arc::new(snapshot.clone()));
         IoRegion::reading(hold, async {
             let mut frontier_charge = self.memory.reserve(4096)?;
             let mut erases = Erases::new();
@@ -788,7 +784,7 @@ impl SearchBuilder {
                 continue;
             };
             let index = LogicalIndex::of(definition);
-            let hold = self.hold_logical_input(&snapshot).await?;
+            let hold = HeldView::new(Arc::new(snapshot.clone()));
             let attempt = IoRegion::reading(hold, async {
                 let entry = snapshot.table_entry(&table).ok_or_else(|| fault("Logical repair has no table slug"))?;
                 if !needs_order_replay(target) {

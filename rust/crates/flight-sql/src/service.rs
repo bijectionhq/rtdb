@@ -1162,7 +1162,7 @@ mod tests {
         use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
 
         let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
-        let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
+        let long = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
             Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_testkit::TestHostClock))));
         let long = DeliveryCutoff::from(long.transport_deadline().unwrap());
         let selected = routed_answer_deadline(Some(long), true, &rtdb_testkit::TestHostClock).unwrap();
@@ -1170,7 +1170,7 @@ mod tests {
         assert!(!selected.covers(long));
         assert!(DeliveryCutoff::answer_window(&rtdb_testkit::TestHostClock).covers(selected));
 
-        let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
+        let short = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),
             Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_testkit::TestHostClock))));
         let short = DeliveryCutoff::from(short.transport_deadline().unwrap());
         let selected = routed_answer_deadline(Some(short), true, &rtdb_testkit::TestHostClock).unwrap();

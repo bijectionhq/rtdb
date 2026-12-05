@@ -237,21 +237,7 @@ fn reserve_from(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryRe
 /// What a view's entry retains beyond the view: its node, two copies of its key and its index slots.
 fn view_overhead(key: &ObjectKey) -> usize { key.as_str().len().saturating_mul(2).saturating_add(2 * std::mem::size_of::<Node>() + 256) }
 
-/// Custody a storage owner granted for one read of a captured catalog, carried by the snapshot that read it.
-/// Only a hosted log's protected snapshot grants any. Local and object-store storage grant none and keep no reader
-/// state: a superseded file stays readable for the garbage-collection window, as in XTDB.
-pub struct CatalogAdmission {
-    identity: Arc<()>,
-    cut: Option<rtdb_types::CatalogCut>,
-    _custody: Arc<dyn Send + Sync>,
-}
-
-impl CatalogAdmission {
-    pub fn cut(&self) -> Option<rtdb_types::CatalogCut> { self.cut }
-}
-
 pub struct BufferPool {
-    identity: Arc<()>,
     store: Arc<dyn ObjectStore>,
     shares_reads: bool,
     budget: Arc<CacheBudget>,
@@ -316,7 +302,7 @@ impl BufferPool {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
         let shares_reads = store.reserved_reads().permits_shared_read_cache();
-        Self { identity: Arc::new(()), store, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
+        Self { store, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
     }
 
     /// Charges the bookkeeping of retained objects to `metadata`, and their bytes and every view to `budget`.
@@ -344,27 +330,6 @@ impl BufferPool {
     pub fn object_store(&self) -> &Arc<dyn ObjectStore> { &self.store }
     /// Whether this pool keeps what it reads for later reads, as its store permits.
     pub fn shares_reads(&self) -> bool { self.shares_reads }
-
-    /// Admits one read of a captured catalog through the storage owner, returning the custody it grants, if any.
-    /// Nothing is registered for a store that grants none, so a read costs no storage round trip.
-    pub async fn admit_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
-        -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
-        Ok(crate::storage::catalog_authority::of(&*self.store).admit_catalog(cut, checkpoint).await?.map(|custody| {
-            Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
-        }))
-    }
-
-    pub async fn admit_writer_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
-        -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
-        Ok(crate::storage::catalog_authority::of(&*self.store).admit_writer_catalog(cut, checkpoint).await?.map(|custody| {
-            Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
-        }))
-    }
-
-    /// Whether `admission` was granted through this pool for exactly `cut`.
-    pub fn admitted(&self, admission: &CatalogAdmission, cut: Option<rtdb_types::CatalogCut>) -> bool {
-        Arc::ptr_eq(&self.identity, &admission.identity) && admission.cut == cut
-    }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> {
         self.budget.reserve(&self.memory, bytes)
@@ -722,16 +687,6 @@ mod fairness_tests {
     use super::*;
     use crate::storage::memory_store::MemoryStore;
     use bytes::Bytes;
-
-    #[tokio::test]
-    async fn a_store_without_custody_admits_a_catalog_without_registering_it() {
-        use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
-
-        let pool = BufferPool::new(Arc::new(MemoryStore::default()), 100, &rtdb_testkit::TestHostClock);
-        let cut = CatalogCut { storage_version: StorageVersion(6), storage_epoch: StorageEpoch(1),
-            replica_epoch: StorageEpoch(3), through: ReplicaPosition(10) };
-        assert!(pool.admit_catalog(Some(cut), None).await.unwrap().is_none());
-    }
 
     #[tokio::test]
     async fn a_scan_samples_its_budget_clock_for_the_merge_gap() {

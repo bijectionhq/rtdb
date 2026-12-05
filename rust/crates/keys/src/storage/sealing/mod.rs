@@ -719,7 +719,6 @@ impl rtdb_store::ObjectStore for EncryptingStore {
 impl ObjectStore for EncryptingStore {
     fn search_staging(&self) -> Option<&dyn crate::storage::search_staging::SearchStaging> { Some(self) }
     fn provider_publication(&self) -> Option<&dyn crate::storage::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
@@ -748,21 +747,6 @@ impl crate::storage::search_staging::SearchStaging for EncryptingStore {
         crate::storage::search_staging::of(&*self.inner).search_staging_owner().await
     }
     fn requires_search_publication(&self) -> bool { crate::storage::search_staging::of(&*self.inner).requires_search_publication() }
-}
-
-#[async_trait::async_trait]
-impl crate::storage::catalog_authority::CatalogAuthority for EncryptingStore {
-    async fn admit_catalog(
-        &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
-    ) -> Result<Option<Arc<dyn Send + Sync>>> {
-        crate::storage::catalog_authority::of(&*self.inner).admit_catalog(cut, checkpoint).await
-    }
-    fn defers_trie_releases(&self) -> bool {
-        crate::storage::catalog_authority::of(&*self.inner).defers_trie_releases()
-    }
-    async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> Result<bool> {
-        crate::storage::catalog_authority::of(&*self.inner).advance_catalog_floor(installed).await
-    }
 }
 
 #[async_trait::async_trait]

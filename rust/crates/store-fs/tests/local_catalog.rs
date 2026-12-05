@@ -1,4 +1,6 @@
+use rtdb_store::ObjectStore as _;
 use rtdb_store_fs::LocalStore;
+use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
@@ -35,16 +37,19 @@ async fn reading_a_catalog_registers_nothing_and_never_blocks_the_floor() -> rtd
     let reader: std::sync::Arc<dyn ObjectStore> = std::sync::Arc::new(open());
     let collector = open();
     let pool = rtdb_keys::storage::cache::BufferPool::new(reader, 1 << 20, &rtdb_testkit::TestHostClock);
+    let key = ObjectKey::new("ordered-index/page")?;
+    let contents = bytes::Bytes::from_static(b"page");
+    collector.put(&key, contents.clone()).await?;
     let selected = CatalogCut {
         storage_version: StorageVersion(6), storage_epoch: StorageEpoch(0), replica_epoch: StorageEpoch(0),
         through: ReplicaPosition(1),
     };
     let installed = CatalogCut { through: ReplicaPosition(2), ..selected };
     for _ in 0..100 {
-        assert!(pool.admit_catalog(Some(selected), None).await?.is_none(), "local storage grants no per-read custody");
+        assert_eq!(pool.get(&key).await?.as_slice(), contents.as_ref());
     }
     assert_eq!(reader_tickets(location.path()), 0, "no reader ticket is written on the read path");
     assert!(collector.advance_catalog_floor(installed).await?, "an older reader never holds the floor back");
-    assert!(pool.admit_catalog(Some(selected), None).await?.is_none(), "a read older than a retirement is not refused up front");
+    assert_eq!(pool.get(&key).await?.as_slice(), contents.as_ref());
     Ok(())
 }

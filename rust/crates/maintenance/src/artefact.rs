@@ -36,12 +36,12 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_types::c
 /// Builds `job` over the snapshot's published tries and records it as a derived publication.
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
 /// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
-async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder<PartitionValue>, store: &dyn ObjectStore,
+async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder<PartitionValue>,
     snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn rtdb_fold_persisted::artefact_contracts::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog.at();
-    let view = HeldView::catalog(store, snapshot.clone(), snapshot.snapshot().catalog_cut()).await?;
+    let view = HeldView::new(snapshot.clone());
     let decision = IoRegion::reading(view, builder.build_derived(job, ArtefactSource::Stored, &snapshot, base, publisher, cancellation)).await?;
     match decision {
         Decision::Applied | Decision::AlreadyApplied | Decision::InputNotLive(_) | Decision::TableRetired
@@ -168,12 +168,11 @@ impl ArtefactDriver {
                 if active.contains(&job) || failed.contains_key(&job) { continue; }
                 active.insert(job.clone());
                 let (builder, publisher, snapshots, token) = (Arc::clone(&self.builder), Arc::clone(&self.publisher), Arc::clone(&self.snapshots), workers.clone());
-                let store = Arc::clone(&self.retirement.store);
                 running.push(async move {
                     let result = tokio::select! {
                         biased;
                         _ = token.cancelled() => Err(crate::closed()),
-                        result = build_published(&job, builder.as_ref(), store.as_ref(), snapshots.as_ref(), publisher.as_ref(), &token) => result,
+                        result = build_published(&job, builder.as_ref(), snapshots.as_ref(), publisher.as_ref(), &token) => result,
                     };
                     (job, result)
                 }.boxed());

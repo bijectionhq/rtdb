@@ -736,7 +736,6 @@ impl rtdb_store::ObjectStore for LocalStore {
 #[async_trait]
 impl ObjectStore for LocalStore {
     fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn rtdb_keys::storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
@@ -776,7 +775,6 @@ impl rtdb_keys::storage::search_staging::SearchStaging for LocalStore {
 
 #[async_trait::async_trait]
 impl rtdb_keys::storage::catalog_authority::CatalogAuthority for LocalStore {
-    fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
     async fn advance_catalog_floor(
         &self,
         installed: rtdb_types::CatalogCut,

@@ -61,13 +61,15 @@ async fn remote_collection_advances_the_floor_without_waiting_for_any_reader() {
     let root = ObjectKey::new("db/v06").unwrap();
     let reader = RemoteStore::new(provider.clone(), Some(root.clone())).with_catalog_ledger().unwrap();
     let collector = RemoteStore::new(provider, Some(root)).with_catalog_ledger().unwrap();
+    let key = ObjectKey::new("ordered-index/page").unwrap();
+    let contents = Bytes::from_static(b"page");
+    reader.put(&key, contents.clone()).await.unwrap();
     let older = CatalogCut { storage_version: StorageVersion(6), storage_epoch: StorageEpoch(0),
         replica_epoch: StorageEpoch(0), through: ReplicaPosition(1) };
     let newer = CatalogCut { through: ReplicaPosition(2), ..older };
-    assert!(reader.admit_catalog(Some(older), None).await.unwrap().is_none(), "an object store grants no per-read custody");
     assert!(collector.advance_catalog_floor(newer).await.unwrap(), "a reader of an older catalog never holds the floor back");
-    assert!(reader.admit_catalog(Some(older), None).await.unwrap().is_none());
-    assert!(collector.list(None).await.unwrap().is_empty());
+    assert_eq!(reader.read_object(&key, ObjectRead::Whole).await.unwrap(), contents);
+    assert_eq!(collector.list(None).await.unwrap().len(), 1);
 }
 
 #[tokio::test]

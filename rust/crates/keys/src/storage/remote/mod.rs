@@ -516,7 +516,6 @@ impl rtdb_store::ObjectStore for RemoteStore {
 impl ObjectStore for RemoteStore {
     fn search_staging(&self) -> Option<&dyn crate::storage::search_staging::SearchStaging> { Some(self) }
     fn provider_publication(&self) -> Option<&dyn crate::storage::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
@@ -541,7 +540,6 @@ impl crate::storage::search_staging::SearchStaging for RemoteStore {
 
 #[async_trait::async_trait]
 impl crate::storage::catalog_authority::CatalogAuthority for RemoteStore {
-    fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
     async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         let Some(ledger) = self.catalog.clone() else { return Ok(true); };
         self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?

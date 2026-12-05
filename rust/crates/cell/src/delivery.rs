@@ -127,12 +127,8 @@ impl crate::database_handle::DatabaseHandle {
         let answer = Arc::new(AnswerRead::new(memory, clock));
         async move {
             let value = answer.reading(async {
-                let storage = self.buffers();
                 let head = Arc::new(self.current_head().await?);
-                let held = HeldView::catalog_at(
-                    storage.object_store().as_ref(), head.clone(),
-                    head.fold().snapshot.catalog_cut(), head.fold().snapshot.catalog_checkpoint(),
-                ).await?;
+                let held = HeldView::new(head.clone());
                 PlaintextView::track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
                 IoRegion::reading(held, IoRegion::leased(Some(lease), read(head))).await
             }).await?;

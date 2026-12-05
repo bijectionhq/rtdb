@@ -194,7 +194,7 @@ impl AdapterRoute<Database> for HeldRead {
     async fn read(&self, _: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
         let owner = self.0.lock().unwrap().take().unwrap();
-        let held = Arc::new(HeldView::new(owner, Vec::new()));
+        let held = HeldView::new(owner);
         let lease = Arc::new(ReadLease::until(
             (tokio::time::Instant::now() + std::time::Duration::from_secs(30)).into_std(),
             &rtdb_testkit::TestHostClock,

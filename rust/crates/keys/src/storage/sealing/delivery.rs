@@ -628,7 +628,7 @@ mod tests {
             Arc::new(move || now.load(Ordering::Relaxed))
         };
         let lease = Arc::new(ReadLease::new(10_000_000, clock));
-        let grant = view.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())), Some(lease));
+        let grant = view.grant().await.unwrap().holding(HeldView::new(Arc::new(())), Some(lease));
         let mut bytes = Vec::new();
         let error = grant.deliver(async {
             now.store(10_000_000, Ordering::Relaxed);

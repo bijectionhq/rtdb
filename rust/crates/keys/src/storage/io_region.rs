@@ -26,17 +26,9 @@ pub struct HeldView {
 }
 
 impl HeldView {
-    pub fn new(catalog: Arc<dyn Send + Sync>, admissions: Vec<Arc<dyn Send + Sync>>) -> Self {
-        Self {
-            _owners: std::iter::once(catalog).chain(admissions).collect(),
-            roots: Arc::from([]),
-        }
-    }
-
-    /// Carries a recovery registration issued by the owner of the opened storage.
-    pub fn recovery(registration: Arc<dyn Send + Sync>) -> Arc<Self> {
+    pub fn new(owner: Arc<dyn Send + Sync>) -> Arc<Self> {
         Arc::new(Self {
-            _owners: Arc::from([registration]),
+            _owners: Arc::from([owner]),
             roots: Arc::from([]),
         })
     }
@@ -60,28 +52,6 @@ impl HeldView {
             _owners: Arc::from([parent as Arc<dyn Send + Sync>, view]),
             roots: roots.into(),
         })
-    }
-
-    /// Admits the captured catalog with its storage owner before reading files selected from it.
-    pub async fn catalog(
-        store: &dyn crate::storage::ObjectStore,
-        owner: Arc<dyn Send + Sync>,
-        cut: Option<rtdb_types::CatalogCut>,
-    ) -> rtdb_types::Result<Arc<Self>> {
-        Self::catalog_at(store, owner, cut, None).await
-    }
-
-    pub async fn catalog_at(
-        store: &dyn crate::storage::ObjectStore,
-        owner: Arc<dyn Send + Sync>,
-        cut: Option<rtdb_types::CatalogCut>,
-        checkpoint: Option<rtdb_types::CatalogCheckpoint>,
-    ) -> rtdb_types::Result<Arc<Self>> {
-        let admission = crate::storage::catalog_authority::of(store).admit_catalog(cut, checkpoint).await?;
-        Ok(Arc::new(Self {
-            _owners: std::iter::once(owner).chain(admission).collect(),
-            roots: Arc::from([]),
-        }))
     }
 }
 
@@ -313,7 +283,7 @@ impl IoRegion {
         A: Send + Sync + 'static,
     {
         let selection = Arc::new((owner, target));
-        let view = HeldView::recovery(selection.clone());
+        let view = HeldView::new(selection.clone());
         Self::reading(view, self.run_sized(bytes, move || work(&selection.0, &selection.1))).await
     }
 
@@ -334,7 +304,7 @@ impl IoRegion {
         A: Send + Sync + 'static,
     {
         let mut operation = self.admit()?;
-        operation.lifetimes.push(HeldView::recovery(Arc::new((owner, target))));
+        operation.lifetimes.push(HeldView::new(Arc::new((owner, target))));
         Ok(operation)
     }
 
@@ -367,7 +337,7 @@ impl IoRegion {
         F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
         let selection = Arc::new((owner, target));
-        let view = HeldView::recovery(selection.clone());
+        let view = HeldView::new(selection.clone());
         let cancellation = READ_CANCELLATION.try_with(Clone::clone).ok();
         Self::reading(view, self.run_async_sized(bytes, async move {
             let read = work(selection.0.clone(), selection.1.clone());

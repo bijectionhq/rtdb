@@ -13,7 +13,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
-use rtdb_keys::storage::cache::{BufferPool, CatalogAdmission};
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, Timestamp, Value};
 use std::time::Instant;
@@ -128,21 +128,6 @@ impl DatabaseSnapshot {
         self.partitions.first().map(Snapshot::stats_seed)
             .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to seed its statistics"))
     }
-}
-
-/// The custody the storage owner grants for reading this snapshot's captured catalog, reusing custody already attached
-/// to the snapshot. Only a hosted log grants any; every other store keeps no reader state and returns `None`.
-async fn admit_snapshot(snapshot: &Snapshot, storage: &BufferPool, transaction_scoped: bool) -> Result<Option<Arc<dyn Send + Sync>>> {
-    let cut = snapshot.catalog_cut();
-    if let Some(admission) = snapshot.catalog_read_permit::<CatalogAdmission>()
-        && storage.admitted(&admission, cut)
-    {
-        return Ok(Some(admission as Arc<dyn Send + Sync>));
-    }
-    let checkpoint = snapshot.catalog_checkpoint();
-    let admission = if transaction_scoped { storage.admit_writer_catalog(cut, checkpoint).await? }
-        else { storage.admit_catalog(cut, checkpoint).await? };
-    Ok(admission.map(|admission| admission as Arc<dyn Send + Sync>))
 }
 
 /// The resolved partitions a statement opens under its captured cut.
@@ -314,20 +299,12 @@ impl CatalogSnapshot {
     pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_keys::storage::HeldView>> {
         self.check_view_lease()?;
         self.read_view.get_or_try_init(|| async {
-            let mut admissions = Vec::new();
-            for database in self.databases.values().map(DatabaseCapture::snapshot) {
-                for snapshot in &database.partitions {
-                    if snapshot.catalog_cut().is_some() || snapshot.read_custody_deadline().is_none() {
-                        admissions.extend(admit_snapshot(snapshot, &database.storage, self.transaction_scoped).await?);
-                    }
-                }
-            }
             let storage_and_custody: Vec<_> = self.databases.values().map(DatabaseCapture::snapshot).map(|database| {
                 let custody: Vec<_> = database.partitions.iter().map(Snapshot::delivery_custody).collect();
                 (Arc::clone(&database.storage), custody)
             }).collect();
             let owners = Arc::new((storage_and_custody, self.delivery_owner.clone()));
-            Ok(Arc::new(rtdb_keys::storage::HeldView::new(owners, admissions)))
+            Ok(rtdb_keys::storage::HeldView::new(owners))
         }).await.map(Arc::clone)
     }
     pub(crate) fn check_view_lease(&self) -> Result<()> {

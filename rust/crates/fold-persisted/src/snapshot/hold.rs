@@ -43,10 +43,6 @@ impl ReadHolds {
         self.custody.as_ref().map(|(_, deadline)| *deadline)
     }
 
-    pub fn catalog_permit<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
-        Arc::clone(&self.catalog.as_ref()?.permit).downcast().ok()
-    }
-
     pub fn certify(&mut self, read: Arc<rtdb_observe::storage_trace::CertifiedRead>) {
         self.certified = Some(read);
     }

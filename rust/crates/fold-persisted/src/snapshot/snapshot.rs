@@ -203,10 +203,6 @@ impl Snapshot {
         self.holds.custody_deadline()
     }
 
-    /// Clones the storage custody that was attached when the catalog was captured.
-    pub fn catalog_read_permit<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
-        self.holds.catalog_permit()
-    }
     pub fn with_certified_read(mut self, read: Arc<rtdb_observe::storage_trace::CertifiedRead>) -> Self {
         self.holds.certify(read);
         self

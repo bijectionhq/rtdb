@@ -293,7 +293,7 @@ impl DomainStorage {
         };
         let base = value.head()?.catalog.at();
         let captured = Captured::new(cancellation);
-        let view = HeldView::catalog(self.store.as_ref(), value.clone(), value.snapshot().catalog_cut()).await?;
+        let view = HeldView::new(value.clone());
         let built = IoRegion::reading(view, builder.build_derived(&artefact, ArtefactSource::Stored, &value, base, &captured, &captured.stop)).await;
         captured.take(built.map(drop))
     }

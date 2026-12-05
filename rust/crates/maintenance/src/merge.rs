@@ -526,8 +526,7 @@ fn merged_put_schema(inputs: &[InputSegment]) -> Result<Option<StructFields<Logi
 impl CompactionExecutor for SegmentCompactor {
     async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let snapshot = self.snapshots.snapshot();
-        let cut = snapshot.snapshot().catalog_cut();
-        let view = HeldView::catalog(self.store.as_ref(), snapshot.clone(), cut).await?;
+        let view = HeldView::new(snapshot.clone());
         let executor = self.clone();
         let job = job.clone();
         let cancellation = cancellation.child_token();

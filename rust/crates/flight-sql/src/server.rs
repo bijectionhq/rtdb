@@ -529,7 +529,7 @@ mod tests {
         };
         let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
         let grant = view.grant().await.unwrap().holding(
-            HeldView::recovery(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
+            HeldView::new(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );
         let egress = Arc::new(FlightEgress::default());
         egress.admit(grant.into(), None).unwrap();
