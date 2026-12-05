@@ -34,7 +34,7 @@ use futures::{StreamExt, stream};
 use rtdb_store::directory::{Cell, Db, Domain, Pool, Registers};
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
-use rtdb_identity::{Certified, NodeIdentity};
+use rtdb_identity::{Certified, Clock as _, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -250,8 +250,14 @@ impl ControlPlane {
         let _ = tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, membership.refresh(self.registers(), pool)).await;
         let Some(view) = membership.pool(pool) else { return };
         let request = peer::Request::RootsRotated { pool: pool.clone(), version };
-        stream::iter(view.live_nodes(self.clock.unix_millis()))
-            .map(|node| tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, self.dialer.request(&node.record.addr, &request)))
+        let addresses: Vec<_> = view.live_nodes(self.clock.unix_millis())
+            .map(|node| node.record.addr.clone())
+            .collect();
+        let request = &request;
+        stream::iter(addresses)
+            .map(|address| async move {
+                tokio::time::timeout(ROOT_NOTIFY_TIMEOUT, self.dialer.request(&address, request)).await
+            })
             .buffer_unordered(ROOT_NOTIFIERS)
             .for_each(|_| async {})
             .await;
