@@ -80,12 +80,16 @@ pub struct CapabilityAdmission {
 
 impl CapabilityAdmission {
     pub fn check(&self, now: Timestamp) -> Result<()> {
-        if now >= self.expires_at
-            || self.roots.snapshot()?.roots.get(&self.id).is_none_or(|root| root.version != self.version)
-        {
+        self.observed_roots(now).map(drop)
+    }
+
+    pub(super) fn observed_roots(&self, now: Timestamp) -> Result<Arc<RootSet>> {
+        if now >= self.expires_at { return Err(invalid_grant()); }
+        let observed = self.roots.snapshot()?;
+        if observed.roots.get(&self.id).is_none_or(|root| root.version != self.version) {
             return Err(invalid_grant());
         }
-        Ok(())
+        Ok(observed)
     }
 }
 

@@ -51,6 +51,7 @@ pub enum Verb {
     PoolWatch,
     FeedPosition,
     SealsAfter,
+    GrantRoots,
     ServingScope,
     ConfirmScopes,
     Subscribe,
@@ -93,6 +94,7 @@ impl Verb {
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
             b"rtdb.adapter.v1.seals_after" => Some(Self::SealsAfter),
+            b"rtdb.adapter.v1.grant_roots" => Some(Self::GrantRoots),
             b"rtdb.adapter.v1.feed_position" => Some(Self::FeedPosition),
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
@@ -342,6 +344,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
+    async fn grant_roots(&self, _request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
 }
 
 #[async_trait::async_trait]
@@ -354,6 +359,7 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
+    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> { (**self).grant_roots(request).await }
 }
 
 /// Kernel execution on one authenticated database route.
@@ -498,7 +504,7 @@ pub fn heads_exchange(
     if verb == Verb::Subscribe {
         return Ok(subscription_frames(backend, requests));
     }
-    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ServingScope | Verb::ConfirmScopes) {
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes) {
         return Err(Status::unimplemented("expected an adapter directory read"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
@@ -506,6 +512,7 @@ pub fn heads_exchange(
             Verb::ServingScope => serving_scope(&backend, frame, &options).await,
             Verb::ConfirmScopes => confirm_scopes(&backend, frame, &options).await,
             Verb::SealsAfter => seals_after(&backend, frame, &options).await,
+            Verb::GrantRoots => grant_roots(&backend, frame, &options).await,
             Verb::FeedPosition => feed_position(&backend, frame, &options).await,
             Verb::PoolWatch => pool_watch(&backend, frame, &options).await,
             _ => heads(&backend, frame, &options).await,
@@ -534,7 +541,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -791,7 +798,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots
         | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
@@ -1071,6 +1078,21 @@ async fn feed_position(
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
     encode_frame(proto::FeedPositionReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn grant_roots(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::grant_roots_reply::Outcome;
+    let request: proto::GrantRootsRequest = decode_control(frame)?;
+    if !validate::feed_component(&request.pool) {
+        return Err(Status::invalid_argument("grant_roots requires a pool name"));
+    }
+    let outcome = match backend.grant_roots(request).await {
+        Ok(roots) => Outcome::Roots(roots),
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::GrantRootsReply { outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn pool_watch(

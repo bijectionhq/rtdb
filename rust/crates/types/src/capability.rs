@@ -137,6 +137,7 @@ impl Scope {
                     && range.end.as_ref().is_some_and(|limit| limit <= end)),
                 Self::DatabaseId { .. } => false,
             },
+            Target::GrantRoots => true,
         }
     }
 }
@@ -145,6 +146,8 @@ impl Scope {
 pub enum Target<'a> {
     Database([u8; 16], &'a [u8]),
     Feed(&'a [FeedInterval]),
+    /// Discovering the pool's public trust roots requires a delegation in the pool.
+    GrantRoots,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -318,13 +321,15 @@ impl Chain {
         {
             return None;
         }
-        let database = match target { Target::Database(id, key) => Some((id, key)), Target::Feed(_) => None };
+        let database = match target { Target::Database(id, key) => Some((id, key)), _ => None };
         let mut parent = [0; 32];
         let mut ceiling = &root.definition.maximum_scope;
         let mut expiry = i64::MAX;
         let mut delegate = None;
         for (index, link) in self.links.iter().enumerate() {
-            if !ceiling.contains(&link.scope, database) || link.expires_at_micros > expiry || link.expires_at_micros <= now.0
+            // Both scopes carry the same right to discover roots, independent of the database's birth key.
+            let discover = matches!((target, ceiling, &link.scope), (Target::GrantRoots, Scope::FeedKey { .. }, Scope::DatabaseId { .. }));
+            if !(discover || ceiling.contains(&link.scope, database)) || link.expires_at_micros > expiry || link.expires_at_micros <= now.0
                 || link.cnf.as_ref().is_some_and(|cnf| cnf.certificate() != Some(certificate))
             {
                 return None;

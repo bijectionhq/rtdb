@@ -17,6 +17,9 @@ A split entry carries the ended head at the closing cut and the ordered filtered
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.
+Use `rtdb.adapter.v1.grant_roots` with a current v8 grant for the pool to read the cached public root set.
+The response carries the set's version and each root's ID, installing version, signature rule and maximum scope.
+The read uses the node's fresh cache, so it can be refused while a rotation's version is being loaded.
 The control process pushes the committed version to pool nodes, which consume it on the head-change feed's control shard and swap their cached grant roots within feed delivery time.
 A missed event falls back to the 30-second maximum cache age.
 A presented newer version triggers an immediate refresh.

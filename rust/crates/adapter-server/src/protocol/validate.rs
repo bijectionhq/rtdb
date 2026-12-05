@@ -574,7 +574,7 @@ fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
         && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_types::feed_key::MAX_FEED_KEY && *end > interval.start)
 }
 
-fn feed_component(name: &str) -> bool {
+pub(super) fn feed_component(name: &str) -> bool {
     !name.is_empty() && !matches!(name, "." | "..")
         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }

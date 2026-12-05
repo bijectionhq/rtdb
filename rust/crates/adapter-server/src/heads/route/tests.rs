@@ -125,6 +125,10 @@ impl RootFetch for WatchRoots {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_registers(Registers::new(Arc::new(FileStore::in_memory())))
+    }
+
+    fn with_registers(registers: Registers) -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default() });
@@ -136,7 +140,6 @@ impl Fixture {
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), roots.clone(),
         ).unwrap());
-        let registers = Registers::new(Arc::new(FileStore::in_memory()));
         scoped_heads.bind_log(&log, CutCodec { frame, root_time: |_| None });
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
         let logs: Arc<dyn Logs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities(), feed });
@@ -170,6 +173,55 @@ impl Fixture {
     }
 
 
+}
+
+#[tokio::test]
+async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_session::auth::Clock as _;
+    use rtdb_types::capability::{DUE_ROOT_ID, DueSigner, RootRule, Scope};
+
+    let store = Arc::new(FileStore::in_memory());
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let grants = GrantRoots::new(store);
+    let pool = Pool::new("pool");
+    let first = DueSigner::new(1, &[1; 32]);
+    let second = DueSigner::new(2, &[2; 32]);
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    let now = (&watch.clock).now();
+    grants.replace_due(&pool, first.root()).await.unwrap();
+    watch.roots.for_version(1).await.unwrap();
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let principal = |signer: &DueSigner, pool| {
+        let ticket = signer.issue("cell", pool, [1; 16], [7; 32], now).unwrap();
+        auth.authenticate_capability_chain(&serde_json::to_vec(&ticket).unwrap(), Some([7; 32]), now).unwrap()
+    };
+    let route = HeadsRoute(fixture.heads.clone());
+    let old = route.bind(principal(&first, "pool"), None);
+    let new = route.bind(principal(&second, "pool"), None);
+    let foreign = route.bind(principal(&first, "elsewhere"), None);
+    let unscoped = route.bind(reader(&["orders"]).await, None);
+    let request = proto::GrantRootsRequest { pool: "pool".into() };
+    let before = old.grant_roots(request.clone()).await.unwrap();
+    assert_eq!(before.version, 1);
+    assert_eq!(before.roots.len(), 1);
+    let root = &before.roots[0];
+    assert_eq!(root.root_id, DUE_ROOT_ID);
+    assert_eq!(root.version, 1);
+    assert_eq!(serde_json::from_slice::<RootRule>(&root.rule).unwrap(), first.root().definition.rule);
+    assert_eq!(serde_json::from_slice::<Scope>(&root.maximum_scope).unwrap(), Scope::Pool);
+    assert!(unscoped.grant_roots(request.clone()).await.is_err());
+    assert!(foreign.grant_roots(request.clone()).await.is_err());
+
+    grants.replace_due(&pool, second.root()).await.unwrap();
+    assert!(new.grant_roots(request.clone()).await.is_err());
+    assert_eq!(old.grant_roots(request.clone()).await.unwrap(), before);
+    watch.roots.roots_rotated(2);
+    assert!(old.grant_roots(request.clone()).await.is_err());
+    watch.roots.for_version(2).await.unwrap();
+    assert_eq!(new.grant_roots(request).await.unwrap().version, 2);
 }
 
 #[tokio::test]

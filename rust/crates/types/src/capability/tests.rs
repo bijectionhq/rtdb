@@ -52,6 +52,16 @@ fn admits_a_valid_chain_and_checks_the_immutable_database_key() {
 }
 
 #[test]
+fn a_database_delegated_from_an_interval_can_discover_pool_roots() {
+    let root = root(single(&key(1)), interval());
+    let mut chain = delegated(interval(), Scope::DatabaseId { database_id: DB }, 100, 80, CERT);
+    assert_eq!(chain.admit(&root, Target::GrantRoots, CERT, Timestamp(20)), Some(Timestamp(80)));
+    assert!(chain.admit(&root, Target::GrantRoots, [0; 32], Timestamp(20)).is_none());
+    chain.links[1].signatures[0].signature[0] ^= 1;
+    assert!(chain.admit(&root, Target::GrantRoots, CERT, Timestamp(20)).is_none());
+}
+
+#[test]
 fn refuses_scope_and_expiry_widening() {
     let root = root(single(&key(1)), Scope::Pool);
     let target = Target::Database(DB, &[12]);

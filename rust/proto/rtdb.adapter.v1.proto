@@ -4,7 +4,8 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, subscribe, create, drop, fork, attach,
+// confirm_scopes, pool_watch, feed_position, seals_after, grant_roots,
+// subscribe, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
@@ -803,6 +804,33 @@ message SealsAfterPage {
 message SealsAfterReply {
   oneof outcome {
     SealsAfterPage page = 1;
+    Refusal refusal = 2;
+  }
+}
+
+// rtdb.adapter.v1.grant_roots. Unary, with no rows. Any current v8 grant for
+// the pool authorizes this read of the node's cached public trust roots.
+message GrantRootsRequest {
+  string pool = 1;
+}
+
+message GrantRoot {
+  string root_id = 1;
+  // The pool version that installed this root's current definition.
+  uint64 version = 2;
+  // UTF-8 JSON signature rule and scope, encoded as at the top of this file.
+  bytes rule = 3;
+  bytes maximum_scope = 4;
+}
+
+message GrantRootSet {
+  uint64 version = 1;
+  repeated GrantRoot roots = 2;
+}
+
+message GrantRootsReply {
+  oneof outcome {
+    GrantRootSet roots = 1;
     Refusal refusal = 2;
   }
 }

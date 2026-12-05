@@ -1,8 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_cell::grant_roots::{GrantRotations, GrantSource};
-use super::{CapabilityRoots, ROOT_SET_REFRESH};
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, Timestamp, capability::{Chain, DueSigner}};
+use super::{CapabilityRoots, ROOT_SET_REFRESH, VerifiedWorkloadGrant};
+use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, Timestamp, capability::{Chain, DueSigner, RootSet}};
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 
@@ -28,6 +28,10 @@ impl RootFollower {
     }
 
     pub fn version(&self) -> u64 { self.cached.version() }
+
+    pub fn read_grant_roots(&self, grant: &VerifiedWorkloadGrant, cell: &str, pool: &str, now: Timestamp) -> Result<Arc<RootSet>> {
+        grant.read_grant_roots(&self.cached, cell, pool, now)
+    }
 
     async fn refresh(&self, at_least: Option<u64>) -> Result<()> {
         let _loading = self.loading.lock().await;

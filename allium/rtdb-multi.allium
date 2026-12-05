@@ -1222,6 +1222,7 @@ rule DisposeNativeApplication {
 -- The client can resume from that vector after obtaining its database evidence.
 -- Each page checks a certificate-bound v8 feed grant for the cell, pool and intervals, then checks every change against that grant.
 -- The pool grant trust register carries a strictly increasing version and the activation version of each named root.
+-- Any current grant for the pool authorizes reading the public roots and their scope ceilings from a fresh node cache.
 -- The operator sets roots and their maximum scopes.
 -- An externally managed root authorizes its own replacement at the next pool version under its current signature rule and keeps its maximum scope.
 -- The operator provisions and rotates the pool's reserved due root using a fresh Ed25519 key for each activation.

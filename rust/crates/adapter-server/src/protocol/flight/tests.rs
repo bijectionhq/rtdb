@@ -1936,6 +1936,11 @@ struct ParkedHeads;
 
 #[async_trait::async_trait]
 impl HeadsBackend for ParkedHeads {
+    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> {
+        assert_eq!(request.pool, "p");
+        Ok(proto::GrantRootSet { version: 3, roots: vec![] })
+    }
+
     async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> {
         Ok(proto::SealsAfterPage::default())
     }
@@ -1957,6 +1962,17 @@ impl HeadsBackend for ParkedHeads {
         assert_eq!(request.wait_millis, 90_000);
         Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
     }
+}
+
+#[tokio::test]
+async fn grant_roots_uses_the_directory_exchange_without_rows() {
+    let command = schema("rtdb.adapter.v1.grant_roots");
+    let request = proto::GrantRootsRequest { pool: "p".into() };
+    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request, Rows::empty())])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let answer: proto::GrantRootsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(answer.outcome, Some(proto::grant_roots_reply::Outcome::Roots(proto::GrantRootSet { version: 3, roots: vec![] })));
+    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]

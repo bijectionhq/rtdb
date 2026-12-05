@@ -3,7 +3,7 @@ use std::sync::Arc;
 use subtle::ConstantTimeEq;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;
-use rtdb_types::capability::{Chain, Confirmation, Target};
+use rtdb_types::capability::{Chain, Confirmation, RootSet, Target};
 
 mod roots;
 pub use roots::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH};
@@ -493,6 +493,15 @@ impl VerifiedWorkloadGrant {
         let now = clock.now();
         self.revalidate(now)?;
         roots.admit(chain, target, certificate, now)
+    }
+
+    pub(super) fn read_grant_roots(
+        &self, cache: &Arc<CapabilityRoots>, cell: &str, pool: &str, now: Timestamp,
+    ) -> Result<Arc<RootSet>> {
+        let chain = self.capability_chain.as_ref().filter(|chain| chain.cell == cell && chain.pool == pool).ok_or_else(invalid_grant)?;
+        let certificate = self.client_certificate.ok_or_else(invalid_grant)?;
+        self.revalidate(now)?;
+        cache.admit(chain, Target::GrantRoots, certificate, now)?.observed_roots(now)
     }
 
     pub fn database(&self) -> &str {

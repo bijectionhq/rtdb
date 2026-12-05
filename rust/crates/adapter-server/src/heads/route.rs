@@ -10,7 +10,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_session::auth::{CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
+use rtdb_session::auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
 use rtdb_cell::head_access::{Binding, HeadAccess, ServingEpoch, keeper_refusal};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_types::{Anomaly, Result};
@@ -89,6 +89,24 @@ impl HeadsBackend for BoundHeads {
 
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
+    }
+
+    async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {
+        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
+        let grant = self.principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        if request.pool != watch.pool { return Err(Reason::Forbidden(Empty {})); }
+        let held = watch.roots.read_grant_roots(grant, self.heads.access.cell(), &request.pool, (&watch.clock).now())
+            .map_err(|error| refusal(&error))?;
+        let roots = held.roots.iter().map(|(root_id, root)| {
+            Ok(proto::GrantRoot {
+                root_id: root_id.clone(),
+                version: root.version,
+                rule: serde_json::to_vec(&root.definition.rule)?.into(),
+                maximum_scope: serde_json::to_vec(&root.definition.maximum_scope)?.into(),
+            })
+        }).collect::<std::result::Result<Vec<_>, serde_json::Error>>().map_err(|_| Reason::Unavailable(Empty {}))?;
+        Ok(proto::GrantRootSet { version: held.version, roots })
     }
 
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
