@@ -16,7 +16,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 use rtdb_testkit::{memory_store::MemoryStore, placed::{FixedWitnesses, TestCell}};
 use rtdb_types::Timestamp;
-use super::{Collected, Family, Reclamation};
+use super::{Collected, Reclamation};
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
 const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
@@ -142,23 +142,23 @@ async fn a_parent_disposal_recovers_the_child_tombstones_after_deregistering_its
 }
 
 #[tokio::test]
-async fn a_family_refresh_skips_a_child_removed_after_it_read_the_tree() {
+async fn collection_does_not_open_an_unshared_siblings_catalog() {
     let (cell, store) = fixture();
-    let store = store.as_ref();
-    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
-    let reclamation = Reclamation::over(cell.storage());
-    let mut family = Family::of(&reclamation, DATABASE).await.unwrap();
-    assert!(family.has_birth(CHILD));
-    let tree = lineage::tree(store, DATABASE).await.unwrap();
+    cell.create(CHILD).await;
+    let sibling = Uuid::from_u128(8);
+    let birth = lineage::Birth::Fork { at: 1, as_of: None };
+    lineage::record_child(store.as_ref(), DATABASE, CHILD, birth).await.unwrap();
+    lineage::record_child(store.as_ref(), DATABASE, sibling, birth).await.unwrap();
+    let corrupt = rtdb_fold::placed_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
+    store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
-    DisposalTombstone::write(store, CHILD, Some(DATABASE)).await.unwrap();
-    lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
-    lineage::remove(store, CHILD).await.unwrap();
-    forget_left_child(store, DATABASE, CHILD).await.unwrap();
-    assert!(!disposed(store, CHILD).await.unwrap());
-
-    family.refresh_members(tree).await.unwrap();
-    assert!(!family.has_birth(CHILD));
+    let upload = Passthrough::collection("isolated-retirement/object").unwrap();
+    upload.write(store.as_ref(), Bytes::new()).await.unwrap();
+    let record = Retirement::new(1, [0; 32], BTreeSet::from([upload.key().clone()]), BTreeSet::new());
+    retirements::record(store.as_ref(), CHILD, &record).await.unwrap();
+    let result = Reclamation::over(cell.storage()).collect_after_head(CHILD, false).await.unwrap();
+    assert_eq!(result.pending, 0);
+    assert!(matches!(store.head_fresh(upload.key()).await, Err(rtdb_types::store::Error::MissingObject(_))));
 }
 
 #[tokio::test]

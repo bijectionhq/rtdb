@@ -83,9 +83,9 @@ async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(
     for (child, reference) in lineage::birth_root_references(store, db).await? {
         let replaced = read_registry(store, child).await?
             .is_some_and(|registry| registry.root_published().next().is_some());
-        if replaced || (!lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await?) {
+        if !lineage::exists(store, child).await? && !lineage_secrets::has_birth(store, child).await? {
             lineage::release_birth_root(store, db, child).await?;
-        } else {
+        } else if !replaced {
             protected.insert(reference);
         }
     }

@@ -112,7 +112,9 @@ contract DomainCollection {
         -- A read at an earlier system time uses the current catalog with a system-time cap, so collection walks no root for the window.
 
     @invariant ReachabilityRoots
-        -- Collection walks from every registered root, every database's newest root object, and every open fork edge's pinned roots.
+        -- Collection reads the collecting database’s registered roots, newest root and open-edge pins.
+        -- A reverse birth-root reference admits another current reader into the pass when its birth catalog can reach the object being collected.
+        -- The reference keeps its catalog pages until the child edge leaves.
         -- A parent registers each root its fold pins for a fork child with its other roots, so a pin needs no object of its own.
         -- A root reaches its catalog pages and every published object its table descriptors name.
 
@@ -207,7 +209,8 @@ contract DomainCollection {
         -- Every page of the data object the footprint did not reach stays readable by every database, under its original key.
         -- An ended ancestor of the issuer counts as inside the subtree, so an object of its that only the subtree reads, through a root a child pins, is punctured; a live database that reads one is outside in its own right.
         -- Collection deletes none of the job's uploads until that swap has named them, whatever the issuer's writer epoch, so the swap never names a replacement collection has taken and then punctures its original.
-        -- A reachability pass reads the issuer's lineage tree through its manifests and child indexes, since no database outside it shares a file with the subtree.
+        -- The erase job reaches its issuer, its declared-loss predecessors and their child edges.
+        -- For objects it may puncture, it follows a sharing edge outside that scope only when the edge’s reverse birth-root reference can reach one of those objects.
         -- The collection audit reads the database's own prefixes and allocations named by its upload tags.
         -- After each pass that reached a database, an audit walks every current root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
         -- It reads the data pages each file's page index routes an erased iid to, through the scan path's page reader, and every document of each search run the file carries, through the object its record or, failing that, its artefact names, and finds no version of an erased iid at or below t_e; and no sketch page of an erased table from before its database's drop still opens, but one a root outside the subtree names.

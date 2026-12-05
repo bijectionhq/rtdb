@@ -5,11 +5,11 @@ use rtdb_keys::storage::root_registry::{RegisteredRoot, read_registry};
 use rtdb_fold::pages::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_keys::storage::crypt::lineage::lineage;
+use rtdb_keys::storage::crypt::lineage::{self, lineage};
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::pages::BoundedCatalog;
+use rtdb_fold::pages::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_types::store::ObjectKey;
@@ -154,38 +154,47 @@ impl<'a> ErasePlan<'a> {
         Self { storage }
     }
 
-    /// Every database of `of`'s lineage tree with a root, read through the lineage manifests (L9), each with its newest
-    /// root installed. Only a member of the tree shares a file with `of`'s subtree. A fork child that cut no root of
-    /// its own reads the parent's root it was born on, so that root stands for it. A declared loss's successor is the
-    /// lost database id's child, so it and its forks count as the lost database id's descendants.
-    pub(super) async fn members(&self, of: Uuid) -> Result<Vec<Member>> {
-        let databases: Vec<Uuid> = rtdb_keys::storage::crypt::lineage::tree(self.storage.store().as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
-        let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+    /// The issuer's scope, following each child edge from the issuer and its loss predecessors.
+    pub(super) async fn members(&self, issuer: Uuid) -> Result<Vec<Member>> {
+        let store = self.storage.store().as_ref();
+        let mut pending = vec![issuer];
+        let mut predecessor = issuer;
+        while let Some(parent) = lineage(store, predecessor).await?.born_of
+            && parent.birth == lineage::Birth::DeclaredLoss
+        {
+            if pending.contains(&parent.database) {
+                return Err(Anomaly::fault("rtdb/lineage-cycle", "A database's lineage contains a parent cycle"));
+            }
+            predecessor = parent.database;
+            pending.push(predecessor);
+        }
+        let mut seen = BTreeSet::new();
         let mut members = Vec::new();
-        for database in databases {
-            let (root, through, born_of) = match newest_cold(self.storage.store().as_ref(), database).await? {
-                Some(ColdRoot::Root(root)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(database), root.root_publish.through),
-                    digest: root.root_publish.root,
-                }, root.root_publish.through.0, None),
-                Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, fork.filtered.is_none().then_some(fork.parent)),
-                Some(ColdRoot::Empty { .. }) | None => continue,
-            };
-            let catalog = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
-            let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().iter()
-                .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
-            // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
-            let ancestors = match born_of {
-                Some(parent) => std::iter::once(parent).chain(recorded).collect(),
-                None => recorded,
-            };
-            let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
-            let chain = rtdb_keys::storage::crypt::lineage::through_losses(database, ancestors, &lost);
-            let successors = LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), database, &chain);
-            let catalog = catalog.with_successors(Arc::new(successors));
-            members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
+        while let Some(database) = pending.pop() {
+            if !seen.insert(database) { continue; }
+            pending.extend(lineage::children(store, database).await?);
+            members.extend(self.member(database).await?);
         }
         Ok(members)
+    }
+
+    async fn member(&self, database: Uuid) -> Result<Option<Member>> {
+        let store = self.storage.store();
+        let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
+        let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
+            Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through.0, root.root_publish.root), root.root_publish.through.0, None),
+            Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, fork.filtered.is_none().then_some(fork.parent)),
+            Some(ColdRoot::Empty { .. }) | None => return Ok(None),
+        };
+        let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;
+        let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().iter()
+            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
+        let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
+        let lost = lineage::loss_links(store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
+        let chain = lineage::through_losses(database, ancestors, &lost);
+        let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
+        let catalog = catalog.with_successors(Arc::new(successors));
+        Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, chain }))
     }
 
     async fn retained_roots(&self, database: Uuid) -> Result<Vec<ObjectRef>> {
@@ -212,36 +221,54 @@ impl<'a> ErasePlan<'a> {
         Ok(catalogs)
     }
 
-    /// Every object a root outside `subtree` reaches among the files of `tables`, the patches it reads pages of included,
-    /// and every sketch page of `tables` such a root names: the newest root of each database outside it, and every root
-    /// its registry names, each read through its own successors.
-    ///
-    /// An ended ancestor of `issuer` counts as inside (IDEAL §6.2 step 4): what of its objects only the subtree reads,
-    /// through a root a child pins, is punctured, and a live database outside that reads one is a member of its own.
-    pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[rtdb_types::TableRef]) -> Result<BTreeSet<ObjectKey>> {
+    /// Which of the objects the erase might change are read outside its scope.
+    pub(super) async fn outside_reach(&self, issuer: Uuid, members: &[Member], subtree: &BTreeSet<Uuid>, tables: &[TableRef]) -> Result<BTreeSet<ObjectKey>> {
+        let store = self.storage.store().as_ref();
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
             for ancestor in &own.chain {
-                if rtdb_keys::storage::disposal::disposed(self.storage.store().as_ref(), *ancestor).await? {
+                if rtdb_keys::storage::disposal::disposed(store, *ancestor).await? {
                     inside.insert(*ancestor);
                 }
             }
         }
-        let mut reached = BTreeSet::new();
-        for member in members.iter().filter(|member| !inside.contains(&member.database)) {
+
+        let mut candidates = BTreeSet::new();
+        for member in members.iter().filter(|member| subtree.contains(&member.database)) {
             for catalog in self.retained_catalogs(member).await? {
-                for table in tables {
-                    let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
-                    reached.extend(oid.map(|oid| catalog.sketch_page_key(oid)).transpose()?.flatten());
-                    for descriptor in catalog.tries(table).await?.descriptors() {
-                        for name in descriptor.object_names() {
-                            reached.insert(ObjectKey::new(published_object_key(name)?)?);
-                        }
-                        let overlay = descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref());
-                        for page in overlay.iter().flat_map(|overlay| &overlay.pages) {
-                            reached.extend(page.patch.clone().map(ObjectKey::new).transpose()?);
-                        }
-                    }
+                reach_tables(&catalog, tables, &mut candidates).await?;
+                reach_tables(&catalog.with_successors(Arc::new(NoSuccessors)), tables, &mut candidates).await?;
+            }
+        }
+
+        if candidates.is_empty() { return Ok(candidates); }
+        let candidates_with_patches = super::with_successors(store, self.storage.units(), candidates.into_iter().collect()).await?;
+        let mut candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
+
+        let mut probes = collection::BranchProbes::new(self.storage);
+        let mut pending: Vec<_> = inside.iter().copied().collect();
+        let mut seen = BTreeSet::new();
+        let mut reached = BTreeSet::new();
+        while let Some(database) = pending.pop() {
+            if !seen.insert(database) { continue; }
+            if !inside.contains(&database)
+                && let Some(member) = self.member(database).await?
+            {
+                for catalog in self.retained_catalogs(&member).await? {
+                    reach_tables(&catalog, tables, &mut reached).await?;
+                }
+                candidates.retain(|key| !reached.contains(key));
+                if candidates.is_empty() { break; }
+            }
+            if let Some((parent, root)) = collection::incoming_root(store, database).await?
+                && !seen.contains(&parent)
+                && probes.shares(root, &candidates).await?
+            {
+                pending.push(parent);
+            }
+            for (child, root) in probes.outgoing(database).await? {
+                if !seen.contains(&child) && probes.shares(root, &candidates).await? {
+                    pending.push(child);
                 }
             }
         }
@@ -331,16 +358,15 @@ impl<'a> ErasePlan<'a> {
 
     /// Records the ended `database`'s resolution of `issuer`'s predicate erase at `position`, at its head.
     async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], database: Uuid) -> Result<()> {
-        let members = self.members(issuer).await?;
-        let own_meta = members.iter().find(|member| member.database == issuer)
-            .and_then(|own| own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>().transpose())
+        let own = self.member(issuer).await?;
+        let own_meta = own.as_ref().and_then(|own| own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_keys::storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_keys::storage::upload_tags::UploadTag>);
         let predicate = self.open_predicate(issuer, position, request).await?;
-        let iids = match members.iter().find(|member| member.database == database) {
-            Some(member) => self.predicate_iids(member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
+        let iids = match self.member(database).await? {
+            Some(member) => self.predicate_iids(&member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
             None => BTreeSet::new(),
         };
         let domain = self.storage.domain_name();
@@ -416,6 +442,23 @@ impl<'a> ErasePlan<'a> {
         };
         index.data_pages(table, file, subjects).await
     }
+}
+
+async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    for table in tables {
+        let oid = catalog.table_catalog().entry(table).map(|entry| entry.oid);
+        reached.extend(oid.map(|oid| catalog.sketch_page_key(oid)).transpose()?.flatten());
+        for descriptor in catalog.tries(table).await?.descriptors() {
+            for name in descriptor.object_names() {
+                reached.insert(ObjectKey::new(published_object_key(name)?)?);
+            }
+            let overlay = descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref());
+            for page in overlay.iter().flat_map(|overlay| &overlay.pages) {
+                reached.extend(page.patch.clone().map(ObjectKey::new).transpose()?);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

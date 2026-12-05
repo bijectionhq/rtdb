@@ -4,9 +4,8 @@
 //!
 //! Collection walks every root an edge names until the edge closes: the parent's newest root when the edge opened,
 //! which covers the fork while it is pending, and each root the fork has read since (gc.allium: ForkEdge, T4).
-//! A child is recorded on both sides before its birth root is written, and stays a child after its edge closes, so a
-//! collection pass finds every descendant whose roots may reach a file it retires, ended ones included, by following
-//! these links rather than by listing the domain.
+//! A sharing birth records the catalog it inherited as a reverse reference.
+//! A collection pass follows the reference when the birth catalog names an object it can retire.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -186,7 +185,7 @@ pub async fn children(store: &dyn ObjectStore, parent: Uuid) -> Result<BTreeSet<
 }
 
 const BIRTH_ROOTS: &str = "birth-roots";
-const BIRTH_ROOT_FORMAT: u8 = 1;
+const BIRTH_ROOT_FORMAT: u8 = 2;
 
 pub async fn reference_birth_root(
     store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32],
@@ -202,18 +201,24 @@ pub async fn release_birth_root(store: &dyn ObjectStore, parent: Uuid, child: Uu
     crate::storage::versioned::delete_missing_ok(store, child_entry(parent, BIRTH_ROOTS, child)?.key()).await
 }
 
+pub async fn birth_root_reference(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<Option<(u64, [u8; 32])>> {
+    let entry = child_entry(parent, BIRTH_ROOTS, child)?;
+    let bytes = match store.read_object(entry.key(), ObjectRead::Fresh).await {
+        Ok(bytes) => bytes,
+        Err(StorageError::MissingObject(_)) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let body = unframed(&bytes, BIRTH_ROOT_FORMAT, "rtdb/fork-root-reference-format", "A fork root reference")?;
+    let (at, root) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
+    Ok(Some((u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?)))
+}
+
 pub async fn birth_root_references(store: &dyn ObjectStore, parent: Uuid) -> Result<BTreeMap<Uuid, (u64, [u8; 32])>> {
     let mut roots = BTreeMap::new();
     for child in indexed(store, parent, BIRTH_ROOTS).await? {
-        let entry = child_entry(parent, BIRTH_ROOTS, child)?;
-        let bytes = match store.read_object(entry.key(), ObjectRead::Fresh).await {
-            Ok(bytes) => bytes,
-            Err(StorageError::MissingObject(_)) => continue,
-            Err(error) => return Err(error.into()),
-        };
-        let body = unframed(&bytes, BIRTH_ROOT_FORMAT, "rtdb/fork-root-reference-format", "A fork root reference")?;
-        let (at, root) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
-        roots.insert(child, (u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?));
+        if let Some(root) = birth_root_reference(store, parent, child).await? {
+            roots.insert(child, root);
+        }
     }
     Ok(roots)
 }
@@ -287,25 +292,6 @@ pub async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage>
 
 pub async fn exists(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
     Ok(manifest(database).read(store).await?.bytes.is_some())
-}
-
-/// The lineage tree of `database`, from its top ancestor through its indexed children.
-pub async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<(Uuid, Lineage)>> {
-    let mut top = database;
-    let mut seen = BTreeSet::new();
-    loop {
-        if !seen.insert(top) {
-            return Err(Anomaly::fault("rtdb/lineage-cycle", "A database's lineage contains a parent cycle"));
-        }
-        let Some(parent) = lineage(store, top).await?.parent() else { break };
-        top = parent;
-    }
-    let members = std::iter::once(top).chain(descendants(store, top).await?);
-    let mut tree = Vec::new();
-    for member in members {
-        tree.push((member, lineage(store, member).await?));
-    }
-    Ok(tree)
 }
 
 pub async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Uuid>> {
@@ -435,39 +421,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unknown_birth_root_reference_format_is_refused() {
+    async fn a_reverse_birth_reference_that_can_disappear_at_first_publish_is_refused() {
         let store = MemoryStore::default();
         let [parent, child] = [1, 2].map(Uuid::from_u128);
-        child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(BIRTH_ROOT_FORMAT + 1, &[0; 40])).await.unwrap();
+        child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(1, &[0; 40])).await.unwrap();
         assert_eq!(birth_root_references(&store, parent).await.unwrap_err().code, "rtdb/fork-root-reference-format");
-    }
-
-    #[tokio::test]
-    async fn a_tree_walk_from_any_member_finds_the_whole_family_and_nothing_else() {
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let [top, child, grandchild, sibling, stranger] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
-        record_child(store.as_ref(), top, child, FORK).await.unwrap();
-        record_child(store.as_ref(), child, grandchild, FORK).await.unwrap();
-        record_child(store.as_ref(), top, sibling, Birth::DeclaredLoss).await.unwrap();
-        record_child(store.as_ref(), stranger, Uuid::from_u128(6), FORK).await.unwrap();
-
-        let family = BTreeSet::from([top, child, grandchild, sibling]);
-        for member in family.clone() {
-            let walked: BTreeSet<Uuid> = tree(store.as_ref(), member).await.unwrap().into_iter().map(|(db, _)| db).collect();
-            assert_eq!(walked, family, "the walk from {member} reads only its own family");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_parent_cycle_is_refused_without_a_depth_limit() {
-        let store = MemoryStore::default();
-        let chain: Vec<Uuid> = (1..=12).map(Uuid::from_u128).collect();
-        for pair in chain.windows(2) {
-            record_child(&store, pair[0], pair[1], FORK).await.unwrap();
-        }
-        assert_eq!(tree(&store, chain[11]).await.unwrap().len(), 12);
-        record_child(&store, chain[11], chain[0], FORK).await.unwrap();
-        assert_eq!(tree(&store, chain[11]).await.unwrap_err().code, "rtdb/lineage-cycle");
     }
 
     #[tokio::test]

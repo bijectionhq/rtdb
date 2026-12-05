@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cache): move peer-cache transport to keys` (roots-thin). Built: no. cargo test --locked -p rtdb-keys peer_cache; cargo check --locked -p rtdb-multi.
 - `fix(fold): recheck custody before reusing a checkpoint image` (idle-constants): built: no. Run `cargo test --locked -p rtdb-fold --lib repeated_checkpoint_opens` and `cargo test --locked -p rtdb-fold --lib once_a_sketch_page_is_punctured`.
+- `fix(lineage): follow reverse references for physical reclamation`. Built: no. Run `cargo test --locked -p rtdb-erasure --lib collection_does_not_open_an_unshared_siblings_catalog`, `cargo test --locked -p rtdb-erasure --lib physical_erasure_prunes_a_sibling_without_a_sharing_edge`, `cargo test --locked -p rtdb-erasure --lib a_lost_databases_successor_and_the_forks_taken_before_the_loss_are_covered`, `cargo test --locked -p rtdb-keys --lib a_reverse_birth_reference_that_can_disappear_at_first_publish_is_refused`, and `cargo test --locked -p rtdb-format --lib format_136_precedes_durable_reverse_birth_references`.
 
 - `tidy(docs): relocate in-tree Logkeeper evidence`. Built: no. Documentation paths only.
 - `refactor(multi): defer maintenance on a cold wake` (idle-constants): built: no. Run `cargo test --locked -p rtdb-multi --features hosted --lib a_cold_read_only_wake_leaves_job_planning_dormant` and `cargo test --locked -p rtdb-writer --lib a_read_only_attachment_starts_no_pipeline_worker`.

@@ -61,6 +61,34 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
 }
 
 #[tokio::test]
+async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
+    use rtdb_keys::storage::crypt::lineage;
+    use rtdb_types::lineage::LineageDbId;
+
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.writes().transact(&put(1, 1, "shared with parent")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+
+    lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }).await.unwrap();
+    let key = rtdb_fold::placed_roots::root_key(SIBLING, logkeeper_contract::Lsn(at)).unwrap();
+    cell.store.put(&key, bytes::Bytes::from_static(b"bad independent root")).await.unwrap();
+
+    let mut child = cell.writer(CHILD, 1).await;
+    cell.at(2_000);
+    child.writes().transact(&erase(2, 1)).await.unwrap();
+    child.forks().retained_root(None).await.unwrap();
+    let outcome = Collector::over(&cell.storage).run_erasures(CHILD).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.reached, BTreeSet::from([CHILD]));
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 0);
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1);
+}
+
+#[tokio::test]
 async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_versions_but_not_a_later_one() {
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let before_the_later_version = child.head().cut();

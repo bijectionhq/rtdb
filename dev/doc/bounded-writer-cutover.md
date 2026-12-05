@@ -605,6 +605,7 @@ The register of formats:
 | 134 | The format-2 pool grant root register includes the built-in due root and its activation version. Each generation's independently wrapped signing key lives in the pool's key home. Readers refuse format-1 root snapshots and version-zero due tickets. |
 | 135 | Segment evidence pack format 2 preserves a fork’s original first frame and its singleton batch seal. Readers refuse format 1. |
 | 136 | Birth registers use envelope format 4 and attached forks publish their name and tenant grants under `fork-attachment/<pool>/<db>` in envelope format 1. Readers refuse format 3 birth records and unknown attachment formats. |
+| 137 | Reverse birth-root references use format 2 and survive the child’s first root publication. Readers refuse references written in format 1. |
 
 For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
 Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.

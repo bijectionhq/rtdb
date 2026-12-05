@@ -351,3 +351,12 @@ The founder checks the remaining debt under the family prefix once its last chil
 A sharing or filtered fork archives its first frame with the original singleton batch seal in its segment evidence pack before dropping the segment.
 The history floor does not retire this pack while the database can admit another fork.
 A disposed database keeps the pack through its remaining child edges and releases it after the last branch drops.
+
+
+## Physical reachability through fork edges
+
+A sharing edge records the catalog it inherited.
+Collection checks the database’s own roots and follows an edge only when the referenced catalog can reach the object being collected.
+The birth catalog’s index pages remain until its final referring edge leaves, even when the child already published a root.
+An erasure opens roots in its issuer’s scope and follows sharing edges for candidate objects that may still have readers outside that scope.
+A filtered fork starts with its own catalog and data files, and a declared-loss successor that inherits that projection records the projection’s owner.

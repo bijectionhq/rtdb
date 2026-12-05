@@ -263,20 +263,22 @@ impl Successors for LineageSuccessors {
     }
 }
 
-/// Every object a successor of `file`, in any scope, keeps reachable: each patch, each patch page's own successors,
-/// and each metadata object a metadata patch names, transitively. Collection keeps them while the file they patch is
-/// reachable, so the keyrings are read fresh: a leased copy can miss a successor named since, and collection would
-/// delete its patch.
-pub(crate) async fn successor_objects(store: &dyn ObjectStore, units: &UnitStore, file: &publication::File) -> Result<Vec<ObjectKey>> {
+/// Every object a successor of `file` keeps reachable, including successive replacements.
+pub(crate) async fn successor_objects(
+    store: &dyn ObjectStore, units: &UnitStore, file: &publication::File, historical: bool,
+) -> Result<Vec<ObjectKey>> {
     let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
         .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
     let count = objects.len();
-    Ok(with_successors(store, units, objects).await?.split_off(count))
+    Ok(follow_successors(store, units, objects, historical).await?.split_off(count))
 }
 
-/// `keys`, then every patch and replacement object the successors an erase named for any of them lead to, read fresh.
-/// A key already gone, or stored under no keyring, names none.
+/// `keys` and every patch and replacement they lead to, read fresh.
 pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
+    follow_successors(store, units, keys, false).await
+}
+
+async fn follow_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec<ObjectKey>, historical: bool) -> Result<Vec<ObjectKey>> {
     let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
     let mut all = keys.clone();
     let mut pending = keys;
@@ -287,14 +289,23 @@ pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, 
             Err(rtdb_types::store::Error::MissingObject(_)) => continue,
             Err(error) => return Err(error.into()),
         };
-        for (_, successor) in units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await? {
+        let successors = match units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await {
+            Err(rtdb_types::store::Error::UnitKeyMissing { .. }) if historical => continue,
+            result => result?,
+        };
+        for (_, successor) in successors {
             let patch = ObjectKey::new(successor.patch.clone())?;
             if !seen.insert(patch.clone()) { continue; }
             all.push(patch.clone());
             match PatchKind::of(patch.as_str())? {
                 PatchKind::Pages => pending.push(patch),
                 PatchKind::Metadata => {
-                    let replacement = read_metadata_patch(store, &successor).await?;
+                    let replacement = match read_metadata_patch(store, &successor).await {
+                        // A birth snapshot can still route original objects through the edge after its old patches have retired.
+                        Err(error) if historical && matches!(error.code.as_str(),
+                            "rtdb.storage/missing-object" | "rtdb/unit-unreadable" | "rtdb/unit-key-missing") => continue,
+                        result => result?,
+                    };
                     for name in replacement.file.object_names() {
                         let object = ObjectKey::new(published_object_key(name)?)?;
                         if seen.insert(object.clone()) {

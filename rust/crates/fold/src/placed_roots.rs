@@ -716,8 +716,10 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
         }
         (None, _) => {}
     }
-    if let ColdRoot::Fork(fork) = &root && fork.filtered.is_none() {
-        rtdb_keys::storage::crypt::lineage::reference_birth_root(store, fork.parent, child, fork.at, fork.root).await?;
+    if let ColdRoot::Fork(fork) = &root && fork.catalog_owner() != child {
+        rtdb_keys::storage::crypt::lineage::reference_birth_root(
+            store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,
+        ).await?;
     }
     root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;
     Ok(())

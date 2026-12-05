@@ -899,3 +899,15 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/rtdb/RTDB/Serve/TerminalSuccessor.lean`, find `def expectedTime (expected recorded : Option Int) : Bool := decide (expected = recorded)`. Retain that definition and insert a split check immediately before it. The new check accepts exactly when a completed reservation, the parent and child lineage membership, the child's immutable filtered birth, equal closing position and time, and equal filter all hold. Preserve the existing single-successor time-floor theorem.
 - In `verification/rtdb/RTDB/Serve/Terminal.lean`, find `| terminal (endPosition : Nat) (bytes : List UInt8)` in `Head`. Retain that arm and add a split arm carrying the position and ordered child IDs and filters. In `checked`, insert a split arm before `| _ => none`. It returns the position exactly when the dropped decision names the same position and ordered child/filter pairs.
 - In `verification/rtdb/RTDB/Serve/SealEvidence.lean`, find `recoverTerminal verifiedUnderGenesis trusted quorum cut replayedEnd kept settledCheckpoint = .sealed`. Specialize its positive-cut evidence obligation to split receipt replay, with the same checked checkpoint and exact writer evidence requirements.
+
+## Reverse birth-root reachability and retained birth evidence
+
+- status: todo
+- files: `rust/crates/erasure/src/passes/collection.rs` (`Reachability::reader`, `BranchProbes`, `forget_ended`), `rust/crates/erasure/src/passes/erasure/plan.rs` (`outside_reach`), `rust/crates/writer/src/multi/cut_evidence.rs` (`keep_segment_evidence`), and `rust/crates/keys/src/storage/seal_archive.rs` (`retired`, `birth`).
+- Find P32’s family-refresh correspondence, `Family::refresh` revalidates the parent link after reading the tombstone.
+  Replace that correspondence with the reverse-reference rule: `BranchProbes::outgoing` uses the child’s birth record to check liveness, and `forget_ended` drops that record and releases the reverse reference only after child edges are absent.
+- Show that a current root in another database can share a candidate only through an edge whose birth catalog reaches the candidate or its erasure predecessor.
+  Include declared-loss successors of unflushed filtered forks, which inherit the projection from its catalog owner.
+  Prove the same edge criterion for an outside reader protecting an original against puncture.
+- Extend the seal-evidence correspondence at the call to `seal_pack::encode_with_birth`: the child’s first singleton batch survives the segment key drop, history retirement preserves its pack, and disposal preserves it until the final child edge leaves.
+- Mutations: delete a reverse reference at the first child publish, ignore an open edge during disposal, skip a sharing sibling, retire the first pack below the history floor, or release a disposed child’s pack while a descendant lives.
