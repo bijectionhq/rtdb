@@ -4,7 +4,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use async_trait::async_trait;
 use rtdb_expr::{is_true};
 use rtdb_types::numeric::integer;
-use rtdb_plan::{ApplyKind, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, ScanAccess, Schema, SetOperator, TableSource};
+use rtdb_plan::{ApplyKind, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, Schema, SetOperator, TableSource};
 use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_operators::unnest::FilteredUnnestCounts;
@@ -798,7 +798,7 @@ fn ordered_input(
     let mut build = Box::pin(async move {
         let execution = execution.in_operator();
         let input = match runtime.physical().operator() {
-            Op::Scan { scan, source: TableSource::Stored | TableSource::Transactions, access: ScanAccess::Ordered(_) } => {
+            Op::Scan { scan, source: TableSource::Stored | TableSource::Transactions, path: rtdb_plan::ScanPath::Ordered } => {
                 let Some(input) = crate::scan::ordered_input(scan, &execution, limit, offset, &projection).await? else { return Ok(None); };
                 input
             }

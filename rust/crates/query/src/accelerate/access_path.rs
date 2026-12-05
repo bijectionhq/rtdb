@@ -1,21 +1,25 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use futures::{TryStreamExt, stream::FuturesOrdered};
-use rtdb_plan::{BinaryOp, Expr, Scan};
+use rtdb_plan::{BinaryOp, Expr, Scan, ScanPath};
 use rtdb_query_scan::{CandidateIids, CandidateScores, OrderedScan, PreparedSearchQuery, QueryWinners, RankProjection, ScanMatch, basis::bounds};
 use rtdb_types::{Anomaly, AnomalyKind, Iid, Result, TemporalBounds, Value};
 
-use crate::{DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, OrderedAsk, RankedNarrowing, RowNarrowing, VerifiedRankRow};
+use crate::{CatalogSnapshot, DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, OrderedAsk, RankedNarrowing, RowNarrowing, VerifiedRankRow};
 
-use crate::scan::admission::IidAdmission;
+use crate::{context::Execution, scan::admission::{IidAdmission, ScanAdmission}};
 
 use super::{ExecutionConstants, IndexSet, SearchQueries, verifier::ScanVerifier};
 
 pub(crate) enum PartitionAccess {
     Full,
     Points(CandidateIids),
-    RankedText { candidate_iids: CandidateIids, scores: CandidateScores },
-    EmptyRankedPartition,
+    RankedText(RankedPartition),
+}
+
+pub(crate) enum RankedPartition {
+    Empty,
+    Winners { candidate_iids: CandidateIids, scores: CandidateScores },
 }
 
 pub(crate) enum MatchAnswerSource {
@@ -35,6 +39,25 @@ pub(crate) struct AccessPathSelection<'a> {
 }
 
 impl AccessPathSelection<'_> {
+    pub(crate) fn planned(scan: &Scan, catalog: &CatalogSnapshot) -> ScanPath {
+        let declared = ScanPath::planned(&scan.access);
+        if declared != ScanPath::Full || !scan.table.source().is_stored() || !catalog.permits_table(&scan.table.name) {
+            return declared;
+        }
+        let Ok(database) = catalog.database(&scan.table.name.database) else { return declared; };
+        if catalog.ranked_candidates(&scan.table.name).is_some()
+            || ScanAdmission::inferred_iids(scan, database.partitions(), rtdb_expr::Parameters::Values(&[])).is_some()
+        {
+            ScanPath::Points
+        } else {
+            declared
+        }
+    }
+
+    pub(crate) fn primary_path(scan: &Scan, candidates: Option<&CandidateIids>) -> ScanPath {
+        if scan.access.points().is_some() || candidates.is_some() { ScanPath::Points } else { ScanPath::Full }
+    }
+
     pub(crate) fn points(&self, bounds: TemporalBounds) -> Option<&BTreeSet<Iid>> {
         let scan = self.verifier.scan;
         if scan.access.is_plain() && self.verifier.pushdowns.is_none()
@@ -184,8 +207,8 @@ impl AccessPathSelection<'_> {
             }
         }
         Ok(match (candidate_iids, verified) {
-            (Some(iids), _) if ranked_here && iids.is_empty() => PartitionAccess::EmptyRankedPartition,
-            (Some(candidate_iids), Some(scores)) => PartitionAccess::RankedText { candidate_iids, scores },
+            (Some(iids), _) if ranked_here && iids.is_empty() => PartitionAccess::RankedText(RankedPartition::Empty),
+            (Some(candidate_iids), Some(scores)) => PartitionAccess::RankedText(RankedPartition::Winners { candidate_iids, scores }),
             (Some(iids), None) => PartitionAccess::Points(iids),
             (None, _) => PartitionAccess::Full,
         })

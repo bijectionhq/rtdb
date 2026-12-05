@@ -3,21 +3,50 @@ use std::sync::Arc;
 
 use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinKind, LiteralArrowPages, MaterializedBinding, NamedExpr,
-    OrdinalityScope, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
+    OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
 };
 
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
 pub struct PhysicalNode {
     relation: Arc<Relation>,
-    inputs: Inputs,
+    shape: Shape,
 }
 
 #[derive(Debug)]
-enum Inputs {
+enum Shape {
+    Scan(ScanPath),
     Leaf,
     Unary([Arc<PhysicalNode>; 1]),
     Binary([Arc<PhysicalNode>; 2]),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScanPath {
+    Full,
+    Points,
+    RankedText,
+    Ordered,
+}
+
+impl ScanPath {
+    pub fn planned(access: &ScanAccess) -> Self {
+        match access {
+            ScanAccess::Full { .. } => Self::Full,
+            ScanAccess::Points { .. } => Self::Points,
+            ScanAccess::RankedText { .. } => Self::RankedText,
+            ScanAccess::Ordered(_) => Self::Ordered,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Full => "table-scan",
+            Self::Points => "points",
+            Self::RankedText => "ranked-text",
+            Self::Ordered => "ordered",
+        }
+    }
 }
 
 /// The execution parameters for one operator. Inputs are in the same order as `PhysicalNode::children`.
@@ -29,7 +58,7 @@ pub enum PhysicalOperator<'a> {
     List { expr: &'a Expr, element: &'a Field, page_rows: Option<NonZeroUsize> },
     ColumnTable { expr: &'a Expr, element: &'a Field },
     Ordinality { field: &'a Field, scope: OrdinalityScope },
-    Scan { scan: &'a Scan, source: TableSource, access: &'a crate::ScanAccess },
+    Scan { scan: &'a Scan, source: TableSource, path: ScanPath },
     Project { expressions: &'a Vec<NamedExpr> },
     Extend { expressions: &'a Vec<NamedExpr> },
     Rename { prefix: &'a str, expressions: &'a Vec<NamedExpr> },
@@ -52,15 +81,22 @@ pub enum PhysicalOperator<'a> {
 
 impl PhysicalNode {
     pub fn lower(relation: Arc<Relation>) -> Arc<Self> {
+        Self::lower_with_scan_paths(relation, &|scan| ScanPath::planned(&scan.access))
+    }
+
+    pub fn lower_with_scan_paths(relation: Arc<Relation>, select: &impl Fn(&Scan) -> ScanPath) -> Arc<Self> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            let lower = |input: &Arc<Relation>| Self::lower(Arc::clone(input));
-            let inputs = match relation.children().as_slice() {
-                [] => Inputs::Leaf,
-                [input] => Inputs::Unary([lower(input)]),
-                [left, right] => Inputs::Binary([lower(left), lower(right)]),
-                _ => unreachable!("a relation has at most two inputs"),
+            let lower = |input: &Arc<Relation>| Self::lower_with_scan_paths(Arc::clone(input), select);
+            let shape = match relation.node() {
+                RelationNode::Scan(scan) => Shape::Scan(select(scan)),
+                _ => match relation.children().as_slice() {
+                    [] => Shape::Leaf,
+                    [input] => Shape::Unary([lower(input)]),
+                    [left, right] => Shape::Binary([lower(left), lower(right)]),
+                    _ => unreachable!("a relation has at most two inputs"),
+                },
             };
-            Arc::new(Self { relation, inputs })
+            Arc::new(Self { relation, shape })
         })
     }
 
@@ -68,10 +104,10 @@ impl PhysicalNode {
     pub fn schema(&self) -> &Schema { self.relation.schema() }
 
     pub fn children(&self) -> &[Arc<Self>] {
-        match &self.inputs {
-            Inputs::Leaf => &[],
-            Inputs::Unary(children) => children,
-            Inputs::Binary(children) => children,
+        match &self.shape {
+            Shape::Leaf | Shape::Scan(_) => &[],
+            Shape::Unary(children) => children,
+            Shape::Binary(children) => children,
         }
     }
 
@@ -79,7 +115,10 @@ impl PhysicalNode {
         use PhysicalOperator as Op;
 
         match self.relation.node() {
-            RelationNode::Scan(scan) => Op::Scan { scan, source: scan.table.source(), access: &scan.access },
+            RelationNode::Scan(scan) => {
+                let Shape::Scan(path) = &self.shape else { unreachable!("a scan has a physical access path") };
+                Op::Scan { scan, source: scan.table.source(), path: *path }
+            }
             RelationNode::Values { rows } => Op::Values { rows },
             RelationNode::LiteralPages { pages } => Op::LiteralPages { pages },
             RelationNode::ArrowLiteralPages { pages } => Op::ArrowLiteralPages { pages },

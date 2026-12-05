@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use arrow_schema::DataType;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_plan::{Scan, ScanCounts};
+use rtdb_plan::{Scan, ScanCounts, ScanPath};
 use rtdb_query_columnar::{BatchCursor, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, PartitionRead, PartitionScan,
@@ -11,7 +11,7 @@ use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, Partiti
 use rtdb_types::{AnomalyKind, MemoryBudget, MemoryReservation, Result, TemporalBounds};
 
 use crate::{accelerate::{ExecutionConstants, SearchQueries,
-    access_path::{AccessPathSelection, MatchAnswerSource, PartitionAccess, PrimaryAccess},
+    access_path::{AccessPathSelection, MatchAnswerSource, PartitionAccess, PrimaryAccess, RankedPartition},
     point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
 
 use super::{PushdownFilters, ScanCursor, admission::{IidAdmission, ScanAdmission, ScanKind}, bind_partition, persisted_bytes};
@@ -151,12 +151,14 @@ impl ScanCursor {
             let snapshot = verifier.partition;
             let winners = winners.as_mut().map(|winners| winners.take_partition(partition));
             let bounds = bounds(&scan, snapshot, &execution).await?;
-            let opened = if accelerate {
+            let (path, opened) = if accelerate {
                 let selector = AccessPathSelection { verifier, database };
                 open_index_path(&selector, &projection, bounds, winners, iids).await?
             } else {
-                OpenedPartition::Primary(projection.primary(iids))
+                let path = AccessPathSelection::primary_path(&scan, iids.candidates());
+                (path, OpenedPartition::Primary(projection.primary(iids)))
             };
+            if let Some(analysis) = &execution.analysis { analysis.record_scan_path(path)?; }
             verified_counts.add(*verifier.counts.lock());
             let primary = match opened {
                 OpenedPartition::Empty => continue,
@@ -204,40 +206,40 @@ enum OpenedPartition {
 async fn open_index_path(
     selector: &AccessPathSelection<'_>, projection: &ScanProjection, bounds: TemporalBounds,
     winners: Option<Vec<crate::VerifiedRankRow>>, iids: IidAdmission<'_>,
-) -> Result<OpenedPartition> {
+) -> Result<(ScanPath, OpenedPartition)> {
     let verifier = selector.verifier;
     let scan = verifier.scan;
     if let Some(keys) = selector.points(bounds) {
         let read = PointRead { verifier, database: selector.database };
         match read.read(bounds, keys).await? {
             PointOutcome::Declined => {}
-            PointOutcome::Empty => return Ok(OpenedPartition::Empty),
-            PointOutcome::Batch(batch) => return Ok(OpenedPartition::Rows(batch)),
+            PointOutcome::Empty => return Ok((ScanPath::Points, OpenedPartition::Empty)),
+            PointOutcome::Batch(batch) => return Ok((ScanPath::Points, OpenedPartition::Rows(batch))),
         }
     }
     let match_answers = if winners.is_some() { MatchAnswerSource::RankedStream } else { MatchAnswerSource::Index };
     let mut ranking = projection.ranking.clone();
-    let candidates = match selector.narrow(bounds, winners, iids, ranking.as_ref()).await? {
-        PartitionAccess::Full => None,
-        PartitionAccess::Points(iids) => Some(iids),
-        PartitionAccess::EmptyRankedPartition => return Ok(OpenedPartition::Empty),
-        PartitionAccess::RankedText { candidate_iids, mut scores } => {
+    let (path, candidates) = match selector.narrow(bounds, winners, iids, ranking.as_ref()).await? {
+        PartitionAccess::Full => (AccessPathSelection::primary_path(scan, None), None),
+        PartitionAccess::Points(iids) => (ScanPath::Points, Some(iids)),
+        PartitionAccess::RankedText(RankedPartition::Empty) => return Ok((ScanPath::RankedText, OpenedPartition::Empty)),
+        PartitionAccess::RankedText(RankedPartition::Winners { candidate_iids, mut scores }) => {
             if bounds.valid_time.is_point() && bounds.system_time.is_point() {
                 let score = ranking.as_ref().map(|rank| rank.output);
                 let memory = &verifier.execution.context.memory;
                 match retained_ranked_batch(scan, score, &candidate_iids, &scores, memory) {
-                    Ok(Some(batch)) => return Ok(OpenedPartition::Rows(batch)),
+                    Ok(Some(batch)) => return Ok((ScanPath::RankedText, OpenedPartition::Rows(batch))),
                     Ok(None) => {}
                     Err(error) if error.is(AnomalyKind::ResourceExhausted) => scores.release_rows(),
                     Err(error) => return Err(error),
                 }
             }
             if let Some(ranking) = &mut ranking { ranking.verified = Some(scores); }
-            Some(candidate_iids)
+            (ScanPath::RankedText, Some(candidate_iids))
         }
     };
     let primary = selector.project(bounds, candidates, ranking, &projection.queries, match_answers).await?;
-    Ok(OpenedPartition::Primary(primary))
+    Ok((path, OpenedPartition::Primary(primary)))
 }
 
 fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: &CandidateIids,

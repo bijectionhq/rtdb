@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanAccess, Schema, TableSource, UnaryOp,
+use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
 use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
@@ -21,6 +21,7 @@ pub fn explain_analyze_schema() -> Result<Schema> {
     let string = LogicalType::Scalar(ScalarType::Utf8);
     let attributes = LogicalType::Struct(StructFields::from([
         ("scan_db".into(), string.clone()), ("scan_source".into(), string.clone()),
+        ("scan_access_path".into(), string.clone().maybe()),
         ("scan_files_pruned".into(), int.clone()), ("scan_files_used".into(), int.clone()),
         ("scan_pages_pruned".into(), int.clone()), ("scan_pages_used".into(), int.clone()), ("scan_rows_read".into(), int.clone()),
     ])).maybe();
@@ -460,17 +461,11 @@ fn scan_names<'work>(fields: &[Field], work: &'work ExplainWork) -> Result<WorkV
     strings(work, result)
 }
 
-fn access_path(source: TableSource, access: &ScanAccess) -> &'static str {
+fn access_path(source: TableSource, path: ScanPath) -> &'static str {
     match source {
         TableSource::System(_) => "system",
         TableSource::Inspection(_) => "inspection",
-        TableSource::Stored | TableSource::Transactions => match access {
-            ScanAccess::Full { matches } if matches.is_empty() => "table-scan",
-            ScanAccess::Points { matches, .. } if matches.is_empty() => "points",
-            ScanAccess::Full { .. } | ScanAccess::Points { .. } => "match",
-            ScanAccess::RankedText { .. } => "ranked-text",
-            ScanAccess::Ordered(_) => "ordered",
-        },
+        TableSource::Stored | TableSource::Transactions => path.name(),
     }
 }
 
@@ -509,14 +504,14 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
             }
             fields.finish()?
         }
-        Op::Scan { scan, source, access } => {
+        Op::Scan { scan, source, path } => {
             let mut columns = Columns::new(work);
             for field in &scan.columns { columns.insert(field.id, work.copy_text(&field.name)?)?; }
             let table = work.pieces(&[RenderPiece::Text(&scan.table.name.database), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.schema), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.table)])?;
             let names = scan_names(&scan.columns, work)?;
             let mut predicates = ScratchVec::new(work);
             for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
-            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(source, access))?)?)])?
+            map(work, [("table", text(table)?), ("columns", names), ("predicates", strings(work, predicates)?), ("access-path", text(work.copy_text(access_path(source, path))?)?)])?
         }
         Op::Filter { predicate, .. } => map(work, [("predicate", text(expression(predicate)?)?)])?,
         Op::SortLimit { order_by, offset, fetch, .. } => {
@@ -1043,6 +1038,7 @@ mod rendering_tests {
 
     #[test]
     fn explain_uses_the_lowered_scan_access() {
+        use crate::ScanAccess;
         let table = crate::QualifiedTable {
             database: "xtdb".into(),
             table: rtdb_types::TableRef::new("public", "docs"),
@@ -1061,6 +1057,15 @@ mod rendering_tests {
         for (schema, table, access, expected) in [
             ("public", "docs", ScanAccess::default(), "table-scan"),
             ("public", "docs", ScanAccess::from_points(Some(Default::default())), "points"),
+            ("public", "docs", ScanAccess::RankedText {
+                scope: crate::EntityScope::All,
+                matches: vec![],
+                top: crate::ScanTopK {
+                    column: ColumnId(0), query: Expr::Literal(Value::Utf8("term".into())),
+                    corpus: None, analyzer: rtdb_text::Analyzer::Simple,
+                    limit: Expr::Literal(Value::I64(1)), offset: None, score: None, ascending_id: None,
+                },
+            }, "ranked-text"),
             ("public", "docs", ScanAccess::Ordered(crate::OrderedTopK { order: vec![], residuals: vec![], distinct: false }), "ordered"),
             ("pg_catalog", "pg_type", ScanAccess::default(), "system"),
             ("xt", "source_log_msgs", ScanAccess::default(), "inspection"),
@@ -1074,6 +1079,13 @@ mod rendering_tests {
             let Value::Struct(attributes) = &report.rows()[0][2] else { panic!("Expected scan attributes") };
             assert_eq!(attributes["access-path"], Value::Utf8(expected.into()));
         }
+
+        let relation = Arc::new(Relation::scan(scan).unwrap());
+        let node = PhysicalNode::lower_with_scan_paths(relation, &|_| ScanPath::Points);
+        assert!(matches!(node.operator(), Op::Scan { path: ScanPath::Points, .. }));
+        let report = ExplainPlan::new(&node, &memory).unwrap();
+        let Value::Struct(attributes) = &report.rows()[0][2] else { panic!("Expected scan attributes") };
+        assert_eq!(attributes["access-path"], Value::Utf8("points".into()));
     }
 
     #[test]

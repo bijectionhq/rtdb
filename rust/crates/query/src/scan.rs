@@ -279,7 +279,9 @@ pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usi
     if projects_archive_history(scan) || execution.context.label_filter(&scan.table.name).is_some()
         || execution.context.cell_opener(&scan.table.name).is_some() { return Ok(None); }
     let Some(output) = AccessPathSelection::ordered(scan, execution, offset..limit, positions).await? else { return Ok(None); };
-    open_ordered(output, scan, execution, offset..limit, positions).map(Some)
+    let cursor = open_ordered(output, scan, execution, offset..limit, positions)?;
+    if let Some(analysis) = &execution.analysis { analysis.record_scan_path(rtdb_plan::ScanPath::Ordered)?; }
+    Ok(Some(cursor))
 }
 
 fn open_ordered(output: OrderedScan, scan: &Scan, execution: &Execution,

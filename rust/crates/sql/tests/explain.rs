@@ -22,6 +22,10 @@ fn context(batch_rows: usize) -> Arc<QueryContext> {
 async fn query(context: &Arc<QueryContext>, sql: &str) -> Result<Vec<StructFields<Value>>> {
     let prepared = prepare(sql, &context.catalog, &PrepareOptions::default())?;
     let query = PreparedQuery::from_prepared(prepared, &context.memory)?;
+    query_rows(context, &query).await
+}
+
+async fn query_rows(context: &Arc<QueryContext>, query: &PreparedQuery) -> Result<Vec<StructFields<Value>>> {
     let mut cursor = query.execute(Arc::clone(context), vec![]).await?;
     let mut rows = Vec::new();
     while let Some(batch) = cursor.next_batch().await? {
@@ -174,6 +178,11 @@ async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed
     assert_eq!(scan["columns"], Value::list(vec![Value::Utf8("v".into()), Value::Utf8("_id".into())]));
     assert_eq!(scan["predicates"], Value::list(vec![Value::Utf8("(== _id 1)".into())]));
     assert_eq!(scan["access-path"], Value::Utf8("table-scan".into()));
+    let prepared = prepare("EXPLAIN SELECT v FROM foo WHERE _id = 1", &context.catalog, &PrepareOptions::default()).unwrap();
+    let captured = PreparedQuery::from_prepared_in(prepared, &context.catalog, &context.memory).unwrap();
+    let captured = query_rows(&context, &captured).await.unwrap();
+    let Value::Struct(captured_scan) = &captured[2]["explain"] else { panic!("Expected scan metadata") };
+    assert_eq!(captured_scan["access-path"], Value::Utf8("points".into()));
     let present = |explain: &StructFields<Value>| explain.iter().filter(|(_, value)| !matches!(value, Value::Null | Value::Undefined)).map(|(name, _)| name.clone()).collect::<Vec<_>>();
     assert_eq!(present(project), ["project", "append?"], "keys follow each operator's reference map literal");
     assert_eq!(present(scan), ["columns", "table", "predicates", "access-path"], "a key every rename declares precedes the scan's own");
@@ -189,7 +198,14 @@ async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed
     assert!(measured.iter().all(|row| row["row_count"] == Value::I64(1)));
     let Value::Struct(attributes) = &measured[2]["attributes"] else { panic!("Expected actual scan counters") };
     assert_eq!(attributes["scan_source"], Value::Utf8("public.foo".into()));
+    assert_eq!(attributes["scan_access_path"], Value::Utf8("points".into()));
     assert!(matches!(attributes["scan_rows_read"], Value::I64(value) if value >= 1));
+    let measured = query(&context, "EXPLAIN ANALYZE SELECT v FROM foo ORDER BY v LIMIT 1").await.unwrap();
+    let actual = measured.iter().find_map(|row| match &row["attributes"] {
+        Value::Struct(attributes) if row["op"] == op("scan") => Some(&attributes["scan_access_path"]),
+        _ => None,
+    });
+    assert_eq!(actual, Some(&Value::Utf8("table-scan".into())));
 }
 
 #[test]

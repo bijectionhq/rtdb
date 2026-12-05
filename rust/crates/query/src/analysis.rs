@@ -4,13 +4,39 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_observe::CursorPull;
-use rtdb_plan::{PhysicalNode, PhysicalOperator};
+use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
 use rtdb_types::{HostClock, Keyword, Result, TimeUnit, Value};
 use crate::{QueryContext, invalid};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
 
 #[derive(Default)]
-struct Counts { peak_memory: usize, total: Duration, first: Option<Duration>, pages: i32, rows: i64, scan: ScanCounts, pushdowns: Option<MeasuredPushdowns> }
+struct Counts { peak_memory: usize, total: Duration, first: Option<Duration>, pages: i32, rows: i64, scan: ScanCounts, scan_path: OpenedScanPath, pushdowns: Option<MeasuredPushdowns> }
+#[derive(Clone, Copy, Default)]
+enum OpenedScanPath {
+    #[default]
+    Unopened,
+    Path(ScanPath),
+    Mixed,
+}
+
+impl OpenedScanPath {
+    fn record(&mut self, path: ScanPath) {
+        *self = match *self {
+            Self::Unopened => Self::Path(path),
+            Self::Path(previous) if previous == path => Self::Path(path),
+            Self::Path(_) | Self::Mixed => Self::Mixed,
+        };
+    }
+
+    fn value(self) -> Value {
+        match self {
+            Self::Unopened => Value::Null,
+            Self::Path(path) => Value::Utf8(path.name().into()),
+            Self::Mixed => Value::Utf8("mixed".into()),
+        }
+    }
+}
+
 struct MeasuredPushdowns { value: Value, _reservation: Arc<MemoryReservation> }
 enum Attributes { None, Scan { database: String, source: String } }
 
@@ -51,6 +77,11 @@ impl AnalysisNode {
         Ok(Arc::new(Self { op: physical.operator().name(), attributes, counts: Mutex::new(Counts::default()), children, _reservation: Arc::clone(reservation) }))
     }
     pub fn child(&self, index: usize) -> Option<Arc<Self>> { self.children.get(index).cloned() }
+    pub(crate) fn record_scan_path(&self, path: ScanPath) -> Result<()> {
+        self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?.scan_path.record(path);
+        Ok(())
+    }
+
     pub fn set_pushdowns(&self, pushdowns: &rtdb_query_operators::join_filters::Pushdowns, fields: &[rtdb_plan::Field], canonical_entity_iids: bool, memory: &Arc<rtdb_types::MemoryBudget>) -> Result<()> {
         let reservation = memory.reserve(pushdowns.description_bound(fields)?)?;
         let value = pushdowns.describe(fields, canonical_entity_iids)?;
@@ -70,6 +101,7 @@ impl AnalysisNode {
             Attributes::None => Value::Null,
             Attributes::Scan { database, source } => Value::Struct(StructFields::from([
                 ("scan_db".into(), Value::Utf8(database.clone())), ("scan_source".into(), Value::Utf8(source.clone())),
+                ("scan_access_path".into(), counts.scan_path.value()),
                 ("scan_files_pruned".into(), integer(counts.scan.files_pruned)), ("scan_files_used".into(), integer(counts.scan.files_used)),
                 ("scan_pages_pruned".into(), integer(counts.scan.pages_pruned)), ("scan_pages_used".into(), integer(counts.scan.pages_used)),
                 ("scan_rows_read".into(), integer(counts.scan.rows_read)),

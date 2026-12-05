@@ -1,7 +1,8 @@
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_query_scan::{CandidateIids, has_retained_metadata, id_selection, projects_archive_history, projects_retained_metadata};
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, Iid, Result};
+use std::collections::BTreeSet;
 
 use crate::{CatalogSnapshot, invalid};
 
@@ -44,6 +45,13 @@ impl<'a> ScanAdmission<'a> {
         }
     }
 
+    pub(crate) fn inferred_iids(
+        scan: &Scan, partitions: &[Snapshot], parameters: rtdb_expr::Parameters<'_>,
+    ) -> Option<BTreeSet<Iid>> {
+        let iids = partitions.first()?.id_iids(&scan.table.name.table).ok()?;
+        id_selection(scan, &ScanParameters(parameters), &iids)
+    }
+
     pub(crate) fn normalize(
         mut scan: Scan,
         catalog: &CatalogSnapshot,
@@ -72,9 +80,7 @@ impl<'a> ScanAdmission<'a> {
             let metadata = scan.columns.iter().find(|field| field.name == "user_metadata").map(|field| field.id);
             scan.predicates.retain(|predicate| metadata.is_none_or(|id| !predicate.referenced_columns().contains(&id)));
         }
-        if matches!(iids, IidAdmission::Nominate) && let Some(iids) = partitions.first()
-            .and_then(|snapshot| snapshot.id_iids(&scan.table.name.table).ok())
-            .and_then(|iids| id_selection(&scan, &ScanParameters(parameters), &iids))
+        if matches!(iids, IidAdmission::Nominate) && let Some(iids) = Self::inferred_iids(&scan, partitions, parameters)
         {
             scan.access.restrict(iids);
         }
@@ -109,5 +115,4 @@ mod tests {
         assert!(matches!(admit(scan.clone(), None).unwrap().iids, IidAdmission::Fixed));
         assert!(admit(scan, Some(&candidates)).is_err());
     }
-
 }

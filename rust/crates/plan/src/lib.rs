@@ -45,7 +45,7 @@ pub use cast::*;
 pub use temporal_cast::*;
 pub use deferred_cast::*;
 pub use relation::*;
-pub use physical::{PhysicalNode, PhysicalOperator};
+pub use physical::{PhysicalNode, PhysicalOperator, ScanPath};
 pub use statement::*;
 pub use runtime::*;
 pub use control::*;

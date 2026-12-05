@@ -168,3 +168,10 @@ Opt in to [physical readiness verification](rtdb-ranked-native-artefacts.md) to 
 The search accelerator can use the same declaration projected into `xt.search_indexes` for eligible MATCH plans.
 A startup policy that requires persisted indexes can gate on `artefacts_ready`.
 A native IVF consumer also requires the negotiated execution capability and a successful execution trailer for the requested generation.
+
+## Scan paths in EXPLAIN
+
+`EXPLAIN` reports the physical scan path planned from the query and its captured catalog.
+The stored-table paths are `table-scan`, `points`, `ranked-text`, and `ordered`.
+`EXPLAIN ANALYZE` reports the path actually opened under `scan_access_path`.
+It reports `mixed` if an operator opens different paths across partitions or invocations and null if it opens no scan path.

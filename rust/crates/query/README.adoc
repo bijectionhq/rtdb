@@ -348,7 +348,7 @@ Each reference reconstructs the original page boundaries before the client batch
 
 `EXPLAIN` returns typed `depth`, `op`, and `explain` columns from the physical operator tree used by execution.
 A scan reports its planned `access-path`.
-When the captured read cannot serve an index path, the query uses its fallback.
+When the captured read cannot serve an index path, the query uses its fallback, and `EXPLAIN ANALYZE` reports the opened path as `scan_access_path`.
 `EXPLAIN ANALYZE` returns the reference's eleven-column schema, actual produced-page and row counts, operator durations, direct-child time subtraction, scan counters, and both operator and query allocation peaks.
 `EXPLAIN` describes each join condition as a list of equi-key maps and residual predicates.
 An unadvanced branch has zero counts and a null first-page duration.

@@ -10,7 +10,8 @@ fn explain_analyze_fields_preserve_duration_and_nested_attribute_types() {
     assert!(schema.fields()[5].data_type.nullable());
     let LogicalType::Maybe(attributes) = &schema.fields()[2].data_type else { panic!("Expected nullable attributes") };
     let LogicalType::Struct(attributes) = attributes.as_ref() else { panic!("Expected nested attributes") };
-    assert_eq!(attributes.len(), 7);
+    assert_eq!(attributes.len(), 8);
+    assert_eq!(attributes["scan_access_path"], LogicalType::Scalar(ScalarType::Utf8).maybe());
     assert_eq!(attributes["scan_db"], LogicalType::Scalar(ScalarType::Utf8));
     assert_eq!(attributes["scan_rows_read"], LogicalType::Scalar(ScalarType::I64));
 }

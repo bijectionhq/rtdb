@@ -98,7 +98,14 @@ impl PreparedQuery {
             }
             None => rtdb_plan::prepare(relation, decorrelates())?,
         };
-        let physical = PhysicalNode::lower(Arc::clone(&relation));
+        let physical = match (mode, catalog) {
+            (Some(rtdb_plan::ExplainMode::Plan), Some(catalog)) => {
+                PhysicalNode::lower_with_scan_paths(Arc::clone(&relation), &|scan| {
+                    crate::accelerate::access_path::AccessPathSelection::planned(scan, catalog)
+                })
+            }
+            _ => PhysicalNode::lower(Arc::clone(&relation)),
+        };
         let output = match mode {
             None => QueryOutput::Rows,
             Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&physical, memory)?),
