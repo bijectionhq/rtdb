@@ -61,7 +61,7 @@
       ],
       "require": {
         "the adapter passes its authenticated cursor to the cell continuity check": "let\\s+previous\\s+=\\s+cursor_head\\(log,\\s+db,\\s+state\\)\\?;\\s+let\\s+last\\s+=\\s+last_seal\\(log,\\s+db,\\s+state\\)\\?;\\s+log\\.links_head\\(previous,\\s+last,\\s+\\&observed\\.head\\.value,\\s+change\\.kind\\)\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)",
-        "the adapter checks continuity before updating the cursor": "if\\s+!links_head\\(log,\\s+\\&change\\.db,\\s+state,\\s+change,\\s+\\&head\\)\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}(?:(?!state\\.head\\s*=)[\\s\\S])*?state\\.head\\s+=\\s+Some\\(head\\);",
+        "the adapter checks continuity before updating the cursor": "if\\s+!links_head\\(log,\\s+\\&change\\.db,\\s+\\&state,\\s+change,\\s+\\&head\\)\\?\\s+\\{\\s+return\\s+Ok\\(Applied::AwaitingPredecessor\\);\\s+\\}(?:(?!state\\.head\\s*=)[\\s\\S])*?state\\.head\\s+=\\s+Some\\(head\\);",
         "the adapter authenticates the held seal under the cursor database's genesis": "if\\s+\\&genesis\\.db\\s+!=\\s+db\\s+\\|\\|\\s+!log\\.verify_genesis\\(\\&genesis\\)\\s+\\|\\|\\s+VerifiedSeal::verify\\(\\&genesis,\\s+\\&seal\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(incomplete\\(\\)\\);\\s+\\}\\s+Ok\\(\\(genesis,\\s+seal\\)\\)"
       }
     },

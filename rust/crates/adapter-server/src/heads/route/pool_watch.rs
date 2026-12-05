@@ -4,11 +4,13 @@ use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
     Versioned,
 };
+use prost::Message;
+
 use crate::protocol::seal_evidence::decode;
 use rtdb_cell::pool_watch::{
     ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
-    page::{self, Entry, PageSource, Position},
+    page::{self, Applied, Entry, PageSource, Position},
 };
 use rtdb_auth::{CapabilityAdmission, Clock, VerifiedWorkloadGrant, grant_follower::RootFollower};
 use rtdb_cell::grant_roots::GrantSource;
@@ -19,7 +21,48 @@ use rtdb_types::writer_seal::{VerifiedSeal, WriterSeal};
 
 use super::*;
 
-const PER_SOURCE: usize = 8;
+const PER_SOURCE: usize = 64;
+const CHANGE_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Default)]
+struct PageChanges {
+    bytes: usize,
+    by_database: BTreeMap<Bytes, EncodedChange>,
+}
+
+struct EncodedChange {
+    value: proto::PoolWatchChange,
+    lifecycle_bytes: usize,
+    field_bytes: usize,
+}
+
+impl PageChanges {
+    fn push(&mut self, mut value: proto::PoolWatchChange, limit: usize) -> Reply<Applied> {
+        let previous = self.by_database.get(&value.database_id);
+        let lifecycle_bytes = value.encoded_len();
+        let new_lifecycle = std::mem::take(&mut value.lifecycle);
+        let lifecycle_bytes = lifecycle_bytes - value.encoded_len();
+        value.scope = value.scope.or_else(|| previous.and_then(|change| change.value.scope.clone()));
+        let lifecycle_bytes = lifecycle_bytes + previous.map_or(0, |change| change.lifecycle_bytes);
+        let len = value.encoded_len() + lifecycle_bytes;
+        let field_bytes = 1 + prost::length_delimiter_len(len) + len;
+        let bytes = self.bytes - previous.map_or(0, |change| change.field_bytes) + field_bytes;
+        if bytes > limit {
+            if self.by_database.is_empty() {
+                return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch change exceeds the page byte budget".into() }));
+            }
+            return Ok(Applied::PageFull);
+        }
+        let id = value.database_id.clone();
+        if let Some(previous) = self.by_database.remove(&id) {
+            value.lifecycle = previous.value.lifecycle;
+        }
+        value.lifecycle.extend(new_lifecycle);
+        self.by_database.insert(id, EncodedChange { value, lifecycle_bytes, field_bytes });
+        self.bytes = bytes;
+        Ok(Applied::Consumed)
+    }
+}
 
 pub(super) struct PoolWatch {
     pub(super) pool: String,
@@ -136,12 +179,12 @@ impl PoolWatch {
                 (db, state)
             });
             let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
-            let mut changes = BTreeMap::new();
+            let mut changes = PageChanges::default();
             let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, &mut states, &mut changes);
             let offset = page::drain(&mut sources, prior.next_source, &mut context, |context, entry| Box::pin(async move {
                 let (watch, node, log, grant, capability, ranges, database, states, changes) = context;
                 if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
-                    Ok(true)
+                    Ok(Applied::Consumed)
                 } else {
                     watch.apply(node, log, grant, capability, ranges, entry, states, changes).await
                 }
@@ -170,7 +213,7 @@ impl PoolWatch {
                 })),
             }).into_iter().collect();
             position.root_set_version = version;
-            Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle })
+            Ok(proto::PoolWatchPage { changes: changes.by_database.into_values().map(|change| change.value).collect(), position: Some(position), pool_lifecycle })
         })
     }
 
@@ -238,14 +281,14 @@ impl PoolWatch {
     async fn apply(
         &self, node: &NodeHeads, log: &PoolWatchLog, grant: &VerifiedWorkloadGrant, capability: &CapabilityAdmission,
         ranges: &[FeedInterval], entry: &Entry,
-        states: &mut BTreeMap<Bytes, proto::PoolWatchDatabaseCursor>, changes: &mut BTreeMap<Bytes, proto::PoolWatchChange>,
-    ) -> Reply<bool> {
-        if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(true); }
+        states: &mut BTreeMap<Bytes, proto::PoolWatchDatabaseCursor>, changes: &mut PageChanges,
+    ) -> Reply<Applied> {
+        if !ranges.iter().any(|range| range.contains(entry.key())) { return Ok(Applied::Consumed); }
         let now = (&self.clock).now();
         grant.admit_feed_change(entry.key(), now).map_err(|_| Reason::Forbidden(Empty {}))?;
         capability.check(now).map_err(|error| refusal(&error))?;
         let id = Bytes::copy_from_slice(&entry.address().db.0.to_be_bytes());
-        let state = states.entry(id.clone()).or_insert_with(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
+        let mut state = states.get(&id).cloned().unwrap_or_else(|| proto::PoolWatchDatabaseCursor { database_id: id.clone(), ..Default::default() });
         let mut life = None;
         let mut scope = state.head.as_ref().and_then(|head| head.scope.clone());
         match entry {
@@ -258,7 +301,7 @@ impl PoolWatch {
                     due.ticket = serde_json::to_vec(&chain).map_err(|_| incomplete())?.into();
                 }
                 if let Some(head) = latest {
-                    if !links_head(log, &change.db, state, change, &head)? { return Ok(false); }
+                    if !links_head(log, &change.db, &state, change, &head)? { return Ok(Applied::AwaitingPredecessor); }
                     scope = head.scope.clone();
                     if state.committed.as_ref().is_none_or(|prior| head.cut.as_ref().is_some_and(|cut| cut.position >= prior.position))
                         || change.kind == ChangeKind::Lost
@@ -296,9 +339,9 @@ impl PoolWatch {
                 life = Some(event);
             }
             Entry::Seal(change) => {
-                match seal_step(log, state, change)? {
-                    SealStep::Wait => return Ok(false),
-                    SealStep::Duplicate => return Ok(true),
+                match seal_step(log, &state, change)? {
+                    SealStep::Wait => return Ok(Applied::AwaitingPredecessor),
+                    SealStep::Duplicate => return Ok(Applied::Consumed),
                     SealStep::Advance => {}
                 }
                 let seal = &change.seal;
@@ -318,16 +361,14 @@ impl PoolWatch {
                 state.last = Some(seal_evidence(genesis, Some(seal), proto::SealKind::Covering));
             }
         }
-        let output = changes.entry(id.clone()).or_insert_with(|| proto::PoolWatchChange {
-            database_id: id,
-            feed_key: entry.key().clone(),
-            ..Default::default()
-        });
-        output.scope = scope.or_else(|| output.scope.clone());
-        output.committed = state.committed.clone();
-        output.cursor = Some(state.clone());
-        output.lifecycle.extend(life);
-        Ok(true)
+        let applied = changes.push(proto::PoolWatchChange {
+            database_id: id.clone(), feed_key: entry.key().clone(), scope,
+            committed: state.committed.clone(), cursor: Some(state.clone()), lifecycle: life.into_iter().collect(),
+        }, CHANGE_BYTES)?;
+        if matches!(applied, Applied::Consumed) {
+            states.insert(id, state);
+        }
+        Ok(applied)
     }
 
     fn lifecycle(&self, log: &PoolWatchLog, change: &HeadChange, id: &Bytes) -> Reply<(proto::PoolWatchLifecycle, Option<proto::PoolWatchHead>)> {
@@ -577,3 +618,24 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
 mod subscription;
+
+
+#[cfg(test)]
+mod page_changes_tests {
+    use super::*;
+
+    #[test]
+    fn page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change() {
+        let change = proto::PoolWatchChange {
+            database_id: Bytes::from_static(b"database"),
+            lifecycle: vec![proto::PoolWatchLifecycle { kind: ChangeKind::Due as i32, ..Default::default() }],
+            ..Default::default()
+        };
+        let limit = proto::PoolWatchPage { changes: vec![change.clone()], ..Default::default() }.encoded_len();
+        let mut changes = PageChanges::default();
+        assert!(matches!(changes.push(change.clone(), limit), Ok(Applied::Consumed)));
+        assert!(matches!(changes.push(change.clone(), limit), Ok(Applied::PageFull)));
+        assert_eq!(changes.bytes, limit);
+        assert_eq!(changes.by_database[&change.database_id].value, change);
+    }
+}

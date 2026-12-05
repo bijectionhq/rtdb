@@ -7,7 +7,6 @@ use tokio::sync::Notify;
 
 use super::{HeadChange, HeadFeedPage, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchPage};
 
-const PAGE_LIMIT: usize = 32;
 const MAX_WAIT_MILLIS: u32 = 30_000;
 const REMOTE_RECHECK: Duration = Duration::from_millis(250);
 
@@ -81,35 +80,41 @@ impl PageSource {
     }
 }
 
-/// A rejected front stays in its source until a predecessor arrives through another source.
+pub enum Applied {
+    Consumed,
+    AwaitingPredecessor,
+    PageFull,
+}
+
 pub async fn drain<E, C: Send>(
     sources: &mut [PageSource],
     start: u32,
     context: &mut C,
-    mut apply: impl for<'a> FnMut(&'a mut C, &'a Entry) -> futures::future::BoxFuture<'a, Result<bool, E>> + Send,
+    mut apply: impl for<'a> FnMut(&'a mut C, &'a Entry) -> futures::future::BoxFuture<'a, Result<Applied, E>> + Send,
 ) -> Result<Option<u32>, E> {
-    let mut traversed = 0;
-    let mut offset = (start as usize).checked_rem(sources.len()).unwrap_or_default();
+    let mut consumed = false;
+    let offset = (start as usize).checked_rem(sources.len()).unwrap_or_default();
     loop {
         let mut progressed = false;
         for step in 0..sources.len() {
             let index = (offset + step) % sources.len();
             let source = &mut sources[index];
             let Some(entry) = source.entries.front() else { continue };
-            if apply(context, entry).await? {
-                let sequence = entry.sequence();
-                source.advance(sequence);
-                progressed = true;
-                traversed += 1;
-                if traversed == PAGE_LIMIT {
-                    offset = (index + 1) % sources.len();
-                    break;
+            match apply(context, entry).await? {
+                Applied::Consumed => {
+                    let sequence = entry.sequence();
+                    source.advance(sequence);
+                    progressed = true;
+                    consumed = true;
                 }
+                Applied::AwaitingPredecessor => {}
+                Applied::PageFull => return Ok(Some(index as u32)),
             }
         }
-        if !progressed || traversed == PAGE_LIMIT { break; }
+        if !progressed {
+            return Ok((consumed || sources.iter().all(|source| source.entries.is_empty())).then_some(offset as u32));
+        }
     }
-    Ok((traversed != 0 || sources.iter().all(|source| source.entries.is_empty())).then_some(offset as u32))
 }
 
 pub async fn wait_for_change<P, R, E, Fut>(
@@ -150,6 +155,27 @@ mod tests {
     use std::{cell::Cell, future::ready};
 
     use super::*;
+
+    #[tokio::test]
+    async fn drain_preserves_the_first_entry_that_does_not_fit() {
+        let mut sources = [PageSource::head(HeadFeedPage {
+            shard: "61".into(), after: 0, through: 100,
+            entries: (1..=100).map(|sequence| HeadChange {
+                shard: "61".into(), sequence,
+                db: DbRef { cell: logkeeper_contract::CellId::new("cell").unwrap(), pool: logkeeper_contract::PoolId::new("pool").unwrap(), db: logkeeper_contract::DbId(1) },
+                feed_key: Bytes::from_static(b"a"), kind: super::super::ChangeKind::Created, head: None, detail: Bytes::new(),
+            }).collect(),
+        })];
+        let mut count = 0;
+        assert_eq!(drain(&mut sources, 0, &mut count, |count, _| Box::pin(async move {
+            if *count == 65 { return Ok::<_, ()>(Applied::PageFull); }
+            *count += 1;
+            Ok(Applied::Consumed)
+        })).await, Ok(Some(0)));
+        assert_eq!(count, 65);
+        assert!(matches!(sources[0].entries.front(), Some(entry) if entry.sequence() == 66));
+        assert!(matches!(&sources[0].position, SourcePosition::Head { sequence: 65, through: 100, .. }));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_held_pool_watch_returns_on_a_due_signal_and_keeps_its_progress() {

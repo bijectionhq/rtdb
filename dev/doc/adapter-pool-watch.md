@@ -50,6 +50,8 @@ Use `rtdb.adapter.v1.feed_position` with the pool and the authorized intervals t
 The exchange reads source metadata and leaves databases detached.
 Each source has its own observation point.
 Reconcile the affected interval from trusted per-database evidence and resume from the sampled vector.
+The encoded database changes in a page share a 4 MiB budget.
+The first change beyond that budget stays at its source position for the next page.
 An empty page can advance source positions when it crosses filtered entries.
 Record its position even when it contains no changes.
 Set `wait_millis` to hold the exchange for a matching change or a published Due event, up to 30 seconds.
