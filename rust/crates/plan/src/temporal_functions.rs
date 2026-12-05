@@ -77,7 +77,14 @@ impl TemporalField {
 pub(crate) fn canonical(name: &str) -> &str {
     match name { "now" => "current_timestamp","localdate" => "local_date","localtime" => "local_time","localtimestamp" => "local_timestamp",other => other }
 }
-pub(crate) fn clock(name: &str) -> bool { matches!(canonical(name),"current_timestamp" | "current_time" | "current_date" | "current_timezone" | "local_timestamp" | "local_time" | "local_date") }
+pub(crate) fn clock(name: &crate::FunctionId) -> bool {
+    use crate::BuiltinFunction::*;
+    matches!(name.builtin(), Some(CurrentTimestamp | CurrentTime | CurrentDate | CurrentTimezone | LocalTimestamp | LocalTime | LocalDate))
+}
+
+fn clock_name(name: &str) -> bool {
+    matches!(name, "current_timestamp" | "current_time" | "current_date" | "current_timezone" | "local_timestamp" | "local_time" | "local_date")
+}
 fn signed(ty: &L) -> bool { matches!(ty,L::Scalar(S::I8 | S::I16 | S::I32 | S::I64)) }
 fn date_time(ty: &S) -> bool { matches!(ty,S::DateDay | S::DateMilli | S::Timestamp {..}) }
 fn interval(ty: &S) -> bool { matches!(ty,S::Interval(_) | S::IntervalMonthDayMicro) }
@@ -96,8 +103,7 @@ pub fn range_bin_element_type() -> L {
 /// Other expressions are returned unchanged; invalid explicit zones return the zone parser's anomaly.
 pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
     let Expr::Call { name,return_type,.. } = &expr else { return Ok(expr); };
-    let name = name.to_lowercase().replace('-',"_");
-    if canonical(&name) != "current_timestamp" { return Ok(expr); }
+    if !name.is(crate::BuiltinFunction::CurrentTimestamp) { return Ok(expr); }
     let L::Scalar(S::Timestamp { unit,.. }) = return_type else { return Ok(expr); };
     let zone = match timezone { Some(zone) => { rtdb_types::ZoneId::parse(zone)?;crate::CastTimezone::Explicit(zone.into()) },None => crate::CastTimezone::Session };
     let target = crate::TemporalCast { kind: crate::TemporalKind::TimestampZone(zone),unit: *unit,precision: None };
@@ -112,9 +118,9 @@ pub fn truncation_zone(timezone: &str) -> Result<ZoneId> {
 
 pub(crate) fn signature(name: &str,args: &[L]) -> Option<Result<L>> {
     let name = canonical(name);
-    if !clock(name) && !matches!(name,"extract" | "date_trunc" | "age" | "date_bin" | "range_bins") { return None; }
+    if !clock_name(name) && !matches!(name,"extract" | "date_trunc" | "age" | "date_bin" | "range_bins") { return None; }
     Some((|| {
-        if clock(name) {
+        if clock_name(name) {
             let precisions = matches!(name,"current_timestamp" | "current_time" | "local_timestamp" | "local_time");
             if args.len() > usize::from(precisions) { return Err(arity(name)); }
             if let Some(ty) = args.first() {
@@ -181,8 +187,8 @@ fn combinations(args: &[L],row: &mut Vec<L>,visit: &mut impl FnMut(&[L])->Result
     Ok(())
 }
 pub(crate) fn with_args(name: &str,args: &[Expr],base: L) -> Result<L> {
-    let name = name.to_lowercase().replace('-',"_");let name = canonical(&name);
-    if clock(name) {
+    let name = canonical(name);
+    if clock_name(name) {
         if base == L::Null { return Ok(base); }
         let precision = args.first().map(literal_precision).transpose()?.unwrap_or(6);
         return Ok(clock_type(name,precision));

@@ -112,7 +112,7 @@ fn movable(relation: &Relation) -> bool {
 fn numbers_rows(expression: &Expr) -> bool {
     let mut found = false;
     expression.visit(&mut |expression| if let Expr::Call { name, .. } = expression {
-        found |= ["row-number", "row_number", "local-row-number", "local_row_number"].iter().any(|numbering| name.eq_ignore_ascii_case(numbering));
+        found |= matches!(name.builtin(), Some(crate::BuiltinFunction::RowNumber | crate::BuiltinFunction::LocalRowNumber));
     });
     found
 }

@@ -17,18 +17,21 @@ pub enum BinaryOp {
 }
 
 pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalType> {
+    canonical_function_type(&crate::canonical_function_name(name), arguments)
+}
+
+fn canonical_function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalType> {
     use ScalarType as S;
-    let name = name.to_lowercase().replace('-', "_");
-    if crate::equality::call(&name) && arguments.len() == 2 { crate::validate_equality_types(&arguments[0], &arguments[1])?; }
+    if crate::equality::call(name) && arguments.len() == 2 { crate::validate_equality_types(&arguments[0], &arguments[1])?; }
     if name == "_patch" { return patch_type(arguments); }
     if name == "get_field" {
         if arguments.len() != 1 { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", "get_field requires one argument")); }
         return Ok(field_type(&arguments[0], ""));
     }
-    if let Some(result) = crate::comparison::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::period::predicate_type(&name, arguments) { return result; }
-    if let Some(result) = crate::search::signature(&name, arguments) { return result; }
-    if matches!(name.as_str(), "cosine_distance" | "cosine_distance_f32") {
+    if let Some(result) = crate::comparison::signature(name, arguments) { return result; }
+    if let Some(result) = crate::period::predicate_type(name, arguments) { return result; }
+    if let Some(result) = crate::search::signature(name, arguments) { return result; }
+    if matches!(name, "cosine_distance" | "cosine_distance_f32") {
         if arguments.len() != 2 {
             return Err(Anomaly::incorrect("xtdb/invalid-function-arity", format!("{name} requires two arguments")));
         }
@@ -46,7 +49,7 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
         }
         return Ok(LogicalType::Scalar(S::I64));
     }
-    if matches!(name.as_str(), "spatial_match" | "spatial_distance") {
+    if matches!(name, "spatial_match" | "spatial_distance") {
         let (arity, ty) = if name == "spatial_match" { (4..=5, S::Bool) } else { (4..=6, S::F64) };
         if !arity.contains(&arguments.len()) {
             return Err(Anomaly::incorrect("xtdb/invalid-function-arity", format!("Wrong argument count for {name}")));
@@ -59,14 +62,14 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
         }
         return Ok(LogicalType::Scalar(S::Bool));
     }
-    if let Some(result) = crate::string::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::regex::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::session_info::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::collection::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::bitwise::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::series::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::temporal_functions::signature(&name, arguments) { return result; }
-    if let Some(result) = crate::interval_constructor::signature(&name, arguments) { return result; }
+    if let Some(result) = crate::string::signature(name, arguments) { return result; }
+    if let Some(result) = crate::regex::signature(name, arguments) { return result; }
+    if let Some(result) = crate::session_info::signature(name, arguments) { return result; }
+    if let Some(result) = crate::collection::signature(name, arguments) { return result; }
+    if let Some(result) = crate::bitwise::signature(name, arguments) { return result; }
+    if let Some(result) = crate::series::signature(name, arguments) { return result; }
+    if let Some(result) = crate::temporal_functions::signature(name, arguments) { return result; }
+    if let Some(result) = crate::interval_constructor::signature(name, arguments) { return result; }
     if name == "epoch_nanos_be" {
         let [timestamp] = arguments else {
             return Err(Anomaly::incorrect("xtdb/invalid-function-arity", "EPOCH_NANOS_BE takes one timestamp"));
@@ -76,7 +79,7 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
             output = output.join(&match leg {
                 LogicalType::Null => LogicalType::Null,
                 LogicalType::Scalar(S::Timestamp { timezone: Some(_), .. }) => LogicalType::Scalar(S::Binary),
-                other => return Err(rtdb_types::function_type_mismatch(&name, [&other])),
+                other => return Err(rtdb_types::function_type_mismatch(name, [&other])),
             });
         }
         return Ok(output);
@@ -94,7 +97,7 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
         if arguments.len() != 2 { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", "distinct_from requires two arguments")); }
         return Ok(Expr::binary(BinaryOp::IsDistinctFrom, Expr::Parameter { index: 0, data_type: arguments[0].clone() }, Expr::Parameter { index: 1, data_type: arguments[1].clone() }).data_type());
     }
-    if matches!(name.as_str(), "uri_scheme" | "uri_user_info" | "uri_host" | "uri_port" | "uri_path" | "uri_query" | "uri_fragment") {
+    if matches!(name, "uri_scheme" | "uri_user_info" | "uri_host" | "uri_port" | "uri_path" | "uri_query" | "uri_fragment") {
         if arguments.len() != 1 { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", format!("Wrong argument count for {name}: {}", arguments.len()))); }
         let mut result = LogicalType::Nothing;
         for leg in arguments[0].legs() {
@@ -106,7 +109,7 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
         }
         return Ok(result);
     }
-    if matches!(name.as_str(), "log10" | "sinh" | "cosh" | "tanh" | "double" | "mod") {
+    if matches!(name, "log10" | "sinh" | "cosh" | "tanh" | "double" | "mod") {
         let arity = if name == "mod" { 2 } else { 1 };
         if arguments.len() != arity { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", format!("Wrong argument count for {name}: {}", arguments.len()))); }
         let numeric = |ty: &LogicalType| matches!(ty, LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F32 | S::F64 | S::Decimal { .. }));
@@ -117,13 +120,13 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
                     else if numeric(&first) && numeric(&second) {
                         if name == "mod" { LogicalType::least_upper_bound(&[first.clone(), second]).ok_or_else(|| Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Incomparable MOD types"))? }
                         else { LogicalType::Scalar(S::F64) }
-                    } else { return Err(rtdb_types::function_type_mismatch(&name, if arity == 2 { vec![&first, &second] } else { vec![&first] })); };
+                    } else { return Err(rtdb_types::function_type_mismatch(name, if arity == 2 { vec![&first, &second] } else { vec![&first] })); };
                 output = output.join(&ty);
             }
         }
         return Ok(output);
     }
-    if matches!(name.as_str(), "col_description" | "pg_indexam_has_property") {
+    if matches!(name, "col_description" | "pg_indexam_has_property") {
         if arguments.len() != 2 { return Err(Anomaly::incorrect("xtdb/invalid-function-arity", format!("Wrong argument count for {name}: {}", arguments.len()))); }
         let signed = |ty: &LogicalType| matches!(ty, LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64));
         for first in arguments[0].legs() {
@@ -131,12 +134,12 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
                 if first == LogicalType::Null || second == LogicalType::Null { continue; }
                 let valid = if name == "col_description" { (signed(&first) || first == LogicalType::Scalar(S::Oid)) && signed(&second) }
                     else { signed(&first) && second == LogicalType::Scalar(S::Utf8) };
-                if !valid { return Err(rtdb_types::function_type_mismatch(&name, [&first, &second])); }
+                if !valid { return Err(rtdb_types::function_type_mismatch(name, [&first, &second])); }
             }
         }
         return Ok(LogicalType::Null);
     }
-    let (ty, arity, nullable) = match name.as_str() {
+    let (ty, arity, nullable) = match name {
         "lower" | "upper" => {
             let mut outputs = Vec::new();
             for leg in arguments.first().map(LogicalType::legs).unwrap_or_default() {
@@ -147,7 +150,7 @@ pub fn function_type(name: &str, arguments: &[LogicalType]) -> Result<LogicalTyp
                     }
                     LogicalType::Null => LogicalType::Null,
                     LogicalType::Scalar(S::Utf8) => LogicalType::Scalar(S::Utf8),
-                    other => return Err(rtdb_types::function_type_mismatch(&name, [&other])),
+                    other => return Err(rtdb_types::function_type_mismatch(name, [&other])),
                 });
             }
             (LogicalType::join_all(&outputs), 1..=1, true)
@@ -268,7 +271,7 @@ pub enum Expr {
     Correlated { depth: usize, id: ColumnId, data_type: LogicalType },
     Unary { op: UnaryOp, expr: Box<Expr> },
     Binary { op: BinaryOp, left: Box<Expr>, right: Box<Expr> },
-    Call { name: String, args: Vec<Expr>, return_type: LogicalType },
+    Call { name: crate::FunctionId, args: Vec<Expr>, return_type: LogicalType },
     /// Keeps raw replacement metadata outside the source expression's argument evaluation.
     RegexReplace { source: Box<Expr>,recipe: crate::RegexReplacement,return_type: LogicalType },
     Cast { expr: Box<Expr>, target: crate::CastTarget },
@@ -300,14 +303,14 @@ impl Expr {
     /// Reports whether an evaluated branch can suspend; unused branches still determine this capability.
     pub fn requires_suspension(&self) -> bool {
         let mut required = false;
-        self.visit(&mut |expr| { if let Self::Call { name, .. } = expr { required |= name.eq_ignore_ascii_case("sleep"); } });
+        self.visit(&mut |expr| { if let Self::Call { name, .. } = expr { required |= name.is(crate::BuiltinFunction::Sleep); } });
         required
     }
     /// Reports calls whose repeated evaluation can change their result or produce a delay.
     /// Submission-time expansion and independently evaluated pruning keys must not pre-evaluate these calls.
     pub fn is_volatile(&self) -> bool {
         let mut volatile = false;
-        self.visit(&mut |expr| { if let Self::Call { name, .. } = expr { volatile |= name.eq_ignore_ascii_case("random") || name.eq_ignore_ascii_case("sleep"); } });
+        self.visit(&mut |expr| { if let Self::Call { name, .. } = expr { volatile |= matches!(name.builtin(), Some(crate::BuiltinFunction::Random | crate::BuiltinFunction::Sleep)); } });
         volatile
     }
     pub fn requires_current_time(&self) -> bool {
@@ -546,7 +549,7 @@ impl Expr {
             if let Self::Subscript { expr, index, .. } = expr {
                 if let Err(error) = function_type("nth", &[expr.data_type(), index.data_type()]) { failure = Some(error); }
             }
-            if let Self::Call { name, args, .. } = expr { if let Err(error) = function_type_with_args(name, args) { failure = Some(error); } }
+            if let Self::Call { name, args, .. } = expr { if let Err(error) = bound_function_type(name, args) { failure = Some(error); } }
         });
         if let Some(error) = failure { return Err(error); }
         Ok(())
@@ -574,8 +577,16 @@ fn boolean_type(nullable: bool) -> LogicalType {
 
 /// Computes literal-dependent function metadata and validates constant fields, precisions, and scales.
 pub fn function_type_with_args(name: &str, arguments: &[Expr]) -> Result<LogicalType> {
+    function_type_with_canonical_name(&crate::canonical_function_name(name), arguments)
+}
+
+pub fn bound_function_type(name: &crate::FunctionId, arguments: &[Expr]) -> Result<LogicalType> {
+    function_type_with_canonical_name(&name.canonical(), arguments)
+}
+
+fn function_type_with_canonical_name(name: &str, arguments: &[Expr]) -> Result<LogicalType> {
     let types = arguments.iter().map(Expr::data_type).collect::<Vec<_>>();
-    let result = crate::temporal_functions::with_args(name, arguments, function_type(name, &types)?)?;
+    let result = crate::temporal_functions::with_args(name, arguments, canonical_function_type(name, &types)?)?;
     let result = crate::interval_constructor::with_args(name, arguments, result)?;
     if !name.eq_ignore_ascii_case("round") || is_null_only(&result) { return Ok(result); }
     let source = types.first().unwrap_or(&LogicalType::Nothing);

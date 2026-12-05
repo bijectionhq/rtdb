@@ -69,7 +69,7 @@ pub fn requires_pg_catalog(expression: &Expr) -> bool {
     let mut required = false;
     expression.visit(&mut |expression| match expression {
         Expr::Cast { expr, target: destination } => required |= requires_target(destination) || contains(&expr.data_type()),
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("str") => required |= args.iter().any(|expr| contains(&expr.data_type())),
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Str) => required |= args.iter().any(|expr| contains(&expr.data_type())),
         _ => (),
     });
     required

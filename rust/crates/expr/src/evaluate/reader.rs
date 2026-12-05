@@ -91,15 +91,11 @@ impl<'a> EvaluationFrame<'a> {
         self.replacements.and_then(|invocation| invocation.list(expr))
     }
 
-    fn resolved_call<'b>(&self, expr: &'b Expr, name: &'b str) -> ResolvedFunction<'b> {
-        super::invocation::resolve_call(self.replacements, expr, name)
-    }
-
-    fn dispatch_prepared(&self, expr: &Expr, name: &str, return_type: &LogicalType) -> bool {
+    fn dispatch_prepared(&self, expr: &Expr, name: &rtdb_plan::FunctionId, return_type: &LogicalType) -> bool {
         if let Some(call) = self.replacements.and_then(|invocation| invocation.prepared_call(expr)) {
             return call.dispatch_prepared;
         }
-        let function = ResolvedFunction::resolve(name);
+        let function = ResolvedFunction::bound(name);
         null_typed(function, return_type) || function.is_prepared_call() || function.is_strict_temporal()
     }
 }
@@ -160,7 +156,7 @@ fn expression_type_bound_at(expr: &Expr, prepared: Option<&Replacements<'_>>) ->
         Expr::Unary { expr,.. } => add(bound(expr)?)?,
         Expr::Cast { expr,target } => { add(bound(expr)?)?;add(target_bound(target)?)?; }
         Expr::Binary { left,right,.. } => { add(bound(left)?)?;add(bound(right)?)?; }
-        Expr::Call { name,args,return_type } => { add(name.len())?;add(return_type.retained_bytes()?)?;for expr in args { add(bound(expr)?)?; } }
+        Expr::Call { name,args,return_type } => { add(name.spelling().len())?;add(return_type.retained_bytes()?)?;for expr in args { add(bound(expr)?)?; } }
         Expr::RegexReplace { source,return_type,.. } => { add(return_type.retained_bytes()?)?;add(bound(source)?)?; }
         Expr::List(items) | Expr::Coalesce(items) => for expr in items { add(bound(expr)?)?; },
         Expr::Struct(fields) => for (name,expr) in fields { add(name.len())?;add(bound(expr)?)?; },
@@ -178,7 +174,8 @@ fn literal_payload_bound(expr: &Expr) -> Result<usize> {
     let bytes = match expr {
         Expr::Literal(value) => value.retained_bytes()?,
         Expr::RegexReplace { recipe, .. } => recipe.retained_bytes()?,
-        Expr::Field { name, .. } | Expr::Call { name, .. } => name.len(),
+        Expr::Field { name, .. } => name.len(),
+        Expr::Call { name, .. } => name.spelling().len(),
         Expr::RowCopy(fields) => fields.iter().try_fold(0usize, |bytes, field| {
             bytes.checked_add(field.qualifier.as_ref().map_or(Ok(0), |qualifier| qualifier.retained_bytes())?).ok_or_else(overflow)
         })?,
@@ -300,7 +297,7 @@ pub(super) fn required_with(expr: &Expr, prepared: Option<&Replacements<'_>>) ->
             if let Some(call) = prepared.and_then(|invocation| invocation.prepared_call(expr)) {
                 return call.requires_reader;
             }
-            let function = ResolvedFunction::resolve(name);
+            let function = ResolvedFunction::bound(name);
             null_typed(function, return_type)
                 || function.is_cosine()
                 || (!args.is_empty() && function.is_strict_temporal())

@@ -350,17 +350,22 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             else { Expr::binary(*op, typed(left_type), typed(right_type)).data_type() }
         }
         Expr::Call { name, args, return_type } => {
-            if name.eq_ignore_ascii_case("coalesce") { return coalesce_type(args, input, emitter); }
+            use rtdb_plan::BuiltinFunction::*;
+            if name.is(Coalesce) { return coalesce_type(args, input, emitter); }
             let types = args.iter().map(child).collect::<Result<Vec<_>>>()?;
-            if ["null_eq", "null-eq", "distinct_from", "distinct-from", "nullif"].iter().any(|candidate| name.eq_ignore_ascii_case(candidate)) && types.len() == 2 { rtdb_plan::validate_equality_types(&types[0], &types[1])?; }
+            if matches!(name.builtin(), Some(NullEq | DistinctFrom | Nullif)) && types.len() == 2 {
+                rtdb_plan::validate_equality_types(&types[0], &types[1])?;
+            }
             if args.iter().map(Expr::data_type).eq(types.iter().cloned()) { return Ok(return_type.clone()); }
-            let normalized = name.to_lowercase().replace('-', "_");
-            let nullable_call = !matches!(normalized.as_str(), "_patch" | "coalesce" | "nullif" | "period" | "set" | "str" | "string_to_array" | "format" | "format_type" | "nil?" | "is_null" | "true?" | "false?" | "is_true" | "is_false" | "distinct_from" | "compare_nulls_first" | "compare_nulls_last" | "boolean" | "null_eq" | "===" | "boolean?" | "number?" | "integer?" | "float?" | "string?" | "keyword?" | "uuid?" | "list?" | "set?" | "map?");
+            let nullable_call = !matches!(name.builtin(), Some(Patch | Coalesce | Nullif | Period | Set | Str | StringToArray
+                | Format | FormatType | NilQuestion | IsNull | TrueQuestion | FalseQuestion | IsTrue | IsFalse | DistinctFrom
+                | CompareNullsFirst | CompareNullsLast | Boolean | NullEq | StrictEq | BooleanQuestion | NumberQuestion
+                | IntegerQuestion | FloatQuestion | StringQuestion | KeywordQuestion | UuidQuestion | ListQuestion | SetQuestion | MapQuestion));
             if nullable_call && types.contains(&L::Null) { L::Null }
-            else if normalized == "nullif" { types[0].clone().maybe() }
+            else if name.is(Nullif) { types[0].clone().maybe() }
             else {
                 let args = args.iter().zip(types).map(|(arg, ty)| if ty == arg.data_type() { arg.clone() } else { typed(ty) }).collect::<Vec<_>>();
-                rtdb_plan::function_type_with_args(name, &args)?
+                rtdb_plan::bound_function_type(name, &args)?
             }
         }
         Expr::Between { operand,low,high,symmetric } => {

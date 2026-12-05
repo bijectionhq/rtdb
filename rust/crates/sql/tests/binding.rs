@@ -212,7 +212,7 @@ fn sql_writes_carry_no_iid_for_the_resolver_to_derive() {
         let (rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. }) = rtdb_sql::prepare_tx(sql, &Fixture, &PrepareOptions::default()).unwrap() else { panic!("{sql} writes documents") };
         assert!(input.schema().fields().iter().all(|field| field.name != "_iid"), "{sql}");
         let mut calls = false;
-        for expr in input.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name == "_iid") { calls = true; } }); }
+        for expr in input.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name.spelling() == "_iid") { calls = true; } }); }
         assert!(!calls, "{sql}");
     }
 }
@@ -354,7 +354,7 @@ fn update_evaluates_each_set_expression_once_per_row() {
         let mut count = 0;
         for expr in relation.expressions() {
             expr.visit(&mut |expr| {
-                if matches!(expr, Expr::Call { name, .. } if name == target) {
+                if matches!(expr, Expr::Call { name, .. } if name.spelling() == target) {
                     count += 1;
                 }
             });

@@ -100,7 +100,7 @@ struct PeriodBounds<'a> {
 impl<'a> PeriodBounds<'a> {
     fn bind(expr: &'a Expr, schema: &'a Schema, batch: &'a ColumnBatch, params: &'a BoundParameters, timezone: &'a str) -> Option<Self> {
         let Expr::Call { name, args, return_type } = expr else { return None; };
-        if name != "period" || !is_period(return_type) { return None; }
+        if !name.is(rtdb_plan::BuiltinFunction::Period) || !is_period(return_type) { return None; }
         let [lower, upper] = args.as_slice() else { return None; };
         Some(Self {
             lower: PeriodEndpoint::bind(lower, schema, batch, params, timezone)?,
@@ -214,7 +214,7 @@ impl<'a> PeriodInput<'a> {
 fn lowered_period<'a>(from: &'a Expr, to: &Expr) -> Option<&'a Expr> {
     let (Expr::Call { name: lower, args: left, .. }, Expr::Call { name: upper, args: right, .. }) = (from, to) else { return None; };
     let [period] = left.as_slice() else { return None; };
-    (lower == "lower" && upper == "upper" && left == right).then_some(period)
+    (lower.is(rtdb_plan::BuiltinFunction::Lower) && upper.is(rtdb_plan::BuiltinFunction::Upper) && left == right).then_some(period)
 }
 
 enum BinEndpoints<'a> {
@@ -261,7 +261,7 @@ pub fn range_bins(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bo
     let Expr::Call { name, args, return_type } = expr else { return Ok(None); };
     let ([stride, from, to] | [stride, from, to, _]) = args.as_slice() else { return Ok(None); };
     let logical = LogicalType::list(rtdb_plan::range_bin_element_type());
-    if !matches!(name.as_str(), "range_bins" | "range-bins") || nonnull(return_type) != &logical { return Ok(None); }
+    if !matches!(name.builtin(), Some(rtdb_plan::BuiltinFunction::RangeBins)) || nonnull(return_type) != &logical { return Ok(None); }
     let timezone = context.timezone;
     let (Some(stride), Some(bounds)) = (BinStride::bind(stride, schema, batch, params),
         BinEndpoints::bind(from, to, schema, batch, params, timezone))

@@ -274,7 +274,7 @@ fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
     for predicate in &mut scan.predicates {
         predicate.rewrite(&mut |expression| {
             let Expr::Call { name, args, .. } = expression else { return };
-            let ([Expr::Column { id, .. }, query, ..], true) = (args.as_slice(), name.eq_ignore_ascii_case("match")) else { return };
+            let ([Expr::Column { id, .. }, query, ..], true) = (args.as_slice(), name.is(crate::BuiltinFunction::Match)) else { return };
             if !matches!(query, Expr::Literal(_) | Expr::Parameter { .. }) { return; }
             let Ok(analyzer) = crate::call_analyzer(name, args) else { return };
             let Some(column) = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.clone()) else { return };
@@ -328,7 +328,7 @@ fn prune_pushed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mu
 
 fn has_match(predicate: &Expr) -> bool {
     let mut found = false;
-    predicate.visit(&mut |expression| { if let Expr::Call { name, .. } = expression { found |= name.eq_ignore_ascii_case("match"); } });
+    predicate.visit(&mut |expression| { if let Expr::Call { name, .. } = expression { found |= name.is(crate::BuiltinFunction::Match); } });
     found
 }
 
@@ -425,7 +425,7 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
                     }
                     _ => return Ok(None),
                 };
-                if !first.descending || !name.eq_ignore_ascii_case("search_score")
+                if !first.descending || !name.is(crate::BuiltinFunction::SearchScore)
                     || !matches!(query, Expr::Literal(_) | Expr::Parameter { .. })
                     || !scan.columns.iter().any(|field| field.id == *id) { return Ok(None); }
                 let name = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.as_str());
@@ -492,7 +492,7 @@ fn add_ranked_score(
             let mut scan = scan.clone();
             let crate::ScanAccess::RankedText { top: top_k, .. } = &mut scan.access else { return Ok(None); };
             let Expr::Call { name, args, return_type } = expression else { return Ok(None); };
-            if !name.eq_ignore_ascii_case("search_score")
+            if !name.is(crate::BuiltinFunction::SearchScore)
                 || !matches!(args.as_slice(), [Expr::Column { id, .. }, query, ..] if *id == top_k.column && query == &top_k.query)
                 || !matches!(args.len(), 2 | 3)
                 || crate::call_analyzer(name, args).ok() != Some(top_k.analyzer)
@@ -544,7 +544,7 @@ fn ordered_index_filter(expression: &Expr) -> bool {
 fn has_match_on(predicate: &Expr, column: ColumnId, analyzer: rtdb_text::Analyzer, evaluated: &[ColumnId]) -> bool {
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } => has_match_on(left, column, analyzer, evaluated) || has_match_on(right, column, analyzer, evaluated),
-        Expr::Call { name, args, .. } => name.eq_ignore_ascii_case("match") && matches!(args.first(), Some(Expr::Column { id, .. }) if *id == column)
+        Expr::Call { name, args, .. } => name.is(crate::BuiltinFunction::Match) && matches!(args.first(), Some(Expr::Column { id, .. }) if *id == column)
             && crate::call_analyzer(name, args).ok() == Some(analyzer),
         Expr::Column { id, .. } => evaluated.contains(id),
         _ => false,
@@ -1063,7 +1063,7 @@ fn fusable(relation: &Relation, offset: &Option<Expr>) -> bool {
         RelationNode::SortLimit { offset: inner, fetch: None, .. } => offset.is_none() || inner.is_none(),
         RelationNode::Project { input, expressions } => {
             let mut numbers_rows = false;
-            for named in expressions { named.expr.visit(&mut |expr| { if let Expr::Call { name, .. } = expr { numbers_rows |= matches!(name.as_str(), "row-number" | "row_number" | "local-row-number" | "local_row_number"); } }); }
+            for named in expressions { named.expr.visit(&mut |expr| { if let Expr::Call { name, .. } = expr { numbers_rows |= matches!(name.builtin(), Some(crate::BuiltinFunction::RowNumber | crate::BuiltinFunction::LocalRowNumber)); } }); }
             !numbers_rows && fusable(input, offset)
         }
         RelationNode::Rename { input, .. } => fusable(input, offset),

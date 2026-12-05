@@ -92,7 +92,7 @@ fn portable(predicate: &rtdb_plan::Expr) -> bool {
     let mut portable = true;
     predicate.visit(&mut |expr| match expr {
         rtdb_plan::Expr::Parameter { .. } | rtdb_plan::Expr::Correlated { .. } => portable = false,
-        rtdb_plan::Expr::Call { name, .. } if CONTEXTUAL.iter().any(|prefix| name.to_ascii_lowercase().starts_with(prefix)) => portable = false,
+        rtdb_plan::Expr::Call { name, .. } if CONTEXTUAL.iter().any(|prefix| name.canonical().starts_with(prefix)) => portable = false,
         _ => {}
     });
     portable

@@ -247,7 +247,7 @@ pub(super) async fn element<'a>(expr: &'a Expr, frame: &'a EvaluationFrame<'a>) 
         }
     }
     if let Expr::Call { name, args, return_type } = expr {
-        let function = frame.resolved_call(expr, name);
+        let function = crate::functions::ResolvedFunction::bound(name);
         if function == crate::functions::ResolvedFunction::Known(crate::functions::ScalarFunction::Random)
             && *return_type == LogicalType::Scalar(ScalarType::F64)
             && args.is_empty()

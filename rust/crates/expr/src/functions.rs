@@ -14,6 +14,7 @@ use crate::temporal_functions::TemporalFunction;
 use crate::{EvalContext, cast, compare_in_timezone};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Value};
 use std::borrow::Cow;
+use rtdb_plan::{BuiltinFunction, FunctionId, canonical_function_name};
 use std::cmp::Ordering;
 
 pub use rtdb_plan::function_type;
@@ -99,86 +100,168 @@ pub(crate) enum ScalarFunction {
 
 impl ScalarFunction {
     pub(crate) fn resolve(name: &str) -> Option<Self> {
-        let canonical = canonical_function_name(name);
-        Self::from_canonical(&canonical)
+        Self::for_builtin(BuiltinFunction::resolve(name)?)
     }
 
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "cosine_distance" => Self::CosineDistance,
-            "approximate_nearest" => Self::ApproximateNearest,
-            "cosine_distance_f32" => Self::CosineDistanceF32,
-            "entity_sort_key" => Self::EntitySortKey,
-            "rank_admitted_count" => Self::RankAdmittedCount,
-            "get_field" => Self::GetField,
-            "generate_series" => Self::GenerateSeries,
-            "compare" => Self::Compare,
-            "compare_nulls_first" => Self::CompareNullsFirst,
-            "compare_nulls_last" => Self::CompareNullsLast,
-            "uri_scheme" => Self::UriScheme,
-            "uri_user_info" => Self::UriUserInfo,
-            "uri_host" => Self::UriHost,
-            "uri_port" => Self::UriPort,
-            "uri_path" => Self::UriPath,
-            "uri_query" => Self::UriQuery,
-            "uri_fragment" => Self::UriFragment,
-            "col_description" => Self::ColDescription,
-            "pg_indexam_has_property" => Self::PgIndexamHasProperty,
-            "random" => Self::Random,
-            "sleep" => Self::Sleep,
-            "format_type" => Self::FormatType,
-            "_patch" => Self::Patch,
-            "coalesce" => Self::Coalesce,
-            "nullif" => Self::Nullif,
-            "nil?" => Self::NilQ,
-            "is_null" => Self::IsNull,
-            "true?" => Self::TrueQ,
-            "is_true" => Self::IsTrue,
-            "false?" => Self::FalseQ,
-            "is_false" => Self::IsFalse,
-            "distinct_from" => Self::DistinctFrom,
-            "_meta_double" => Self::MetaDouble,
-            "boolean" => Self::Boolean,
-            "null_eq" => Self::NullEq,
-            "===" => Self::StrictEq,
-            "period" => Self::PeriodConstructor,
-            "set" => Self::Set,
-            "snapshot_token" => Self::SnapshotToken,
-            "abs" => Self::Abs,
-            "lower" => Self::Lower,
-            "upper" => Self::Upper,
-            "lower_inf" => Self::LowerInf,
-            "upper_inf" => Self::UpperInf,
-            "length" => Self::Length,
-            "epoch_nanos_be" => Self::EpochNanosBe,
-            "keyword" => Self::Keyword,
-            "namespace" => Self::Namespace,
-            "local_name" => Self::LocalName,
-            "cardinality" => Self::Cardinality,
-            "nth" => Self::Nth,
-            "greatest" => Self::Greatest,
-            "least" => Self::Least,
-            "like_regex" => Self::LikeRegex,
-            "regexp_replace" => Self::RegexpReplace,
-            "floor" => Self::Floor,
-            "ceil" => Self::Ceil,
-            "ceiling" => Self::Ceiling,
-            "round" => Self::Round,
-            "mod" => Self::Mod,
-            "_id_eq_any" => Self::IdEqAny,
-            name => {
-                if let Some(math) = FloatMath::resolve(name) { return Some(Self::FloatMath(math)); }
-                if let Some((predicate, question)) = PeriodPredicate::from_canonical(name) { return Some(Self::Period { predicate, question }); }
-                if let Some(func) = SearchFunction::from_canonical(name) { return Some(Self::Search(func)); }
-                if let Some(func) = SpatialFunction::from_canonical(name) { return Some(Self::Spatial(func)); }
-                if let Some(func) = StringFunction::from_canonical(name) { return Some(Self::String(func)); }
-                if let Some(func) = SessionInfoFunction::from_canonical(name) { return Some(Self::SessionInfo(func)); }
-                if let Some(func) = CollectionFunction::from_canonical(name) { return Some(Self::Collection(func)); }
-                if let Some(func) = BitwiseFunction::from_canonical(name) { return Some(Self::Bitwise(func)); }
-                if let Some(func) = TemporalFunction::from_canonical(name) { return Some(Self::Temporal(func)); }
-                if let Some(func) = IntervalConstructorFunction::from_canonical(name) { return Some(Self::Interval(func)); }
-                return None;
-            }
+    fn for_builtin(id: BuiltinFunction) -> Option<Self> {
+        use BuiltinFunction as Id;
+        Some(match id {
+            Id::StrictEq => Self::StrictEq,
+            Id::IdEqAny => Self::IdEqAny,
+            Id::MetaDouble => Self::MetaDouble,
+            Id::Patch => Self::Patch,
+            Id::Abs => Self::Abs,
+            Id::Age => Self::Temporal(TemporalFunction::Age),
+            Id::ApproximateNearest => Self::ApproximateNearest,
+            Id::ArrayLength => Self::Collection(CollectionFunction::ArrayLength),
+            Id::ArrayLower => Self::Collection(CollectionFunction::ArrayLower),
+            Id::ArrayUpper => Self::Collection(CollectionFunction::ArrayUpper),
+            Id::BitAnd => Self::Bitwise(BitwiseFunction::BitAnd),
+            Id::BitNot => Self::Bitwise(BitwiseFunction::BitNot),
+            Id::BitOr => Self::Bitwise(BitwiseFunction::BitOr),
+            Id::BitShiftLeft => Self::Bitwise(BitwiseFunction::BitShiftLeft),
+            Id::BitShiftRight => Self::Bitwise(BitwiseFunction::BitShiftRight),
+            Id::BitXor => Self::Bitwise(BitwiseFunction::BitXor),
+            Id::Boolean => Self::Boolean,
+            Id::Cardinality => Self::Cardinality,
+            Id::Ceil => Self::Ceil,
+            Id::Ceiling => Self::Ceiling,
+            Id::CharacterLength => Self::String(StringFunction::CharacterLength),
+            Id::Coalesce => Self::Coalesce,
+            Id::ColDescription => Self::ColDescription,
+            Id::Compare => Self::Compare,
+            Id::CompareNullsFirst => Self::CompareNullsFirst,
+            Id::CompareNullsLast => Self::CompareNullsLast,
+            Id::Concat => Self::String(StringFunction::Concat),
+            Id::Contains => Self::Period { predicate: PeriodPredicate::Contains, question: false },
+            Id::ContainsQuestion => Self::Period { predicate: PeriodPredicate::Contains, question: true },
+            Id::CosineDistance => Self::CosineDistance,
+            Id::CosineDistanceF32 => Self::CosineDistanceF32,
+            Id::CurrentDatabase => Self::SessionInfo(SessionInfoFunction::CurrentDatabase),
+            Id::CurrentDate => Self::Temporal(TemporalFunction::CurrentDate),
+            Id::CurrentSchema => Self::SessionInfo(SessionInfoFunction::CurrentSchema),
+            Id::CurrentSchemas => Self::SessionInfo(SessionInfoFunction::CurrentSchemas),
+            Id::CurrentSetting => Self::SessionInfo(SessionInfoFunction::CurrentSetting),
+            Id::CurrentTime => Self::Temporal(TemporalFunction::CurrentTime),
+            Id::CurrentTimestamp => Self::Temporal(TemporalFunction::CurrentTimestamp),
+            Id::CurrentTimezone => Self::Temporal(TemporalFunction::CurrentTimezone),
+            Id::CurrentUser => Self::SessionInfo(SessionInfoFunction::CurrentUser),
+            Id::DateBin => Self::Temporal(TemporalFunction::DateBin),
+            Id::DateTrunc => Self::Temporal(TemporalFunction::DateTrunc),
+            Id::DefaultOverlayLength => Self::String(StringFunction::DefaultOverlayLength),
+            Id::DistinctFrom => Self::DistinctFrom,
+            Id::EntitySortKey => Self::EntitySortKey,
+            Id::EpochNanosBe => Self::EpochNanosBe,
+            Id::Equals => Self::Period { predicate: PeriodPredicate::Equals, question: false },
+            Id::EqualsQuestion => Self::Period { predicate: PeriodPredicate::Equals, question: true },
+            Id::Extract => Self::Temporal(TemporalFunction::Extract),
+            Id::FalseQuestion => Self::FalseQ,
+            Id::Floor => Self::Floor,
+            Id::Format => Self::String(StringFunction::Format),
+            Id::FormatType => Self::FormatType,
+            Id::GenerateSeries => Self::GenerateSeries,
+            Id::GetField => Self::GetField,
+            Id::Greatest => Self::Greatest,
+            Id::Ilike => Self::String(StringFunction::Ilike),
+            Id::ImmediatelyLags => Self::Period { predicate: PeriodPredicate::ImmediatelyLags, question: false },
+            Id::ImmediatelyLagsQuestion => Self::Period { predicate: PeriodPredicate::ImmediatelyLags, question: true },
+            Id::ImmediatelyLeads => Self::Period { predicate: PeriodPredicate::ImmediatelyLeads, question: false },
+            Id::ImmediatelyLeadsQuestion => Self::Period { predicate: PeriodPredicate::ImmediatelyLeads, question: true },
+            Id::ImmediatelyPrecedes => Self::Period { predicate: PeriodPredicate::ImmediatelyPrecedes, question: false },
+            Id::ImmediatelyPrecedesQuestion => Self::Period { predicate: PeriodPredicate::ImmediatelyPrecedes, question: true },
+            Id::ImmediatelySucceeds => Self::Period { predicate: PeriodPredicate::ImmediatelySucceeds, question: false },
+            Id::ImmediatelySucceedsQuestion => Self::Period { predicate: PeriodPredicate::ImmediatelySucceeds, question: true },
+            Id::IsFalse => Self::IsFalse,
+            Id::IsNull => Self::IsNull,
+            Id::IsTrue => Self::IsTrue,
+            Id::Keyword => Self::Keyword,
+            Id::Lags => Self::Period { predicate: PeriodPredicate::Lags, question: false },
+            Id::LagsQuestion => Self::Period { predicate: PeriodPredicate::Lags, question: true },
+            Id::Leads => Self::Period { predicate: PeriodPredicate::Leads, question: false },
+            Id::LeadsQuestion => Self::Period { predicate: PeriodPredicate::Leads, question: true },
+            Id::Least => Self::Least,
+            Id::Length => Self::Length,
+            Id::Like => Self::String(StringFunction::Like),
+            Id::LikeRegex => Self::LikeRegex,
+            Id::LocalDate => Self::Temporal(TemporalFunction::LocalDate),
+            Id::LocalName => Self::LocalName,
+            Id::LocalTime => Self::Temporal(TemporalFunction::LocalTime),
+            Id::LocalTimestamp => Self::Temporal(TemporalFunction::LocalTimestamp),
+            Id::Lower => Self::Lower,
+            Id::LowerInf => Self::LowerInf,
+            Id::Match => Self::Search(SearchFunction::Match),
+            Id::Mod => Self::Mod,
+            Id::MultiFieldInterval => Self::Interval(IntervalConstructorFunction::MultiField),
+            Id::Namespace => Self::Namespace,
+            Id::NilQuestion => Self::NilQ,
+            Id::Nth => Self::Nth,
+            Id::NullEq => Self::NullEq,
+            Id::Nullif => Self::Nullif,
+            Id::OctetLength => Self::String(StringFunction::OctetLength),
+            Id::OctetPosition => Self::String(StringFunction::OctetPosition),
+            Id::Overlaps => Self::Period { predicate: PeriodPredicate::Overlaps, question: false },
+            Id::OverlapsQuestion => Self::Period { predicate: PeriodPredicate::Overlaps, question: true },
+            Id::Overlay => Self::String(StringFunction::Overlay),
+            Id::ParseIdent => Self::String(StringFunction::ParseIdent),
+            Id::Period => Self::PeriodConstructor,
+            Id::PgIndexamHasProperty => Self::PgIndexamHasProperty,
+            Id::Position => Self::String(StringFunction::Position),
+            Id::Precedes => Self::Period { predicate: PeriodPredicate::Precedes, question: false },
+            Id::PrecedesQuestion => Self::Period { predicate: PeriodPredicate::Precedes, question: true },
+            Id::QuoteIdent => Self::String(StringFunction::QuoteIdent),
+            Id::Random => Self::Random,
+            Id::RangeBins => Self::Temporal(TemporalFunction::RangeBins),
+            Id::RankAdmittedCount => Self::RankAdmittedCount,
+            Id::RegexpReplace => Self::RegexpReplace,
+            Id::Replace => Self::String(StringFunction::Replace),
+            Id::Reverse => Self::String(StringFunction::Reverse),
+            Id::Round => Self::Round,
+            Id::SearchCorpusFingerprint => Self::Search(SearchFunction::SearchCorpusFingerprint),
+            Id::SearchLength => Self::Search(SearchFunction::SearchLength),
+            Id::SearchScore => Self::Search(SearchFunction::SearchScore),
+            Id::SearchTermMatches => Self::Search(SearchFunction::SearchTermMatches),
+            Id::SearchTerms => Self::Search(SearchFunction::SearchTerms),
+            Id::SearchTokenCount => Self::Search(SearchFunction::SearchTokenCount),
+            Id::Set => Self::Set,
+            Id::SingleFieldInterval => Self::Interval(IntervalConstructorFunction::SingleField),
+            Id::Sleep => Self::Sleep,
+            Id::SnapshotToken => Self::SnapshotToken,
+            Id::SpatialDistance => Self::Spatial(SpatialFunction::Distance),
+            Id::SpatialMatch => Self::Spatial(SpatialFunction::Match),
+            Id::Str => Self::String(StringFunction::Str),
+            Id::StrictlyContains => Self::Period { predicate: PeriodPredicate::StrictlyContains, question: false },
+            Id::StrictlyContainsQuestion => Self::Period { predicate: PeriodPredicate::StrictlyContains, question: true },
+            Id::StrictlyLags => Self::Period { predicate: PeriodPredicate::StrictlyLags, question: false },
+            Id::StrictlyLagsQuestion => Self::Period { predicate: PeriodPredicate::StrictlyLags, question: true },
+            Id::StrictlyLeads => Self::Period { predicate: PeriodPredicate::StrictlyLeads, question: false },
+            Id::StrictlyLeadsQuestion => Self::Period { predicate: PeriodPredicate::StrictlyLeads, question: true },
+            Id::StrictlyOverlaps => Self::Period { predicate: PeriodPredicate::StrictlyOverlaps, question: false },
+            Id::StrictlyOverlapsQuestion => Self::Period { predicate: PeriodPredicate::StrictlyOverlaps, question: true },
+            Id::StrictlyPrecedes => Self::Period { predicate: PeriodPredicate::StrictlyPrecedes, question: false },
+            Id::StrictlyPrecedesQuestion => Self::Period { predicate: PeriodPredicate::StrictlyPrecedes, question: true },
+            Id::StrictlySucceeds => Self::Period { predicate: PeriodPredicate::StrictlySucceeds, question: false },
+            Id::StrictlySucceedsQuestion => Self::Period { predicate: PeriodPredicate::StrictlySucceeds, question: true },
+            Id::StringToArray => Self::String(StringFunction::StringToArray),
+            Id::Substring => Self::String(StringFunction::Substring),
+            Id::Succeeds => Self::Period { predicate: PeriodPredicate::Succeeds, question: false },
+            Id::SucceedsQuestion => Self::Period { predicate: PeriodPredicate::Succeeds, question: true },
+            Id::Trim => Self::String(StringFunction::Trim),
+            Id::TrimArray => Self::Collection(CollectionFunction::TrimArray),
+            Id::TrimLeading => Self::String(StringFunction::TrimLeading),
+            Id::TrimTrailing => Self::String(StringFunction::TrimTrailing),
+            Id::TrueQuestion => Self::TrueQ,
+            Id::Upper => Self::Upper,
+            Id::UpperInf => Self::UpperInf,
+            Id::UriFragment => Self::UriFragment,
+            Id::UriHost => Self::UriHost,
+            Id::UriPath => Self::UriPath,
+            Id::UriPort => Self::UriPort,
+            Id::UriQuery => Self::UriQuery,
+            Id::UriScheme => Self::UriScheme,
+            Id::UriUserInfo => Self::UriUserInfo,
+            Id::Version => Self::SessionInfo(SessionInfoFunction::Version),
+            Id::XtVersion => Self::SessionInfo(SessionInfoFunction::XtVersion),
+            id => Self::FloatMath(FloatMath::for_builtin(id)?),
         })
     }
 
@@ -353,6 +436,10 @@ impl<'a> ResolvedFunction<'a> {
 
     pub(crate) fn resolve(name: &'a str) -> Self {
         Self::from_option(ScalarFunction::resolve(name), name)
+    }
+
+    pub(crate) fn bound(name: &'a FunctionId) -> Self {
+        Self::from_option(name.builtin().and_then(ScalarFunction::for_builtin), name.spelling())
     }
 
     pub(crate) fn canonical_name(self) -> Cow<'a, str> {
@@ -644,13 +731,6 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
     }
 }
 
-/// The one spelling a function name is matched in: lower case, with underscores for hyphens. A name already so
-/// spelled, as a call's name is once canonicalized, is borrowed rather than copied on every call of every row.
-pub fn canonical_function_name(name: &str) -> Cow<'_, str> {
-    if name.bytes().all(|byte| byte.is_ascii() && !byte.is_ascii_uppercase() && byte != b'-') { return Cow::Borrowed(name); }
-    Cow::Owned(name.to_lowercase().replace('-', "_"))
-}
-
 /// The reference rounds a double as `floor(v + 0.5)` from zero up and `ceil(v - 0.5)` below zero, not to the nearest
 /// integer: the addition itself rounds, so 0.49999999999999994 becomes 1 and 2^52 + 1 becomes 2^52 + 2.
 fn reference_round(value: f64) -> f64 { if value >= 0.0 { (value + 0.5).floor() } else { (value - 0.5).ceil() } }
@@ -660,13 +740,25 @@ fn reference_round(value: f64) -> f64 { if value >= 0.0 { (value + 0.5).floor() 
 pub enum FloatMath { Sqrt, Exp, Ln, Log, Log10, Power, Sin, Cos, Tan, Sinh, Cosh, Tanh, Double, Asin, Acos, Atan }
 
 impl FloatMath {
-    /// The function a canonically spelled name calls.
-    pub fn resolve(name: &str) -> Option<Self> {
-        Some(match name {
-            "sqrt" => Self::Sqrt, "exp" => Self::Exp, "ln" => Self::Ln, "log" => Self::Log, "log10" => Self::Log10,
-            "power" => Self::Power, "sin" => Self::Sin, "cos" => Self::Cos, "tan" => Self::Tan, "sinh" => Self::Sinh,
-            "cosh" => Self::Cosh, "tanh" => Self::Tanh, "double" => Self::Double, "asin" => Self::Asin, "acos" => Self::Acos,
-            "atan" => Self::Atan,
+    pub fn for_builtin(id: BuiltinFunction) -> Option<Self> {
+        use BuiltinFunction as Id;
+        Some(match id {
+            Id::Sqrt => Self::Sqrt,
+            Id::Exp => Self::Exp,
+            Id::Ln => Self::Ln,
+            Id::Log => Self::Log,
+            Id::Log10 => Self::Log10,
+            Id::Power => Self::Power,
+            Id::Sin => Self::Sin,
+            Id::Cos => Self::Cos,
+            Id::Tan => Self::Tan,
+            Id::Sinh => Self::Sinh,
+            Id::Cosh => Self::Cosh,
+            Id::Tanh => Self::Tanh,
+            Id::Double => Self::Double,
+            Id::Asin => Self::Asin,
+            Id::Acos => Self::Acos,
+            Id::Atan => Self::Atan,
             _ => return None,
         })
     }
@@ -754,8 +846,8 @@ mod tests {
         let context = EvalContext::default();
         assert_eq!(scalar_call("SQRT", &[Value::F64(4.0)], &context).unwrap(), Value::F64(2.0));
         assert_eq!(scalar_call("power", &[Value::F64(2.0), Value::F64(3.0)], &context).unwrap(), Value::F64(8.0));
-        assert!(FloatMath::resolve("power").unwrap().unary().is_none());
-        assert!(FloatMath::resolve("floor").is_none());
+        assert!(FloatMath::for_builtin(BuiltinFunction::Power).unwrap().unary().is_none());
+        assert!(FloatMath::for_builtin(BuiltinFunction::Floor).is_none());
     }
 
     #[test]

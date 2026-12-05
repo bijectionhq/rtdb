@@ -8,13 +8,6 @@ pub(crate) enum IntervalConstructorFunction {
 }
 
 impl IntervalConstructorFunction {
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "single_field_interval" => Self::SingleField,
-            "multi_field_interval" => Self::MultiField,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

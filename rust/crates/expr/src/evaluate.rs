@@ -106,7 +106,7 @@ impl CompiledExpr {
         let mut error = None;
         expr.visit(&mut |expr| {
             if let Expr::Call { name, args, .. } = expr {
-                if let Err(failure) = rtdb_plan::function_type_with_args(name, args) { error = Some(failure); }
+                if let Err(failure) = rtdb_plan::bound_function_type(name, args) { error = Some(failure); }
             }
         });
         if let Some(error) = error { return Err(error); }
@@ -444,7 +444,7 @@ macro_rules! expression_body {
             use crate::functions::{ResolvedFunction, ScalarFunction};
             use crate::string::StringFunction;
             use crate::temporal_functions::TemporalFunction;
-            let function = invocation::resolve_call(replacements, expr, name);
+            let function = ResolvedFunction::bound(name);
             match function {
                 ResolvedFunction::Known(ScalarFunction::Coalesce) => {
                     for expr in args { let value = $eval!(expr)?; if !nullish(&value) { return Ok(value); } }

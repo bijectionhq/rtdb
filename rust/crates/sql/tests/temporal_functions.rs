@@ -96,7 +96,7 @@ fn sql_temporal_admission_rejects_dynamic_fields_zones_and_nonliteral_strides() 
     }
     let Statement::Query(relation) = prepare("SELECT DATE_TRUNC('MoNtH',DATE '2020-03-10')",&context.catalog,&PrepareOptions::default()).unwrap().statement else { panic!() };
     let mut found = false;
-    for expression in relation.expressions() { expression.visit(&mut |expression| if let Expr::Call { name,args,.. } = expression { if name == "date_trunc" { assert_eq!(args[0],Expr::Literal(V::Utf8("MONTH".into())));found = true; } }); }
+    for expression in relation.expressions() { expression.visit(&mut |expression| if let Expr::Call { name,args,.. } = expression { if name.is(rtdb_plan::BuiltinFunction::DateTrunc) { assert_eq!(args[0],Expr::Literal(V::Utf8("MONTH".into())));found = true; } }); }
     assert!(found);
 }
 

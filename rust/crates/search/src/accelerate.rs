@@ -47,7 +47,7 @@ fn match_conjuncts<'a>(scan: &'a rtdb_plan::Scan, expression: &'a Expr, found: &
     let name = |id: &rtdb_plan::ColumnId| scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.as_str());
     match expression {
         Expr::Binary { op: BinaryOp::And, left, right } => { match_conjuncts(scan, left, found); match_conjuncts(scan, right, found); }
-        Expr::Call { name: function, args, .. } if function.eq_ignore_ascii_case("match") && matches!(args.len(), 2 | 3) => {
+        Expr::Call { name: function, args, .. } if function.is(rtdb_plan::BuiltinFunction::Match) && matches!(args.len(), 2 | 3) => {
             if let Some(column) = match &args[0] { Expr::Column { id, .. } => name(id), _ => None }
                 && let Ok(analyzer) = rtdb_plan::call_analyzer(function, args)
             {

@@ -110,7 +110,7 @@ async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_
             RelationNode::Filter { input, predicate } => filters.push(rtdb_query_functions::Predicate::bind(predicate, input.schema()).is_some()),
             RelationNode::Project { input, expressions } | RelationNode::Extend { input, expressions } => for named in expressions {
                 if let Expr::Call { name, .. } = &named.expr {
-                    calls.push((name.to_ascii_lowercase(), rtdb_query_functions::Projection::bind(&named.expr, input.schema()).is_some()));
+                    calls.push((name.spelling().to_ascii_lowercase(), rtdb_query_functions::Projection::bind(&named.expr, input.schema()).is_some()));
                 }
             },
             _ => {}

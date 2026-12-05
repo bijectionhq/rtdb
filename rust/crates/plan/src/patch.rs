@@ -20,7 +20,7 @@ impl<'a> PatchEndpoint<'a> {
             Expr::Literal(Value::Keyword(value)) if value.as_str() == "now" => Ok(Self::CurrentTime),
             Expr::Literal(value @ (Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. })) => Ok(Self::DateTime(value)),
             Expr::Parameter { index,.. } => Ok(Self::Parameter(*index)),
-            Expr::Call { name,args,.. } if matches!(name.as_str(),"current_timestamp" | "current-timestamp") && args.is_empty() => Ok(Self::CurrentTime),
+            Expr::Call { name,args,.. } if name.is(crate::BuiltinFunction::CurrentTimestamp) && args.is_empty() => Ok(Self::CurrentTime),
             _ => Err(Anomaly::incorrect("rtdb.plan/patch-endpoint", "Patch gap endpoints require a datetime literal, parameter or current timestamp")),
         }
     }

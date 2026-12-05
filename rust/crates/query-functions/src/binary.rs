@@ -167,32 +167,32 @@ pub fn binary_column(
             },
         ) => concat(left, right, schema, batch, execution),
         (Some(ScalarType::Binary), Expr::Call { name, args, .. })
-            if name.eq_ignore_ascii_case("substring") =>
+            if name.is(rtdb_plan::BuiltinFunction::Substring) =>
         {
             substring(args, schema, batch, execution)
         }
         (Some(ScalarType::Binary), Expr::Call { name, args, .. })
-            if name.eq_ignore_ascii_case("overlay") =>
+            if name.is(rtdb_plan::BuiltinFunction::Overlay) =>
         {
             overlay(args, schema, batch, execution)
         }
         (Some(ScalarType::Binary), Expr::Call { name, args, .. })
-            if name.eq_ignore_ascii_case("nullif") =>
+            if name.is(rtdb_plan::BuiltinFunction::Nullif) =>
         {
             nullif(args, schema, batch, execution)
         }
         (Some(ScalarType::Binary), Expr::Call { name, args, .. })
-            if name.eq_ignore_ascii_case("least") =>
+            if name.is(rtdb_plan::BuiltinFunction::Least) =>
         {
             extremum(args, Ordering::Less, schema, batch, execution)
         }
         (Some(ScalarType::Binary), Expr::Call { name, args, .. })
-            if name.eq_ignore_ascii_case("greatest") =>
+            if name.is(rtdb_plan::BuiltinFunction::Greatest) =>
         {
             extremum(args, Ordering::Greater, schema, batch, execution)
         }
         (Some(ScalarType::Binary), Expr::Call { name, args, .. })
-            if name.eq_ignore_ascii_case("entity_sort_key") =>
+            if name.is(rtdb_plan::BuiltinFunction::EntitySortKey) =>
         {
             entity_sort_key(args, schema, batch, execution)
         }
@@ -433,7 +433,7 @@ fn overlay(
     let length = SignedInput::bind_signed(count, schema, batch, execution);
     if length.is_none()
         && !matches!(count, Expr::Call { name, args, .. }
-        if (name.eq_ignore_ascii_case("default_overlay_length") || name.eq_ignore_ascii_case("default-overlay-length"))
+        if (name.is(rtdb_plan::BuiltinFunction::DefaultOverlayLength))
             && matches!(args.as_slice(), [operand] if operand == replacement))
     {
         return Ok(None);
@@ -470,19 +470,18 @@ enum TrimToken<'a> {
 }
 
 fn trim(
-    name: &str,
+    name: &rtdb_plan::FunctionId,
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
     execution: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
-    let (leading, trailing) = if name.eq_ignore_ascii_case("trim") {
+    let (leading, trailing) = if name.is(rtdb_plan::BuiltinFunction::Trim) {
         (true, true)
-    } else if name.eq_ignore_ascii_case("trim_leading") || name.eq_ignore_ascii_case("trim-leading")
+    } else if name.is(rtdb_plan::BuiltinFunction::TrimLeading)
     {
         (true, false)
-    } else if name.eq_ignore_ascii_case("trim_trailing")
-        || name.eq_ignore_ascii_case("trim-trailing")
+    } else if name.is(rtdb_plan::BuiltinFunction::TrimTrailing)
     {
         (false, true)
     } else {
@@ -649,7 +648,7 @@ fn project<'a, const N: usize>(
 }
 
 fn octets(
-    name: &str,
+    name: &rtdb_plan::FunctionId,
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
@@ -657,14 +656,12 @@ fn octets(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let (input, haystack) = match args {
         [input]
-            if name.eq_ignore_ascii_case("octet_length")
-                || name.eq_ignore_ascii_case("octet-length") =>
+            if name.is(rtdb_plan::BuiltinFunction::OctetLength) =>
         {
             (input, None)
         }
         [needle, haystack]
-            if name.eq_ignore_ascii_case("octet_position")
-                || name.eq_ignore_ascii_case("octet-position") =>
+            if name.is(rtdb_plan::BuiltinFunction::OctetPosition) =>
         {
             let Some(haystack) = BinaryInput::bind_binary(haystack, schema, batch, execution)
             else {

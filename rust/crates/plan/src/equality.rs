@@ -28,7 +28,7 @@ pub fn validate_equality_expression(root: &Expr) -> Result<()> {
     while let Some(expression) = pending.pop() {
     match expression {
         Expr::Binary { op, left, right } if binary(*op) => validate_equality_types(&left.data_type(), &right.data_type())?,
-        Expr::Call { name, args, .. } if call(name) && args.len() == 2 => validate_equality_types(&args[0].data_type(), &args[1].data_type())?,
+        Expr::Call { name, args, .. } if matches!(name.builtin(), Some(crate::BuiltinFunction::NullEq | crate::BuiltinFunction::DistinctFrom | crate::BuiltinFunction::Nullif)) && args.len() == 2 => validate_equality_types(&args[0].data_type(), &args[1].data_type())?,
         Expr::SimpleCase { operand, branches, .. } => for (candidate, _) in branches { validate_equality_types(&operand.data_type(), &candidate.data_type())?; },
         Expr::In { expr, values, .. } => for value in values { validate_equality_types(&expr.data_type(), &value.data_type())?; },
         _ => (),

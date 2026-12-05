@@ -515,7 +515,7 @@ mod tests {
                 "floor" => f64::floor,
                 "ceil" | "ceiling" => f64::ceil,
                 "abs" => f64::abs,
-                name => FloatMath::resolve(name).and_then(FloatMath::unary).expect(name),
+                name => rtdb_plan::BuiltinFunction::resolve(name).and_then(FloatMath::for_builtin).and_then(FloatMath::unary).expect(name),
             };
             same(&expected, super::doubles(function, &values).iter().map(|cell| cell.map_or(Value::Null, Value::F64)));
         }

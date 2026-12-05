@@ -12,13 +12,6 @@ pub(crate) enum SpatialFunction {
 }
 
 impl SpatialFunction {
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "spatial_match" => Self::Match,
-            "spatial_distance" => Self::Distance,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

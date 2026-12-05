@@ -1,21 +1,26 @@
 use rtdb_text::Analyzer;
 use rtdb_types::{Anomaly, LogicalType as L, Result, ScalarType as S, Value};
 
-use crate::Expr;
+use crate::{BuiltinFunction, Expr, FunctionId};
 
 /// Where a search function call names its analyzer: a string literal after its other arguments.
-pub fn analyzer_index(name: &str, arity: usize) -> Option<usize> {
+pub fn analyzer_index(name: &FunctionId, arity: usize) -> Option<usize> {
+    analyzer_position(name.builtin()?, arity)
+}
+
+fn analyzer_position(name: BuiltinFunction, arity: usize) -> Option<usize> {
+    use BuiltinFunction::*;
     match (name, arity) {
-        ("match" | "search_score" | "search_term_matches", 3)
-        | ("search_terms" | "search_length" | "search_token_count", 2) => Some(arity - 1),
-        ("search_score", 6) => Some(5),
+        (Match | SearchScore | SearchTermMatches, 3)
+        | (SearchTerms | SearchLength | SearchTokenCount, 2) => Some(arity - 1),
+        (SearchScore, 6) => Some(5),
         _ => None,
     }
 }
 
 /// The analyzer a search function call names, the simple one where it names none.
-pub fn call_analyzer(name: &str, args: &[Expr]) -> Result<Analyzer> {
-    match analyzer_index(&name.to_ascii_lowercase(), args.len()).map(|index| &args[index]) {
+pub fn call_analyzer(name: &FunctionId, args: &[Expr]) -> Result<Analyzer> {
+    match analyzer_index(name, args.len()).map(|index| &args[index]) {
         None => Ok(Analyzer::Simple),
         Some(Expr::Literal(Value::Utf8(analyzer))) => Analyzer::require(analyzer),
         Some(_) => Err(Anomaly::incorrect("xtdb.expression/type-error",
@@ -34,7 +39,7 @@ pub(crate) fn signature(name: &str, arguments: &[L]) -> Option<Result<L>> {
         _ => return None,
     };
     Some((|| {
-        let arity = analyzer_index(name, arguments.len()).unwrap_or(arguments.len());
+        let arity = analyzer_position(BuiltinFunction::resolve(name).expect("known search function"), arguments.len()).unwrap_or(arguments.len());
         if let Some(analyzer) = arguments.get(arity)
             && *analyzer != L::Null && !analyzer.legs().contains(&L::Scalar(S::Utf8))
         {

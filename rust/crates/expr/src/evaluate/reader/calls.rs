@@ -72,18 +72,17 @@ fn type_predicate(function: ResolvedFunction<'_>, value: &EvalValue<'_>) -> Opti
     }
 }
 
-pub(super) fn validate(expr: &Expr, function: ResolvedFunction<'_>, args: &[Expr], frame: &EvaluationFrame<'_>) -> Result<()> {
-    if function.is_cosine() {
+pub(super) fn validate(expr: &Expr, name: &rtdb_plan::FunctionId, args: &[Expr], frame: &EvaluationFrame<'_>) -> Result<()> {
+    if name.is(rtdb_plan::BuiltinFunction::CosineDistance) {
         if args.len() != 2 { rtdb_plan::function_type("cosine_distance", &[])?; }
         return Ok(());
     }
-    let canonical = function.canonical_name();
     if let Some(invocation) = frame.replacements
         && args.iter().any(|arg| invocation.list(arg).is_some())
     {
-        return invocation.validate_call(expr, &canonical, args);
+        return invocation.validate_call(expr, name, args);
     }
-    rtdb_plan::function_type_with_args(&canonical, args)?;
+    rtdb_plan::bound_function_type(name, args)?;
     Ok(())
 }
 
@@ -109,9 +108,9 @@ impl<'a> CosineArgument<'a> {
     }
 }
 
-pub(super) fn call<'a>(expr: &'a Expr, name: &'a str, args: &'a [Expr], frame: &'a EvaluationFrame<'a>) -> Result<Pending<'a, EvalValue<'a>>> {
+pub(super) fn call<'a>(expr: &'a Expr, name: &'a rtdb_plan::FunctionId, args: &'a [Expr], frame: &'a EvaluationFrame<'a>) -> Result<Pending<'a, EvalValue<'a>>> {
     boxed(async move {
-        let function = frame.resolved_call(expr, name);
+        let function = crate::functions::ResolvedFunction::bound(name);
         if function.is_cosine() && let [left, right] = args && args.iter().all(|arg| !required_with(arg, frame.replacements)) {
             let left_cell = frame.arrow_input(left).filter(|cell| packed_numeric_cell(*cell));
             let right_cell = frame.arrow_input(right).filter(|cell| packed_numeric_cell(*cell));
@@ -122,9 +121,9 @@ pub(super) fn call<'a>(expr: &'a Expr, name: &'a str, args: &'a [Expr], frame: &
             if left.is_null() || right.is_null() { return Ok(scalar(Value::Null)); }
             return Ok(scalar(crate::vector::score_pair(left.vector()?, right.vector()?)?));
         }
-        frame.context.reserve(name.len().checked_mul(8).and_then(|n|n.checked_add(256)).ok_or_else(overflow)?)?;
+        frame.context.reserve(name.spelling().len().checked_mul(8).and_then(|n|n.checked_add(256)).ok_or_else(overflow)?)?;
         frame.context.reserve(args.iter().try_fold(0usize,|bytes,expr|bytes.checked_add(expression_type_bound(expr, frame.replacements)?).ok_or_else(overflow))?.checked_mul(8).ok_or_else(overflow)?)?;
-        validate(expr, function, args, frame)?;
+        validate(expr, name, args, frame)?;
         match function {
             ResolvedFunction::Known(ScalarFunction::IdEqAny) => return id_eq_any(&args[0], &args[1], frame).await,
             ResolvedFunction::Known(ScalarFunction::Set) => return make_list(Kind::Set, ListReader::Expressions(args), frame),

@@ -12,17 +12,6 @@ pub(crate) enum BitwiseFunction {
 }
 
 impl BitwiseFunction {
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "bit_not" => Self::BitNot,
-            "bit_and" => Self::BitAnd,
-            "bit_or" => Self::BitOr,
-            "bit_xor" => Self::BitXor,
-            "bit_shift_left" => Self::BitShiftLeft,
-            "bit_shift_right" => Self::BitShiftRight,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

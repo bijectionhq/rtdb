@@ -335,7 +335,7 @@ fn restore_expression(expr: &mut Expr, batch: Option<&RecordBatch>, unused: &mut
         }
         return Ok(());
     };
-    if name == REGEX {
+    if name.spelling() == REGEX {
         let [source, recipe] = args.as_mut_slice() else { return Err(malformed()); };
         let (field, array, slot) = literal_slot(std::slice::from_ref(recipe), batch, unused)?;
         let recipe = decode_regex(field, array)?;
@@ -344,7 +344,7 @@ fn restore_expression(expr: &mut Expr, batch: Option<&RecordBatch>, unused: &mut
         *expr = Expr::RegexReplace { source, recipe, return_type: return_type.clone() };
         return Ok(());
     }
-    if name != SLOT { return Ok(()); }
+    if name.spelling() != SLOT { return Ok(()); }
     let (field, array, slot) = literal_slot(args, batch, unused)?;
     let decoded = match field.metadata().get(KIND).map(String::as_str) {
         Some("regex-fields") => return Err(malformed()),

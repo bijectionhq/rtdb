@@ -712,7 +712,7 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
         Expr::Call { name, args, .. } => {
             let mut values = ScratchVec::new(work);
             for arg in args { values.push(child(arg)?)?; }
-            call(work, name, &values)
+            call(work, name.spelling(), &values)
         }
         Expr::RegexReplace { source, recipe, .. } => call_array(work, "regexp-replace", [
             child(source)?, regex_form(recipe.pattern.view(), work)?, regex_form(recipe.replacement.view(), work)?,

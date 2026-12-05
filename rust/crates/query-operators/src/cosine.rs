@@ -15,7 +15,7 @@ use rtdb_query_columnar::{Column, ColumnBatch};
 
 fn inputs(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     let Expr::Call { name, args, .. } = expr else { return None; };
-    if !name.eq_ignore_ascii_case("cosine_distance") { return None; }
+    if !name.is(rtdb_plan::BuiltinFunction::CosineDistance) { return None; }
     let (column, reference) = match args.as_slice() {
         [Expr::Column { id, .. }, other] | [other, Expr::Column { id, .. }] => (*id, other),
         _ => return None,
@@ -42,7 +42,7 @@ pub(crate) fn has_score_output(mut expr: &Expr, allow_extended_cases: bool) -> b
         }
         Expr::Literal(Value::F64(_) | Value::Null) => allow_extended_cases,
         Expr::Call { name, args, .. } => args.len() == 2
-            && (name.eq_ignore_ascii_case("cosine_distance") || name.eq_ignore_ascii_case("cosine-distance")),
+            && name.is(rtdb_plan::BuiltinFunction::CosineDistance),
         _ => false,
     }
 }

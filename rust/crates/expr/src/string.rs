@@ -51,31 +51,6 @@ impl StringFunction {
         position(needle, haystack, self == Self::Position).map(Value::I32)
     }
 
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "like" => Self::Like,
-            "ilike" => Self::Ilike,
-            "str" => Self::Str,
-            "format" => Self::Format,
-            "concat" => Self::Concat,
-            "trim" => Self::Trim,
-            "trim_leading" => Self::TrimLeading,
-            "trim_trailing" => Self::TrimTrailing,
-            "substring" => Self::Substring,
-            "overlay" => Self::Overlay,
-            "position" => Self::Position,
-            "octet_position" => Self::OctetPosition,
-            "character_length" => Self::CharacterLength,
-            "octet_length" => Self::OctetLength,
-            "default_overlay_length" => Self::DefaultOverlayLength,
-            "replace" => Self::Replace,
-            "reverse" => Self::Reverse,
-            "string_to_array" => Self::StringToArray,
-            "parse_ident" => Self::ParseIdent,
-            "quote_ident" => Self::QuoteIdent,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

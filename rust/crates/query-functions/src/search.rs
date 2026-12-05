@@ -171,16 +171,16 @@ enum Function {
 
 impl Function {
     /// The function of a call and its arity without the analyzer argument.
-    fn of(name: &str, arity: usize) -> Option<Self> {
+    fn of(name: &rtdb_plan::FunctionId, arity: usize) -> Option<Self> {
         let arity = rtdb_plan::analyzer_index(name, arity).unwrap_or(arity);
-        Some(match (name, arity) {
-            ("match", 2) => Self::Match,
-            ("search_score", 2 | 5) => Self::Score,
-            ("search_length", 1) => Self::Length,
-            ("search_token_count", 1) => Self::TokenCount,
-            ("search_term_matches", 2) => Self::TermMatches,
-            ("search_terms", 1) => Self::Terms,
-            ("search_corpus_fingerprint", 2) => Self::Fingerprint,
+        Some(match (name.builtin()?, arity) {
+            (rtdb_plan::BuiltinFunction::Match, 2) => Self::Match,
+            (rtdb_plan::BuiltinFunction::SearchScore, 2 | 5) => Self::Score,
+            (rtdb_plan::BuiltinFunction::SearchLength, 1) => Self::Length,
+            (rtdb_plan::BuiltinFunction::SearchTokenCount, 1) => Self::TokenCount,
+            (rtdb_plan::BuiltinFunction::SearchTermMatches, 2) => Self::TermMatches,
+            (rtdb_plan::BuiltinFunction::SearchTerms, 1) => Self::Terms,
+            (rtdb_plan::BuiltinFunction::SearchCorpusFingerprint, 2) => Self::Fingerprint,
             _ => return None,
         })
     }

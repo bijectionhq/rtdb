@@ -11,7 +11,6 @@ struct PendingBinding<'a> { expression: &'a Expr,recipe: &'a rtdb_plan::RegexRep
 #[derive(Clone, Copy)]
 pub(super) struct PreparedCall<'a> {
     expression: &'a Expr,
-    pub(super) function: Option<crate::functions::ScalarFunction>,
     pub(super) dispatch_prepared: bool,
     pub(super) requires_reader: bool,
 }
@@ -42,12 +41,12 @@ impl<'a> Replacements<'a> {
         self.lists.get(&(expression as *const Expr as usize))
     }
 
-    pub(super) fn validate_call(&self, expression: &Expr, name: &str, args: &[Expr]) -> Result<()> {
+    pub(super) fn validate_call(&self, expression: &Expr, name: &rtdb_plan::FunctionId, args: &[Expr]) -> Result<()> {
         let address = expression as *const Expr as usize;
         let mut calls = self.validated_calls.lock()
             .map_err(|_| Anomaly::fault("rtdb.expr/type-cache", "Expression type cache was poisoned"))?;
         if !calls.contains(&address) {
-            rtdb_plan::function_type_with_args(name, args)?;
+            rtdb_plan::bound_function_type(name, args)?;
             calls.insert(address);
         }
         Ok(())
@@ -67,13 +66,6 @@ impl<'a> Replacements<'a> {
         self.entries.binary_search_by_key(&address,|entry|entry.expression as *const Expr as usize)
             .map(|index|&self.entries[index].compiled)
             .map_err(|_|Anomaly::fault("rtdb.expr/replacement-binding","Replacement expression was not prepared for this invocation"))
-    }
-}
-
-pub(super) fn resolve_call<'b>(prepared: Option<&Replacements<'_>>, expression: &'b Expr, name: &'b str) -> crate::functions::ResolvedFunction<'b> {
-    match prepared.and_then(|invocation| invocation.prepared_call(expression)) {
-        Some(call) => crate::functions::ResolvedFunction::from_option(call.function, name),
-        None => crate::functions::ResolvedFunction::resolve(name),
     }
 }
 
@@ -181,12 +173,10 @@ impl<'expr> ExpressionInvocation<'expr> {
     pub async fn evaluate_projection_row_with_text(
         &self, row: ExpressionRow<'_>, context: &EvalContext<'_>, write: impl FnOnce(&str) -> Result<()> + Send,
     ) -> Result<Option<Value>> {
-        use crate::functions::ScalarFunction;
-
         let writes_text = match self.expression {
             Expr::Case { .. } | Expr::SimpleCase { .. } => true,
-            Expr::Call { name, .. } => matches!(ScalarFunction::resolve(name),
-                Some(ScalarFunction::Nullif | ScalarFunction::Least | ScalarFunction::Greatest)),
+            Expr::Call { name, .. } => matches!(name.builtin(),
+                Some(rtdb_plan::BuiltinFunction::Nullif | rtdb_plan::BuiltinFunction::Least | rtdb_plan::BuiltinFunction::Greatest)),
             _ => false,
         };
         if !writes_text {
@@ -281,7 +271,7 @@ fn prepare_calls<'a>(expression: &'a Expr, context: &EvalContext<'_>, calls: &mu
                 for arg in args {
                     args_require_reader |= prepare_calls(arg, context, calls)?;
                 }
-                let resolved = crate::functions::ResolvedFunction::resolve(name);
+                let resolved = crate::functions::ResolvedFunction::bound(name);
                 let null_typed = reader::null_typed(resolved, return_type);
                 let dispatch_prepared = null_typed || resolved.is_prepared_call() || resolved.is_strict_temporal();
                 let requires_reader = null_typed
@@ -293,10 +283,6 @@ fn prepare_calls<'a>(expression: &'a Expr, context: &EvalContext<'_>, calls: &mu
                 context.reserve(std::mem::size_of::<PreparedCall<'_>>())?;
                 calls.push(PreparedCall {
                     expression,
-                    function: match resolved {
-                        crate::functions::ResolvedFunction::Known(function) => Some(function),
-                        crate::functions::ResolvedFunction::Unknown(_) => None,
-                    },
                     dispatch_prepared,
                     requires_reader,
                 });
@@ -379,7 +365,7 @@ fn prepare<'a>(expression: &'a Expr,schema: &Schema,context: &EvalContext<'_>,bi
         return prepare_coalesce(args,schema,context,bindings);
     }
     if let Expr::Call { name,args,.. } = expression {
-        if crate::functions::ScalarFunction::resolve(name) == Some(crate::functions::ScalarFunction::Coalesce) {
+        if name.is(rtdb_plan::BuiltinFunction::Coalesce) {
             return prepare_coalesce(args,schema,context,bindings);
         }
     }

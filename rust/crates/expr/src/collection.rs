@@ -30,15 +30,6 @@ pub(crate) enum CollectionFunction {
 }
 
 impl CollectionFunction {
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "array_upper" => Self::ArrayUpper,
-            "array_lower" => Self::ArrayLower,
-            "array_length" => Self::ArrayLength,
-            "trim_array" => Self::TrimArray,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

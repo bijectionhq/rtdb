@@ -45,7 +45,7 @@ pub fn id_selection(scan: &Scan, parameters: &(impl IdentityParameters + ?Sized)
         let mut iids = std::collections::BTreeSet::new();
         for clause in clauses {
             if let Expr::Call { name, args, .. } = clause
-                && name == "_id_eq_any"
+                && name.is(rtdb_plan::BuiltinFunction::IdEqAny)
                 && let [Expr::Column { id: column, .. }, Expr::Parameter { index, .. }] = args.as_slice()
                 && *column == id
             {

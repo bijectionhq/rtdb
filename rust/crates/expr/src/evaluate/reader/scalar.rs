@@ -121,7 +121,7 @@ fn emitted_type_at(expr: &Expr,frame: &EvaluationFrame<'_>) -> Result<LogicalTyp
             expression.data_type()
         }
         Expr::Call { name, args, .. } => {
-            let function = frame.resolved_call(expr, name);
+            let function = crate::functions::ResolvedFunction::bound(name);
             if function == ResolvedFunction::Known(ScalarFunction::Coalesce) { coalesce_type(args, frame)? }
             else {
                 let types = args.iter().map(child).collect::<Result<Vec<_>>>()?;
@@ -133,7 +133,7 @@ fn emitted_type_at(expr: &Expr,frame: &EvaluationFrame<'_>) -> Result<LogicalTyp
                         Ok(arg.clone())
                     } else { Ok(Expr::Parameter { index: 0, data_type: ty }) }
                 }).collect::<Result<Vec<_>>>()?;
-                rtdb_plan::function_type_with_args(&function.canonical_name(), &arguments)?
+                rtdb_plan::bound_function_type(name, &arguments)?
             }
         }
         Expr::Like { expr,pattern,case_insensitive,.. } => rtdb_plan::function_type(if *case_insensitive { "ilike" } else { "like" }, &[child(expr)?,child(pattern)?])?,
@@ -305,9 +305,9 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                 },frame)
             }
             Expr::Call { name, args, .. } => {
-                frame.context.reserve(name.len().checked_mul(8).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
-                let function = frame.resolved_call(expr, name);
-                calls::validate(expr, function, args, frame)?;
+                frame.context.reserve(name.spelling().len().checked_mul(8).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?)?;
+                let function = crate::functions::ResolvedFunction::bound(name);
+                calls::validate(expr, name, args, frame)?;
                 match function {
                     ResolvedFunction::Known(ScalarFunction::Coalesce) => coalesce(args, frame)?.await,
                     ResolvedFunction::Known(ScalarFunction::Nullif) => nullif(args, frame)?.await,

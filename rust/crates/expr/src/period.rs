@@ -37,33 +37,6 @@ pub(crate) enum PeriodPredicate {
 }
 
 impl PeriodPredicate {
-    pub(crate) fn from_canonical(name: &str) -> Option<(Self, bool)> {
-        let (base, question) = match name.strip_suffix('?') {
-            Some(base) => (base, true),
-            None => (name, false),
-        };
-        let predicate = match base {
-            "contains" => Self::Contains,
-            "strictly_contains" => Self::StrictlyContains,
-            "overlaps" => Self::Overlaps,
-            "strictly_overlaps" => Self::StrictlyOverlaps,
-            "equals" => Self::Equals,
-            "precedes" => Self::Precedes,
-            "strictly_precedes" => Self::StrictlyPrecedes,
-            "immediately_precedes" => Self::ImmediatelyPrecedes,
-            "succeeds" => Self::Succeeds,
-            "strictly_succeeds" => Self::StrictlySucceeds,
-            "immediately_succeeds" => Self::ImmediatelySucceeds,
-            "leads" => Self::Leads,
-            "strictly_leads" => Self::StrictlyLeads,
-            "immediately_leads" => Self::ImmediatelyLeads,
-            "lags" => Self::Lags,
-            "strictly_lags" => Self::StrictlyLags,
-            "immediately_lags" => Self::ImmediatelyLags,
-            _ => return None,
-        };
-        Some((predicate, question))
-    }
 
     pub(crate) fn canonical_name(self, question: bool) -> &'static str {
         match (self, question) {

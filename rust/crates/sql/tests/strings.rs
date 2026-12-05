@@ -48,7 +48,7 @@ fn character_length_forms_select_the_pinned_scalar_and_projection_label() {
             let [rtdb_plan::Expr::Call { name, args, .. }] = expressions.as_slice() else {
                 panic!("scalar projection");
             };
-            assert_eq!(name, expected, "{sql}");
+            assert_eq!(name.spelling(), expected, "{sql}");
             assert!(matches!(args.as_slice(), [rtdb_plan::Expr::Column { .. }]), "{sql}");
             assert_eq!(relation.schema().fields()[0].name, "_column_1", "{sql}");
         }

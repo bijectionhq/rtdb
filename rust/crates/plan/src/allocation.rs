@@ -25,7 +25,7 @@ fn expression_bound_at(expr: &Expr) -> Result<usize> {
         Expr::Cast { expr, target } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, cast_bound(target)?)?; }
         Expr::Field { expr, name, data_type } => { bytes = add(bytes, expression_allocation_bound(expr)?)?; bytes = add(bytes, add(multiply(name.len(), 8)?, multiply(data_type.retained_bytes()?, 4)?)?)?; }
         Expr::Binary { left, right, .. } => { bytes = add(bytes, expression_allocation_bound(left)?)?; bytes = add(bytes, expression_allocation_bound(right)?)?; }
-        Expr::Call { name, args, return_type } => { bytes = add(bytes, add(multiply(name.len(), 8)?, multiply(return_type.retained_bytes()?, 4)?)?)?; for arg in args { bytes = add(bytes, expression_allocation_bound(arg)?)?; } }
+        Expr::Call { name, args, return_type } => { bytes = add(bytes, add(multiply(name.spelling().len(), 8)?, multiply(return_type.retained_bytes()?, 4)?)?)?; for arg in args { bytes = add(bytes, expression_allocation_bound(arg)?)?; } }
         Expr::RegexReplace { source,recipe,return_type } => { bytes = add(bytes,add(multiply(recipe.work_bound()?,8)?,multiply(return_type.retained_bytes()?,32)?)?)?;bytes = add(bytes,expression_allocation_bound(source)?)?; }
         Expr::Coalesce(args) | Expr::List(args) => for arg in args { bytes = add(bytes, expression_allocation_bound(arg)?)?; },
         Expr::Between { operand,low,high,.. } => { bytes = add(bytes,add(expression_allocation_bound(operand)?,add(expression_allocation_bound(low)?,expression_allocation_bound(high)?)?)?)?; }

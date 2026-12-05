@@ -183,7 +183,7 @@ impl Residual {
 
     fn period_point(&self) -> Option<(usize, usize)> {
         let Expr::Call { name, args, .. } = &self.expression else { return None; };
-        if name != "contains?" { return None; }
+        if !name.is(rtdb_plan::BuiltinFunction::ContainsQuestion) { return None; }
         let [Expr::Column { id: period, .. }, Expr::Column { id: point, .. }] = args.as_slice() else { return None; };
         let period = self.schema.position(*period)?;
         let point = self.schema.position(*point)?;

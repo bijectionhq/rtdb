@@ -239,8 +239,8 @@ fn text_result_width(expression: &Expr, input: Option<(&rtdb_plan::Schema, &Colu
                 child(value).map(|next| width.max(next))
             })
         }
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("nullif") && args.len() == 2 => child(&args[0]),
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("least") || name.eq_ignore_ascii_case("greatest") => {
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Nullif) && args.len() == 2 => child(&args[0]),
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Least) || name.is(rtdb_plan::BuiltinFunction::Greatest) => {
             args.iter().try_fold(0, |width, arg| child(arg).map(|next| width.max(next)))
         }
         Expr::Column { .. } | Expr::Field { .. } => {

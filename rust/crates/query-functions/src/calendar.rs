@@ -71,7 +71,7 @@ impl<'a> IntervalInput<'a> {
                 Some(Self { source: IntervalSource::Constant(constant), scalar, truncation: None })
             }
             Expr::Call { name, args, return_type }
-                if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+                if matches!(name.builtin(), Some(rtdb_plan::BuiltinFunction::SingleFieldInterval | rtdb_plan::BuiltinFunction::MultiFieldInterval))
                     && args.iter().all(|arg| matches!(arg, Expr::Literal(_))) =>
             {
                 let scalar = interval(return_type)?;
@@ -86,7 +86,7 @@ impl<'a> IntervalInput<'a> {
 
     fn bind_truncation(expr: &'a Expr, schema: &'a Schema, batch: &'a ColumnBatch, params: &'a BoundParameters) -> Option<Self> {
         let Expr::Call { name, args, return_type } = expr else { return None; };
-        if !matches!(name.as_str(), "date_trunc" | "date-trunc") { return None; }
+        if !matches!(name.builtin(), Some(rtdb_plan::BuiltinFunction::DateTrunc)) { return None; }
         let [Expr::Literal(Value::Utf8(field)), source] = args.as_slice() else { return None; };
         let result = plain_scalar(return_type)?;
         let mut input = Self::bind(source, schema, batch, params)?;
@@ -267,7 +267,7 @@ pub fn shaped(expr: &Expr) -> bool {
     fn leaf(expr: &Expr) -> bool { matches!(expr, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) }
     fn interval(expr: &Expr) -> bool {
         leaf(expr) || matches!(expr, Expr::Call { name, args, .. }
-            if matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+            if matches!(name.builtin(), Some(rtdb_plan::BuiltinFunction::SingleFieldInterval | rtdb_plan::BuiltinFunction::MultiFieldInterval))
                 && args.iter().all(|arg| matches!(arg, Expr::Literal(_))))
     }
     fn operand(mut expr: &Expr) -> bool {
@@ -283,13 +283,13 @@ pub fn shaped(expr: &Expr) -> bool {
             matches!(plain_scalar(&expr.data_type()), Some(ScalarType::Timestamp { .. } | ScalarType::Duration(_))) && interval(left) && interval(right),
         Expr::Call { name, args, return_type } => {
             let Some(result) = plain_scalar(return_type) else { return false; };
-            match (name.as_str(), args.as_slice()) {
-                ("extract", [Expr::Literal(Value::Utf8(_)), source]) => *result == ScalarType::I32 && leaf(source),
-                ("date_trunc" | "date-trunc", [Expr::Literal(Value::Utf8(_)), source]) => interval(source),
-                ("date_trunc" | "date-trunc", [Expr::Literal(Value::Utf8(_)), source, Expr::Literal(Value::Utf8(_))]) => leaf(source),
-                ("date_bin" | "date-bin", [stride, source]) => interval(stride) && operand(source),
-                ("date_bin" | "date-bin", [stride, source, origin]) => interval(stride) && operand(source) && operand(origin),
-                ("age", [end, start]) => operand(end) && operand(start),
+            match (name.builtin(), args.as_slice()) {
+                (Some(rtdb_plan::BuiltinFunction::Extract), [Expr::Literal(Value::Utf8(_)), source]) => *result == ScalarType::I32 && leaf(source),
+                (Some(rtdb_plan::BuiltinFunction::DateTrunc), [Expr::Literal(Value::Utf8(_)), source]) => interval(source),
+                (Some(rtdb_plan::BuiltinFunction::DateTrunc), [Expr::Literal(Value::Utf8(_)), source, Expr::Literal(Value::Utf8(_))]) => leaf(source),
+                (Some(rtdb_plan::BuiltinFunction::DateBin), [stride, source]) => interval(stride) && operand(source),
+                (Some(rtdb_plan::BuiltinFunction::DateBin), [stride, source, origin]) => interval(stride) && operand(source) && operand(origin),
+                (Some(rtdb_plan::BuiltinFunction::Age), [end, start]) => operand(end) && operand(start),
                 _ => false,
             }
         }
@@ -305,8 +305,8 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
     let Expr::Call { name, args, return_type } = expr else { return Ok(None); };
     if batch.len == 0 { return Ok(None); }
     let Some(result) = plain_scalar(return_type) else { return Ok(None); };
-    match (name.as_str(), args.as_slice()) {
-        ("extract", [Expr::Literal(Value::Utf8(field)), operand]) if *result == ScalarType::I32 => {
+    match (name.builtin(), args.as_slice()) {
+        (Some(rtdb_plan::BuiltinFunction::Extract), [Expr::Literal(Value::Utf8(field)), operand]) if *result == ScalarType::I32 => {
             let Some(source) = CalendarInput::bind(operand, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
             let operand_type = operand.data_type();
             let Some(scalar) = plain_scalar(&operand_type) else { return Ok(None); };
@@ -326,7 +326,7 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
                 }
             }
         }
-        ("date_trunc" | "date-trunc", [_, _]) if matches!(result, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro) => {
+        (Some(rtdb_plan::BuiltinFunction::DateTrunc), [_, _]) if matches!(result, ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro) => {
             let Some(source) = IntervalInput::bind_truncation(expr, schema, batch, params) else { return Ok(None); };
             match result {
                 ScalarType::Interval(IntervalUnit::YearMonth) => build::<IntervalYearMonthType>(batch, context, result, |row| {
@@ -341,7 +341,7 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
                 _ => build::<IntervalMonthDayNanoType>(batch, context, result, |row| source.parts(row)),
             }
         }
-        ("date_trunc" | "date-trunc", [Expr::Literal(Value::Utf8(field)), source] | [Expr::Literal(Value::Utf8(field)), source, _]) => {
+        (Some(rtdb_plan::BuiltinFunction::DateTrunc), [Expr::Literal(Value::Utf8(field)), source] | [Expr::Literal(Value::Utf8(field)), source, _]) => {
             let Some(source) = CalendarInput::bind(source, schema, batch, params.evaluator(), params.types()) else { return Ok(None); };
             if CalendarType::of(result) != Some(source.ty) { return Ok(None); }
             let Ok(field) = TemporalField::parse(field) else { return Ok(None); };
@@ -373,7 +373,7 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
                 }
             }
         }
-        ("date_bin" | "date-bin", [stride, source] | [stride, source, _]) => {
+        (Some(rtdb_plan::BuiltinFunction::DateBin), [stride, source] | [stride, source, _]) => {
             let timezone = context.timezone;
             let Some(stride) = BinStride::bind(stride, schema, batch, params) else { return Ok(None); };
             let Some(source) = CalendarOperand::bind(source, schema, batch, params, timezone) else { return Ok(None); };
@@ -408,7 +408,7 @@ pub fn project(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: &Bound
                 _ => Ok(None),
             }
         }
-        ("age", [end, start]) => {
+        (Some(rtdb_plan::BuiltinFunction::Age), [end, start]) => {
             let timezone = context.timezone;
             let (Some(end), Some(start)) = (CalendarOperand::bind(end, schema, batch, params, timezone), CalendarOperand::bind(start, schema, batch, params, timezone))
                 else { return Ok(None); };

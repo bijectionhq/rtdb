@@ -4924,7 +4924,7 @@ impl BatchCursor for BatchExpressions {
                 continue;
             }
             if let rtdb_plan::Expr::Call { name, args, .. } = kernel
-                && name == "_patch"
+                && name.is(rtdb_plan::BuiltinFunction::Patch)
                 && let Some((column, mut charge)) = rtdb_query_functions::patch_column(args, &self.schema, &batch, parameters, &self.execution.projection_inputs())? {
                 self.execution.context.check_cancelled()?;
                 let lease = Arc::get_mut(&mut reservation).expect("The patch projection owns its reservation");

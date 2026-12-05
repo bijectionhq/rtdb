@@ -41,22 +41,21 @@ fn component(
     let [source] = args.as_slice() else {
         return Ok(None);
     };
-    let named = |candidate| name.eq_ignore_ascii_case(candidate);
-    let (scalar, select): (ScalarType, fn(&str) -> Option<Option<&str>>) = if named("namespace") {
+    let (scalar, select): (ScalarType, fn(&str) -> Option<Option<&str>>) = if name.is(rtdb_plan::BuiltinFunction::Namespace) {
         (ScalarType::Keyword, |value| {
             Some(value.split_once('/').map(|(namespace, _)| namespace))
         })
-    } else if named("local_name") || named("local-name") {
+    } else if name.is(rtdb_plan::BuiltinFunction::LocalName) {
         (ScalarType::Keyword, |value| {
             Some(Some(
                 value.split_once('/').map_or(value, |(_, local)| local),
             ))
         })
-    } else if named("uri_scheme") || named("uri-scheme") {
+    } else if name.is(rtdb_plan::BuiltinFunction::UriScheme) {
         (ScalarType::Uri, |value| {
             Some(UriParts::parse(value).ok()?.scheme())
         })
-    } else if named("uri_host") || named("uri-host") {
+    } else if name.is(rtdb_plan::BuiltinFunction::UriHost) {
         (ScalarType::Uri, |value| {
             Some(UriParts::parse(value).ok()?.host())
         })
@@ -105,7 +104,7 @@ fn construct(
             (expr.as_ref(), true)
         }
         Expr::Call { name, args, .. }
-            if *output == ScalarType::Keyword && name.eq_ignore_ascii_case("keyword") =>
+            if *output == ScalarType::Keyword && name.is(rtdb_plan::BuiltinFunction::Keyword) =>
         {
             let [source] = args.as_slice() else {
                 return Ok(None);

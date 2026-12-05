@@ -96,8 +96,8 @@ pub fn list_call(
     let Expr::Call { name, args, .. } = expr else { return Ok(None); };
     let [source, argument] = args.as_slice() else { return Ok(None); };
     if batch.len == 0 { return Ok(None); }
-    let result = match name.as_str() {
-        "string_to_array" => {
+    let result = match name.builtin() {
+        Some(rtdb_plan::BuiltinFunction::StringToArray) => {
             let bind = |expr| bind_input(expr, schema, batch, execution,
                 |ty| *ty == LogicalType::Null || plain_scalar(ty) == Some(&ScalarType::Utf8),
                 |value| match value { Value::Utf8(text) => Some(text.as_str()), _ => None });
@@ -115,7 +115,7 @@ pub fn list_call(
             };
             project_runs(row, batch.len, execution)
         }
-        "trim_array" => {
+        Some(rtdb_plan::BuiltinFunction::TrimArray) => {
             let Some(input) = bind_input(source, schema, batch, execution, |ty| {
                 let ty = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
                 matches!(ty, LogicalType::List { kind: ListKind::List, element }

@@ -54,7 +54,7 @@ fn series_plans_capture_the_explicit_compatibility_flag() {
         let mut calls = Vec::new();
         for expression in relation.expressions() {
             expression.visit(&mut |expression| if let Expr::Call { name,args,.. } = expression {
-                if name == "generate_series" { calls.push(args.clone()); }
+                if name.is(rtdb_plan::BuiltinFunction::GenerateSeries) { calls.push(args.clone()); }
             });
         }
         assert_eq!(calls, [vec![Expr::Literal(V::I64(1)),Expr::Literal(V::I64(4)),Expr::Literal(V::I64(1)),Expr::Literal(V::Bool(inclusive))]]);

@@ -315,7 +315,7 @@ fn ordered_set_percentiles_point_to_sql_even_with_null_arguments() {
 fn temporal_period_projection_keeps_hidden_endpoints_out_of_the_result() {
     let relation = plan("(from :docs [{:xt/valid-time period}])");
     assert_eq!(relation.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["period"]);
-    assert!(find(&relation, &|node| matches!(node, RelationNode::Project { expressions, .. } if expressions.iter().any(|value| matches!(&value.expr, PlanExpr::Call { name, .. } if name == "period")))).is_some());
+    assert!(find(&relation, &|node| matches!(node, RelationNode::Project { expressions, .. } if expressions.iter().any(|value| matches!(&value.expr, PlanExpr::Call { name, .. } if name.is(rtdb_plan::BuiltinFunction::Period))))).is_some());
 }
 
 #[test]

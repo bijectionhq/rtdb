@@ -764,9 +764,9 @@ pub fn bound_lowerable(expr: &Expr) -> bool {
             Expr::SimpleCase { operand, branches, otherwise } => simple_case_operand(operand, branches)
                 && lower(operand) && branches.iter().all(|(candidate, value)| lower(candidate) && lower(value)) && lower(otherwise),
             Expr::Coalesce(args) => !args.is_empty() && args.iter().all(lower),
-            Expr::Call { name, args, .. } if name == "coalesce" => !args.is_empty() && args.iter().all(lower),
+            Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Coalesce) => !args.is_empty() && args.iter().all(lower),
             Expr::Call { name, args, .. } if clock_call(name, args) => true,
-            Expr::Call { name, args, return_type } => match (Function::resolve(name), args.as_slice()) {
+            Expr::Call { name, args, return_type } => match (Function::for_call(name), args.as_slice()) {
                 (Some(Function::Upper | Function::Lower), [arg]) => {
                     matches!(arg, Expr::Column { .. } | Expr::Parameter { .. } | Expr::Literal(_)) && lower(arg)
                 }
@@ -847,7 +847,7 @@ fn timestamp_offset_operand(expr: &Expr) -> bool {
     match expr {
         Expr::DurationLiteral(_) | Expr::Literal(Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalMonthDayMicro { .. }) => true,
         Expr::Call { name, args, .. } =>
-            matches!(name.as_str(), "single_field_interval" | "single-field-interval" | "multi_field_interval" | "multi-field-interval")
+            matches!(name.builtin(), Some(rtdb_plan::BuiltinFunction::SingleFieldInterval | rtdb_plan::BuiltinFunction::MultiFieldInterval))
                 && args.iter().all(|arg| matches!(arg, Expr::Literal(_))),
         _ => false,
     }
@@ -871,10 +871,10 @@ fn constant_timestamp_offset(expr: &Expr) -> Option<(ScalarType, TimestampOffset
 }
 
 /// Whether `name` called with `args` reads only the query's clock and zone, as a timestamp or a date.
-fn clock_call(name: &str, args: &[Expr]) -> bool {
+fn clock_call(name: &rtdb_plan::FunctionId, args: &[Expr]) -> bool {
+    use rtdb_plan::BuiltinFunction::*;
     matches!(args, [] | [Expr::Literal(Value::I32(_) | Value::I64(_))])
-        && matches!(name.to_ascii_lowercase().replace('-', "_").as_str(),
-            "current_timestamp" | "now" | "current_date" | "local_timestamp" | "localtimestamp" | "local_date" | "localdate")
+        && matches!(name.builtin(), Some(CurrentTimestamp | CurrentDate | LocalTimestamp | LocalDate))
 }
 
 impl Node {
@@ -960,7 +960,7 @@ impl Node {
                 if ty == VectorType::Null || ty != result_ty { return None; }
                 (Kind::StructField { position, name: name.clone() }, ty)
             }
-            Expr::Call { name, args, .. } if name == "===" => match args.as_slice() {
+            Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::StrictEq) => match args.as_slice() {
                 [left, right] => {
                     if result_ty != VectorType::Bool { return None; }
                     let allow_half = half_comparison(left, right);
@@ -972,7 +972,7 @@ impl Node {
                 _ => return None,
             },
             Expr::Coalesce(args) => Self::bind_coalesce(args, &result_ty, schema, params)?,
-            Expr::Call { name, args, .. } if name == "coalesce" => Self::bind_coalesce(args, &result_ty, schema, params)?,
+            Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Coalesce) => Self::bind_coalesce(args, &result_ty, schema, params)?,
             Expr::Call { name, args, .. } if clock_call(name, args) => {
                 if !matches!(result_ty, VectorType::Micros(_) | VectorType::Date) { return None; }
                 (Kind::Clock(Box::new(expr.clone())), result_ty.clone())
@@ -984,7 +984,7 @@ impl Node {
                 if !matches!(result_ty, VectorType::Micros(_)) { return None; }
                 (Kind::Clock(Box::new(expr.clone())), result_ty.clone())
             }
-            Expr::Call { name, args, .. } => match (Function::resolve(name)?, args.as_slice()) {
+            Expr::Call { name, args, .. } => match (Function::for_call(name)?, args.as_slice()) {
                 (Function::Extract, [Expr::Literal(Value::Utf8(field)), source]) => {
                     let (source, source_ty) = Self::bind_vector(source, schema, params)?;
                     if !strict_args_settle(&[&source]) { return None; }

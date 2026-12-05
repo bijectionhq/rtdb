@@ -1,3 +1,5 @@
+mod function_id;
+pub use function_id::{BuiltinFunction, FunctionId, canonical_function_name};
 mod allocation;
 mod catalog;
 mod lookup_replay;

@@ -585,11 +585,11 @@ pub(crate) fn retain_explain_projection_symbol(mut syntax: &ast::Expr, bound: &m
         syntax = inner;
     }
     let (ast::Expr::Function(function), Expr::Call { name, .. }) = (syntax, bound) else { return; };
-    match name.as_str() {
-        "character_length" => "character-length".clone_into(name),
-        "octet_length" if matches!(&function.args, ast::FunctionArguments::List(arguments)
+    match name.builtin() {
+        Some(rtdb_plan::BuiltinFunction::CharacterLength) => *name = name.with_hyphenated_spelling(),
+        Some(rtdb_plan::BuiltinFunction::OctetLength) if matches!(&function.args, ast::FunctionArguments::List(arguments)
             if matches!(arguments.clauses.as_slice(), [ast::FunctionArgumentClause::UsingCharacterLengthUnits(_)])) =>
-            "octet-length".clone_into(name),
+            *name = name.with_hyphenated_spelling(),
         _ => {}
     }
 }
@@ -700,8 +700,9 @@ fn generic_function_arity(name: &str) -> Option<std::ops::RangeInclusive<usize>>
 
 pub(crate) fn call(name: String, args: Vec<Expr>) -> Result<Expr> {
     // A search analyzer is part of the plan, so it is named by a known literal.
+    let name = rtdb_plan::FunctionId::from(name);
     rtdb_plan::call_analyzer(&name, &args)?;
-    let return_type = rtdb_plan::function_type_with_args(&name, &args)?;
+    let return_type = rtdb_plan::bound_function_type(&name, &args)?;
     Ok(Expr::Call { name, args, return_type })
 }
 

@@ -66,8 +66,8 @@ pub fn shaped(expr: &Expr) -> bool {
         Expr::Struct(fields) => fields.iter().all(|(_, field)| shaped(field)),
         Expr::Field { expr, .. } => matches!(expr.as_ref(), Expr::Column { .. }),
         Expr::Coalesce(args) => args.iter().all(shaped),
-        Expr::Call { name, args, .. } if name == "coalesce" => args.iter().all(shaped),
-        Expr::Call { name, args, .. } if name == "_patch" => args.iter().all(|arg| matches!(arg, Expr::Column { .. })),
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Coalesce) => args.iter().all(shaped),
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Patch) => args.iter().all(|arg| matches!(arg, Expr::Column { .. })),
         Expr::Call { name, args, .. } if clock(name, args) => true,
         call if super::search::shaped(call) => true,
         Expr::Cast { expr: inner, target: CastTarget::Fixed(_) } if shaped(inner) => true,
@@ -78,7 +78,7 @@ fn literal(value: &Value) -> bool {
     matches!(value, Value::Null | Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::I64(_) | Value::F64(_) | Value::Utf8(_) | Value::Bool(_) | Value::Timestamp { .. })
 }
 /// The query clock, which `BatchExpressions` reads once and hands the kernels as a literal.
-pub fn clock(name: &str, args: &[Expr]) -> bool { args.is_empty() && matches!(name, "current_timestamp" | "current-timestamp" | "now") }
+pub fn clock(name: &rtdb_plan::FunctionId, args: &[Expr]) -> bool { args.is_empty() && name.is(rtdb_plan::BuiltinFunction::CurrentTimestamp) }
 /// Whether `expr` contains a query-clock read that `BatchExpressions` substitutes once per execution.
 pub fn has_clock(expr: &Expr) -> bool {
     let mut found = false;
@@ -185,13 +185,13 @@ fn try_record(
     match expr {
         Expr::Struct(fields) => for (name, expr) in fields {
             let funded = if let Expr::Call { name, args, .. } = expr
-                && matches!(name.as_str(), "upper" | "lower") && matches!(args.as_slice(), [Expr::Column { .. }])
+                && matches!(name.builtin(), Some(rtdb_plan::BuiltinFunction::Upper | rtdb_plan::BuiltinFunction::Lower)) && matches!(args.as_slice(), [Expr::Column { .. }])
             {
                 let input = crate::funded_record_case(expr, schema, batch, parameters, memory);
                 context.work.check_cancelled()?;
                 input.ok().flatten()
             } else if let Expr::Call { name, args, .. } = expr
-                && name.eq_ignore_ascii_case("reverse") && let [source] = args.as_slice()
+                && name.is(rtdb_plan::BuiltinFunction::Reverse) && let [source] = args.as_slice()
             {
                 super::text::record_reverse(source, schema, batch, parameters, context.work)?
             } else {
@@ -491,7 +491,7 @@ pub fn bound(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> Result<Option
             total
         }
         Expr::Coalesce(args) => return coalesce_bound(args, schema, batch),
-        Expr::Call { name, args, .. } if name == "coalesce" => return coalesce_bound(args, schema, batch),
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Coalesce) => return coalesce_bound(args, schema, batch),
         Expr::Cast { expr: inner, target: CastTarget::Fixed(_) } => return bound(inner, schema, batch),
         Expr::RowCopy(fields) => {
             if row_copy_compatible(fields, schema, batch) {
@@ -584,7 +584,7 @@ pub fn column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtd
             Ok(Some(Column::Values(values)))
         }
         Expr::Coalesce(args) => coalesce(args, schema, batch, parameters),
-        Expr::Call { name, args, .. } if name == "coalesce" => coalesce(args, schema, batch, parameters),
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Coalesce) => coalesce(args, schema, batch, parameters),
         Expr::Cast { expr: inner, target: CastTarget::Fixed(target) } => {
             let Some(column) = column(inner, schema, batch, parameters)? else { return Ok(None) };
             Ok(identity_cast(&column, target).then_some(column))
@@ -814,7 +814,7 @@ pub fn coalesce_selection(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let args = match expr {
         Expr::Coalesce(args) => args,
-        Expr::Call { name, args, .. } if name == "coalesce" => args,
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Coalesce) => args,
         _ => return Ok(None),
     };
     if batch.len == 0 { return Ok(None); }

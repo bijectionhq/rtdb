@@ -174,6 +174,6 @@ impl BatchCursor for Opening {
 
 fn has_match(predicate: &Expr) -> bool {
     let mut found = false;
-    predicate.visit(&mut |expression| { if let Expr::Call { name, .. } = expression { found |= name.eq_ignore_ascii_case("match"); } });
+    predicate.visit(&mut |expression| { if let Expr::Call { name, .. } = expression { found |= name.is(rtdb_plan::BuiltinFunction::Match); } });
     found
 }

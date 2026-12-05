@@ -25,23 +25,6 @@ pub(crate) enum TemporalFunction {
 }
 
 impl TemporalFunction {
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "extract" => Self::Extract,
-            "date_trunc" => Self::DateTrunc,
-            "age" => Self::Age,
-            "date_bin" => Self::DateBin,
-            "range_bins" => Self::RangeBins,
-            "current_timestamp" | "now" => Self::CurrentTimestamp,
-            "current_date" => Self::CurrentDate,
-            "current_time" => Self::CurrentTime,
-            "current_timezone" => Self::CurrentTimezone,
-            "local_date" | "localdate" => Self::LocalDate,
-            "local_time" | "localtime" => Self::LocalTime,
-            "local_timestamp" | "localtimestamp" => Self::LocalTimestamp,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

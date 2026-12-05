@@ -331,7 +331,7 @@ fn untouched_queries_do_not_construct_unused_periods_and_predicate_errors_keep_s
     let Statement::Query(relation) = prepare("SELECT * FROM foo", &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("Expected query") };
     fn has_period(relation: &Relation) -> bool {
         let mut found = false;
-        for expr in relation.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name == "period") { found = true; } }); }
+        for expr in relation.expressions() { expr.visit(&mut |expr| { if matches!(expr, Expr::Call { name, .. } if name.is(rtdb_plan::BuiltinFunction::Period)) { found = true; } }); }
         found || relation.children().iter().any(|child| has_period(child))
     }
     assert!(!has_period(&relation));

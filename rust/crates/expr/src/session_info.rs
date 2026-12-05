@@ -13,18 +13,6 @@ pub(crate) enum SessionInfoFunction {
 }
 
 impl SessionInfoFunction {
-    pub(crate) fn from_canonical(name: &str) -> Option<Self> {
-        Some(match name {
-            "current_user" => Self::CurrentUser,
-            "current_database" => Self::CurrentDatabase,
-            "current_schema" => Self::CurrentSchema,
-            "current_schemas" => Self::CurrentSchemas,
-            "current_setting" => Self::CurrentSetting,
-            "version" => Self::Version,
-            "xt.version" => Self::XtVersion,
-            _ => return None,
-        })
-    }
 
     pub(crate) fn canonical_name(self) -> &'static str {
         match self {

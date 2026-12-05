@@ -264,8 +264,7 @@ pub fn text_column(
     }
     let result = match expr {
         Expr::Call { name, args, .. }
-            if name.eq_ignore_ascii_case("parse_ident")
-                || name.eq_ignore_ascii_case("parse-ident") =>
+            if name.is(rtdb_plan::BuiltinFunction::ParseIdent) =>
         {
             parse_ident(args, output, schema, batch, execution)
         }
@@ -290,10 +289,10 @@ pub fn text_column(
                 Some(source.part(row)?.map(Spans::Part))
             })
         }
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("str") => {
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Str) => {
             concatenate(args, Some, schema, batch, execution)
         }
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("concat") => {
+        Expr::Call { name, args, .. } if name.is(rtdb_plan::BuiltinFunction::Concat) => {
             concatenate(args, sql_concat_input, schema, batch, execution)
         }
         Expr::Binary {
@@ -488,7 +487,7 @@ fn sql_concat_input(expr: &Expr) -> Option<&Expr> {
     else {
         return None;
     };
-    if !name.eq_ignore_ascii_case("str") || !default.is_empty() {
+    if !name.is(rtdb_plan::BuiltinFunction::Str) || !default.is_empty() {
         return None;
     }
     let [input] = args.as_slice() else {
@@ -704,7 +703,7 @@ fn bind_parts<'a>(
 }
 
 fn transform(
-    name: &str,
+    name: &rtdb_plan::FunctionId,
     args: &[Expr],
     schema: &Schema,
     batch: &ColumnBatch,
@@ -712,7 +711,7 @@ fn transform(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let bind = |expr| TextInput::bind_text(expr, schema, batch, execution);
     match args {
-        [source, position] | [source, position, _] if name.eq_ignore_ascii_case("substring") => {
+        [source, position] | [source, position, _] if name.is(rtdb_plan::BuiltinFunction::Substring) => {
             let signed = |expr| SignedInput::bind_signed(expr, schema, batch, execution);
             let (Some(source), Some(position)) = (bind(source), signed(position)) else {
                 return Ok(None);
@@ -741,7 +740,7 @@ fn transform(
                 )))
             })
         }
-        [source, replacement, start, length] if name.eq_ignore_ascii_case("overlay") => {
+        [source, replacement, start, length] if name.is(rtdb_plan::BuiltinFunction::Overlay) => {
             let (Some(source), Some(placing), Some(start)) = (
                 bind(source),
                 bind(replacement),
@@ -752,7 +751,7 @@ fn transform(
             let length_input = SignedInput::bind_signed(length, schema, batch, execution);
             if length_input.is_none()
                 && !matches!(length, Expr::Call { name, args, .. }
-                    if (name.eq_ignore_ascii_case("default_overlay_length") || name.eq_ignore_ascii_case("default-overlay-length"))
+                    if (name.is(rtdb_plan::BuiltinFunction::DefaultOverlayLength))
                         && matches!(args.as_slice(), [input] if input == replacement))
             {
                 return Ok(None);
@@ -778,7 +777,7 @@ fn transform(
                 Some(Some(Spans::Overlay([prefix, placing, suffix])))
             })
         }
-        [source, target, replacement] if name.eq_ignore_ascii_case("replace") => {
+        [source, target, replacement] if name.is(rtdb_plan::BuiltinFunction::Replace) => {
             let (Some(source), Some(target), Some(replacement)) =
                 (bind(source), bind(target), bind(replacement))
             else {
@@ -800,15 +799,14 @@ fn transform(
                 }))
             })
         }
-        [source] if name.eq_ignore_ascii_case("reverse") => {
+        [source] if name.is(rtdb_plan::BuiltinFunction::Reverse) => {
             let Some(source) = bind(source) else {
                 return Ok(None);
             };
             reverse(source, batch.len, execution.work)
         }
         [source]
-            if name.eq_ignore_ascii_case("quote_ident")
-                || name.eq_ignore_ascii_case("quote-ident") =>
+            if name.is(rtdb_plan::BuiltinFunction::QuoteIdent) =>
         {
             let Some(source) = bind(source) else {
                 return Ok(None);
@@ -824,14 +822,12 @@ fn transform(
             })
         }
         [source] | [source, _] => {
-            let (leading, trailing) = if name.eq_ignore_ascii_case("trim") {
+            let (leading, trailing) = if name.is(rtdb_plan::BuiltinFunction::Trim) {
                 (true, true)
-            } else if name.eq_ignore_ascii_case("trim_leading")
-                || name.eq_ignore_ascii_case("trim-leading")
+            } else if name.is(rtdb_plan::BuiltinFunction::TrimLeading)
             {
                 (true, false)
-            } else if name.eq_ignore_ascii_case("trim_trailing")
-                || name.eq_ignore_ascii_case("trim-trailing")
+            } else if name.is(rtdb_plan::BuiltinFunction::TrimTrailing)
             {
                 (false, true)
             } else {
