@@ -8,7 +8,7 @@ use prost::{Message, encoding::{self as protobuf, WireType}};
 use rtdb_session::auth::Authenticator;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
-use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
+use rtdb_session::auth::{Clock, DatabaseAccess, GrantKind, Permit, SessionIdentity, Verb};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
@@ -68,34 +68,35 @@ impl CallKind {
         }
     }
 
-    fn allows_label_scope(self) -> bool {
-        matches!(self, Self::Handshake | Self::V1Query | Self::V1Changes | Self::V1Capabilities | Self::V1Action | Self::SessionClose | Self::Store | Self::StoreRead | Self::V1Appointment | Self::TxStatus)
-    }
-
     fn serves_assigned_follower(self) -> bool {
         matches!(self, Self::Handshake | Self::SessionClose | Self::V1Query | Self::V1Capabilities | Self::V1ExactRead)
     }
 
-    fn allows_workload_root_read(self) -> bool {
-        matches!(self, Self::Handshake | Self::V1Query | Self::V1Changes | Self::V1Capabilities)
-    }
-
-    fn allows_original_custody_control(self) -> bool {
-        matches!(self, Self::Handshake | Self::V1CustodyRelease)
-    }
-
-    fn allows_workload_grant(self) -> bool {
-        matches!(self, Self::Handshake | Self::ManagedCreate | Self::ManagedWorkload | Self::TxStatus)
-    }
-
-    /// A store grant (a placement fence or a provisioning grant) reaches only
-    /// the store contract, whose actions keep it inside its scope.
-    fn allows_store_grant(self) -> bool {
-        matches!(self, Self::Handshake | Self::SessionClose | Self::Store | Self::StoreRead)
-    }
-
-    fn allows_funded_appointment(self) -> bool {
-        matches!(self, Self::Handshake | Self::V1Capabilities | Self::V1Appointment | Self::TxStatus)
+    fn verb(self, _pool_adapter: bool) -> Verb {
+        match self {
+            Self::Ordinary | Self::Action => Verb::UnscopedRoute,
+            Self::Handshake => Verb::Connect,
+            Self::SessionClose => Verb::Close,
+            Self::V1Query => Verb::Query,
+            Self::V1Changes => Verb::Changes,
+            Self::V1Capabilities => Verb::Capabilities,
+            Self::V1ExactRead => Verb::ExactRead,
+            Self::V1Action => Verb::ScopedAction,
+            Self::V1CustodyRelease => Verb::OriginalCustody,
+            Self::V1Appointment => Verb::Transact,
+            Self::ManagedCreate => Verb::CreateDeployment,
+            Self::ManagedWorkload => Verb::ManagedWorkload,
+            Self::TxStatus => Verb::TxStatus,
+            Self::Store => Verb::StoreRoute,
+            Self::StoreRead => Verb::StoreReadRoute,
+            Self::StoreWriter => Verb::StoreControl,
+            #[cfg(feature = "multi")]
+            Self::Adapter if _pool_adapter => Verb::PoolAdapter,
+            #[cfg(feature = "multi")]
+            Self::Adapter => Verb::Adapter,
+            #[cfg(feature = "multi")]
+            Self::StoreTimedAppend => Verb::UnscopedRoute,
+        }
     }
 
     fn v1_admission_status(self, status: Status) -> Status {
@@ -447,46 +448,19 @@ impl Service {
         #[cfg(not(feature = "multi"))]
         let pool_adapter = false;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
-        let admit_workload = |principal: &rtdb_session::auth::Principal, fresh_replica| {
+        let verb = kind.verb(pool_adapter);
+        let admit_principal = |principal: &rtdb_session::auth::Principal, fresh_replica| {
             if let Some(grant) = principal.workload_grant() {
                 grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
-                let allowed = if pool_adapter && (grant.is_placement_fence() || grant.is_provisioning()) {
-                    true
-                } else if grant.is_placement_fence() {
-                    matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
-                } else if grant.is_provisioning() || grant.is_store_grant() {
-                    kind.allows_store_grant()
-                } else if grant.is_serving_grant() || grant.is_feed_grant() {
-                    match kind {
-                        CallKind::Handshake | CallKind::SessionClose => true,
-                        #[cfg(feature = "multi")]
-                        CallKind::Adapter => true,
-                        _ => false,
-                    }
-                } else if grant.is_original_custody_control() {
-                    kind.allows_original_custody_control()
-                } else if grant.is_funded_appointment() {
-                    kind.allows_funded_appointment()
-                } else if grant.is_custody_reader() {
-                    matches!(kind, CallKind::Handshake | CallKind::V1Query | CallKind::V1Capabilities)
-                } else if grant.is_root_reader() {
-                    kind.allows_workload_root_read()
-                } else {
-                    kind.allows_workload_grant()
-                };
-                if !allowed
-                    || matches!(kind, CallKind::ManagedCreate) && grant.is_assignment()
-                    || matches!(kind, CallKind::ManagedWorkload | CallKind::TxStatus)
-                        && !grant.is_assignment() && !grant.is_funded_appointment()
-                    || self.follower_only()
-                    || fresh_replica
-                    || forwarded_peer.is_some()
-                    || !grant.is_direct() && requested_database.is_some_and(|name| name != grant.database())
-                {
+                if self.follower_only() || fresh_replica || forwarded_peer.is_some() {
                     return Err(Status::permission_denied("The credential requires its exact workload route"));
                 }
             }
-            Ok(())
+            if principal.label_scope().is_some() && fresh_replica {
+                return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
+            }
+            let database = requested_database.filter(|name| !name.is_empty());
+            principal.permits(verb, database).map(drop).map_err(status)
         };
         let credentials = Credentials::parse(request)?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
@@ -556,7 +530,7 @@ impl Service {
                     self.retire_session(&session);
                     return Err(auth::auth_error(error));
                 }
-                admit_workload(&session.caller.principal, session.fresh_replica)?;
+                admit_principal(&session.caller.principal, session.fresh_replica)?;
             }
             if store_action { StoreRelease::require(session.store_release)?; }
             (session, false, Some(lease), store_close)
@@ -660,14 +634,9 @@ impl Service {
             if self.follower_only() && (!caller.verified_credential || caller.principal.label_scope().is_some()) {
                 return Err(auth::unauthenticated("The assigned follower requires verified unscoped credentials"));
             }
-            admit_workload(&caller.principal, fresh_replica)?;
-            if let Some(scope) = caller.principal.label_scope() {
-                if !kind.allows_label_scope() || fresh_replica {
-                    return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
-                }
-                let database = requested_database.filter(|name| !name.is_empty())
-                    .ok_or_else(|| Status::invalid_argument("A scoped credential requires x-xtdb-database"))?;
-                scope.admit_database_name(database).map_err(status)?;
+            admit_principal(&caller.principal, fresh_replica)?;
+            if caller.principal.label_scope().is_some() && requested_database.is_none_or(str::is_empty) {
+                return Err(Status::invalid_argument("A scoped credential requires x-xtdb-database"));
             }
             let placement = if let Some((name, installation, instance)) = exact_replica {
                 caller.principal.authorize_database(&name, DatabaseAccess::Read).map_err(status)?;
@@ -675,10 +644,10 @@ impl Service {
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| grant.is_serving_grant() || grant.is_feed_grant()) {
+            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)) {
                 None
             } else if let Some(grant) = caller.principal.workload_grant()
-                .filter(|grant| grant.is_placement_fence())
+                .filter(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_)))
             {
                 let database = catalog.database(grant.database()).map_err(status)?;
                 Some(SessionPlacement::catalog(database.name().into(), &database, false))
@@ -701,8 +670,7 @@ impl Service {
             #[cfg(not(feature = "multi"))]
             let timed_store_session = None;
             let store_release = if store_handshake {
-                if caller.principal.label_scope().is_some()
-                    || caller.principal.workload_grant().is_some_and(|grant| !grant.is_store_grant() && !grant.is_placement_fence() && !grant.is_provisioning())
+                if caller.principal.permits(Verb::StoreContract, requested_database).is_err()
                     || (self.follower_only() || fresh_replica) && placement.is_none()
                 {
                     return Err(Status::permission_denied("This credential or route does not serve the store contract"));
@@ -730,16 +698,13 @@ impl Service {
             (session, true, Some(lease), false)
             }
         };
-        if session.caller.principal.label_scope().is_some() && !kind.allows_label_scope() {
-            return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
-        }
         let requested_database = requested_database
-            .or_else(|| session.caller.principal.workload_grant().filter(|grant| !grant.is_feed_grant()).map(|grant| grant.database()));
+            .or_else(|| session.caller.principal.workload_grant().filter(|grant| !matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)).map(|grant| grant.database()));
         let (database, attachment) = if store_close {
             (session.store_drain_database(requested_database)?, None)
-        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.is_direct()) {
+        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Direct) {
             (requested_database.unwrap_or_default().into(), None)
-        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.is_feed_grant()) {
+        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Feed) {
             (String::new(), None)
         } else if matches!(kind, CallKind::SessionClose) {
             session.resolve_close_route(requested_database, &self.0.node)?
@@ -762,7 +727,7 @@ impl Service {
         let store_read = store_read.then(|| session.enter_store_read()).transpose()?;
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
-        let store_epoch = if store_action && session.caller.principal.workload_grant().is_some_and(|grant| grant.is_provisioning()) {
+        let store_epoch = if store_action && session.caller.principal.workload_grant().is_some_and(|grant| grant.kind() == GrantKind::Provisioning) {
             wire::writer_epoch_header(request.metadata())?
         } else {
             None
@@ -878,12 +843,10 @@ impl FlightService for Service {
             Some(proof)
         } else { None };
         let retained_basis_append = call.minted && call.session.caller.verified_credential
-            && call.session.caller.principal.label_scope().is_none()
-            && call.session.caller.principal.workload_grant().is_none()
+            && matches!(call.session.caller.principal.permits(Verb::Sql(DatabaseAccess::Read), Some(&call.database)), Ok(Permit::Unscoped))
             && !call.session.fresh_replica && !self.follower_only();
         let fenced_append = call.minted && call.session.caller.verified_credential
-            && call.session.caller.principal.label_scope().is_none()
-            && call.session.caller.principal.workload_grant().is_none_or(|grant| grant.is_store_grant() || grant.is_placement_fence())
+            && call.session.caller.principal.permits(Verb::FencedStore, Some(&call.database)).is_ok()
             && !call.session.fresh_replica && !self.follower_only();
         let fenced_purge = retained_basis_append && self.supports_store_purge_floor(&call).await;
         let owned_store = retained_basis_append && self.admits_owned_store_handshake(&call).await;
@@ -1175,16 +1138,6 @@ mod tests {
     }
 
     #[test]
-    fn label_scope_is_only_admitted_to_v1_and_handshake() {
-        for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action, CallKind::TxStatus] {
-            assert!(kind.allows_label_scope());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::ManagedCreate, CallKind::ManagedWorkload] {
-            assert!(!kind.allows_label_scope());
-        }
-    }
-
-    #[test]
     fn follower_admission_has_a_positive_query_allowlist() {
         for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Capabilities, CallKind::V1ExactRead] {
             assert!(kind.serves_assigned_follower());
@@ -1195,66 +1148,12 @@ mod tests {
     }
 
     #[test]
-    fn workload_root_reader_has_a_read_only_allowlist() {
-        for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Changes, CallKind::V1Capabilities] {
-            assert!(kind.allows_workload_root_read());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action,
-            CallKind::V1Action, CallKind::ManagedWorkload,
-            CallKind::ManagedCreate, CallKind::TxStatus] {
-            assert!(!kind.allows_workload_root_read());
-        }
-    }
-
-    #[test]
-    fn workload_scope_has_a_positive_managed_action_allowlist() {
-        for kind in [CallKind::Handshake, CallKind::ManagedCreate, CallKind::ManagedWorkload, CallKind::TxStatus] {
-            assert!(kind.allows_workload_grant());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query, CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action] {
-            assert!(!kind.allows_workload_grant());
-        }
-    }
-
-    #[cfg(feature = "multi")]
-    #[test]
-    fn no_workload_grant_reaches_the_adapters_lifecycle_drop() {
-        let adapter = CallKind::Adapter;
-        assert!(!adapter.allows_workload_grant());
-        assert!(!adapter.allows_store_grant());
-        assert!(!adapter.allows_funded_appointment());
-        assert!(!adapter.allows_original_custody_control());
-        assert!(!adapter.allows_workload_root_read());
-    }
-
-    #[test]
-    fn funded_appointment_calls_have_a_separate_positive_allowlist() {
-        for kind in [CallKind::Handshake, CallKind::V1Capabilities, CallKind::V1Appointment, CallKind::TxStatus] {
-            assert!(kind.allows_funded_appointment());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query,
-            CallKind::V1Changes, CallKind::V1Action, CallKind::V1CustodyRelease,
-            CallKind::ManagedCreate, CallKind::ManagedWorkload] {
-            assert!(!kind.allows_funded_appointment());
-        }
-        assert!(!CallKind::V1Appointment.allows_workload_grant());
-    }
-
-    #[test]
-    fn original_control_is_separate_from_workload_routes() {
-        for kind in [CallKind::Handshake, CallKind::V1CustodyRelease] {
-            assert!(kind.allows_original_custody_control());
-        }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query,
-            CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action, CallKind::ManagedCreate,
-            CallKind::ManagedWorkload, CallKind::TxStatus] {
-            assert!(!kind.allows_original_custody_control());
-        }
-        let release = CallKind::V1CustodyRelease;
-        assert!(!release.allows_label_scope());
-        assert!(!release.allows_workload_grant());
-        assert!(!release.allows_workload_root_read());
-        assert!(!release.serves_assigned_follower());
+    fn native_routes_have_distinct_admission_verbs() {
+        assert_eq!(CallKind::V1Changes.verb(false), Verb::Changes);
+        assert_eq!(CallKind::StoreWriter.verb(false), Verb::StoreControl);
+        assert_eq!(CallKind::V1CustodyRelease.verb(false), Verb::OriginalCustody);
+        #[cfg(feature = "multi")]
+        assert_eq!(CallKind::Adapter.verb(true), Verb::PoolAdapter);
     }
 
     #[tokio::test]

@@ -1,0 +1,140 @@
+use rtdb_types::Result;
+
+use super::{Credentials, DatabaseAccess, GrantKind, Principal, Scope, VerifiedLabelScope, VerifiedWorkloadGrant, forbidden};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verb {
+    Connect,
+    Close,
+    UnscopedRoute,
+    Sql(DatabaseAccess),
+    Query,
+    Changes,
+    Capabilities,
+    ScopedAction,
+    ExactRead,
+    Transact,
+    Transaction(DatabaseAccess),
+    TxStatus,
+    OriginalCustody,
+    CreateDeployment,
+    ManagedWorkload,
+    StoreRoute,
+    StoreReadRoute,
+    Store(DatabaseAccess),
+    StoreControl,
+    StoreContract,
+    FencedStore,
+    Adapter,
+    PoolAdapter,
+}
+
+pub enum Permit<'a> {
+    Unscoped,
+    Labelled(&'a VerifiedLabelScope),
+    Workload(GrantView<'a>),
+}
+
+#[derive(Clone, Copy)]
+pub struct GrantView<'a>(&'a VerifiedWorkloadGrant);
+
+impl<'a> GrantView<'a> {
+    pub fn grant(self) -> &'a VerifiedWorkloadGrant { self.0 }
+    pub fn kind(self) -> GrantKind { self.0.kind() }
+
+    pub fn check_database(self, database_id: [u8; 16]) -> Result<()> {
+        self.0.check_database_id(database_id)
+    }
+}
+
+impl Principal {
+    pub fn permits(&self, verb: Verb, database: Option<&str>) -> Result<Permit<'_>> {
+        match &self.credentials {
+            Credentials::Static | Credentials::Oidc(_) => {
+                if let Some((database, access)) = database.zip(verb.database_access()) {
+                    self.authorize_unscoped(database, access)?;
+                }
+                Ok(Permit::Unscoped)
+            }
+            Credentials::Scoped(Scope::Labels(scope)) => {
+                if !verb.allows_labels() {
+                    return Err(forbidden("rtdb.auth/scoped-route", "The credential requires the scoped RTDB v1 route"));
+                }
+                if let Some(database) = database {
+                    scope.admit_database_name(database)?;
+                }
+                Ok(Permit::Labelled(scope))
+            }
+            Credentials::Scoped(Scope::Workload(grant)) => {
+                if matches!(verb, Verb::Sql(_)) {
+                    return Err(forbidden("rtdb.auth/scoped-route", "The credential requires a scoped database route"));
+                }
+                grant.admit_route(verb, database)?;
+                Ok(Permit::Workload(GrantView(grant)))
+            }
+        }
+    }
+}
+
+impl Verb {
+    fn database_access(self) -> Option<DatabaseAccess> {
+        match self {
+            Self::Query | Self::Changes => Some(DatabaseAccess::Read),
+            Self::TxStatus => Some(DatabaseAccess::Write),
+            Self::Sql(access) | Self::Store(access) | Self::Transaction(access) => Some(access),
+            _ => None,
+        }
+    }
+
+    fn allows_labels(self) -> bool {
+        matches!(self, Self::Connect | Self::Close | Self::Query | Self::Changes | Self::Capabilities
+            | Self::ScopedAction | Self::Transact | Self::Transaction(_) | Self::TxStatus
+            | Self::StoreRoute | Self::StoreReadRoute)
+    }
+}
+
+impl GrantKind {
+    pub(super) fn allows(self, verb: Verb) -> bool {
+        use Verb::*;
+        match self {
+            Self::Direct | Self::Feed | Self::Serving => matches!(verb, Connect | Close | Adapter | PoolAdapter),
+            Self::Provisioning => matches!(verb, Connect | Close | StoreRoute | StoreReadRoute | StoreContract
+                | Store(_) | PoolAdapter),
+            Self::Store => matches!(verb, Connect | Close | StoreRoute | StoreReadRoute | StoreContract
+                | Store(_) | FencedStore),
+            Self::PlacementFence(_) => matches!(verb, Connect | StoreControl | StoreContract | FencedStore | PoolAdapter),
+            Self::OriginalCustody => matches!(verb, Connect | OriginalCustody),
+            Self::FundedAppointment => matches!(verb, Connect | Capabilities | Transact | TxStatus),
+            Self::CustodyReader => matches!(verb, Connect | Query | Capabilities),
+            Self::RootReader => matches!(verb, Connect | Query | Changes | Capabilities),
+            Self::Assignment => matches!(verb, Connect | ManagedWorkload | TxStatus),
+            Self::Create => matches!(verb, Connect | CreateDeployment),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::GrantedAccess;
+    use rtdb_types::MemoryBudget;
+
+    #[test]
+    fn exact_database_denial_takes_precedence_over_a_static_default() {
+        let grants = [("*".to_owned(), GrantedAccess::Write), ("closed".to_owned(), GrantedAccess::Deny)].into();
+        let caller = Principal::static_user(Some("reader"), Some(grants), &MemoryBudget::new(1 << 20)).unwrap();
+        assert!(matches!(caller.permits(Verb::Query, Some("open")), Ok(Permit::Unscoped)));
+        assert!(caller.permits(Verb::Query, Some("closed")).is_err());
+    }
+
+    #[test]
+    fn workload_roles_only_admit_their_own_operations() {
+        assert!(GrantKind::RootReader.allows(Verb::Changes));
+        assert!(!GrantKind::CustodyReader.allows(Verb::Changes));
+        assert!(!GrantKind::Assignment.allows(Verb::CreateDeployment));
+        assert!(GrantKind::FundedAppointment.allows(Verb::TxStatus));
+        assert!(!GrantKind::FundedAppointment.allows(Verb::ManagedWorkload));
+        assert!(GrantKind::Provisioning.allows(Verb::PoolAdapter));
+        assert!(!GrantKind::Store.allows(Verb::PoolAdapter));
+    }
+}

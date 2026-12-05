@@ -1,3 +1,4 @@
+use rtdb_session::auth::GrantKind;
 //! `rtdb.store.v1`: versioned ordered bytes with read, conditional append, watch, rank and size accounting.
 //!
 //! The actions carry no caller semantics. A read returns ordered entries
@@ -198,7 +199,7 @@ impl Service {
     ) -> Result<tonic::Response<crate::service::Output<arrow_flight::Result>>, Status> {
         let outcome = async {
             let action = StoreAction::decode(&action.r#type, action.body, cfg!(feature = "multi"))?;
-            if call.session.caller.principal.workload_grant().is_some_and(|grant| grant.is_provisioning()) {
+            if call.session.caller.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Provisioning)) {
                 let (route, stated) = match &action {
                     StoreAction::Read(request) => (ServingGrantRoute::StoreRead, &request.database_id),
                     StoreAction::Append(request) => (ServingGrantRoute::StoreAppend, &request.database_id),
@@ -270,10 +271,10 @@ impl Service {
             return Err(Status::failed_precondition("The timed Store session's writer attachment changed"));
         }
         let scope = match call.session.caller.principal.workload_grant() {
-            Some(grant) if grant.is_provisioning() => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Provisioning) => {
                 Some(self.check_declaration_attachment(call, &database).await?)
             }
-            Some(grant) if grant.is_store_grant() =>
+            Some(grant) if matches!(grant.kind(), GrantKind::Store) =>
                 Some(grant.admit_store(&call.database, current, self.0.node.now()).map_err(error::anomaly)?),
             _ => None,
         };

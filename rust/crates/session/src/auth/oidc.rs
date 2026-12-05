@@ -1,3 +1,4 @@
+use crate::auth::GrantKind;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -196,7 +197,7 @@ impl Provider {
                 let grant = VerifiedWorkloadGrant::from_userinfo(
                     claim, self.issuer.as_str(), config, user, expiry, self.clock.now(),
                 )?;
-                if config.funded_appointment_client(id) != grant.is_funded_appointment() || config.feed_client(id) != grant.is_feed_grant() {
+                if config.funded_appointment_client(id) != matches!(grant.kind(), GrantKind::FundedAppointment) || config.feed_client(id) != matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct) {
                     return Err(workload_grant::invalid_grant());
                 }
                 Some(Scope::Workload(grant))

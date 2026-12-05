@@ -1,3 +1,4 @@
+use rtdb_session::auth::GrantKind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
@@ -971,7 +972,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let scoped = workload.is_some();
         let serving_admission = match verb {
             Some(Verb::GrantRoots) => None,
-            _ if workload.is_some_and(|grant| grant.is_placement_fence() || grant.is_provisioning()) =>
+            _ if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_) | GrantKind::Provisioning)) =>
                 return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             Some(verb @ (Verb::Read | Verb::Submit | Verb::Changes)) if scoped || self.workload_scope.is_some() => {
                 let route = match verb {
@@ -984,13 +985,13 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
                 ).await.map_err(|error| call.error(status(error)))?)
             }
-            Some(Verb::PoolWatch | Verb::FeedPosition | Verb::Subscribe) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_feed_grant) => None,
+            Some(Verb::PoolWatch | Verb::FeedPosition | Verb::Subscribe) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
-                grant.is_serving_grant() || grant.is_feed_grant()
+                matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
             }) => None,
-            Some(Verb::ForkFilterOpening) if workload.is_some_and(|grant| grant.is_serving_grant() || grant.is_feed_grant()) => None,
+            Some(Verb::ForkFilterOpening) if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(|grant| {
-                grant.is_serving_grant() || grant.is_feed_grant()
+                matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
             }) => None,
             _ if scoped => return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             _ => None,

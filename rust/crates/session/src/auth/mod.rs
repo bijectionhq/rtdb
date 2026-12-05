@@ -1,3 +1,4 @@
+mod admission;
 mod http;
 mod managed_workload_oidc;
 mod oidc;
@@ -22,13 +23,14 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+pub use admission::{GrantView, Permit, Verb};
 pub use http::{HttpRequest, HttpResponse, HttpTransport, NativeHttp};
 pub use managed_workload_oidc::{ManagedWorkloadOidcConfig, ScopedAudienceIssuerConfig, WorkloadIssuerConfig};
 pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use session::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
 pub use visibility_scope::VerifiedLabelScope;
-pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
+pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, GrantKind, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 
 #[derive(Clone)]
 pub struct Secret(Zeroizing<String>);
@@ -360,9 +362,12 @@ impl SessionIdentity for Principal {
     }
     fn delegable(&self) -> bool { matches!(self.credentials, Credentials::Static) }
     fn authorize_database(&self, database: &str, access: DatabaseAccess) -> Result<()> {
-        if matches!(self.credentials, Credentials::Scoped(_)) {
-            return Err(forbidden("rtdb.auth/scoped-route", "The credential requires a scoped database route"));
-        }
+        self.permits(Verb::Sql(access), Some(database)).map(drop)
+    }
+}
+
+impl Principal {
+    fn authorize_unscoped(&self, database: &str, access: DatabaseAccess) -> Result<()> {
         let Some(grants) = &self.static_grants else { return Ok(()) };
         match (grants.get(database).or_else(|| grants.get("*")), access) {
             (Some(GrantedAccess::Write), _) | (Some(GrantedAccess::Read | GrantedAccess::ReadAndHandoffWriter), DatabaseAccess::Read) => Ok(()),

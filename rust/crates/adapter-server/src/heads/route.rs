@@ -1,3 +1,4 @@
+use rtdb_session::auth::GrantKind;
 //! The adapter's batched head read (`rtdb.adapter.v1.heads`) on a node, for databases of any pool of its cell.
 //!
 //! Each authorized database is answered from one head register observation. Parked evidence
@@ -89,12 +90,12 @@ struct BoundHeads {
 impl BoundHeads {
     async fn fork_filter_pool(&self, child: &[u8], id: uuid::Uuid) -> Reply<String> {
         match self.principal.workload_grant() {
-            Some(grant) if grant.is_feed_grant() && self.writer_epoch.is_none() => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct) && self.writer_epoch.is_none() => {
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
                 Ok(watch.serving_pool().to_owned())
             }
-            Some(grant) if grant.is_serving_grant() => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Direct) => {
                 let Binding { pool, .. } = self.heads.resolve(&self.principal, child, Some(grant.database()))
                     .await.map_err(|error| refusal(&error))??;
                 if !grant.admits_scope_confirmation(child, &pool) {
@@ -187,7 +188,7 @@ impl HeadsBackend for BoundHeads {
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
         let grant = self.principal.workload_grant();
-        let (db, pool) = if grant.is_some_and(|grant| grant.is_feed_grant()) {
+        let (db, pool) = if grant.is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) {
             let db = uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?;
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_interval(&self.heads, &self.principal, db).await.map_err(|error| refusal(&error))?;

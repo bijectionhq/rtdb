@@ -1,3 +1,4 @@
+use crate::auth::GrantKind;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -218,8 +219,8 @@ impl ManagedWorkloadOidc {
                 .as_ref()
                 .filter(|provider| provider.accepts_scoped_audience(id)),
         ) {
-            (Some(_), None, None) => (&self.create, VerifiedWorkloadGrant::is_create),
-            (None, Some(_), None) => (&self.assignment, VerifiedWorkloadGrant::is_assignment_issued),
+            (Some(_), None, None) => (&self.create, |grant| grant.kind() == GrantKind::Create),
+            (None, Some(_), None) => (&self.assignment, |grant| grant.kind() != GrantKind::Create),
             (None, None, Some(provider)) => return provider.client_credentials(id, secret).await,
             _ => return Err(workload_grant::invalid_grant()),
         };
@@ -549,8 +550,8 @@ mod tests {
             let principal = auth.verify_client_credentials("assignment-client", "fixture").await.unwrap();
             assert!(principal.authorize_database("db", DatabaseAccess::Write).is_err());
             let grant = principal.workload_grant().unwrap();
-            assert!(grant.is_original_custody_control());
-            assert!(!grant.is_assignment());
+            assert!(matches!(grant.kind(), GrantKind::OriginalCustody));
+            assert!(!matches!(grant.kind(), GrantKind::Assignment | GrantKind::RootReader | GrantKind::CustodyReader));
             assert!(grant.assignment("db", authority.database_id, Timestamp(0)).is_err());
             assert_eq!(grant.admit_original_custody("db", authority, operation, Timestamp(0)).unwrap(), Timestamp(800_000));
             assert!(grant.admit_original_custody("db", authority, other, Timestamp(0)).is_err());

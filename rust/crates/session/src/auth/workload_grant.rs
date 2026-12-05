@@ -310,6 +310,22 @@ enum Permission {
     PlacementFence(PlacementFence),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GrantKind {
+    Direct,
+    Feed,
+    Create,
+    Assignment,
+    RootReader,
+    CustodyReader,
+    OriginalCustody,
+    FundedAppointment,
+    Store,
+    Serving,
+    Provisioning,
+    PlacementFence(PlacementFence),
+}
+
 impl VerifiedWorkloadGrant {
     pub(super) fn from_capability_chain(raw: &[u8], presented: Option<[u8; 32]>, now: Timestamp) -> Result<Self> {
         if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES { return Err(invalid_grant()); }
@@ -508,21 +524,36 @@ impl VerifiedWorkloadGrant {
         &self.database
     }
 
-    pub fn is_direct(&self) -> bool { matches!(self.permission, Permission::Direct) }
-
-    pub fn is_assignment(&self) -> bool { matches!(self.permission, Permission::Assignment { .. }) }
-
-    pub(super) fn is_assignment_issued(&self) -> bool {
-        self.is_assignment() || self.is_original_custody_control() || self.is_funded_appointment()
-            || self.is_store_grant() || self.is_placement_fence() || self.is_serving_grant() || self.is_feed_grant()
+    pub(super) fn check_database_id(&self, database_id: [u8; 16]) -> Result<()> {
+        if self.database_id == database_id { Ok(()) } else { Err(invalid_grant()) }
     }
 
-    pub fn is_placement_fence(&self) -> bool {
-        matches!(self.permission, Permission::PlacementFence(_))
+    pub fn kind(&self) -> GrantKind {
+        match &self.permission {
+            Permission::Direct => GrantKind::Direct,
+            Permission::Feed(_) => GrantKind::Feed,
+            Permission::Create(_) => GrantKind::Create,
+            Permission::Assignment { authority, .. } => match authority.as_ref() {
+                Authority::ReadRoot { .. } => GrantKind::RootReader,
+                Authority::ReadCustody { .. } => GrantKind::CustodyReader,
+                _ => GrantKind::Assignment,
+            },
+            Permission::OriginalCustody(_) => GrantKind::OriginalCustody,
+            Permission::FundedAppointment { .. } => GrantKind::FundedAppointment,
+            Permission::Store(_) => GrantKind::Store,
+            Permission::Serving(grant) if grant.declarations.is_some() => GrantKind::Provisioning,
+            Permission::Serving(_) => GrantKind::Serving,
+            Permission::PlacementFence(fence) => GrantKind::PlacementFence(*fence),
+        }
     }
 
-    pub fn is_writer_handoff(&self) -> bool {
-        matches!(self.permission, Permission::PlacementFence(PlacementFence::Handoff { .. }))
+    pub(super) fn admit_route(&self, verb: super::Verb, database: Option<&str>) -> Result<()> {
+        let kind = self.kind();
+        if kind.allows(verb) && (kind == GrantKind::Direct || database.is_none_or(|name| name == self.database))
+        {
+            return Ok(());
+        }
+        Err(invalid_grant())
     }
 
     pub fn admit_placement_fence(
@@ -538,14 +569,6 @@ impl VerifiedWorkloadGrant {
 
     pub fn admits_scope_confirmation(&self, database_id: &[u8], pool: &str) -> bool {
         matches!(&self.permission, Permission::Serving(grant) if database_id == self.database_id && pool == grant.pool.as_ref())
-    }
-
-    pub fn is_serving_grant(&self) -> bool {
-        matches!(self.permission, Permission::Serving(_) | Permission::Direct)
-    }
-
-    pub fn is_provisioning(&self) -> bool {
-        matches!(&self.permission, Permission::Serving(grant) if grant.declarations.is_some())
     }
 
     pub async fn admit_serving(
@@ -577,8 +600,6 @@ impl VerifiedWorkloadGrant {
         Ok(admitted)
     }
 
-    pub fn is_feed_grant(&self) -> bool { matches!(&self.permission, Permission::Feed(_) | Permission::Direct) }
-
     pub fn admit_feed(&self, cell: &str, pool: &str, requested: &[FeedInterval], now: Timestamp) -> Result<()> {
         if requested.is_empty() { return Err(invalid_grant()); }
         match &self.permission {
@@ -599,10 +620,6 @@ impl VerifiedWorkloadGrant {
         self.revalidate(now)
     }
 
-    pub fn is_store_grant(&self) -> bool {
-        matches!(self.permission, Permission::Store(_))
-    }
-
     pub fn admit_store(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<&StoreScope> {
         let Permission::Store(grant) = &self.permission else { return Err(invalid_grant()) };
         if self.database != database || self.database_id != database_id {
@@ -611,14 +628,6 @@ impl VerifiedWorkloadGrant {
         self.revalidate(now)?;
         let StoreFence::FencePlacement { scope, .. } = grant.as_ref();
         Ok(scope)
-    }
-
-    pub fn is_original_custody_control(&self) -> bool {
-        matches!(self.permission, Permission::OriginalCustody(_))
-    }
-
-    pub fn is_funded_appointment(&self) -> bool {
-        matches!(self.permission, Permission::FundedAppointment { .. })
     }
 
     pub fn funded_appointment(&self, database: &str, database_id: [u8; 16], now: Timestamp) -> Result<crate::AppointmentAccess> {
@@ -643,20 +652,6 @@ impl VerifiedWorkloadGrant {
         }
         self.revalidate(now)?;
         Ok(self.expires_at)
-    }
-
-    pub(super) fn is_create(&self) -> bool {
-        matches!(self.permission, Permission::Create(WorkloadOperation::CreateDeployment))
-    }
-
-    pub fn is_custody_reader(&self) -> bool {
-        matches!(&self.permission, Permission::Assignment { authority, .. }
-            if matches!(authority.as_ref(), Authority::ReadCustody { .. }))
-    }
-
-    pub fn is_root_reader(&self) -> bool {
-        matches!(&self.permission, Permission::Assignment { authority, .. }
-            if matches!(authority.as_ref(), Authority::ReadRoot { .. }))
     }
 
     pub fn receipt_namespace(&self) -> [u8; 32] {
@@ -837,8 +832,7 @@ mod tests {
         let claim = PlacementFence::Claim { epoch, assignment };
         let close = PlacementFence::Close { epoch };
         let grant = verify(&raw, &issuer).unwrap();
-        assert!(grant.is_placement_fence() && grant.is_assignment_issued());
-        assert!(!grant.is_store_grant());
+        assert!(matches!(grant.kind(), GrantKind::PlacementFence(_)));
         assert!(grant.admit_store("exact", database_id, Timestamp(0)).is_err());
         assert!(grant.admit_placement_fence("exact", database_id, claim, Timestamp(0)).is_ok());
         assert!(grant.admit_placement_fence("exact", database_id, close, Timestamp(0)).is_err());
@@ -875,7 +869,7 @@ mod tests {
             "store_fence": { "role": "fence-placement", "epoch": 2, "scope": declaration_keys() },
         });
         let grant = verify_serving(&raw, &config).unwrap();
-        assert!(grant.is_store_grant() && grant.is_assignment_issued() && !grant.is_serving_grant());
+        assert_eq!(grant.kind(), GrantKind::Store);
         let keys = grant.admit_store("exact", DATABASE_ID, Timestamp(0)).unwrap();
         assert!(keys.admits_write(b"\0\x01d/one", None));
         assert!(!keys.admits_write(b"\0\x01p/one", None));
@@ -939,7 +933,7 @@ mod tests {
     fn version_eight_provisioning_refuses_version_seven_and_torn_claims() {
         let config = serving_config();
         let valid = serving_claim(true, &["read", "submit"]);
-        assert!(verify_serving(&valid, &config).unwrap().is_provisioning());
+        assert_eq!(verify_serving(&valid, &config).unwrap().kind(), GrantKind::Provisioning);
         let mut v7 = valid.clone();
         v7["version"] = json!(7);
         assert!(verify_serving(&v7, &config).is_err());

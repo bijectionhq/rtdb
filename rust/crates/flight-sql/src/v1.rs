@@ -1,3 +1,4 @@
+use rtdb_session::auth::GrantKind;
 use rtdb_native_api::{
     action::{
         CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, MANAGED_WORKLOAD, OPEN_EXACT_READ,
@@ -86,7 +87,7 @@ impl Service {
                 decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 self.require_workload_root_read(&call).await?;
                 let custody_reader = call.session.caller.principal.workload_grant()
-                    .is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_custody_reader);
+                    .is_some_and(|grant| matches!(grant.kind(), GrantKind::CustodyReader));
                 let mut features = if custody_reader {
                     vec!["managed-workload.read-custody", "query", ROW_CUSTODY]
                 } else {

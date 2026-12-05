@@ -1,3 +1,4 @@
+use rtdb_session::auth::GrantKind;
 use rtdb_native_api::{error, tokens::cursor_expired, transact::require_main_source};
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -484,7 +485,7 @@ impl Service {
         ) {
             return Err(error::unsupported("managed-workload.read-root"));
         }
-        if workload.is_some_and(rtdb_session::auth::VerifiedWorkloadGrant::is_custody_reader)
+        if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::CustodyReader))
             && (!matches!(selection, Some(Selection::Exactly(_))) || request.track || request.page.is_some()
                 || request.observe_receiver_clock || request.observe_applied_position)
         {

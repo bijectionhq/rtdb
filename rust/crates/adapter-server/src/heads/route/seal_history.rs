@@ -1,3 +1,4 @@
+use rtdb_session::auth::GrantKind;
 use logkeeper_contract::{Lsn, SegmentId};
 use rtdb_cell::seal_history::{HistoryError, HistoryStart, SealHistory};
 use rtdb_session::auth::{Clock, ServingGrantRoute, VerifiedWorkloadGrant};
@@ -17,12 +18,12 @@ impl BoundHeads {
     pub(super) async fn seal_history(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
         let id = uuid::Uuid::from_slice(&request.database_id).map_err(|_| invalid())?;
         let (pool, key, serving) = match self.principal.workload_grant() {
-            Some(grant) if grant.is_feed_grant() && self.writer_epoch.is_none() => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct) && self.writer_epoch.is_none() => {
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 let interval = watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
                 (watch.serving_pool().to_owned(), interval.start, None)
             }
-            Some(grant) if grant.is_serving_grant() => {
+            Some(grant) if matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Direct) => {
                 let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
                 let Binding { database: db, pool, feed_key: key } = self.heads.resolve(&self.principal, &request.database_id, Some(grant.database()))
                     .await.map_err(|error| refusal(&error))??;
@@ -62,7 +63,7 @@ impl BoundHeads {
         if let Some((admission, clock)) = serving {
             admission.check(*id.as_bytes(), (&clock).now()).map_err(|error| refusal(&error))?;
         }
-        if self.principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_feed_grant) {
+        if self.principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) {
             let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
             watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
         }
