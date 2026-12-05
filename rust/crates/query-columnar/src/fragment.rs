@@ -11,7 +11,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
 use rtdb_types::{Anomaly, LogicalType, Result};
 
-use crate::{Column, ColumnBatch, compact_arrow_rows, fragment_column, invalid, nested_layout, pack_evaluated_column, size_error};
+use crate::{Column, ColumnBatch, compact_arrow_rows, fragment_column, invalid, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
 
 mod slice;
 

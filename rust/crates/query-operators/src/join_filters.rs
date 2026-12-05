@@ -1,5 +1,3 @@
-#[cfg(test)]
-use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use arrow_array::{Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array};
 use rtdb_columnar::ArrowCell;
@@ -513,6 +511,7 @@ mod tests {
         LogicalType, MemoryBudget, Pending, PushdownBuilder, Pushdowns, RecordedIntegers, ScalarType, Schema, SeededBloom,
         SortedIidProbe, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
+    use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
     use rtdb_types::{EntityId, StructFields, TableIids};
 
     fn seed() -> StatsSeed { rtdb_testkit::keys::stats_seed() }
