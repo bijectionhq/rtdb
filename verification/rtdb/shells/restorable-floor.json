@@ -100,7 +100,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "Heads verifies the floor from that same observation": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;[\\s\\S]*?log\\.seal_holding_from\\(head,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.map\\(\\|\\(genesis,\\s+seal\\)\\|\\s+WriterSeal\\s+\\{\\s+genesis,\\s+seal:\\s+Some\\(seal\\)\\s+\\}\\)[\\s\\S]*?\\(None,\\s+Some\\(history\\)\\)\\s+=>\\s+history\\.kept_cut\\(log,\\s+floor\\.position\\)\\.await\\?\\.ok_or_else\\(unavailable\\)\\?,[\\s\\S]*?else\\s+\\{\\s+restorable_floor\\(\\&log\\.database\\(db\\.0\\),\\s+\\&observed,\\s+history\\)\\.await\\?\\s+\\};"
+        "Heads verifies the floor from that same observation": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;[\\s\\S]*?log\\.seal_holding_from\\(head,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.map\\(\\|\\(genesis,\\s+seal\\)\\|\\s+WriterSeal\\s+\\{\\s+genesis,\\s+seal:\\s+Some\\(seal\\)\\s+\\}\\)[\\s\\S]*?\\(None,\\s+Some\\(history\\)\\)\\s+=>\\s+history\\.kept_cut\\(log,\\s+floor\\.position\\)\\.await\\?\\.ok_or_else\\(floor_unavailable\\)\\?,[\\s\\S]*?let\\s+observed\\s+=\\s+observe\\(\\&log,\\s+db\\)\\.await\\?;[\\s\\S]*?let\\s+database_log\\s+=\\s+log\\.database\\(db\\.0\\);\\s+let\\s+floor\\s+=\\s+\\|\\|\\s+restorable_floor\\(\\&database_log,\\s+\\&observed,\\s+history,\\s+registers,\\s+cell\\);[\\s\\S]*?ConfirmedKind::Awake\\s+\\{\\s+genesis:\\s+genesis\\.clone\\(\\),\\s+restorable_floor:\\s+floor\\(\\)\\.await\\?,\\s+\\},[\\s\\S]*?ConfirmedKind::Parked\\s+\\{[\\s\\S]*?restorable_floor:\\s+floor\\(\\)\\.await\\?,\\s+\\}"
       }
     },
     {
@@ -108,7 +108,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the readback takes the head and annex from the requested database key": "pub\\s+async\\s+fn\\s+read\\(\\&self,\\s+db:\\s+\\&DbRef\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+key\\s+=\\s+head_key\\(db\\);\\s+let\\s+\\(bytes,\\s+tag\\)\\s+=\\s+self\\.store\\.get\\(\\&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Refusal::NotFound\\)\\?;[\\s\\S]*?if\\s+record\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+key,\\s+raw:\\s+bytes\\.slice_ref\\(raw\\),\\s+tag\\s+\\}\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+head:\\s+record\\.into\\(\\),\\s+writer_epoch,\\s+cut,\\s+last_seal,\\s+register\\s+\\}\\)"
+        "the readback takes the head and annex from the requested database key": "pub\\s+async\\s+fn\\s+read\\(\\&self,\\s+db:\\s+\\&DbRef\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+key\\s+=\\s+head_key\\(db\\);\\s+let\\s+\\(bytes,\\s+tag\\)\\s+=\\s+self\\.store\\.get\\(\\&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Refusal::NotFound\\)\\?;[\\s\\S]*?if\\s+record\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let\\s+visible\\s+=\\s+PendingRestore::decode\\(\\&bytes\\)\\.map_or\\(bytes\\.as_ref\\(\\),\\s+\\|pending\\|\\s+pending\\.working\\);\\s+let\\s+\\(birth,\\s+_\\)\\s+=\\s+split_birth\\(visible\\)\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+key,\\s+raw:\\s+bytes\\.slice_ref\\(raw\\),\\s+birth:\\s+bytes\\.slice_ref\\(birth\\),\\s+tag,\\s+\\}\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+head:\\s+record\\.into\\(\\),\\s+writer_epoch,\\s+cut,\\s+last_seal,\\s+register\\s+\\}\\)"
       }
     }
   ]

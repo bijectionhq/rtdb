@@ -1096,21 +1096,31 @@ message HeadEvidence {
   Cut cut = 8;
   // 32 bytes when the cut names a frame in this database's log.
   optional bytes frame_digest = 9;
-  // The inclusive restore boundary from this same register version, awake or parked.
+  // Every awake or parked head carries its inclusive restore boundary from this same register version.
   // An awake floor can lie in the current segment, above cut.
-  // Absent on a refusal or for a fork or declared-loss successor with only an
-  // inherited restore basis and an empty annex. The first completed raise to a
-  // retained cut of its own supplies the floor, including during its first flush.
+  // A fork or declared-loss successor starts at its inherited cut.
+  // The first completed raise replaces that cut with a retained cut of its own.
   RestorableFloor restorable_floor = 10;
 }
 
 message RestorableFloor {
+  // This cut is in the database named by HeadEvidence.
   Cut cut = 1;
   oneof evidence {
     SealEvidence exact = 2;
     // At position zero. Segment id and chain are empty until a genesis exists.
     GenesisStart genesis = 3;
+    // The child's Exact birth batch authenticates the parent cut in its frame header.
+    ForkBirthEvidence fork_birth = 4;
+    DeclaredLossFloor declared_loss = 5;
   }
+}
+
+message DeclaredLossFloor {
+  // The surviving prefix in the lost predecessor's database.
+  Cut surviving_prefix = 1;
+  // RootBasis::put of the checked lost End that names this successor.
+  bytes basis = 2;
 }
 
 // Hot: one segment, one writer.

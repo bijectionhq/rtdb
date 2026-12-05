@@ -1373,10 +1373,14 @@ rule HeadsReadNeverWakes {
     -- Each authorized database in a batched heads read gets its serving scope, recorded cut, cut time and frame digest from one version of its head register.
     -- The cut time at a Restored marker is the restore cap, absent when the restore has no cap time.
     -- At other positions the cut time is the newest batch time through the cut, if any.
-    -- An awake or parked Heads answer reads its inclusive restorable cut from the same head observation.
-    -- A positive restorable cut carries its Exact batch seal with inline genesis from the keeper or the retained segment pack.
-    -- The zero cut carries GenesisStart, with an empty segment id and chain until the first genesis exists.
-    -- A fork or declared-loss successor with only an inherited restore basis and an empty annex omits the floor until the first completed raise to a retained cut of its own, including a raise during its first flush.
+    -- Every awake or parked Heads answer carries its inclusive restorable cut from the same head observation.
+    -- A floor committed by an annex raise carries its Exact batch seal with inline genesis from the keeper or the retained segment pack.
+    -- A database created empty starts at GenesisStart, with an empty segment id and chain until the first genesis exists.
+    -- A fork child starts at the parent cut authenticated by its birth frame under the child's Exact seal.
+    -- A declared-loss successor starts at the surviving cut named by the loss declaration and backed by the predecessor's checked lost End.
+    -- The first completed raise replaces the inherited cut with the database's own retained floor.
+    -- A read awaiting the birth seal returns a per-database Unavailable refusal.
+    -- At the observed version, the restore floor admits every surviving cut at or above it and retires every cut below it.
     -- An awake head records the end preceding its current segment, and its floor can lie inside that segment.
     -- An ended head receives CutRetired.
     -- The read leaves every database's head, residency and attachments unchanged.

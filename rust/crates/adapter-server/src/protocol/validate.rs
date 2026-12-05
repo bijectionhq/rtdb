@@ -660,6 +660,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
             continue;
         }
         let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
+        let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
         let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
         if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
             || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)
@@ -670,28 +671,13 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
                 if seal.is_some() || genesis.predecessor_end().0 != cut.position
                     || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
                 { return Err(invalid()); }
-                if let Some(floor) = &evidence.restorable_floor {
-                    restorable_floor(cut, floor, Some(&genesis))?;
-                } else {
-                    use logkeeper_contract::{Predecessor, RootBasis};
-                    match &genesis.predecessor {
-                        Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => {}
-                        Predecessor::Segment { checkpoint: None, .. } => {}
-                        _ => return Err(invalid()),
-                    }
-                }
+                restorable_floor(cut, floor, Some(&genesis))?;
             }
             Some(Head::Parked(parked)) => {
                 if parked.chain.len() != 32 || parked.through != cut.position {
                     return Err(invalid());
                 }
-                if let Some(floor) = &evidence.restorable_floor {
-                    restorable_floor(cut, floor, None)?;
-                } else if !matches!(logkeeper_contract::RootBasis::decode(&parked.basis),
-                    Some(logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }))
-                {
-                    return Err(invalid());
-                }
+                restorable_floor(cut, floor, None)?;
                 match &parked.evidence {
                     Some(proto::parked_head::Evidence::Exact(_)) => { verify_parked_exact(evidence).map_err(|_| invalid())?; }
                     Some(proto::parked_head::Evidence::FenceBacked(_)) => { parked_fence(evidence).map_err(|_| invalid())?; }
@@ -707,7 +693,8 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
 fn restorable_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
 ) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::{decode, verify};
+    use crate::protocol::seal_evidence::{decode, verify, verify_fork_birth};
+    use logkeeper_contract::{DurablePoint, RootBasis};
     let invalid = || Status::internal("invalid adapter restorable floor");
     let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
         .ok_or_else(invalid)?;
@@ -727,6 +714,32 @@ fn restorable_floor(
                     logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => {}
                 Err(_) if awake.is_none() && cut.position == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => {}
                 _ => return Err(invalid()),
+            }
+        }
+        Some(Evidence::ForkBirth(proof)) => {
+            let birth = verify_fork_birth(proof).map_err(|_| invalid())?;
+            if birth.child.as_bytes().as_slice() != start.database_id.as_ref()
+                || birth.parent == birth.child || birth.position != start.position
+                || birth.time_micros != start.time_micros || start.position > cut.position
+            {
+                return Err(invalid());
+            }
+        }
+        Some(Evidence::DeclaredLoss(loss)) => {
+            let prefix = loss.surviving_prefix.as_ref().ok_or_else(invalid)?;
+            let Some(RootBasis::Lost { durable, .. }) = RootBasis::decode(&loss.basis) else { return Err(invalid()); };
+            let end = match durable {
+                DurablePoint::Empty => 0,
+                DurablePoint::Fork { cap, .. } => cap.0,
+                DurablePoint::Checkpoint(checkpoint) if checkpoint.db.db.0.to_be_bytes().as_slice() == prefix.database_id.as_ref() =>
+                    checkpoint.through.0,
+                _ => return Err(invalid()),
+            };
+            if prefix.database_id.len() != 16 || prefix.database_id == start.database_id
+                || prefix.position != start.position || prefix.time_micros != start.time_micros
+                || start.position > end.min(cut.position)
+            {
+                return Err(invalid());
             }
         }
         _ => return Err(invalid()),

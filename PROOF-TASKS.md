@@ -476,10 +476,15 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
+- status (inherited floor in Heads and restore admissibility): todo
 - proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Require both awake and parked floor-based deletions to consume the `Versioned<Head>` returned by the completed annex CAS, or a linearizable read confirming that the floor already committed.
   Bind the deletion's database and cutoff to that observation's annex and keep the restore basis and evidence at the inclusive floor.
   Mutation control must issue the deletion before the raise CAS returns and demonstrate that the ordering obligation rejects it.
+  Add `for every successful Heads answer, every restore at or above its reported floor is admissible by the floor and every restore below it is refused at that observation`.
+  The floor starts at the authenticated fork cut or the declared-loss basis until a completed raise replaces it.
+  Mutation control must report an absent floor for an inherited basis and demonstrate that the Heads obligation rejects it.
+  In `rust/crates/adapter-server/src/heads.rs`, replace `restorable_floor: Some(floor),` with `restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_) | proto::restorable_floor::Evidence::DeclaredLoss(_))) { None } else { Some(floor) },`.
   Replace the per-retry object winner premise with `the authenticated folded receipt supplies the original batch position, and the keeper or immutable pack yields that position's original signed span`.
   Replace `the head version changes only on a seal` in the head-publication model with `a seal carries the annex forward, and an annex-only CAS advances the version while preserving the writer epoch, cut and feed tail`.
   Replace `the parked epoch is the terminal head version minus one` in the terminal evidence obligation with `the kept parked receipt names an earlier epoch and verifies the exact checkpoint carried by the terminal head`.

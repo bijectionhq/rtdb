@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_keys::storage::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error};
-use rtdb_types::{Anomaly, sealed_frame::SealedFrames, writer_seal::WriterSeal};
+use rtdb_types::{Anomaly, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
 
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
@@ -35,6 +35,15 @@ impl SealHistory {
     pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_types::Result<Option<WriterSeal>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
         Ok(archive.cut(position).await?.map(|(_, witness)| witness).filter(|witness| witness.genesis.db.same_database(&log.db)))
+    }
+
+    pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_types::Result<Option<SealedBirth>> {
+        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
+        archive.birth().await?.filter(|(_, witness)| witness.genesis.db == log.db).map(|(frame, witness)| {
+            let birth = SealedBirth { witness, frame };
+            birth.verify()?;
+            Ok(birth)
+        }).transpose()
     }
 
     pub async fn page(

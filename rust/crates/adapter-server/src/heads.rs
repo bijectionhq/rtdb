@@ -2,38 +2,38 @@ use bytes::Bytes;
 use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Reason, Rescope}}};
-use crate::protocol::seal_evidence::{fence_backed, seal_evidence};
+use crate::protocol::seal_evidence::{fence_backed, fork_birth, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
-    let kind = match head.kind {
-        ConfirmedKind::Awake(genesis) => Kind::Awake(proto::AwakeHead {
+    let (kind, floor) = match head.kind {
+        ConfirmedKind::Awake { genesis, restorable_floor } => (Kind::Awake(proto::AwakeHead {
             sealed: Some(seal_evidence(&genesis, None, proto::SealKind::Covering)),
-        }),
-        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence } => {
+        }), restorable_floor),
+        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence, restorable_floor } => {
             use proto::parked_head::Evidence;
-            Kind::Parked(proto::ParkedHead {
+            (Kind::Parked(proto::ParkedHead {
                 through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking,
                 evidence: evidence.map(|evidence| match evidence {
                     ParkedEvidence::Exact(kept) => Evidence::Exact(seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact)),
                     ParkedEvidence::FenceBacked(fenced) => Evidence::FenceBacked(fence_backed(fenced)),
                 }),
-            })
+            }), restorable_floor)
         }
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch }, pool, cell,
     );
-    let floor = head.restorable_floor.map(|floor| floor_evidence(&database_id, floor));
+    let floor = floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
-        restorable_floor: floor,
+        restorable_floor: Some(floor),
     })
 }
 
-fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> proto::RestorableFloor {
+fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_types::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
     let (position, time_micros, evidence) = match floor {
         FloorEvidence::Exact { floor, witness } => (
@@ -47,8 +47,21 @@ fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> proto::Restorabl
             });
             (0, None, Evidence::Genesis(genesis))
         }
+        FloorEvidence::Fork(birth) => {
+            let cut = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
+            (cut.position, cut.time_micros, Evidence::ForkBirth(fork_birth(&birth)?))
+        }
+        FloorEvidence::DeclaredLoss { floor, predecessor, basis } => {
+            let surviving_prefix = proto::Cut {
+                database_id: Bytes::copy_from_slice(predecessor.0.as_bytes()),
+                position: floor.position,
+                time_micros: floor.time_micros,
+            };
+            let evidence = proto::DeclaredLossFloor { surviving_prefix: Some(surviving_prefix), basis: basis_bytes(&basis) };
+            (floor.position, floor.time_micros, Evidence::DeclaredLoss(evidence))
+        }
     };
-    proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence) }
+    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence) })
 }
 
 pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {

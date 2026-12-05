@@ -1,11 +1,11 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
-use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
+use logkeeper_contract::{CheckpointEvidence, EndCause, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
 use rtdb_fold::placed_roots::ColdRoot;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_store::directory::registers::{name::NameRecord, named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, fence_backed::FenceBacked, writer_seal::WriterSeal};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
 
 use crate::seal_history::SealHistory;
 
@@ -18,12 +18,37 @@ pub enum ParkedEvidence {
 pub enum FloorEvidence {
     Exact { floor: RestorableFloor, witness: WriterSeal },
     Genesis(Option<SegmentId>),
+    Fork(SealedBirth),
+    DeclaredLoss { floor: RestorableFloor, predecessor: Db, basis: RootBasis },
 }
 
-async fn restorable_floor(log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>) -> Result<Option<FloorEvidence>> {
+fn floor_unavailable() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+        "The observed restorable floor's evidence is unavailable")
+}
+
+async fn declared_loss_floor(log: &DatabaseLog, registers: &Registers, cell: &Cell) -> Result<Option<FloorEvidence>> {
+    let db = Db(log.database());
+    let names = registers.named_records();
+    let Some(predecessor) = names.named(cell, db).await?.and_then(|record| record.value.succeeds) else { return Ok(None) };
+    let loss = names.named(cell, predecessor).await?.and_then(|record| record.value.loss)
+        .filter(|loss| loss.successor == db).ok_or_else(floor_unavailable)?;
+    let lost = log.sibling(predecessor.0);
+    let head = lost.head().await.map_err(log_error)?.value;
+    lost.check_head(&head).map_err(log_error)?;
+    let Head::End { end, basis, cause: EndCause::Lost { successor: Some((pool, successor)) }, .. } = head
+        else { return Err(floor_unavailable()); };
+    if pool != log.db.pool || successor != log.db.db || !basis.is_lost() || loss.surviving.position > end.0 {
+        return Err(log_error(Refusal::Corrupted));
+    }
+    let floor = RestorableFloor { position: loss.surviving.position, time_micros: loss.surviving.time_micros };
+    Ok(Some(FloorEvidence::DeclaredLoss { floor, predecessor, basis }))
+}
+
+async fn restorable_floor(
+    log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, registers: &Registers, cell: &Cell,
+) -> Result<FloorEvidence> {
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
-    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
-        "The observed restorable floor's evidence is unavailable");
     let value = &head.head.value;
     let at = Lsn(floor.position);
     if floor.position > 0 {
@@ -36,25 +61,40 @@ async fn restorable_floor(log: &DatabaseLog, head: &HeadObservation, history: Op
         } else { None };
         let witness = match (live, history) {
             (Some(witness), _) => witness,
-            (None, Some(history)) => history.kept_cut(log, floor.position).await?.ok_or_else(unavailable)?,
-            (None, None) => return Err(unavailable()),
+            (None, Some(history)) => history.kept_cut(log, floor.position).await?.ok_or_else(floor_unavailable)?,
+            (None, None) => return Err(floor_unavailable()),
         };
-        return Ok(Some(FloorEvidence::Exact { floor, witness }));
+        return Ok(FloorEvidence::Exact { floor, witness });
     }
-    if let Head::Cold { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } = value {
-        return Ok(None);
+    if let Some(loss) = declared_loss_floor(log, registers, cell).await? {
+        return Ok(loss);
+    }
+    if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
+        return Ok(FloorEvidence::Fork(birth));
+    }
+    if log.scoped_heads.is_none()
+        && let Some(history) = history
+        && let Some(birth) = history.kept_birth(log).await?
+    {
+        return Ok(FloorEvidence::Fork(birth));
+    }
+    if matches!(value, Head::Cold { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. }) {
+        return Err(floor_unavailable());
     }
     if matches!(value, Head::Cold { through: Lsn(0), basis: RootBasis::Empty, .. }) {
-        return Ok(Some(FloorEvidence::Genesis(None)));
+        return Ok(FloorEvidence::Genesis(None));
     }
     if let Head::Hot { genesis, .. } = value {
         let mut segment = Some(logkeeper_contract::SegmentRef::new(genesis.clone()));
         while let Some(current) = segment {
-            if matches!(current.genesis.predecessor, Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. }) {
-                return Ok(None);
-            }
-            if matches!(current.genesis.predecessor, Predecessor::Empty) {
-                return Ok(Some(FloorEvidence::Genesis(Some(current.id))));
+            match &current.genesis.predecessor {
+                Predecessor::Root { basis: RootBasis::Fork { .. }, .. } if log.scoped_heads.is_none() => {
+                    let batch = log.frame_batch(&current, current.genesis.base).await?;
+                    return Ok(FloorEvidence::Fork(SealedBirth::from_batch(batch)?));
+                }
+                Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => return Err(floor_unavailable()),
+                Predecessor::Empty => return Ok(FloorEvidence::Genesis(Some(current.id))),
+                _ => {}
             }
             segment = match log.reads.predecessor(&current).await {
                 Ok(older) => older,
@@ -65,25 +105,22 @@ async fn restorable_floor(log: &DatabaseLog, head: &HeadObservation, history: Op
     }
     if let Some(history) = history
         && let Some(witness) = history.kept_cut(log, 1).await?
-        && witness.genesis.base == Lsn(1)
+        && matches!(witness.genesis.predecessor, Predecessor::Empty)
     {
-        if matches!(witness.genesis.predecessor, Predecessor::Root { basis: RootBasis::Lost { .. }, .. }) {
-            return Ok(None);
-        }
-        return Ok(Some(FloorEvidence::Genesis(Some(witness.genesis.id()))));
+        return Ok(FloorEvidence::Genesis(Some(witness.genesis.id())));
     }
     if let Some(checkpoint) = value.checkpoint()
         && checkpoint.genesis().db.same_database(&log.db) && checkpoint.genesis().base == Lsn(1)
     {
-        return Ok(Some(FloorEvidence::Genesis(Some(checkpoint.genesis().id()))));
+        return Ok(FloorEvidence::Genesis(Some(checkpoint.genesis().id())));
     }
     if matches!(value, Head::Cold { .. })
         && let Some(segment) = log.segment_holding_from(value, Lsn(1)).await.map_err(log_error)?
+        && matches!(segment.genesis.predecessor, Predecessor::Empty)
     {
-        return Ok(Some(FloorEvidence::Genesis(Some(segment.id))));
+        return Ok(FloorEvidence::Genesis(Some(segment.id)));
     }
-    if value.recorded() == Lsn(0) { return Ok(Some(FloorEvidence::Genesis(None))); }
-    Err(unavailable())
+    Err(floor_unavailable())
 }
 
 pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
@@ -205,7 +242,10 @@ pub async fn binding(
 }
 
 pub enum ConfirmedKind {
-    Awake(logkeeper_contract::SegmentGenesis),
+    Awake {
+        genesis: logkeeper_contract::SegmentGenesis,
+        restorable_floor: FloorEvidence,
+    },
     Parked {
         through: u64,
         chain: [u8; 32],
@@ -213,6 +253,7 @@ pub enum ConfirmedKind {
         basis: logkeeper_contract::RootBasis,
         last_masking: u64,
         evidence: Option<ParkedEvidence>,
+        restorable_floor: FloorEvidence,
     },
     Retired,
 }
@@ -224,7 +265,6 @@ pub struct ConfirmedHead {
     pub time_micros: Option<i64>,
     pub frame_digest: Option<[u8; 32]>,
     pub kind: ConfirmedKind,
-    pub restorable_floor: Option<FloorEvidence>,
 }
 
 pub async fn read(
@@ -237,19 +277,23 @@ pub async fn read(
         require_scope(registers, cell, &log, db, &observed, epoch).await?;
     }
     let position = observed.head.value.recorded().0;
+    let database_log = log.database(db.0);
+    let floor = || restorable_floor(&database_log, &observed, history, registers, cell);
     let kind = match &observed.head.value {
-        Head::Hot { genesis, .. } => ConfirmedKind::Awake(genesis.clone()),
+        Head::Hot { genesis, .. } => ConfirmedKind::Awake {
+            genesis: genesis.clone(),
+            restorable_floor: floor().await?,
+        },
         Head::Cold { root, through, chain, basis, last_masking } => ConfirmedKind::Parked {
             through: through.0, chain: *chain, root: root.clone(), basis: basis.clone(), last_masking: last_masking.0,
             evidence: parked(registers, cell, &log, db, &observed).await?,
+            restorable_floor: floor().await?,
         },
         Head::End { .. } => ConfirmedKind::Retired,
     };
-    let restorable_floor = if matches!(&kind, ConfirmedKind::Retired) { None }
-        else { restorable_floor(&log.database(db.0), &observed, history).await? };
     Ok(ConfirmedHead {
         version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
-        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, kind, restorable_floor,
+        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, kind,
     })
 }
 

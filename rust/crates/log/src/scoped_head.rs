@@ -114,12 +114,17 @@ pub struct HeadObservation {
 struct ObservedRegister {
     key: String,
     raw: Bytes,
+    birth: Bytes,
     tag: Tag,
 }
 
 impl HeadObservation {
     pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
         Self { head, writer_epoch, last_seal, cut, register: None }
+    }
+
+    pub fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<rtdb_types::sealed_frame::SealedBirth>> {
+        decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))
     }
 
     pub(crate) async fn read_seal(&self, reads: &dyn Reads, segment: &SegmentRef, at: Lsn) -> ReadResult<BatchSeal> {
@@ -173,10 +178,7 @@ impl ScopedHeadRegisters {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
-        if birth.is_empty() { return Ok(None); }
-        let birth = rtdb_types::sealed_frame::SealedBirth::decode(birth).map_err(|_| Refusal::Corrupted)?;
-        if birth.witness.genesis.db != *db { return Err(Refusal::Corrupted); }
-        Ok(Some(birth))
+        decode_birth(db, birth)
     }
 
     pub async fn publish_fork_birth(&self, birth: &rtdb_types::sealed_frame::SealedBirth) -> ReadResult<()> {
@@ -210,7 +212,11 @@ impl ScopedHeadRegisters {
             _ => Refusal::Corrupted,
         })?;
         if record.db != *db { return Err(Refusal::Corrupted); }
-        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), tag });
+        let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.working);
+        let (birth, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
+        let register = Some(ObservedRegister {
+            key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth), tag,
+        });
         Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register })
     }
 
@@ -360,6 +366,13 @@ fn split_birth(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     let (_, bytes) = bytes.strip_prefix(TAG)?.split_first_chunk::<16>()?;
     let (length, rest) = bytes.split_first_chunk::<4>()?;
     rest.split_at_checked(u32::from_be_bytes(*length) as usize)
+}
+
+fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<rtdb_types::sealed_frame::SealedBirth>> {
+    if bytes.is_empty() { return Ok(None); }
+    let birth = rtdb_types::sealed_frame::SealedBirth::decode(bytes).map_err(|_| Refusal::Corrupted)?;
+    if birth.witness.genesis.db != *db { return Err(Refusal::Corrupted); }
+    Ok(Some(birth))
 }
 
 #[cfg(test)]

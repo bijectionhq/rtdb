@@ -23,7 +23,7 @@ use rtdb_store::directory::registers::terminal::TerminalCut;
 
 use super::{WriterEpoch, fork::{ForkHistory, Forks}};
 use rtdb_log::db_log::{Entry, Epoch, next};
-use rtdb_log::scoped_head::{RecordedCut, restoring};
+use rtdb_log::scoped_head::{HeadObservation, RecordedCut, restoring};
 use super::cut_evidence::archive_range;
 use rtdb_tx::log_entry::RecordLog;
 
@@ -65,7 +65,11 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
-            let floor = RestorableFloor::from_head(&log.head().await.map_err(log_anomaly)?).map_err(log_anomaly)?;
+            let observed = log.observe_head().await.map_err(log_anomaly)?;
+            let floor = self.database.fork_history().restore_floor(log, &observed).await?;
+            if observed.head.annex.is_empty() && floor.time_micros.is_some_and(|floor| time.0 < floor) {
+                return Err(retired_restore_cut());
+            }
             if self.database.fork_history().resolve_restore_time(time).await?.position < floor.position {
                 return Err(retired_restore_cut());
             }
@@ -130,7 +134,7 @@ impl Forks<'_> {
             None => log.head().await.map_err(log_anomaly)?,
         };
         if head.version != expected { return Err(head_moved()); }
-        let parked = self.open_restore_base(log, &head).await?;
+        let parked = self.open_restore_base(log, &head).await?.ok_or_else(unrooted_restore)?;
         let to = self.database.fork_history().resolve_restore_time(time).await?;
         let scope = RestoreScopeChange {
             database: log.database().into_bytes(), retry_digest, predecessor_epoch: expected.0,
@@ -195,7 +199,15 @@ impl Forks<'_> {
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
 
         let parked = match self.open_restore_base(log, &base).await {
-            Ok(parked) => parked,
+            Ok(Some(parked)) => parked,
+            Ok(None) => {
+                let exact = self.database.fork_history().exact_restore_cut(log, to).await;
+                if let Some(registers) = &log.scoped_heads {
+                    registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+                }
+                exact?;
+                return Ok((base, None));
+            }
             Err(error) => {
                 if matches!(error.category, AnomalyCategory::Unsupported | AnomalyCategory::Incorrect)
                     && let Some(registers) = &log.scoped_heads
@@ -307,20 +319,18 @@ impl Forks<'_> {
         Ok((sealed, Some(recorded)))
     }
 
-    async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<rtdb_fold::placed_roots::RootRef> {
+    async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold::placed_roots::RootRef>> {
         checked_head(log, &head.value)?;
         let image = ColdImage::of_cold_head(&head.value)
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "The restore needs a parked head"))?;
         let cold = image.decode()?;
-        let ColdRoot::Root(parked) = &cold else {
-            return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
-        };
         let database = &mut self.database;
         let state = Committed::from_cold(database.options.database, &database.catalogs, database.options.adapter_receipt_retention, &cold).await?;
         database.install_committed(state);
+        let ColdRoot::Root(parked) = cold else { return Ok(None); };
         database.options.domain_storage.parent_roots().remember(log.db.clone(), &head.value, log.verifier.as_ref());
         rtdb_fold::placed_roots::publication::put_cold_if_missing(database.store.as_ref(), log.database(), head.version.0, &image).await?;
-        Ok(parked.clone())
+        Ok(Some(parked))
     }
 
     async fn recover_restore_frame(
@@ -454,6 +464,33 @@ fn restore_seal((frame_digest, seal): ([u8; 32], rtdb_types::writer_seal::Writer
 }
 
 impl ForkHistory<'_> {
+    async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<RestorableFloor> {
+        let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
+        if floor.position > 0 { return Ok(floor); }
+        let head = self.database.state().transactions.head();
+        if head.meta.lineage().birth_edge().is_none() { return Ok(floor); }
+
+        if head.meta.lineage().succeeds_loss().is_none()
+            && let Some(birth) = observed.fork_birth(&log.db).map_err(log_anomaly)?
+        {
+            let cut = birth.frame.opening.header.birth.ok_or_else(invalid_restore)?;
+            return Ok(RestorableFloor { position: cut.position, time_micros: cut.time_micros });
+        }
+
+        use rtdb_fold::placed_roots::{ForkCut, birth_object};
+        let birth = birth_object(self.database.store.as_ref(), self.database.options.database).await?
+            .ok_or_else(invalid_restore)?;
+        let ColdRoot::Fork(fork) = birth.decode()? else { return Err(invalid_restore()); };
+        let (position, time_micros) = match (fork.cut, &fork.filtered) {
+            (ForkCut::DeclaredLoss { .. }, _) => (fork.at, self.restore_cap_time(fork.at).await?.map(|time| time.0)),
+            (_, Some(selection)) => (selection.position, Some(selection.time.0)),
+            (ForkCut::Exact { position, time, .. }, None) => (position, Some(time.0)),
+            (ForkCut::AsOf(time), None) => (fork.at, Some(time.0)),
+            (ForkCut::Head, None) => (fork.at, None),
+        };
+        Ok(RestorableFloor { position, time_micros })
+    }
+
     /// Resolves an administrative TIME to the last surviving batch visible at that time.
     pub async fn resolve_restore_time(&self, time: Timestamp) -> Result<TerminalCut> {
         let range = self.restorable_range().await?;
@@ -474,7 +511,8 @@ impl ForkHistory<'_> {
 
     pub fn at_restore_head(&self, position: u64) -> bool {
         let head = self.database.state().transactions.head();
-        position >= self.surviving_position(head.cut().basis.position())
+        let current = self.surviving_position(head.cut().basis.position());
+        position >= current || head.meta.lineage().birth_edge().is_some_and(|edge| current == edge.predecessor.through.0)
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoredCutSeal>)> {
@@ -485,15 +523,21 @@ impl ForkHistory<'_> {
         if position > state.head.0 {
             return Err(unsealable_restore_cut());
         }
-        let floor = RestorableFloor::from_head(&log.head().await.map_err(log_anomaly)?).map_err(log_anomaly)?;
+        let observed = log.observe_head().await.map_err(log_anomaly)?;
+        let floor = self.restore_floor(log, &observed).await?;
         if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
             return Err(retired_restore_cut());
         }
-        let time = self.restore_cap_time(position).await?;
+        let at_birth = head.meta.lineage().birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0);
+        let time = if at_birth && position == floor.position && floor.time_micros.is_some() {
+            floor.time_micros.map(Timestamp)
+        } else {
+            self.restore_cap_time(position).await?
+        };
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
             return Err(Anomaly::incorrect("rtdb.multi/restore-cut", "The restore cut's time disagrees with its recorded time"));
         }
-        let seal = if position == 0 {
+        let seal = if position == 0 || (at_birth && self.at_restore_head(position)) {
             None
         } else {
             let evidence = self.database.write_view().cut_evidence(position, Some(log)).await?
@@ -535,6 +579,10 @@ fn unsealable_restore_cut() -> Anomaly {
 
 fn retired_restore_cut() -> Anomaly {
     Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The restore cut is outside the surviving history")
+}
+
+fn unrooted_restore() -> Anomaly {
+    Anomaly::unsupported("rtdb/restore-unrooted", "A rewind needs a published root")
 }
 
 /// The database a restore of `database` keeps its undone head at `at` in under `name`: every restore undoes a head

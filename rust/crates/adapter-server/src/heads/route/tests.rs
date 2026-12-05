@@ -84,12 +84,16 @@ fn frame(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
 }
 
 fn evidence_record(bytes: &[u8]) -> Record {
+    evidence_record_with_birth(bytes, None)
+}
+
+fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_types::frame_header::ForkBirth>) -> Record {
     use rtdb_types::frame_header::{FrameHeader, FrameKind, FrameOpening, hiding_digest, record_leaf};
     let (kind, recorded_micros) = <[u8; 8]>::try_from(bytes).ok().map_or((FrameKind::Control, 0), |bytes| {
         (FrameKind::Batch, i64::from_be_bytes(bytes))
     });
     let salt = [6; 32];
-    let header = FrameHeader { recorded_micros, kind, digest: hiding_digest(&salt, bytes), birth: None };
+    let header = FrameHeader { recorded_micros, kind, digest: hiding_digest(&salt, bytes), birth };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
     let bytes = rtdb_log::db_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode().unwrap();
@@ -115,6 +119,7 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
 
 /// A pool's log over counting keepers and a counting head register, and the directory's registers beside it.
 struct Fixture {
+    memory: MemoryKeepers,
     keepers: Arc<CountingPort>,
     head_registers: Arc<CountingRegisters>,
     logs: Arc<dyn Logs>,
@@ -161,7 +166,7 @@ impl Fixture {
         ).unwrap();
         let source = rtdb_cell::grant_roots::GrantSource::new(registers.clone(), Pool::new("pool"), due_keys);
         heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, source);
-        Self { keepers, head_registers, logs, log, changing, registers, heads, roots }
+        Self { memory, keepers, head_registers, logs, log, changing, registers, heads, roots }
     }
 
     async fn bind(&self, name: &str, n: u128) -> Db {
@@ -685,8 +690,11 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
 }
 
 #[tokio::test]
-async fn heads_omits_an_inherited_floor_until_the_first_own_raise() {
+async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
+    use crate::protocol::seal_evidence::verify_fork_birth;
+    use proto::restorable_floor::Evidence;
     use rtdb_log::restorable_floor::RestorableFloor;
+    use rtdb_types::{frame_header::ForkBirth, sealed_frame::SealedBirth};
 
     let fixture = Fixture::new();
     let parent = fixture.create("parent", 1).await;
@@ -707,22 +715,83 @@ async fn heads_omits_an_inherited_floor_until_the_first_own_raise() {
     let cold = child_log.adopt_fork(Bytes::from_static(b"inherited"),
         RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(1) }).await.unwrap();
     let principal = reader(&["child"]).await;
-    let inherited = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
-    assert!(matches!(inherited.head, Some(Kind::Parked(_))));
-    assert!(inherited.restorable_floor.is_none());
+    let pending = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
+    assert!(matches!(pending.head, Some(Kind::Refusal(proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }))));
+    assert_eq!(child_log.head().await.unwrap(), cold);
 
     let (hot, writer) = child_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    let at = Lsn(hot.value.recorded().0 + 1);
+    let fork = ForkBirth { child: child.0, parent: parent.0, position: 1, time_micros: Some(5), filter: None };
+    writer.append(at, vec![evidence_record_with_birth(b"birth", Some(fork.clone()))]).await.unwrap();
+    let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
+    child_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
-    assert!(awake.restorable_floor.is_none());
-    let at = Lsn(hot.value.recorded().0 + 1);
-    writer.unwrap().append(at, vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
+    let floor = awake.restorable_floor.unwrap();
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: 1, time_micros: Some(5) }));
+    let Some(Evidence::ForkBirth(proof)) = floor.evidence else { panic!("expected the child's sealed birth") };
+    assert_eq!(verify_fork_birth(&proof).unwrap(), fork);
+
+    let at = Lsn(at.0 + 1);
+    writer.append(at, vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
     let raised = child_log.raise_restorable_floor(child_log.observe_head().await.unwrap(),
         RestorableFloor { position: at.0, time_micros: Some(9) }).await.unwrap();
     let own = fixture.read(principal, &[query(child)]).await.pop().unwrap();
     assert!(matches!(own.head, Some(Kind::Awake(_))));
     assert_eq!(own.version, raised.version.0);
     assert_eq!(own.restorable_floor.unwrap().cut.unwrap().position, at.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn heads_reports_the_declared_loss_successors_surviving_basis() {
+    use logkeeper_contract::LossEvidence;
+    use proto::restorable_floor::Evidence;
+    use rtdb_store::directory::registers::named::{LossRecord, LossStage, SurvivingCut};
+
+    let fixture = Fixture::new();
+    let cell = Cell::new("cell");
+    let pool = Pool::new("pool");
+    let lost = fixture.create("orders", 1).await;
+    let successor = Db(Uuid::from_u128(2));
+    let log = fixture.logs.of(&pool).unwrap().database(lost.0);
+    let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(&5i64.to_be_bytes())]).await.unwrap();
+    let root = Bytes::from_static(b"surviving catalog");
+    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).await.unwrap();
+    fixture.roots.0.lock().unwrap().push(FetchedRoot {
+        bytes: root, db: address(lost), through: checkpoint.through, chain: checkpoint.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+    });
+    log.sibling(successor.0).adopt_fork(Bytes::from_static(b"successor catalog"),
+        RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }).await.unwrap();
+
+    let names = fixture.registers.named_records();
+    let observed = names.named(&cell, lost).await.unwrap().unwrap();
+    let surviving = SurvivingCut { position: 1, time_micros: Some(5) };
+    let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..observed.value };
+    names.replace_named(&cell, lost, &observed.tag, &record).await.unwrap().applied().unwrap();
+    names.create_named(&cell, successor, &NamedRecord { succeeds: Some(lost), ..NamedRecord::new("orders") })
+        .await.unwrap().applied().unwrap();
+    let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
+    for keeper in &keepers { fixture.memory.stop(*keeper); }
+    let ended = log.seal(hot.version, Next::End(Ending::Lost {
+        evidence: LossEvidence { keepers, statement: Bytes::from_static(b"terminated") },
+        durable: Some(checkpoint),
+        successor: Some((pool_id(), address(successor).db)),
+    })).await.unwrap().into_head();
+    let observed = fixture.registers.names().name(&pool, "orders").await.unwrap().unwrap();
+    fixture.registers.names().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
+
+    let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
+    assert!(matches!(answered.head, Some(Kind::Parked(_))));
+    let floor = answered.restorable_floor.unwrap();
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: 1, time_micros: Some(5) }));
+    let Some(Evidence::DeclaredLoss(evidence)) = floor.evidence else { panic!("expected declared-loss evidence") };
+    assert_eq!(evidence.surviving_prefix, Some(proto::Cut { database_id: query(lost).database_id, position: 1, time_micros: Some(5) }));
+    let Head::End { basis, .. } = ended.value else { panic!("expected the lost predecessor's End") };
+    assert_eq!(RootBasis::decode(&evidence.basis), Some(basis));
 }
 
 #[tokio::test]

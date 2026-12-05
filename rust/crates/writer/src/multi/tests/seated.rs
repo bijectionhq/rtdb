@@ -643,6 +643,33 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
 }
 
 #[tokio::test]
+async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (parent, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &parent, cold).await;
+    writer.writes().transact(&put(1, 1, "inherited")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let (_, born) = fork_parked(&cell, &parent, DATABASE, CHILD).await;
+    let child = parent.sibling(CHILD);
+    let position = born.value.recorded().0;
+    assert!(born.annex.is_empty() && position > 0);
+    let scope = rtdb_types::applied_cut::RestoreScopeChange {
+        database: CHILD.into_bytes(), retry_digest: [7; 32], kept_database: None,
+        predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
+        pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, exact_cut: None,
+    };
+    let mut restorer = cell.storage.reader_database(CHILD).await.unwrap();
+    let below = rtdb_store::directory::registers::terminal::TerminalCut { position: position - 1, time_micros: None };
+    let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone()).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
+    let floor = rtdb_store::directory::registers::terminal::TerminalCut { position, time_micros: None };
+    assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope).await.unwrap(), (born.clone(), None));
+    assert_eq!(child.head().await.unwrap(), born);
+}
+
+#[tokio::test]
 async fn a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until_its_last_branch_leaves() {
     use rtdb_keys::storage::{
         crypt::lineage, disposal::DisposalTombstone, root_registry::{read_registry, register_roots}, seal_archive::Archive,

@@ -1921,6 +1921,28 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
 }
 
 #[test]
+fn heads_refuses_a_missing_or_mismatched_fork_floor() {
+    use proto::restorable_floor::Evidence;
+
+    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let mut evidence = parked(1);
+    evidence.cut.as_mut().unwrap().position = 8;
+    let Some(proto::head_evidence::Head::Parked(head)) = &mut evidence.head else { panic!("expected a parked head") };
+    head.through = 8;
+    evidence.restorable_floor = Some(proto::RestorableFloor {
+        cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: 7, time_micros: Some(70) }),
+        evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
+    });
+    assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    let mut changed = evidence.clone();
+    changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
+    assert!(validate::head_evidence(&request, &[changed]).is_err());
+    evidence.restorable_floor = None;
+    let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
+    assert!(validate::head_evidence(&request, &[legacy]).is_err());
+}
+
+#[test]
 fn heads_proto_discards_reserved_query_and_awake_tags() {
     let query = head_query(1);
     let mut request = query.encode_to_vec();

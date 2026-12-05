@@ -1291,10 +1291,13 @@ A recovery using catalog evidence cannot replace a signed floor.
 
 A successful awake or parked Heads reply carries the inclusive `restorable_floor` from the same register observation as the recorded cut and serving scope.
 An awake head's recorded cut is the end of its predecessor, so its floor may fall inside its current segment.
-At a positive position the evidence is the original Exact batch seal with inline genesis from the keeper or the retained segment pack.
-At zero it carries `GenesisStart`, with empty segment and chain fields until the first genesis exists.
-A fork or declared-loss successor with only an inherited restore basis and an empty annex omits the floor until its first completed raise to a retained cut of its own.
-The first flush that establishes the database's own retained floor performs that raise before publishing its root.
+A completed annex raise carries the original Exact batch seal with inline genesis from the keeper or the retained segment pack.
+A database created empty starts at `GenesisStart`, with empty segment and chain fields until the first genesis exists.
+A fork child starts at the parent cut authenticated by the child's Exact birth batch.
+A declared-loss successor starts at the surviving prefix backed by the predecessor's checked lost End.
+Heads returns a per-database `Unavailable` refusal while the fork's birth seal is pending.
+Restores below the inherited cut receive `CutRetired`, the same refusal as restores below a raised floor.
+The first completed raise replaces the inherited cut with the database's own retained floor.
 
 The head annex is authoritative for Restore and Rewind.
 A pin can protect a cut at or above that boundary.
