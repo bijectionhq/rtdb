@@ -1327,6 +1327,7 @@ rule DisposeNativeApplication {
 -- Subscribe and Unsubscribe commands name a session-local subscription id.
 -- Each subscription admits its target using a certificate-bound capability.
 -- Each subscription registers its database against the feed shard and waits for publication or relay recovery at the tail.
+-- A database subscription reads its own head feed path on wake.
 -- Watch sessions charge a session budget and the node's watch budget.
 -- A subscription that cannot reserve memory receives a definite refusal.
 -- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.

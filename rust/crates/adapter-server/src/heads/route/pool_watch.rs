@@ -253,9 +253,11 @@ impl PoolWatch {
         &self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition,
         selection: Option<(uuid::Uuid, Option<&proto::PoolWatchDatabaseCursor>)>,
     ) -> Reply<Vec<PageSource>> {
-        let cursors = prior.head_shards.iter().filter(|cursor| selection.is_none() || !cursor.shard.starts_with('~'))
-            .map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
-        let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(head_feed_refusal)?;
+        let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
+        let heads = match selection {
+            Some(_) => log.heads_for_key(&ranges[0], &cursors, PER_SOURCE).await,
+            None => log.heads(ranges, &cursors, PER_SOURCE).await,
+        }.map_err(head_feed_refusal)?;
         let watch = node.access.keeper_watch();
         let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
             let mut keepers = BTreeSet::new();

@@ -40,6 +40,12 @@ impl PoolWatchLog {
         self.head_changes.pages(&self.log.scope, intervals, cursors, limit).await
     }
 
+    pub async fn heads_for_key(&self, interval: &FeedInterval, cursors: &BTreeMap<String, u64>, limit: usize)
+        -> std::result::Result<Vec<HeadFeedPage>, HeadFeedError>
+    {
+        self.head_changes.key_pages(&self.log.scope, interval, cursors, limit).await
+    }
+
     pub async fn head_tails(&self, intervals: &[FeedInterval]) -> std::result::Result<Vec<(String, u64)>, HeadFeedError> {
         self.head_changes.tails(&self.log.scope, intervals).await
     }

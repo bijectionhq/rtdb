@@ -535,12 +535,38 @@ impl HeadFeed {
             .partition(|(_, (key, through))| cursors.get(key) == Some(through));
         let ranges = active.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
         let idle_ranges = idle.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
-        let mut visit = if ranges.is_empty() { Vec::new() } else {
+        let roots = if ranges.is_empty() { Vec::new() } else {
             root_shards().into_iter().map(|name| ReadShard { name, after: 0, sealed_through: None }).collect()
         };
+        let mut pages = self.shard_pages(scope, &ranges, cursors, limit, roots).await?;
+        let drained = pages.iter().all(|page| page.after == page.through);
+        pages.extend(cursors.iter().filter(|(shard, _)| {
+            valid_shard(shard) && intersects(shard, &idle_ranges) && !intersects(shard, &ranges)
+        }).map(|(shard, through)| HeadFeedPage { shard: shard.clone(), after: *through, through: *through, entries: Vec::new(), more: false }));
+        pages.extend(idle.into_iter().map(|(_, checkpoint)| checkpoint).chain(
+            active.into_iter().filter(|_| drained).map(|(_, checkpoint)| checkpoint),
+        ).map(|(shard, through)| HeadFeedPage { shard, after: through, through, entries: Vec::new(), more: false }));
+        Ok(pages)
+    }
+    pub async fn key_pages(
+        &self, scope: &Scope, range: &FeedInterval, cursors: &BTreeMap<String, u64>, limit: usize,
+    ) -> Result<Vec<HeadFeedPage>, HeadFeedError> {
+        if cursors.keys().any(|shard| !valid_shard(shard)) {
+            return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
+        }
+        let root = ReadShard {
+            name: format!("{:02x}", range.start.first().copied().unwrap_or_default()), after: 0, sealed_through: None,
+        };
+        self.shard_pages(scope, &shard_ranges(std::slice::from_ref(range)), cursors, limit, vec![root]).await
+    }
+
+    async fn shard_pages(
+        &self, scope: &Scope, ranges: &[(String, Option<String>)], cursors: &BTreeMap<String, u64>,
+        limit: usize, mut visit: Vec<ReadShard>,
+    ) -> Result<Vec<HeadFeedPage>, HeadFeedError> {
         let mut pages = Vec::new();
         while let Some(ReadShard { name: shard, after: base, sealed_through }) = visit.pop() {
-            if !intersects(&shard, &ranges) { continue; }
+            if !intersects(&shard, ranges) { continue; }
             let (through, mut after, children) = if let Some(through) = sealed_through {
                 (through, cursors.get(&shard).copied().unwrap_or(base).clamp(base, through), None)
             } else {
@@ -575,7 +601,7 @@ impl HeadFeed {
                     if !entries.is_empty() { break; }
                     let children = (0..2).rev().filter_map(|side| {
                         let name = format!("{shard}{side}");
-                        intersects(&name, &ranges).then_some(ReadShard {
+                        intersects(&name, ranges).then_some(ReadShard {
                             name, after: fold.after[side], sealed_through: Some(fold.through[side]),
                         })
                     }).collect::<Vec<_>>();
@@ -596,15 +622,9 @@ impl HeadFeed {
             let more = through - after > entries.len() as u64 || children.is_some() && after < through;
             pages.push(HeadFeedPage { shard, entries, after, through, more });
         }
-        let drained = pages.iter().all(|page| page.after == page.through);
-        pages.extend(cursors.iter().filter(|(shard, _)| {
-            valid_shard(shard) && intersects(shard, &idle_ranges) && !intersects(shard, &ranges)
-        }).map(|(shard, through)| HeadFeedPage { shard: shard.clone(), after: *through, through: *through, entries: Vec::new(), more: false }));
-        pages.extend(idle.into_iter().map(|(_, checkpoint)| checkpoint).chain(
-            active.into_iter().filter(|_| drained).map(|(_, checkpoint)| checkpoint),
-        ).map(|(shard, through)| HeadFeedPage { shard, after: through, through, entries: Vec::new(), more: false }));
         Ok(pages)
     }
+
 }
 
 fn decode_change(scope: &Scope, shard: &str, sequence: u64, value: &[u8]) -> Result<HeadChange, HeadFeedError> {
@@ -1040,6 +1060,24 @@ mod tests {
         let pages = feed.pages(&scope, &interval, &tails.into_iter().collect(), 1).await.unwrap();
         assert!(pages.iter().all(|page| page.entries.is_empty()));
         assert_eq!(*raw.reads.lock().unwrap(), vec![format!("headfeed-summary/{}/current", scope.pool)]);
+    }
+
+    #[tokio::test]
+    async fn a_database_feed_read_uses_its_shard_without_the_pool_summary() {
+        let raw = Arc::new(Registers::default());
+        let feed = HeadFeed::new(raw.clone());
+        let scope = scope();
+        let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db: DbId(u128::from_be_bytes(*b"z000000000000000")) };
+        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        feed.publish_due(&db, &due).await.unwrap();
+        raw.reads.lock().unwrap().clear();
+
+        let range = span(b"z000000000000000", b"z000000000000000\0");
+        let pages = feed.key_pages(&scope, &range, &BTreeMap::new(), 4).await.unwrap();
+        assert_eq!(pages.iter().flat_map(|page| &page.entries).count(), 1);
+        assert!(raw.reads.lock().unwrap().iter().all(|key| {
+            key.starts_with("headfeed-state/pool/7a") || key.starts_with("headfeed/pool/7a/")
+        }));
     }
 
     #[tokio::test]

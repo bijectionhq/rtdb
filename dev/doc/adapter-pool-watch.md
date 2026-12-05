@@ -129,7 +129,7 @@ The subscription reuses the pool feed and requires a version 8 feed grant that c
 The node registers each subscription in memory against the database's notifier shard.
 Publication wakes subscriptions for the changed database.
 A relay reconnect or gap wakes the shard's registered subscriptions to catch up from their own cursors.
-The subscription follows the birth key's head shard and the keepers named by the database's segment evidence.
+The subscription reads the birth key's head shard directly and follows the keepers named by the database's segment evidence.
 After a database parks and the subscriber catches up, only the head shard is needed until a writer opens a new segment.
 Each event includes its database id.
 Changed reports a committed cut, Rescoped reports new serving coordinates, Ended reports termination, and Rescan reports that the stream cannot continue from its cursor.
