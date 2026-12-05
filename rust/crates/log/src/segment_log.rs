@@ -652,7 +652,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
             size: current.value.recorded(),
             split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
         },
-        Refusal::NotFound => SegmentLogError::NotFound,
+        Refusal::NotFound | Refusal::RetiredUnborn { .. } => SegmentLogError::NotFound,
         // A read maps them in `page`, which knows the position; no other call meets them.
         Refusal::Punctured => SegmentLogError::Unavailable,
         Refusal::Trimmed { base } => SegmentLogError::Trimmed { base },
@@ -675,6 +675,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         | Refusal::RootUnavailable
         | Refusal::NotLost
         | Refusal::Exists
+        | Refusal::RetireUnbornConflict
         | Refusal::NotFenced
         | Refusal::Needed { .. }
         | Refusal::Busy

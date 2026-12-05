@@ -31,10 +31,10 @@ pub fn log_error(error: Refusal) -> Anomaly {
         return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
     }
     let category = match &error {
-        Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
+        Refusal::HeadMoved { .. } | Refusal::Exists | Refusal::RetireUnbornConflict | Refusal::Gap { .. } | Refusal::StaleRoot { .. } | Refusal::NotFenced
         | Refusal::Needed { .. } | Refusal::NotLost | Refusal::EndMismatch { .. } => AnomalyCategory::Conflict,
         Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => AnomalyCategory::Busy,
-        Refusal::NotFound | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => AnomalyCategory::NotFound,
+        Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => AnomalyCategory::NotFound,
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::NotInScope | Refusal::Fenced | Refusal::Expired => {
             AnomalyCategory::Forbidden
         }
@@ -105,6 +105,8 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),
         Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),
         Refusal::Ended { .. } => Anomaly::gone("The database has ended"),
+        Refusal::RetiredUnborn { .. } => Anomaly::gone("The database reservation was permanently retired before birth"),
+        Refusal::RetireUnbornConflict => Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/fork-disposition", "A different retirement occupies the reserved head"),
         Refusal::NotFound => Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-database", "The database has no head"),
         Refusal::Exists => Anomaly::new(AnomalyCategory::Conflict, "rtdb/database-exists", "The database already has a head"),
         Refusal::Busy => Anomaly::new(AnomalyCategory::Busy, "rtdb/log-busy", "The log is throttling"),

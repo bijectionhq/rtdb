@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, ReadResult, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use crate::{applied_cut::DeclaredLossBasis, sealed_frame::SealedBirth};
 use uuid::Uuid;
 
@@ -321,6 +321,10 @@ impl ScopedHeadRegisters {
     pub async fn read(&self, db: &DbRef) -> ReadResult<HeadObservation> {
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
+            if receipt.child != *db { return Err(Refusal::Corrupted); }
+            return Err(Refusal::RetiredUnborn { receipt: Box::new(receipt) });
+        }
         let (record, writer_epoch, cut, raw, last_seal) = visible(&bytes).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
             _ => Refusal::Corrupted,
@@ -495,6 +499,7 @@ fn publication_offset(bytes: &[u8]) -> Result<usize, RegisterError> {
 }
 
 pub(crate) fn publication_id(bytes: &[u8]) -> Result<Option<Uuid>, RegisterError> {
+    if UnbornFenceReceipt::decode(bytes).is_some() { return Ok(None); }
     let offset = publication_offset(bytes)?;
     let id = Uuid::from_bytes(bytes[offset..offset + 16].try_into().unwrap());
     Ok((!id.is_nil()).then_some(id))
@@ -669,6 +674,10 @@ impl RegisterStore for ScopedHeadRegisters {
                 return Ok(Some(head));
             }
             let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None) };
+            if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
+                if key != head_key(&receipt.child) { return Err(malformed()); }
+                return Ok(Some((bytes, tag)));
+            }
             let (_, _, _, raw, _) = visible(&bytes)?;
             Ok(Some((Bytes::copy_from_slice(raw), tag)))
         })
@@ -676,7 +685,13 @@ impl RegisterStore for ScopedHeadRegisters {
 
     fn put<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
-            let next = HeadRecord::decode(&bytes).ok_or_else(malformed)?;
+            let next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
+                HeadSlot::Head(record) => record,
+                HeadSlot::RetiredUnborn(receipt) => {
+                    if key != head_key(&receipt.child) || condition != Condition::Absent { return Err(malformed()); }
+                    return self.store.put(key, bytes, condition).await;
+                }
+            };
             if key != head_key(&next.db) { return Err(malformed()); }
             if condition == Condition::Absent && next.version > HeadVersion(1) {
                 let (next, birth, cut) = ADOPT.try_with(|adoption| {

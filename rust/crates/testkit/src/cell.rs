@@ -1016,6 +1016,10 @@ impl Heads for Hooked {
         })
     }
 
+    fn retire_unborn(&self, order: logkeeper_contract::RetireUnborn) -> BoxFuture<'_, WriteResult<logkeeper_contract::RetireUnbornOutcome>> {
+        self.inner.retire_unborn(order)
+    }
+
     fn seal<'a>(&'a self, db: &'a DbRef, expected: HeadVersion, next: Next) -> BoxFuture<'a, WriteResult<Sealed>> {
         let hook = self.hooks.before_seal.lock().take();
         Box::pin(async move {
