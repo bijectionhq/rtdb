@@ -477,7 +477,8 @@ No prover runs until the final pass: a written task names its checker command in
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
 - status (inherited floor in Heads and restore admissibility): written 6e920c5905
-- status (inherited floor evidence after pool adoption and archive collection): claimed: codex-rtdb 2026-12-05T09:46:08+01:00
+- status (inherited floor evidence after pool adoption and archive collection): written f668980b09
+- claimed (inherited floor evidence after pool adoption and archive collection): codex-rtdb 2026-12-05T09:46:08+01:00
 - answered: A pool move carries its floor evidence in the destination head's create.
   An inherited fork carries the parent cut, filter digest and the child's Exact singleton birth seal, and an inherited loss carries the surviving cut and basis checked against the predecessor's lost End before the successor could serve.
   Adoption validates the carried evidence against the moved cut and refuses an inherited floor with empty evidence.
