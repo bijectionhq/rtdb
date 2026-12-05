@@ -517,8 +517,6 @@ impl ObjectStore for RemoteStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
-    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
-
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
         self.io
             .read_async(

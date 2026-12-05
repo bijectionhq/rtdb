@@ -662,31 +662,36 @@ async fn a_published_fetch_dropped_while_queued_never_reaches_the_provider() {
 }
 
 #[tokio::test]
-async fn published_reads_share_one_provider_request_limit() {
-    let directory = tempfile::tempdir().unwrap();
-    let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
-    let (_, key) = fixture();
-    let bytes: Vec<u8> = (0..8192).map(|offset| (offset % 251) as u8).collect();
-    let remote = Arc::new(ObservedStore { hold_all: true, ..ObservedStore::new(false) });
-    remote.put(&key, Bytes::copy_from_slice(&bytes)).await.unwrap();
-    let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    let reads: Vec<_> = (0..32).map(|block| {
-        let key = key.clone();
-        let store = store.clone();
-        let start = block * 256;
-        tokio::spawn(async move {
-            store.reserved_reads().get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
-        })
-    }).collect();
+async fn published_reads_use_the_scheduler_selected_at_assembly() {
+    use rtdb_keys::storage::{IoRegion, disk_cache::TransferAdmission};
 
-    let arrived = tokio::time::timeout(std::time::Duration::from_secs(5), remote.entered.acquire_many(16)).await.unwrap().unwrap();
-    arrived.forget();
-    assert!(tokio::time::timeout(std::time::Duration::from_millis(50), remote.entered.acquire()).await.is_err());
-    remote.release.add_permits(32);
-    for (block, read) in reads.into_iter().enumerate() {
-        assert_eq!(read.await.unwrap().as_slice(), &bytes[block * 256..block * 256 + 1]);
+    for (admission, in_flight) in [(TransferAdmission::Cache, 16), (TransferAdmission::Provider, 32)] {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(8 << 20));
+        let (_, key) = fixture();
+        let bytes: Vec<u8> = (0..8192).map(|offset| (offset % 251) as u8).collect();
+        let remote = Arc::new(ObservedStore { hold_all: true, ..ObservedStore::new(false) });
+        remote.put(&key, Bytes::copy_from_slice(&bytes)).await.unwrap();
+        let store = cache.scope_in(ObjectKey::new("db").unwrap(), remote.clone(), IoRegion::new(), admission).unwrap();
+        let reads: Vec<_> = (0..32).map(|block| {
+            let key = key.clone();
+            let store = store.clone();
+            let start = block * 256;
+            tokio::spawn(async move {
+                store.reserved_reads().get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
+            })
+        }).collect();
+
+        let arrived = tokio::time::timeout(std::time::Duration::from_secs(5), remote.entered.acquire_many(in_flight)).await.unwrap().unwrap();
+        arrived.forget();
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(50), remote.entered.acquire()).await.is_err());
+        remote.release.add_permits(32);
+        for (block, read) in reads.into_iter().enumerate() {
+            assert_eq!(read.await.unwrap().as_slice(), &bytes[block * 256..block * 256 + 1]);
+        }
+        assert_eq!(remote.requests(), 32);
+        cache.close_and_wait().await;
     }
-    assert_eq!(remote.requests(), 32);
 }
 
 #[tokio::test]
@@ -1047,7 +1052,7 @@ async fn fresh_head_observes_provider_deletion_while_cached_reads_survive() {
     let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(4 << 20));
     let database = rtdb_keys::storage::IoRegion::new();
     let remote = Arc::new(ObservedStore::new(false));
-    let store = cache.scope_in(ObjectKey::new("db/0").unwrap(), remote.clone(), database.clone()).unwrap();
+    let store = cache.scope_in(ObjectKey::new("db/0").unwrap(), remote.clone(), database.clone(), rtdb_keys::storage::disk_cache::TransferAdmission::Cache).unwrap();
     let key = ObjectKey::new("table/data.arrow").unwrap();
     remote.put(&key, Bytes::from_static(b"data")).await.unwrap();
     assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"data");

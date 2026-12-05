@@ -171,11 +171,21 @@ impl Drop for Staged {
     fn drop(&mut self) { self.staged.fetch_sub(self.length, Ordering::Relaxed); }
 }
 
-/// The extents a read claimed, released if it stops before completing them so that the reads waiting on it fetch them instead.
-/// Readers wait on `signal` for the claims; each claim carries a receiver that has seen every signal before it was made.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TransferAdmission {
+    Cache,
+    Provider,
+}
+
+#[derive(Clone)]
+struct ReadProvider {
+    store: Arc<dyn ObjectStore>,
+    admission: TransferAdmission,
+}
+
 /// One read of `range` of the provider's object `remote_key`, kept under `key`, through the cache.
 struct CacheRead<'a> {
-    remote: &'a Arc<dyn ObjectStore>,
+    remote: &'a ReadProvider,
     remote_key: &'a ObjectKey,
     key: &'a ObjectKey,
     size: u64,
@@ -189,6 +199,8 @@ struct CacheRead<'a> {
     exact: Option<ReadPriority>,
 }
 
+/// The extents a read claimed, released if it stops before completing them so that the reads waiting on it fetch them instead.
+/// Readers wait on `signal` for the claims; each claim carries a receiver that has seen every signal before it was made.
 struct Claims { shared: Arc<Shared>, key: ObjectKey, signal: watch::Sender<()>, mine: watch::Receiver<()>, claimed: Vec<u64> }
 impl Claims {
     fn new(shared: &Arc<Shared>, key: &ObjectKey) -> Self {
@@ -306,19 +318,19 @@ impl DiskCache {
     }
 
     pub fn scope(self: &Arc<Self>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>) -> Result<Arc<dyn ObjectStore>> {
-        self.scope_in(namespace, remote, Arc::clone(&self.operations))
+        self.scope_in(namespace, remote, Arc::clone(&self.operations), TransferAdmission::Cache)
     }
 
     /// Gates this store's requests with `io`, including reads served from the cache.
     /// Its owner closes and joins that region after consumers finish; other scopes remain usable.
-    pub fn scope_in(self: &Arc<Self>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+    pub fn scope_in(self: &Arc<Self>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>, io: Arc<IoRegion>, admission: TransferAdmission) -> Result<Arc<dyn ObjectStore>> {
         if namespace.as_str().split('/').next() == Some(VERSIONED_KEYS) {
             return Err(Error::InvalidKey(namespace.to_string()));
         }
         if !remote.reserved_reads().permits_shared_read_cache() {
             return Err(Error::Closed("The object owner requires a fresh read for each use".into()));
         }
-        Ok(Arc::new(store::CachedStore::new(Arc::clone(self), namespace, remote, io)))
+        Ok(Arc::new(store::CachedStore::new(Arc::clone(self), namespace, ReadProvider { store: remote, admission }, io)))
     }
 
     fn reserve(&self, bytes: usize) -> Result<Arc<MemoryReservation>> { reserve(&self.memory, bytes) }
@@ -437,21 +449,21 @@ impl DiskCache {
 
     /// The size of an object: from the index, or else from the provider.
     /// A ranged provider is asked for the object's last extent, which answers the size and keeps the footer readers fetch next.
-    async fn size(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, key: &ObjectKey) -> Result<u64> {
+    async fn size(&self, remote: &ReadProvider, remote_key: &ObjectKey, key: &ObjectKey) -> Result<u64> {
         let Some(keeping) = &self.keeping else {
-            return Ok(self.transfer(remote, 0, remote.head(remote_key)).await?.size);
+            return Ok(self.transfer(remote, 0, remote.store.head(remote_key)).await?.size);
         };
         if let Some(size) = keeping.shared.index.lock().known_size(key) { return Ok(size); }
-        if !remote.reserved_reads().supports_scan_ranges(remote_key) {
-            let size = self.transfer(remote, 0, remote.head(remote_key)).await?.size;
+        if !remote.store.reserved_reads().supports_scan_ranges(remote_key) {
+            let size = self.transfer(remote, 0, remote.store.head(remote_key)).await?.size;
             keeping.shared.index.lock().note_size(key, size);
             return Ok(size);
         }
         let geometry = keeping.shared.geometry;
         let Ok(reservation) = self.reserve(geometry.extent_bytes as usize) else {
-            return Ok(self.transfer(remote, 0, remote.head(remote_key)).await?.size);
+            return Ok(self.transfer(remote, 0, remote.store.head(remote_key)).await?.size);
         };
-        let (size, tail) = self.transfer(remote, geometry.extent_bytes as usize, remote.get_tail(remote_key, geometry.extent_bytes)).await?;
+        let (size, tail) = self.transfer(remote, geometry.extent_bytes as usize, remote.store.get_tail(remote_key, geometry.extent_bytes)).await?;
         self.fetched(tail.len() as u64);
         let Some(tail_start) = size.checked_sub(tail.len() as u64).filter(|_| tail.len() as u64 <= geometry.extent_bytes) else {
             return Err(Error::Remote { key: remote_key.to_string(), message: "provider returned a tail longer than asked or than its object".into() });
@@ -471,8 +483,8 @@ impl DiskCache {
         self.cancellation.run_until_cancelled(work).await.ok_or_else(cache_closed)?
     }
 
-    async fn transfer<T>(&self, remote: &dyn ObjectStore, bytes: usize, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
-        if remote.has_provider_admission() { return self.cancelled(work).await; }
+    async fn transfer<T>(&self, remote: &ReadProvider, bytes: usize, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        if remote.admission == TransferAdmission::Provider { return self.cancelled(work).await; }
         let permit = self.cancelled(self.fetches.acquire(0, bytes, None)).await?;
         self.cancelled(IoRegion::retaining(Arc::new(permit), work)).await
     }
@@ -497,12 +509,12 @@ impl DiskCache {
         reservation.check_range(&range)?;
         if range.end > size { return Err(Error::InvalidRange { key: remote_key.to_string(), start: range.start, end: range.end, length: size }); }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
-        let Some(keeping) = &self.keeping else { return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await };
+        let Some(keeping) = &self.keeping else { return self.read_through(remote, remote_key, size, range, reservation, version).await };
         let geometry = keeping.shared.geometry;
-        let ranged = remote.reserved_reads().supports_scan_ranges(remote_key);
+        let ranged = remote.store.reserved_reads().supports_scan_ranges(remote_key);
         if known_length && ranged {
             let object = Arc::new(ranges::ScanObject {
-                priority, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: Arc::clone(remote),
+                priority, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: remote.clone(),
                 query_memory: None, frames: Vec::new(), exact,
             });
             let parts = self.plan_ranges(&object, std::slice::from_ref(&range), &admission)?;
@@ -546,12 +558,12 @@ impl DiskCache {
                         Ok((fetch, claims, bytes))
                     }).await
                 } else {
-                    self.fetch_claimed(remote.as_ref(), remote_key, size, ranged, &fetch, version, &mut claims).await
+                    self.fetch_claimed(remote, remote_key, size, ranged, &fetch, version, &mut claims).await
                         .map(|bytes| (fetch, claims, bytes))
                 };
                 let (pieces, owner, bytes) = match result {
                     Ok(result) => result,
-                    Err(Error::MemoryLimit { .. }) => return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await,
+                    Err(Error::MemoryLimit { .. }) => return self.read_through(remote, remote_key, size, range, reservation, version).await,
                     Err(error) => return Err(error),
                 };
                 claims = owner;
@@ -569,7 +581,7 @@ impl DiskCache {
         }
         drop(claims);
         let Some(hands) = hands.filter(|hands| covers(hands, &wanted)) else {
-            return self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await;
+            return self.read_through(remote, remote_key, size, range, reservation, version).await;
         };
         let (shared, key_owned, span) = (Arc::clone(&keeping.shared), key.clone(), range.clone());
         let assembled = IoRegion::run_admitted(admission, move || {
@@ -630,11 +642,11 @@ impl DiskCache {
         }).await?;
         match assembled {
             Ok(bytes) => Ok(bytes),
-            Err(reservation) => self.read_through(remote.as_ref(), remote_key, size, range, reservation, version).await,
+            Err(reservation) => self.read_through(remote, remote_key, size, range, reservation, version).await,
         }
     }
 
-    async fn fetch_claimed(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool,
+    async fn fetch_claimed(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, ranged: bool,
         fetch: &[Range<u64>], version: Option<&rtdb_types::PhysicalObjectVersion>, claims: &mut Claims,
     ) -> Result<Vec<RetainedBytes>> {
         let bytes = self.fetch(remote, remote_key, size, ranged, fetch, version).await?;
@@ -647,14 +659,14 @@ impl DiskCache {
     }
 
     /// Fetches missing runs in the cache's memory and returns one allocation slice per run.
-    async fn fetch(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, ranged: bool, fetch: &[Range<u64>],
+    async fn fetch(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, ranged: bool, fetch: &[Range<u64>],
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
-            let reservation = crate::storage::object_store::reserve_read(length, remote.reserved_reads().whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let reservation = crate::storage::object_store::reserve_read(length, remote.store.reserved_reads().whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             let object = match version {
-                Some(version) => self.transfer(remote, length, remote.reserved_reads().get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
-                None => self.transfer(remote, length, remote.reserved_reads().get_reserved_object(remote_key, reservation)).await?,
+                Some(version) => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
+                None => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_object(remote_key, reservation)).await?,
             };
             self.fetched(size);
             return Ok(fetch.iter().map(|range| object.slice(range.start as usize..range.end as usize)).collect());
@@ -663,29 +675,29 @@ impl DiskCache {
         for range in fetch {
             let range = range.clone();
             let length = (range.end - range.start) as usize;
-            let reservation = crate::storage::object_store::reserve_read(length, remote.reserved_reads().scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let reservation = crate::storage::object_store::reserve_read(length, remote.store.reserved_reads().scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             responses.push(self.fetch_range(remote, remote_key, size, range, reservation, version).await?);
             self.fetched(length as u64);
         }
         Ok(responses)
     }
 
-    async fn fetch_range(&self, remote: &dyn ObjectStore, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
+    async fn fetch_range(&self, remote: &ReadProvider, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length();
         match version {
-            Some(version) => self.transfer(remote, length, remote.reserved_reads().get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
-            None => self.transfer(remote, length, remote.reserved_reads().get_reserved_scan_range_with_length(key, size, range, reservation)).await,
+            Some(version) => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
+            None => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_scan_range_with_length(key, size, range, reservation)).await,
         }
     }
 
-    async fn read_through(&self, remote: &dyn ObjectStore, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
+    async fn read_through(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length() as u64;
-        let bytes = if version.is_some() || remote.reserved_reads().supports_scan_ranges(remote_key) {
+        let bytes = if version.is_some() || remote.store.reserved_reads().supports_scan_ranges(remote_key) {
             self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
-            self.transfer(remote, reservation.length(), remote.reserved_reads().get_reserved_range(remote_key, range, reservation)).await?
+            self.transfer(remote, reservation.length(), remote.store.reserved_reads().get_reserved_range(remote_key, range, reservation)).await?
         };
         self.fetched(length);
         self.unkept(length);

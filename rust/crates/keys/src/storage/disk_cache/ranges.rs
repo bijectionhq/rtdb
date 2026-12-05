@@ -13,7 +13,7 @@ use super::index::{Index, ReadSource};
 use super::writer::Command;
 use rtdb_store::FrameRange;
 use rtdb_types::store::{Error, ObjectKey, Result};
-use crate::storage::{IoClass, IoRegion, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
+use crate::storage::{IoClass, IoRegion, ReadPriority, ReadReservation, RetainedBytes, io_region::IoAdmission, object_store::ScanFetch};
 
 #[derive(Default)]
 pub(super) struct FetchCost {
@@ -53,7 +53,7 @@ pub(super) struct ScanObject {
     pub remote_key: ObjectKey,
     pub length: u64,
     pub version: Option<PhysicalObjectVersion>,
-    pub remote: Arc<dyn ObjectStore>,
+    pub remote: super::ReadProvider,
     pub query_memory: Option<Arc<rtdb_types::MemoryBudget>>,
     pub frames: Vec<FrameRange>,
     pub exact: bool,
@@ -310,7 +310,7 @@ impl DiskCache {
     ) -> Result<()> {
         let length = (range.end - range.start) as usize;
         if self.served_by_peer(object, fetch, &range, &ends, &mut verifier).await? { return Ok(()); }
-        let provider_admits = object.remote.has_provider_admission();
+        let provider_admits = object.remote.admission == super::TransferAdmission::Provider;
         let queued = rtdb_observe::storage_trace::trace()
             .filter(|trace| !provider_admits && trace.authority_enabled())
             .map(|trace| (trace, self.clock.steady_now()));
@@ -326,13 +326,13 @@ impl DiskCache {
             let end_ns = self.clock.wall_now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
             trace.provider_queue(object.remote_key.as_str(), length, elapsed_ns, end_ns);
         }
-        let allowance = object.remote.reserved_reads().scan_range_allocation(&object.remote_key, length)?;
+        let allowance = object.remote.store.reserved_reads().scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::storage::object_store::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
         let started = self.clock.steady_now();
         let request = ScanFetch {
             key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
         };
-        let work = object.remote.reserved_reads().get_reserved_scan_chunks(request, Box::new(move |range, bytes| verifier.receive(range, bytes)));
+        let work = object.remote.store.reserved_reads().get_reserved_scan_chunks(request, Box::new(move |range, bytes| verifier.receive(range, bytes)));
         let work = IoRegion::cancelling_reads(fetch.idle.clone(), work);
         match permit {
             Some(permit) => self.cancelled(IoRegion::retaining(Arc::new(permit), work)).await?,

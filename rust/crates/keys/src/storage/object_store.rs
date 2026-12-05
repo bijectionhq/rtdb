@@ -201,8 +201,6 @@ impl RetainedBytes {
 
 #[async_trait]
 pub trait ObjectStore: rtdb_store::ObjectStore {
-    /// Whether physical transfers already acquire provider capacity.
-    fn has_provider_admission(&self) -> bool { false }
     /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
     /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
     /// such tiers does nothing.

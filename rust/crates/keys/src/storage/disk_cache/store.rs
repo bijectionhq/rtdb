@@ -14,12 +14,12 @@ use crate::storage::ReservedReads;
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
 /// and again after it, for blocks a read kept meanwhile.
-pub(super) struct CachedStore { cache: Arc<DiskCache>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>, io: Arc<IoRegion> }
+pub(super) struct CachedStore { cache: Arc<DiskCache>, namespace: ObjectKey, remote: super::ReadProvider, io: Arc<IoRegion> }
 struct OwnedRead(RetainedBytes);
 impl AsRef<[u8]> for OwnedRead { fn as_ref(&self) -> &[u8] { self.0.as_slice() } }
 
 impl CachedStore {
-    pub fn new(cache: Arc<DiskCache>, namespace: ObjectKey, remote: Arc<dyn ObjectStore>, io: Arc<IoRegion>) -> Self { Self { cache, namespace, remote, io } }
+    pub fn new(cache: Arc<DiskCache>, namespace: ObjectKey, remote: super::ReadProvider, io: Arc<IoRegion>) -> Self { Self { cache, namespace, remote, io } }
 
     /// The cache's key for `key`: the store's namespace, then the key.
     fn key(&self, key: &ObjectKey) -> Result<ObjectKey> { ObjectKey::new(format!("{}/{key}", self.namespace)) }
@@ -37,7 +37,7 @@ impl CachedStore {
         let (cache_key, admission) = self.admit_read(key, version)?;
         let size = match length {
             Some(length) => length,
-            None => self.cache.size(self.remote.as_ref(), key, &cache_key).await?,
+            None => self.cache.size(&self.remote, key, &cache_key).await?,
         };
         self.cache.read(super::CacheRead {
             remote: &self.remote, remote_key: key, key: &cache_key, size, range, reservation, admission, known_length: length.is_some(),
@@ -55,7 +55,7 @@ impl CachedStore {
     fn scan_ranges(self: Arc<Self>, read: crate::storage::object_store::ScanRead)
         -> Result<futures::stream::BoxStream<'static, Result<RetainedBytes>>> {
         use futures::StreamExt;
-        if self.cache.keeping.is_none() || !self.remote.reserved_reads().supports_scan_ranges(&read.key) {
+        if self.cache.keeping.is_none() || !self.remote.store.reserved_reads().supports_scan_ranges(&read.key) {
             return Ok(futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
                 let store = Arc::clone(&self);
                 let key = read.key.clone();
@@ -71,7 +71,7 @@ impl CachedStore {
             }
         }
         let object = Arc::new(super::ranges::ScanObject {
-            priority: read.priority, key, remote_key: read.key, length: read.length, version: read.version, remote: Arc::clone(&self.remote),
+            priority: read.priority, key, remote_key: read.key, length: read.length, version: read.version, remote: self.remote.clone(),
             query_memory: read.query_memory, exact: false,
             frames: read.ranges.iter().filter_map(|entry| entry.digest.map(|digest| FrameRange { range: entry.range.clone(), digest })).collect(),
         });
@@ -95,24 +95,24 @@ impl rtdb_store::ObjectStore for CachedStore {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        Ok(StoredObject { key: key.clone(), size: self.cache.size(self.remote.as_ref(), key, &self.key(key)?).await? })
+        Ok(StoredObject { key: key.clone(), size: self.cache.size(&self.remote, key, &self.key(key)?).await? })
     }
     async fn head_fresh(&self, key: &ObjectKey) -> Result<StoredObject> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        self.cache.transfer(self.remote.as_ref(), 0, self.remote.head_fresh(key)).await
+        self.cache.transfer(&self.remote, 0, self.remote.store.head_fresh(key)).await
     }
     async fn observe_head(&self, key: &ObjectKey) -> Result<rtdb_store::ObjectObservation<StoredObject>> {
-        self.remote.observe_head(key).await
+        self.remote.store.observe_head(key).await
     }
     /// An observed range reads the provider directly; an observed exact read is admitted like a fresh one.
     async fn observe_object(&self, key: &ObjectKey, read: ObservedRead) -> Result<rtdb_store::ObjectObservation<Bytes>> {
         match read {
-            ObservedRead::Range(range) => self.remote.observe_object(key, ObservedRead::Range(range)).await,
+            ObservedRead::Range(range) => self.remote.store.observe_object(key, ObservedRead::Range(range)).await,
             ObservedRead::Exact(length) => {
                 let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
                 let _operation = self.cache.operations.admit()?;
-                self.cache.transfer(self.remote.as_ref(), length, self.remote.observe_object(key, ObservedRead::Exact(length))).await
+                self.cache.transfer(&self.remote, length, self.remote.store.observe_object(key, ObservedRead::Exact(length))).await
             }
         }
     }
@@ -126,12 +126,12 @@ impl rtdb_store::ObjectStore for CachedStore {
             ObjectRead::Fresh => {
                 let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
                 let _operation = self.cache.operations.admit()?;
-                self.cache.transfer(self.remote.as_ref(), 0, self.remote.read_object(key, ObjectRead::Fresh)).await
+                self.cache.transfer(&self.remote, 0, self.remote.store.read_object(key, ObjectRead::Fresh)).await
             }
             ObjectRead::FreshExact(length) => {
                 let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
                 let _operation = self.cache.operations.admit()?;
-                self.cache.transfer(self.remote.as_ref(), length, self.remote.read_object(key, ObjectRead::FreshExact(length))).await
+                self.cache.transfer(&self.remote, length, self.remote.store.read_object(key, ObjectRead::FreshExact(length))).await
             }
         }
     }
@@ -142,7 +142,7 @@ impl rtdb_store::ObjectStore for CachedStore {
     async fn get_tagged(&self, key: &ObjectKey) -> Result<Option<(Bytes, rtdb_store::Tag)>> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        self.remote.get_tagged(key).await
+        self.remote.store.get_tagged(key).await
     }
     async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: rtdb_store::Condition)
         -> Result<rtdb_store::PutOutcome> {
@@ -152,7 +152,7 @@ impl rtdb_store::ObjectStore for CachedStore {
         let cache_key = self.key(key)?;
         if replacing { self.cache.invalidate(&cache_key)?; }
         let length = bytes.len() as u64;
-        let result = self.remote.put_if(key, bytes, condition).await;
+        let result = self.remote.store.put_if(key, bytes, condition).await;
         if replacing { self.cache.invalidate(&cache_key)?; }
         if matches!(&result, Ok(rtdb_store::PutOutcome::Applied(_))) { self.cache.wrote(length); }
         result
@@ -162,7 +162,7 @@ impl rtdb_store::ObjectStore for CachedStore {
         let _operation = self.cache.operations.admit()?;
         let cache_key = self.key(key)?;
         self.cache.invalidate(&cache_key)?;
-        let result = self.remote.delete_tagged(key, tag).await;
+        let result = self.remote.store.delete_tagged(key, tag).await;
         self.cache.invalidate(&cache_key)?;
         result
     }
@@ -172,26 +172,26 @@ impl rtdb_store::ObjectStore for CachedStore {
     async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
-        let written = self.remote.put_file_with_publication(key, source).await?;
+        let written = self.remote.store.put_file_with_publication(key, source).await?;
         self.cache.wrote(fs::metadata(source).map_err(|error| Error::io(source, error))?.len());
         if let Err(error) = self.cache.warm(&self.key(key)?, source).await { tracing::debug!(target: "rtdb_cache::disk_cache::store", "Disk cache kept no copy of the upload of {key}: {error}"); }
         Ok(written)
     }
-    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { let _scope = self.io.admit_read(self.cache.clone(), (self.namespace.clone(), directory.cloned()))?; let _operation = self.cache.operations.admit()?; self.cache.cancellation.run_until_cancelled(self.remote.list(directory)).await.ok_or_else(cache_closed)? }
+    async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { let _scope = self.io.admit_read(self.cache.clone(), (self.namespace.clone(), directory.cloned()))?; let _operation = self.cache.operations.admit()?; self.cache.cancellation.run_until_cancelled(self.remote.store.list(directory)).await.ok_or_else(cache_closed)? }
     async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
         let _scope = self.io.admit_read(self.cache.clone(), (self.namespace.clone(), Some(directory.clone())))?;
         let _operation = self.cache.operations.admit()?;
-        self.cache.cancellation.run_until_cancelled(self.remote.list_page(directory, after, limit)).await.ok_or_else(cache_closed)?
+        self.cache.cancellation.run_until_cancelled(self.remote.store.list_page(directory, after, limit)).await.ok_or_else(cache_closed)?
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         self.cache.invalidate(&self.key(key)?)?;
-        self.remote.delete(key).await?;
+        self.remote.store.delete(key).await?;
         self.cache.invalidate(&self.key(key)?)
     }
-    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+    async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.store.copy(source, destination).await }
 }
 
 #[async_trait]
@@ -205,9 +205,9 @@ impl ObjectStore for CachedStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for CachedStore {
-    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.reserved_reads().supports_scan_ranges(key) }
-    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.reserved_reads().supports_scan_ranges(key) }
-    fn permits_shared_read_cache(&self) -> bool { self.remote.reserved_reads().permits_shared_read_cache() }
+    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.store.reserved_reads().supports_scan_ranges(key) }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.store.reserved_reads().supports_scan_ranges(key) }
+    fn permits_shared_read_cache(&self) -> bool { self.remote.store.reserved_reads().permits_shared_read_cache() }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.read(key, None, range, reservation, None, None).await
     }
