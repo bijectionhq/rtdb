@@ -6,7 +6,8 @@
       ],
       "require": {
         "the disposal writes the retirement record before its tombstone": "if\\s+let\\s+Work::RecordAndCollect\\s+=\\s+authorized\\.work\\s+\\{\\s+effects\\.resolve_predicates\\(authorized\\.ended\\)\\.await\\?;\\s+let\\s+parent\\s+=\\s+effects\\.parent\\(database\\)\\.await\\?;\\s+effects\\.record_retirement\\(database\\)\\.await\\?;\\s+effects\\.mark_disposed\\(database,\\s+parent\\)\\.await\\?;\\s+\\}\\s+effects\\.collect\\(database\\)\\.await",
-        "an absent disposal returns before creating a record": "Disposal::Absent\\s+=>\\s+return\\s+None,\\s+Disposal::Undisposed\\s+=>\\s+Work::RecordAndCollect,\\s+Disposal::Disposing\\s+=>\\s+Work::ResumeCollection,"
+        "an absent disposal returns before creating a record": "Disposal::Absent\\s+=>\\s+return\\s+None,\\s+Disposal::Undisposed\\s+=>\\s+Work::RecordAndCollect,\\s+Disposal::Disposing\\s+=>\\s+Work::ResumeCollection,",
+        "resumed disposal only collects the database authorized by the checked drop": "let\\s+database\\s+=\\s+authorized\\.ended\\.db\\(\\);\\s+if\\s+let\\s+Work::RecordAndCollect\\s+=\\s+authorized\\.work\\s+\\{\\s+effects\\.resolve_predicates\\(authorized\\.ended\\)\\.await\\?;\\s+let\\s+parent\\s+=\\s+effects\\.parent\\(database\\)\\.await\\?;\\s+effects\\.record_retirement\\(database\\)\\.await\\?;\\s+effects\\.mark_disposed\\(database,\\s+parent\\)\\.await\\?;\\s+\\}\\s+effects\\.collect\\(database\\)\\.await"
       }
     },
     {
@@ -15,7 +16,9 @@
       ],
       "require": {
         "the collector drives only the disposal authorized for the checked drop": "let\\s+stored\\s+=\\s+super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+ended\\.db\\(\\)\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(authorized\\)\\s+=\\s+authorize_disposal\\(ended,\\s+stored\\)\\s+\\{\\s+dispose\\(authorized,\\s+self\\)\\.await\\?;\\s+\\}",
-        "disposal effects bind to the retirement record and tombstone storage": "async\\s+fn\\s+record_retirement\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(\\&self\\.storage\\)\\.record_disposal\\(database\\)\\.await\\s+\\}\\s*async\\s+fn\\s+mark_disposed\\(\\&self,\\s+database:\\s+Uuid,\\s+parent:\\s+Option<Uuid>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rtdb_keys::storage::disposal::DisposalTombstone::write\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+database,\\s+parent\\)\\.await\\s+\\}"
+        "disposal effects bind to the retirement record and tombstone storage": "async\\s+fn\\s+record_retirement\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(\\&self\\.storage\\)\\.record_disposal\\(database\\)\\.await\\s+\\}\\s*async\\s+fn\\s+mark_disposed\\(\\&self,\\s+database:\\s+Uuid,\\s+parent:\\s+Option<Uuid>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rtdb_keys::storage::disposal::DisposalTombstone::write\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+database,\\s+parent\\)\\.await\\s+\\}",
+        "disposal resolves predicates from the checked end and resumes the same collection": "async\\s+fn\\s+resolve_predicates\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\s+\\}",
+        "disposal invokes the collection pass for the database in its authorization": "async\\s+fn\\s+collect\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(\\&self\\.storage\\)\\.collect_disposed\\(database\\)\\.await\\.map\\(drop\\)\\s+\\}"
       }
     },
     {
@@ -28,7 +31,8 @@
         "the child retains the tombstone's parent through unlink and collection": "let\\s+tombstones\\s*=\\s*DisposalTombstone::read\\(store,\\s*db_id\\)\\.await\\?;\\s*let\\s+Some\\(tombstone\\)\\s*=\\s*tombstones\\.first\\(\\)\\s+else\\s*\\{\\s*return\\s+Ok\\(\\(0,\\s*DisposalProgress::Gone\\)\\)\\s*\\};[\\s\\S]*?let\\s+parent\\s*=\\s*tombstone\\.parent\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(parent\\)\\s*=\\s*parent\\s*\\{\\s*lineage::forget_child\\(store,\\s*parent,\\s*db_id\\)\\.await\\?;\\s*\\}\\s*lineage_secrets::forget_birth\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Some\\(parent\\)\\s*=\\s*parent\\s*&&\\s*\\(released\\(store,\\s*parent\\)\\.await\\?\\s*\\|\\|\\s*disposed\\(store,\\s*parent\\)\\.await\\?\\)\\s*\\{\\s*deleted\\s*\\+=\\s*Box::pin\\(self\\.collect_after_head\\(parent,\\s*true,\\s*None\\)\\)\\.await\\?\\.deleted;\\s*if\\s+lineage::children\\(store,\\s*parent\\)\\.await\\?\\.is_empty\\(\\)\\s*&&\\s*\\(released\\(store,\\s*parent\\)\\.await\\?\\s*\\|\\|\\s*disposed\\(store,\\s*parent\\)\\.await\\?\\)\\s*\\{\\s*return\\s+Ok\\(\\(deleted,\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*\\}\\s*lineage::remove\\(store,\\s*db_id\\)\\.await\\?;",
         "pin release intents survive deregistration and replay before deletion": "let\\s+prefix\\s*=\\s*format!\\(\\\"released-pins/\\{\\}\\\",\\s*db_id\\.simple\\(\\)\\);\\s*self\\.deregister_disposal_roots\\(db_id,\\s*&prefix\\)\\.await\\?;[\\s\\S]*?for\\s+intent\\s+in\\s+store\\.list\\(Some\\(&ObjectKey::new\\(format!\\(\\\"collection/\\{prefix\\}\\\"\\)\\)\\?\\)\\)\\.await\\?\\s*\\{[\\s\\S]*?if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|registry\\|\\s*registry\\.pins\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.child\\s*==\\s*child\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*forget_left_child\\(store,\\s*db_id,\\s*child\\)\\.await\\?;\\s*delete_missing_ok\\(store,\\s*&intent\\.key\\)\\.await\\?;[\\s\\S]*?Passthrough::collection\\(&format!\\(\\\"\\{prefix\\}/\\{\\}\\\",\\s*pin\\.child\\.simple\\(\\)\\)\\)\\?\\.write\\(store,\\s*Bytes::new\\(\\)\\)\\.await\\?;\\s*released\\.push\\(pin\\.clone\\(\\)\\);[\\s\\S]*?deregister_roots\\(store,\\s*db_id,\\s*&released\\)\\.await\\?;",
         "the founder destroys the family before forgetting its tombstone": "let\\s*parent\\s*=\\s*tombstone\\.parent\\(\\);\\s*if\\s*parent\\.is_none\\(\\)\\s*\\{\\s*self\\.discharge_family_destroys\\(db_id\\)\\.await\\?;\\s*self\\.refuse_while_owed\\(db_id,\\s*db_id,\\s*None\\)\\.await\\?;\\s*if\\s*lineage_secrets::is_founder\\(store,\\s*db_id\\)\\.await\\?\\s*\\{\\s*self\\.storage\\.families\\(\\)\\.destroy\\(db_id\\)\\.await\\?;\\s*\\}\\s*\\}\\s*else\\s*\\{\\s*self\\.discharge_before_disposal\\(db_id\\)\\.await\\?;\\s*\\}\\s*if\\s*let\\s*Some\\(parent\\)\\s*=\\s*parent\\s*\\{\\s*lineage::forget_child\\(store,\\s*parent,\\s*db_id\\)\\.await\\?;\\s*\\}\\s*lineage_secrets::forget_birth\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?lineage::remove\\(store,\\s*db_id\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(parent\\)\\s*=\\s*parent\\s*\\{\\s*forget_left_child\\(store,\\s*parent,\\s*db_id\\)\\.await\\?;\\s*\\}\\s*else\\s*\\{\\s*forget_tombstones\\(store,\\s*db_id,\\s*tombstones\\)\\.await\\?;\\s*\\}",
-        "disposal forgets the birth before removing its reverse reference": "lineage_secrets::forget_birth\\(store,\\s+db_id\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(\\(owner,\\s+_\\)\\)\\s+=\\s+reference\\s+\\{\\s+lineage::release_birth_root\\(store,\\s+owner,\\s+db_id\\)\\.await\\?;\\s+\\}"
+        "disposal forgets the birth before removing its reverse reference": "lineage_secrets::forget_birth\\(store,\\s+db_id\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(\\(owner,\\s+_\\)\\)\\s+=\\s+reference\\s+\\{\\s+lineage::release_birth_root\\(store,\\s+owner,\\s+db_id\\)\\.await\\?;\\s+\\}",
+        "final retirement uses the ended database and the disposition sentinel": "let\\s+retired\\s+=\\s+self\\.ended_reach\\(db_id\\)\\.await\\?;\\s+let\\s+record\\s+=\\s+Retirement::new\\(retirements::DISPOSED_AT,\\s+\\[0;\\s+32\\],\\s+retired,\\s+BTreeSet::new\\(\\)\\);\\s+retirements::record\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+db_id,\\s+\\&record\\)\\.await"
       }
     },
     {
@@ -78,6 +82,14 @@
       ],
       "require": {
         "the reverse reference excludes a child whose birth has been forgotten": "for\\s+\\(child,\\s+root\\)\\s+in\\s+birth_root_references\\(store,\\s+parent\\)\\.await\\?\\s+\\{\\s+if\\s+super::lineage_secrets::has_birth\\(store,\\s+child\\)\\.await\\?\\s+\\{\\s+live\\.push\\(\\(child,\\s+root\\)\\);\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/log_ended.rs"
+      ],
+      "require": {
+        "only an ordinary drop or a matching dropped terminal builds the disposal witness": "match\\s+witness\\s+\\{\\s+EndWitness::Drop\\(Head::End\\s+\\{\\s+end,\\s+cause:\\s+EndCause::Terminal\\s+\\{\\s+memo,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\s+if\\s+memo\\.is_empty\\(\\)\\s+=>\\s+\\{\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+\\*end\\s+\\}\\)\\s+\\}\\s+EndWitness::Terminal\\s+\\{\\s+head:\\s+head\\s+@\\s+Head::End\\s+\\{\\s+end,\\s+\\.\\.\\s+\\},\\s+dropped\\s+\\}\\s+if\\s+dropped\\.decision\\(\\)\\.matches_head\\(head\\)\\s+=>\\s+Ok\\(Self\\s+\\{\\s+db,\\s+end:\\s+\\*end\\s+\\}\\),\\s+_\\s+=>\\s+Err\\(not_ended\\(db\\)\\),\\s+\\}"
       }
     }
   ]

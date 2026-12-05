@@ -307,7 +307,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("collection follows both directions only through a sharing birth catalog",
              "if !self.seen.contains(&child) && edges.shares(root, wanted).await? {\n                self.pending.push(child);\n            }",
-             "if false { self.pending.push(child); }"),
+             "if !self.seen.contains(&child) { self.pending.push(child); }"),
             ("outside reach follows the same birth catalog tests for the original and its successors",
              "walk.follow(&mut probes, database, &candidates, BirthPages::FollowReferences).await?;", ""),
             ("a sharing probe uses the birth catalog and historical erasure successors",
@@ -319,6 +319,37 @@ class ShellTests(unittest.TestCase):
              " || !lineage.edges.is_empty()", ""),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+
+    def test_collection_requires_fresh_reach_before_deletion_or_puncture(self):
+        retired = "if family.reader(db, &key, Readers::OtherThan(db)).await?.is_some() {"
+        orphan = "family.reader(db, key, Readers::Any).await?.is_some() || self.is_current_root_object(family, db, key).await?"
+        disposed = "if family.reader(db_id, &key, Readers::Any).await?.is_some() {"
+        alias = "if family.reader(db, &named, Readers::Any).await?.is_some() {"
+        current = "if included && current.contains(member, key).await? {"
+        for law, original, replacement in (
+            ("retirement refreshes roots and checks other readers before deleting", retired, "if false {"),
+            ("orphan deletion requires fresh reach and root checks", orphan, "self.is_current_root_object(family, db, key).await?"),
+            ("the disposal sweep rechecks all readers and its tombstone before deleting", disposed, "if false {"),
+            ("puncture checks reach for an alias to the same keyring entry", alias, "if false {"),
+            ("reclaim propagates errors from both current reach and the birth graph", current,
+             current.replace(".await?", ".await.unwrap_or(false)")),
+        ):
+            self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+
+    def test_placed_erase_receipts_require_the_ordered_position_and_ledger_notice(self):
+        for law, original, replacement in (
+            ("a timed erase checks the receipt and immediately preceding positions", "[position, position.saturating_sub(1)]", "[position, position]"),
+            ("a ledger decision needs a matching written entry or owed notice", "owed.filter(|at| positions.contains(at))", "owed"),
+            ("erase record admission requires the exact pending position",
+             "Some((position, Some(Erasure::Pending))) if position == at => Ok(()),",
+             "Some((_, Some(Erasure::Pending))) => Ok(()),"),
+            ("the writer checks the ledger before appending at the pending receipt position", "Record::EraseRecorded { at: basis.position() }",
+             "Record::EraseRecorded { at: basis.position().saturating_sub(1) }"),
+            ("a new ledger write publishes its keys before advancing its masking mark", "publication.keys.publish().await?;", ""),
+            ("a new ledger entry over the unrooted mark requires a pass",
+             "rtdb_reclaim::erase::inherit::needs_masking(newest, mark.newest(*issuer.as_bytes()))", "false"),
+        ):
+            self.check_rejected_replacements("placed-erase-receipt", law, original, (replacement,))
 
     def test_the_singleton_birth_pack_survives_history_and_descendant_disposal(self):
         for law, original, replacement in (

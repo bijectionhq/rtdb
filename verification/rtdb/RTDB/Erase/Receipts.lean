@@ -200,4 +200,78 @@ theorem verify_sound {history : ReceiptHistory Key} {receipt : ErasureReceipt Ke
       receipt_order receipt.eraseAt receipt.rotatedAt receiptAt ∧ history.receiptCommitted receiptAt receipt :=
   verifiedReceipt
 
+def erasePositions (receiptAt : Nat) : List Nat := [receiptAt, receiptAt - 1]
+
+inductive LedgerDecision where
+  | recorded | write (position : Nat) | missingNotice
+  deriving DecidableEq
+
+def ledgerDecision (receiptAt : Nat) (listed : List Nat) (owed : Option Nat) : LedgerDecision :=
+  if receiptAt ∈ listed ∨ receiptAt - 1 ∈ listed then .recorded
+  else match owed with
+  | some position => if position ∈ erasePositions receiptAt then .write position else .missingNotice
+  | none => .missingNotice
+
+theorem a_timed_erase_can_use_the_record_before_its_receipt (receiptAt : Nat) :
+    ledgerDecision receiptAt [receiptAt - 1] none = .recorded := by
+  simp [ledgerDecision]
+
+theorem absence_of_both_ledger_entries_and_notice_refuses (receiptAt : Nat) (listed : List Nat)
+    (absent : receiptAt ∉ listed) (previous : receiptAt - 1 ∉ listed) :
+    ledgerDecision receiptAt listed none = .missingNotice := by
+  simp [ledgerDecision, absent, previous]
+
+def admitsRecorded (at : Nat) (pendingReceipt : Option (Nat × Bool)) : Prop :=
+  pendingReceipt = some (at, true)
+
+theorem recording_an_erase_requires_the_exact_pending_position {at pendingAt : Nat} {pending : Bool}
+    (admitted : admitsRecorded at (some (pendingAt, pending))) : pendingAt = at ∧ pending = true := by
+  have pair : (pendingAt, pending) = (at, true) := Option.some.inj admitted
+  exact ⟨congrArg Prod.fst pair, congrArg Prod.snd pair⟩
+
+inductive EraseDeadline where
+  | due (micros : Int) | elapsed | unknown
+
+def openDeadline : EraseDeadline → Option Int
+  | .due micros => some micros
+  | _ => none
+
+def retirementDeadline (minimum : Int) : EraseDeadline → Option Int
+  | .elapsed => some minimum
+  | deadline => openDeadline deadline
+
+theorem a_retirement_deadline_distinguishes_elapsed_from_unknown (minimum : Int) :
+    retirementDeadline minimum .elapsed = some minimum ∧ retirementDeadline minimum .unknown = none :=
+  ⟨rfl, rfl⟩
+
+def settledDeadline [DecidableEq Basis] (minimum : Int) (position : Basis → Nat)
+    (basis : Basis) (pending : Option Basis) (deadlineAt : Nat → EraseDeadline) : Option Int :=
+  if pending = some basis then none
+  else some (((openDeadline (deadlineAt (position basis))).or
+    (openDeadline (deadlineAt (position basis - 1)))).getD minimum)
+
+theorem a_current_pending_receipt_has_no_settled_deadline [DecidableEq Basis]
+    (minimum : Int) (position : Basis → Nat) (basis : Basis) (deadlineAt : Nat → EraseDeadline) :
+    settledDeadline minimum position basis (some basis) deadlineAt = none := by
+  simp [settledDeadline]
+
+theorem a_settled_timed_erase_uses_its_preceding_deadline [DecidableEq Basis]
+    {minimum deadline : Int} {position : Basis → Nat} {basis : Basis} {pending : Option Basis}
+    {deadlineAt : Nat → EraseDeadline} (cleared : pending ≠ some basis)
+    (terminal : openDeadline (deadlineAt (position basis)) = none)
+    (original : deadlineAt (position basis - 1) = .due deadline) :
+    settledDeadline minimum position basis pending deadlineAt = some deadline := by
+  unfold settledDeadline
+  rw [if_neg cleared, terminal, original] <;> rfl
+
+def needsMasking (newest masked : Option Nat) : Prop :=
+  ∃ at, newest = some at ∧ ∀ before, masked = some before → before < at
+
+theorem a_new_ledger_entry_requires_masking_an_unrooted_publication {newest masked : Nat}
+    (fresh : masked < newest) : needsMasking (some newest) (some masked) := by
+  refine ⟨newest, rfl, ?_⟩
+  intro before same
+  rw [← Option.some.inj same]
+  exact fresh
+
 end RTDB.Erase.Receipts

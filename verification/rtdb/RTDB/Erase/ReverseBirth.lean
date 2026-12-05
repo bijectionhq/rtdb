@@ -103,6 +103,32 @@ theorem an_outside_reader_has_the_same_probed_path
   exact ⟨reader, outside,
     current_roots_share_only_through_birth_catalogs_reaching_the_candidate_or_its_predecessor issued reads⟩
 
+def collectionAllowed (eligible : Bool) (reader : Except Error (Option Nat))
+    (lastCheck : Except Error Bool) : Except Error Bool := do
+  if !eligible then return false
+  if (← reader).isSome then return false
+  lastCheck
+
+theorem a_collection_effect_requires_a_clear_reach_check_and_path_guard
+    {eligible : Bool} {reader : Except Error (Option Nat)} {lastCheck : Except Error Bool}
+    (allowed : collectionAllowed eligible reader lastCheck = .ok true) :
+    eligible = true ∧ reader = .ok none ∧ lastCheck = .ok true := by
+  cases eligible with
+  | false => simp [collectionAllowed] at allowed
+  | true =>
+    cases reader with
+    | error _ => simp [collectionAllowed] at allowed
+    | ok owner =>
+      cases owner with
+      | none => exact ⟨rfl, rfl, by simpa [collectionAllowed] using allowed⟩
+      | some _ => simp [collectionAllowed] at allowed
+
+theorem a_failed_reach_read_propagates_before_the_effect (error : Error) (lastCheck : Except Error Bool) :
+    collectionAllowed true (.error error) lastCheck = .error error := rfl
+
+theorem a_failed_root_or_keyring_check_propagates_before_the_effect (error : Error) :
+    collectionAllowed true (.ok none) (.error error) = .error error := rfl
+
 def inheritedBirth (predecessor : BirthEdge) (successor : Nat) : BirthEdge :=
   { predecessor with child := successor, hasBirth := true }
 

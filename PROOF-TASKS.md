@@ -1034,7 +1034,9 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/db.allium` `ReaderInstallsPublishedRoot` and `dev/doc/tx.allium` erase receipts.
 
 ## Placed reclaim decisions and their effects
-- status: todo
+- status: claimed: codex-rtdb 2026-12-05T09:37:46+01:00
+- status (masking mark before a recovered `EraseRecorded`): blocked (the ledger-listed retry bypasses marking)
+- status (authenticated generation ledger projection): blocked (the placed records lack certified ranges and intake watermarks)
 - files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/keys/src/storage/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
 - obligation: In the ReverseBirth binding, replace the traversal in `Reachability::reader` and `ErasePlan::outside_reach` with `reclaim::collection::reach` and `BranchWalk::follow`.
   Bind incoming and outgoing edges to `lineage::{incoming_birth_catalog,live_birth_catalogs}` and bind catalog membership to the current catalog reads, the historical successor reads at the birth cut, and the birth index page walk.
@@ -1046,6 +1048,13 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: In the placed erase receipt binding, replace inline deadline selection and pending receipt guards with `arm::{ledger_entry,admit_erase_recorded}`, `receipt::settle_pending` and `rotation::retirement_deadline`.
   Bind `EraseRecorded` to the published ledger entry and masking mark before acknowledgement.
   Check the timed receipt's preceding record, missing ledger notice, wrong receipt position, and fresh-ledger masking for an unrooted publication.
+- question: How does a recovered `EraseRecorded` establish that the ledger entry's publication and masking mark completed?
+  `write_owed_ledger_entry` writes the entry, publishes its keys, and advances the masking mark in separate awaits.
+  If the attempt stops after publishing the keys and before advancing the mark, `erase_ledger::listed` still finds the entry.
+  `ensure_pending_ledger_entry` then returns `Ok(())` from `LedgerEntry::Recorded`, allowing `finish_pending_erasure` to append `EraseRecorded` with the old mark.
+  The new-write order is bound below, and the recovered acknowledgement obligation needs a source change.
+- proof: The placed collection and disposal effects are gated by reach and checked drop evidence, with separate controls for reach errors and retirement order.
+  The receipt proof covers the ledger decision, same-position admission, deadline selection and fresh-ledger masking for an unrooted publication.
 - open: The authenticated generation ledger expects allocation digests, complete replica and source edge ranges, and certified intake watermarks.
   The placed root and lineage registers store catalog positions and digests, and the fold stores external-source cursors.
   A binding to `reclaim::Edges` and `SourceWatermarks` needs evidence for those additional ranges and a projection that preserves identity and unknown coverage.

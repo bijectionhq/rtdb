@@ -62,6 +62,48 @@ theorem a_finished_disposal_does_not_restart (operation : Operation)
   rw [gone]
   cases operation <;> rfl
 
+inductive DisposalEffect where
+  | resolve (database : Nat)
+  | readParent (database : Nat)
+  | record (database : Nat)
+  | mark (database : Nat)
+  | collect (database : Nat)
+  deriving DecidableEq
+
+def disposalPlan (database : Nat) : Disposal → List DisposalEffect
+  | .absent => []
+  | .disposing => [.collect database]
+  | .undisposed => [.resolve database, .readParent database, .record database, .mark database, .collect database]
+
+def completedEffects (succeeds : DisposalEffect → Bool) : List DisposalEffect → List DisposalEffect
+  | [] => []
+  | effect :: rest => if succeeds effect then effect :: completedEffects succeeds rest else []
+
+theorem an_absent_disposal_issues_no_effects (database : Nat) (succeeds : DisposalEffect → Bool) :
+    completedEffects succeeds (disposalPlan database .absent) = [] := rfl
+
+theorem a_disposal_retry_resumes_at_collection (database : Nat) :
+    disposalPlan database .disposing = [.collect database] := rfl
+
+theorem a_new_tombstone_follows_resolution_and_final_retirement_for_its_database
+    {database : Nat} {status : Disposal} {succeeds : DisposalEffect → Bool}
+    (marked : DisposalEffect.mark database ∈ completedEffects succeeds (disposalPlan database status)) :
+    status = .undisposed ∧ succeeds (.resolve database) = true ∧ succeeds (.record database) = true := by
+  cases status with
+  | absent => simp [disposalPlan, completedEffects] at marked
+  | disposing =>
+    cases collection : succeeds (.collect database) <;> simp [disposalPlan, completedEffects, collection] at marked
+  | undisposed =>
+    cases resolution : succeeds (.resolve database) with
+    | false => simp [disposalPlan, completedEffects, resolution] at marked
+    | true =>
+      cases parent : succeeds (.readParent database) with
+      | false => simp [disposalPlan, completedEffects, resolution, parent] at marked
+      | true =>
+        cases retirement : succeeds (.record database) with
+        | false => simp [disposalPlan, completedEffects, resolution, parent, retirement] at marked
+        | true => simp [resolution, retirement]
+
 def mayForgetChild (marked stillChild pinned : Bool) : Bool := marked && !stillChild && !pinned
 
 theorem a_link_or_pin_keeps_the_tombstone (marked stillChild pinned : Bool) :
