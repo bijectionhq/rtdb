@@ -3,7 +3,7 @@ mod allocation;
 #[doc(hidden)]
 pub mod arrow_flow;
 mod cell;
-mod conform;
+pub mod conform;
 mod decimal;
 mod entity_id;
 mod execution;

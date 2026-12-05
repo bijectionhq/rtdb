@@ -1,12 +1,85 @@
 use std::sync::Arc;
 
-use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
-use arrow_schema::{Schema, SchemaRef};
+use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, cast::AsArray, make_array};
+use arrow_buffer::Buffer;
+use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionMode};
 use rtdb_types::{Anomaly, LogicalType as L, Result};
 
 use crate::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
 
 mod physical;
+
+/// Checks for dense union IDs that differ from their field positions.
+/// Descends into dense unions, structs, lists, fixed-size lists, maps and run-end values.
+pub fn has_non_ordinal_dense_union(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Union(fields, UnionMode::Dense) => fields.iter().enumerate().any(|(index, (id, field))| {
+            id as usize != index || has_non_ordinal_dense_union(field.data_type())
+        }),
+        DataType::Struct(fields) => fields.iter().any(|field| has_non_ordinal_dense_union(field.data_type())),
+        DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
+        | DataType::RunEndEncoded(_, field) => has_non_ordinal_dense_union(field.data_type()),
+        _ => false,
+    }
+}
+
+/// Rewrites dense union IDs to their field positions, retaining child values and offsets.
+/// The caller reserves scratch for the new tags and layout metadata.
+/// Returns `None` when no dense union needs new IDs.
+pub fn normalize_dense_union_ids(column: &ArrayRef) -> Result<Option<ArrayRef>> {
+    if !has_non_ordinal_dense_union(column.data_type()) {
+        return Ok(None);
+    }
+    rewrite_dense_union_ids(column).map(Some)
+}
+
+fn rewrite_dense_union_ids(column: &ArrayRef) -> Result<ArrayRef> {
+    let data = column.to_data();
+    let mut children = data.child_data().to_vec();
+    let mut buffers = data.buffers().to_vec();
+    let mut rewrite_child = |index: usize, field: &FieldRef| -> Result<FieldRef> {
+        if !has_non_ordinal_dense_union(field.data_type()) {
+            return Ok(Arc::clone(field));
+        }
+        let child = rewrite_dense_union_ids(&make_array(children[index].clone()))?;
+        children[index] = child.to_data();
+        Ok(Arc::new(field.as_ref().clone().with_data_type(child.data_type().clone())))
+    };
+    let data_type = match data.data_type() {
+        DataType::List(field) => DataType::List(rewrite_child(0, field)?),
+        DataType::FixedSizeList(field, size) => DataType::FixedSizeList(rewrite_child(0, field)?, *size),
+        DataType::Map(field, sorted) => DataType::Map(rewrite_child(0, field)?, *sorted),
+        DataType::RunEndEncoded(ends, values) => DataType::RunEndEncoded(Arc::clone(ends), rewrite_child(1, values)?),
+        DataType::Struct(fields) => DataType::Struct(fields.iter().enumerate()
+            .map(|(index, field)| rewrite_child(index, field)).collect::<Result<_>>()?),
+        DataType::Union(fields, UnionMode::Dense) => {
+            let mut ordinals = [None; 128];
+            let mut remap = false;
+            let mut legs = Vec::with_capacity(fields.len());
+            for (index, (id, field)) in fields.iter().enumerate() {
+                let ordinal = i8::try_from(index).map_err(|_| invalid_union_layout("Dense union exceeds the type ID range"))?;
+                ordinals[id as usize] = Some(ordinal);
+                remap |= id != ordinal;
+                legs.push((ordinal, rewrite_child(index, field)?));
+            }
+            if remap {
+                let tags = column.as_union().type_ids().iter().map(|&id| {
+                    ordinals.get(id as usize).copied().flatten().ok_or_else(|| invalid_union_layout("Union type ID has no field"))
+                }).collect::<Result<Vec<_>>>()?;
+                buffers[0] = Buffer::from_vec(tags);
+            }
+            DataType::Union(legs.into_iter().collect(), UnionMode::Dense)
+        }
+        _ => unreachable!("only layouts with non-ordinal dense unions are rewritten"),
+    };
+    let data = data.into_builder().data_type(data_type).buffers(buffers).child_data(children)
+        .build().map_err(|error| invalid_union_layout(error.to_string()))?;
+    Ok(make_array(data))
+}
+
+fn invalid_union_layout(message: impl Into<String>) -> Anomaly {
+    Anomaly::incorrect("rtdb.columnar/invalid-union-layout", message)
+}
 
 /// Adapts compatible physical layouts, sharing value buffers when the target can use them.
 /// The caller reserves the space reported by `arrow_relayout_bound`.

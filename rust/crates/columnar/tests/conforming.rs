@@ -1,11 +1,55 @@
 use rtdb_types::StructFields;
 use std::sync::Arc;
 
-use arrow_array::{Array, Int64Array, NullArray, RecordBatch, StringArray, StructArray, UnionArray};
+use arrow_array::{Array, ArrayRef, Int64Array, NullArray, RecordBatch, StringArray, StructArray, UnionArray, cast::AsArray};
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
+use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
 use rtdb_columnar::{MemoryBudget, OwnedBatch, conform_batch, copy_array, read_value, to_field};
 use rtdb_types::{DecimalValue, LogicalType, ScalarType, Value};
+
+#[test]
+fn normalizing_nested_union_ids_preserves_the_slice_and_shares_value_buffers() {
+    let fields = UnionFields::try_new([42, 3], [
+        Field::new("number", DataType::Int64, false),
+        Field::new("text", DataType::Utf8, false),
+    ]).unwrap();
+    let nested = UnionArray::try_new(fields, vec![42, 3, 42].into(), Some(vec![0, 0, 1].into()), vec![
+        Arc::new(Int64Array::from(vec![7, 9])),
+        Arc::new(StringArray::from(vec!["value"])),
+    ]).unwrap();
+    let field = Field::new("nested", nested.data_type().clone(), true)
+        .with_metadata([("label".into(), "example".into())].into());
+    let fields = UnionFields::try_new([0], [field.clone()]).unwrap();
+    let outer = UnionArray::try_new(
+        fields, vec![0, 0, 0].into(), Some(vec![0, 1, 2].into()), vec![Arc::new(nested)],
+    ).unwrap();
+    let source = Arc::new(outer.slice(1, 2)) as ArrayRef;
+
+    assert!(has_non_ordinal_dense_union(source.data_type()));
+    let normalized = normalize_dense_union_ids(&source).unwrap().unwrap();
+    assert!(!has_non_ordinal_dense_union(normalized.data_type()));
+    assert!(normalize_dense_union_ids(&normalized).unwrap().is_none());
+
+    let (source, normalized) = (source.as_union(), normalized.as_union());
+    assert_eq!(normalized.type_ids().as_ref(), &[0, 0]);
+    assert_eq!(normalized.type_ids().as_ptr(), source.type_ids().as_ptr());
+    assert_eq!(normalized.offsets().unwrap().as_ref(), &[1, 2]);
+    let (source_nested, nested) = (source.child(0).as_union(), normalized.child(0).as_union());
+    assert_eq!(normalized.fields().iter().next().unwrap().1.as_ref(),
+        &field.with_data_type(nested.data_type().clone()));
+    let nested_fields = nested.fields().iter().map(|(id, field)| (id, field.name().as_str())).collect::<Vec<_>>();
+    assert_eq!(nested_fields, [(0, "number"), (1, "text")]);
+    assert_eq!(source_nested.type_ids().as_ref(), &[42, 3, 42]);
+    assert_eq!(nested.type_ids().as_ref(), &[0, 1, 0]);
+    assert_eq!(nested.offsets().unwrap().as_ptr(), source_nested.offsets().unwrap().as_ptr());
+    for (source_id, ordinal) in [(42, 0), (3, 1)] {
+        let before = source_nested.child(source_id).to_data();
+        let after = nested.child(ordinal).to_data();
+        assert!(before.buffers().iter().map(|buffer| buffer.as_ptr())
+            .eq(after.buffers().iter().map(|buffer| buffer.as_ptr())));
+    }
+}
 
 #[test]
 fn signed_execution_buffers_retain_bits_in_unsigned_declared_fields() {

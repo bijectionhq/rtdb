@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, BinaryArray, ListArray, RecordBatch, StructArray, UnionArray, cast::AsArray};
 use arrow_buffer::{Buffer, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer};
-use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
+use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use bytes::{BufMut, Bytes};
 use prost::{Message, encoding::{WireType, encode_key, encode_varint, encoded_len_varint, key_len}};
+use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
 use rtdb_columnar::{ArrowCell, BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch, build_array, copy_array_refs, estimate_builder_bytes, estimate_builder_bytes_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{SourceBody, SourceMessage}};
 use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
@@ -1791,7 +1792,7 @@ fn write_arguments(
             field.as_ref().clone().with_name(format!("?_{index}"))
         }).collect::<Vec<_>>();
         let ordinal_unions = purpose == SourcePurpose::ClassicLog
-            && fields.iter().any(|field| has_non_ordinal_union(field.data_type()));
+            && fields.iter().any(|field| has_non_ordinal_dense_union(field.data_type()));
         let mut populated = pages.iter().copied().filter(|page| page.num_rows() != 0);
         let single = if pages.len() == 1 {
             Some(first)
@@ -1825,9 +1826,11 @@ fn write_arguments(
         let mut columns = page.columns().to_vec();
         if ordinal_unions {
             for (field, column) in fields.iter_mut().zip(&mut columns) {
-                if has_non_ordinal_union(field.data_type()) {
-                    *column = ordinal_union_column(column)?;
-                    *field = field.clone().with_data_type(column.data_type().clone());
+                if let Some(normalized) = normalize_dense_union_ids(column)
+                    .map_err(|error| invalid(error.message.unwrap_or(error.code)))?
+                {
+                    *field = field.clone().with_data_type(normalized.data_type().clone());
+                    *column = normalized;
                 }
             }
         }
@@ -1839,62 +1842,6 @@ fn write_arguments(
     }
     let batch = arguments.source_columnar_batch(memory)?;
     output.write_stream(batch.batch().schema_ref(), [batch.batch()])
-}
-
-fn has_non_ordinal_union(data_type: &DataType) -> bool {
-    match data_type {
-        DataType::Union(fields, UnionMode::Dense) => fields.iter().enumerate().any(|(index, (id, field))| {
-            id as usize != index || has_non_ordinal_union(field.data_type())
-        }),
-        DataType::Struct(fields) => fields.iter().any(|field| has_non_ordinal_union(field.data_type())),
-        DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
-        | DataType::RunEndEncoded(_, field) => has_non_ordinal_union(field.data_type()),
-        _ => false,
-    }
-}
-
-fn ordinal_union_column(column: &ArrayRef) -> Result<ArrayRef> {
-    let data = column.to_data();
-    let mut children = data.child_data().to_vec();
-    let mut buffers = data.buffers().to_vec();
-    let mut rewrite_child = |index: usize, field: &FieldRef| -> Result<FieldRef> {
-        if !has_non_ordinal_union(field.data_type()) {
-            return Ok(Arc::clone(field));
-        }
-        let child = ordinal_union_column(&arrow_array::make_array(children[index].clone()))?;
-        children[index] = child.to_data();
-        Ok(Arc::new(field.as_ref().clone().with_data_type(child.data_type().clone())))
-    };
-    let data_type = match data.data_type() {
-        DataType::List(field) => DataType::List(rewrite_child(0, field)?),
-        DataType::FixedSizeList(field, size) => DataType::FixedSizeList(rewrite_child(0, field)?, *size),
-        DataType::Map(field, sorted) => DataType::Map(rewrite_child(0, field)?, *sorted),
-        DataType::RunEndEncoded(ends, values) => DataType::RunEndEncoded(Arc::clone(ends), rewrite_child(1, values)?),
-        DataType::Struct(fields) => DataType::Struct(fields.iter().enumerate()
-            .map(|(index, field)| rewrite_child(index, field)).collect::<Result<_>>()?),
-        DataType::Union(fields, UnionMode::Dense) => {
-            let mut ordinals = [None; 128];
-            let mut remap = false;
-            let mut legs = Vec::with_capacity(fields.len());
-            for (index, (id, field)) in fields.iter().enumerate() {
-                let ordinal = i8::try_from(index).map_err(|_| overflow())?;
-                ordinals[id as usize] = Some(ordinal);
-                remap |= id != ordinal;
-                legs.push((ordinal, rewrite_child(index, field)?));
-            }
-            if remap {
-                let tags = column.as_union().type_ids().iter().map(|&id| {
-                    ordinals.get(id as usize).copied().flatten().ok_or_else(|| invalid("Union type ID has no field"))
-                }).collect::<Result<Vec<_>>>()?;
-                buffers[0] = Buffer::from_vec(tags);
-            }
-            DataType::Union(legs.into_iter().collect(), UnionMode::Dense)
-        }
-        _ => unreachable!("only types with non-ordinal dense unions are rewritten"),
-    };
-    let data = data.into_builder().data_type(data_type).buffers(buffers).child_data(children)
-        .build().map_err(|error| invalid(error.to_string()))?;
-    Ok(arrow_array::make_array(data))
 }
 
 fn sql_argument_buffer(body: &StructArray, row: usize) -> Option<Buffer> {
