@@ -56,6 +56,7 @@
 | P31 funded clocks and placed session claims | `tx/src/{system_time,decision_clock,transact/decide,transact/funding,transact/funding/appointment}.rs`, `node/src/sql_write.rs` and `fold/src/temporal/event_step.rs` | `system_time`, `temporal_admission`, `RTDB.Writer.SessionClaim`, `shells/funded-clock-range.json` and the placed-writer replay mutation |
 | P32 durable retirement ordering and finished disposal | `writer/src/domain.rs`, `erasure/src/passes/{collector,collection,erasure/plan}.rs` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
 | P32 child unlink, released predecessor retry and timer | `writer/src/domain.rs`, `erasure/src/passes/collection.rs` and `cell/src/agent.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
+| Reverse birth-root reachability and retained birth evidence | `erasure/src/passes/{collection,erasure/plan}.rs`, `fold/src/placed_roots.rs`, `keys/src/storage/{crypt/lineage,seal_archive}.rs`, and `writer/src/multi/{cut_evidence,flush}.rs` | `RTDB.Erase.ReverseBirth` and `shells/{reverse-birth,disposal-tombstone}.json` |
 | P33 Store apply input and effect selection | `tx/src/transact/{store_apply,store_resolve}.rs` `StoreApplyInput` and `decide_store_apply` | `store_append_application` provider and refusal laws |
 | Trie sort, grouping and split after lint cleanup | `trie/src/{leaf_sort_step,partition_step,leaf_split_step}.rs` | `trie_leaf_merge` and `iid_partition` |
 | Held-row proof candidate construction | `fold/src/meta/visibility/winner.rs` `event_candidate` and `first_at` | `hosted_held_visible_rows` `original_at_held_cut` |
@@ -295,3 +296,10 @@ A gap before a recorded breach leaves the release cut in place and chooses the v
 An empty scan or a failed register write cannot advance release.
 An accepted clean scan extends the verified prefix only across overlapping, read positions.
 Once the register records a breach, later segments can be released after reading while the verified prefix stays frozen.
+
+
+Collection and outside-erasure discovery walk a birth edge only when the catalog reaches the candidate or an erasure predecessor.
+An unflushed declared-loss successor retains the filtered projection and registers its reverse reference under that catalog's owner.
+A child with a remaining child or open edge keeps its birth record and reverse reference.
+The archive encoder retains the first singleton birth opening and original seal before segment reclamation.
+History retirement skips the birth pack, and a disposal keeps it while child edges remain.

@@ -1,0 +1,75 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "collection follows both directions only through a sharing birth catalog": "async fn reader\\([\\s\\S]*?if let Some\\(\\(parent, root\\)\\) = incoming_root\\(store, member\\)\\.await\\? \\{[\\s\\S]*?if !seen\\.contains\\(&parent\\) && self\\.probes\\.shares\\(root, &wanted\\)\\.await\\? \\{ pending\\.push\\(parent\\); \\}\\s*\\}\\s*for \\(child, root\\) in self\\.probes\\.outgoing\\(member\\)\\.await\\? \\{[\\s\\S]*?if !seen\\.contains\\(&child\\) && self\\.probes\\.shares\\(root, &wanted\\)\\.await\\? \\{ pending\\.push\\(child\\); \\}",
+        "a sharing probe uses the birth catalog and historical erasure successors": "pub\\(crate\\) async fn shares\\([\\s\\S]*?self\\.reclamation\\.reach_catalogs\\(&\\[db_root\\(root\\.0, root\\.1, root\\.2\\)\\], &mut objects, true\\)\\.await\\?;[\\s\\S]*?!self\\.objects\\[&root\\]\\.is_disjoint\\(wanted\\)",
+        "an incoming reference follows loss lineage to its catalog owner": "pub\\(crate\\) async fn incoming_root\\([\\s\\S]*?if let Some\\(\\(at, digest\\)\\) = lineage::birth_root_reference\\(store, birth\\.database, child\\)\\.await\\? \\{\\s*return Ok\\(Some\\(\\(birth\\.database, \\(birth\\.database, at, digest\\)\\)\\)\\);\\s*\\}\\s*if birth\\.birth != lineage::Birth::DeclaredLoss \\{ break; \\}\\s*parent = lineage::lineage\\(store, birth\\.database\\)\\.await\\?\\.born_of;",
+        "disposal forgets the birth reference only after child and open edges leave": "pub\\(crate\\) async fn forget_ended\\([\\s\\S]*?if !lineage::children\\(store, db_id\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{[\\s\\S]*?let reference = incoming_root\\(store, db_id\\)\\.await\\?;[\\s\\S]*?lineage_secrets::forget_birth\\(store, db_id\\)\\.await\\?;\\s*if let Some\\(\\(owner, _\\)\\) = reference \\{\\s*lineage::release_birth_root\\(store, owner, db_id\\)\\.await\\?;",
+        "disposal sweeps ordinary packs while keeping a birth pack held by child edges": "fn has_lineage_holds\\([\\s\\S]*?Ok\\(!lineage::children\\(store, database\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage::lineage\\(store, database\\)\\.await\\?\\.edges\\.is_empty\\(\\)\\)[\\s\\S]*?async fn sweep_disposed\\([\\s\\S]*?let ledger_kept = self\\.has_lineage_holds\\(db_id\\)\\.await\\?;\\s*let birth = if ledger_kept \\{\\s*rtdb_keys::storage::seal_archive::Archive::new\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.birth_key\\(\\)\\.await\\?[\\s\\S]*?for key in listed \\{\\s*if birth\\.as_ref\\(\\) == Some\\(&key\\) \\{ continue; \\}",
+        "orphan collection keeps the birth pack while disposal has child edges": "async fn collect_orphans\\([\\s\\S]*?let birth = if family\\.disposed && self\\.has_lineage_holds\\(db\\)\\.await\\? \\{\\s*archive\\.birth_key\\(\\)\\.await\\?[\\s\\S]*?birth\\.as_ref\\(\\) != Some\\(\\*key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "require": {
+        "outside reach follows the same birth catalog tests for the original and its successors": "pub\\(super\\) async fn outside_reach\\([\\s\\S]*?let candidates_with_patches = super::with_successors\\(store, self\\.storage\\.units\\(\\), candidates\\.into_iter\\(\\)\\.collect\\(\\)\\)\\.await\\?;[\\s\\S]*?if !inside\\.contains\\(&database\\)[\\s\\S]*?reach_tables\\(&catalog, tables, &mut reached\\)\\.await\\?;[\\s\\S]*?&& probes\\.shares\\(root, &candidates\\)\\.await\\?\\s*\\{\\s*pending\\.push\\(parent\\);\\s*\\}\\s*for \\(child, root\\) in probes\\.outgoing\\(database\\)\\.await\\? \\{\\s*if !seen\\.contains\\(&child\\) && probes\\.shares\\(root, &candidates\\)\\.await\\? \\{\\s*pending\\.push\\(child\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold/src/placed_roots.rs"
+      ],
+      "require": {
+        "a sharing birth registers under its actual catalog owner before publishing the root": "if let ColdRoot::Fork\\(fork\\) = &root && fork\\.catalog_owner\\(\\) != child \\{\\s*rtdb_keys::storage::crypt::lineage::reference_birth_root\\(\\s*store, fork\\.catalog_owner\\(\\), child, fork\\.at, fork\\.catalog_root\\(\\)\\.digest,\\s*\\)\\.await\\?;\\s*\\}\\s*root_object\\(child, Lsn\\(0\\)\\)\\?\\.write\\(store, cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;",
+        "an unflushed loss keeps the selected projection when it changes the birth cause": "pub async fn put_unflushed_loss_successor\\([\\s\\S]*?ForkRoot \\{ cut: ForkCut::DeclaredLoss \\{ lost \\}, \\.\\.fork \\}[\\s\\S]*?put_birth_root\\(store, successor, &cold\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/storage/crypt/lineage.rs"
+      ],
+      "require": {
+        "closing the first fork edge leaves the separate reverse reference": "pub async fn close_edge\\([^\\n]*\\n\\s*let child = edge_key\\(child\\);\\s*edit\\(store, parent, \\|lineage\\| lineage\\.edges\\.remove\\(&child\\)\\.is_some\\(\\)\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "the birth batch is archived with its original seal and opening": "let birth = self\\.birth_segment\\(segment\\);\\s*if \\(!birth && through\\.0 < archive\\.floor\\(\\)\\.await\\?\\) \\|\\| archive\\.contains\\(range\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?if birth != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/types/src/seal_pack.rs"
+      ],
+      "require": {
+        "the archive encoder accepts a birth only in the first singleton batch": "let birth = openings\\.first\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.header\\.birth\\.is_some\\(\\)\\);\\s*if birth && seals\\[0\\]\\.last != first \\{ return Err\\(malformed\\(\\)\\); \\}\\s*if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.birth\\.is_some\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "the rolled segment archives evidence before its per-record punctures": "database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, log, &segment, end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/storage/seal_archive.rs"
+      ],
+      "require": {
+        "history retirement skips the birth pack": "let birth = self\\.first_birth\\(&ranges\\)\\.await\\?\\.map\\(\\|\\(_, key\\)\\| key\\);\\s*Ok\\(ranges\\.iter\\(\\)\\.filter\\(\\|\\(range, key\\)\\| range\\.last < floor && birth != Some\\(key\\)\\)",
+        "birth replay reads the singleton batch and its retained authenticated opening": "let Some\\(\\(range, key\\)\\) = self\\.first_birth\\(&ranges\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let Some\\(mut page\\) = self\\.page\\(range, key, range\\.first, 1\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let SealedFrames \\{ witness, mut frames \\} = page\\.pop\\(\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s*let frame = frames\\.pop\\(\\)\\.filter\\(\\|frame\\| frames\\.is_empty\\(\\) && frame\\.opening\\.header\\.birth\\.is_some\\(\\)\\)"
+      }
+    }
+  ]
+}

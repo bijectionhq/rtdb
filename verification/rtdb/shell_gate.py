@@ -273,8 +273,8 @@ class ShellTests(unittest.TestCase):
              "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
             ("a child tombstone stays while the parent names or pins the child",
              " || lineage::exists(store, child).await?", ""),
-            ("the revalidated tree excludes a child that has left",
-             "&& !lineage::lineage(store, *parent).await?.children.contains(&member)", "&& false"),
+            ("the reverse reference excludes a child whose birth has been forgotten",
+             "if lineage_secrets::has_birth(store, child).await? {", "if true {"),
             ("pin release intents survive deregistration and replay before deletion",
              'Passthrough::collection(&format!("{prefix}/{}", pin.child.simple()))?.write(store, Bytes::new()).await?;',
              ""),
@@ -287,6 +287,41 @@ class ShellTests(unittest.TestCase):
              "if self.databases.storage().disposed(ended.db()).await? {", "if false {"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
+
+    def test_reverse_birth_catalogs_gate_collection_and_outside_reads(self):
+        for law, original, replacement in (
+            ("collection follows both directions only through a sharing birth catalog",
+             "if !seen.contains(&child) && self.probes.shares(root, &wanted).await? { pending.push(child); }",
+             "if false { pending.push(child); }"),
+            ("outside reach follows the same birth catalog tests for the original and its successors",
+             "if !seen.contains(&child) && probes.shares(root, &candidates).await? {", "if false {"),
+            ("a sharing probe uses the birth catalog and historical erasure successors",
+             "&mut objects, true).await?;", "&mut objects, false).await?;"),
+            ("a sharing birth registers under its actual catalog owner before publishing the root",
+             "store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,",
+             "store, fork.parent, child, fork.at, fork.catalog_root().digest,"),
+            ("disposal forgets the birth reference only after child and open edges leave",
+             " || !lineage.edges.is_empty()", ""),
+        ):
+            self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
+
+    def test_the_singleton_birth_pack_survives_history_and_descendant_disposal(self):
+        for law, original, replacement in (
+            ("closing the first fork edge leaves the separate reverse reference",
+             "edit(store, parent, |lineage| lineage.edges.remove(&child).is_some()).await",
+             "release_birth_root(store, parent, child_id).await"),
+            ("the archive encoder accepts a birth only in the first singleton batch",
+             "if birth && seals[0].last != first { return Err(malformed()); }", ""),
+            ("the rolled segment archives evidence before its per-record punctures",
+             "database.write_view().keep_segment_evidence(writer_epoch, log, &segment, end).await?;", ""),
+            ("history retirement skips the birth pack",
+             " && birth != Some(key)", ""),
+            ("disposal sweeps ordinary packs while keeping a birth pack held by child edges",
+             "if birth.as_ref() == Some(&key) { continue; }", ""),
+            ("orphan collection keeps the birth pack while disposal has child edges",
+             "birth.as_ref() != Some(*key) && ", ""),
+        ):
+            self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
     def test_absence_cannot_ignore_existing_roots_or_a_loss_release(self):
         guard = "rooted || released(store, db_id).await?"
