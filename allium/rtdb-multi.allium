@@ -1283,6 +1283,11 @@ rule DisposeNativeApplication {
 -- An anchor below the archive floor is retired.
 -- A watch may wait for a matching change or published deadline for up to 30 seconds.
 -- A pending wait owns its read position in memory and leaves database residency to the normal rules.
+-- Each process opens one bidirectional watch session per pool.
+-- Subscribe and Unsubscribe commands name a session-local subscription id.
+-- Each subscription admits its target using a certificate-bound capability.
+-- Watch sessions charge a session budget and the node's watch budget.
+-- A subscription that cannot reserve memory receives a definite refusal.
 -- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.
 -- Idle databases require no register, directory-name or keeper-segment reads during a pass.
 -- See: adapter-server/src/heads/route/pool_watch.rs and dev/doc/adapter-pool-watch.md.

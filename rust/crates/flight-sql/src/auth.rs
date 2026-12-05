@@ -72,6 +72,13 @@ impl Authentication {
         Self { authenticator, keys: ClientSessionKeys::default() }
     }
 
+    #[cfg(feature = "multi")]
+    pub fn subscription_principal(
+        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp,
+    ) -> rtdb_types::Result<Arc<Principal>> {
+        self.authenticator.authenticate_capability_chain(raw, certificate, now)
+    }
+
     pub fn authenticate_capability_chain(
         &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp,
     ) -> Result<Arc<Caller<Principal>>, Status> {

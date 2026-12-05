@@ -10,7 +10,7 @@ use prost::Message;
 use crate::protocol::{
     ChangePoll, ChangeResponse, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
     SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit,
+    lifecycle_exchange, lower_data_submit, watch_memory, watch_session_exchange, watch_subscription_refusal,
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, receipt_submit, select_changes, submit_exchange,
 };
@@ -30,7 +30,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
 use rtdb_native_api::flight::{
-    exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange},
+    exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange, WATCH_SESSION_HEADER},
     wire,
     error::{cancelled, status, unsupported},
 };
@@ -965,6 +965,13 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             .flight_descriptor
             .as_ref()
             .and_then(Verb::from_descriptor);
+        let watch_session = verb == Some(Verb::WatchSession);
+        if watch_session != metadata.contains_key(WATCH_SESSION_HEADER) {
+            return Err(call.error(Status::invalid_argument("Watch sessions require the watch-session header and command")));
+        }
+        if watch_session && (writer_epoch.is_some() || call.origin().certificate.is_none()) {
+            return Err(call.error(Status::permission_denied("Watch sessions require a TLS client certificate and cannot bind a writer epoch")));
+        }
         if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Handoff)) {
             return Err(call.error(Status::permission_denied("The peer relay serves only writer exchanges")));
         }
@@ -986,7 +993,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
                 ).await.map_err(|error| call.error(status(error)))?)
             }
-            Some(Verb::PoolWatch | Verb::FeedPosition | Verb::Subscribe) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
+            Some(Verb::PoolWatch | Verb::FeedPosition | Verb::WatchSession) if principal.workload_grant().is_some_and(|grant| matches!(grant.kind(), GrantKind::Feed | GrantKind::Direct)) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
                 matches!(grant.kind(), GrantKind::Serving | GrantKind::Provisioning | GrantKind::Feed | GrantKind::Direct)
             }) => None,
@@ -1000,8 +1007,11 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
+        if watch_session {
+            return self.adapter_watch_session(call, first, requests);
+        }
         if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
-            | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe))
+            | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes))
         {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
@@ -1295,6 +1305,45 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
                 yield retain_frame(frame, call.memory(), 1)?;
+            }
+        });
+        let mut response = Response::new(stream);
+        *response.metadata_mut() = headers;
+        Ok(response)
+    }
+
+    fn adapter_watch_session(
+        &self,
+        call: Call<D>,
+        first: FlightData,
+        requests: Streaming<FlightData>,
+    ) -> Result<Response<Output<FlightData>>, Status> {
+        let route = self.heads.clone().ok_or_else(|| call.error(unsupported()))?;
+        let headers = call.response_metadata()?;
+        let call: Arc<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>> = Arc::from(call);
+        let memory = watch_memory(call.memory());
+        let reply_memory = Arc::clone(&memory);
+        let credentials = Arc::clone(&call);
+        let mut frames = watch_session_exchange(first, requests, memory, move |request, memory| {
+            let route = Arc::clone(&route);
+            let credentials = Arc::clone(&credentials);
+            async move {
+                let principal = if request.capability_chain.is_empty() {
+                    Arc::clone(credentials.principal())
+                } else {
+                    credentials.authenticate_subscription(&request.capability_chain)
+                        .map_err(|error| watch_subscription_refusal(&error))?
+                };
+                route.bind(principal, None).subscribe(request, memory).await
+                    .map_err(|error| watch_subscription_refusal(&error))
+            }
+        }).map_err(|error| call.error(error))?;
+        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
+            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
+                yield retain_frame(frame, &reply_memory, 1)
+                    .map_err(|error| if error.code() == tonic::Code::InvalidArgument {
+                        Status::resource_exhausted("Watch-session reply memory limit reached")
+                    } else { error })?;
             }
         });
         let mut response = Response::new(stream);

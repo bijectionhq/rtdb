@@ -55,7 +55,7 @@ pub enum Verb {
     GrantRoots,
     ServingScope,
     ConfirmScopes,
-    Subscribe,
+    WatchSession,
     Create,
     Drop,
     Fork,
@@ -101,7 +101,7 @@ impl Verb {
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
             b"rtdb.adapter.v1.confirm_scopes" => Some(Self::ConfirmScopes),
-            b"rtdb.adapter.v1.subscribe" => Some(Self::Subscribe),
+            b"rtdb.adapter.v1.watch_session" => Some(Self::WatchSession),
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
@@ -340,7 +340,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
     /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
-    async fn subscribe(&self, _request: proto::SubscribeRequest) -> rtdb_types::Result<Subscription> {
+    async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_types::Result<Subscription> {
         Err(rtdb_types::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
@@ -358,8 +358,8 @@ pub trait HeadsBackend: Send + Sync + 'static {
 impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
-    async fn subscribe(&self, request: proto::SubscribeRequest) -> rtdb_types::Result<Subscription> {
-        (**self).subscribe(request).await
+    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_types::Result<Subscription> {
+        (**self).subscribe(request, memory).await
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
@@ -509,9 +509,6 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if verb == Verb::Subscribe {
-        return Ok(subscription_frames(backend, requests));
-    }
     if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
         | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes)
     {
@@ -552,7 +549,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -561,30 +558,137 @@ pub fn exchange(
     }
 }
 
-fn subscription_frames(
-    backend: impl HeadsBackend,
+const WATCH_SESSION_BYTES: usize = 64 * 1024 * 1024;
+const WATCH_FRAME_BYTES: usize = 80 * 1024;
+
+struct WatchRegistration {
+    id: u64,
+    database: Bytes,
+    events: futures::future::Abortable<Subscription>,
+    _memory: Arc<rtdb_types::MemoryReservation>,
+}
+
+impl WatchRegistration {
+    async fn next(mut self) -> (Self, Option<rtdb_types::Result<proto::SubscriptionEvent>>) {
+        let event = self.events.next().await;
+        (self, event)
+    }
+}
+
+pub(crate) fn watch_memory(node: &Arc<rtdb_types::MemoryBudget>) -> Arc<rtdb_types::MemoryBudget> {
+    node.scope_with_limit(WATCH_SESSION_BYTES)
+}
+
+pub(crate) fn watch_bytes_refusal() -> proto::refusal::Reason {
+    proto::refusal::Reason::Overloaded(proto::refusal::Overloaded {
+        dimension: proto::refusal::OverloadDimension::ShareBytes as i32,
+    })
+}
+
+pub(crate) fn watch_session_exchange<F, Admit>(
+    first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
-) -> BoxStream<'static, Result<FlightData, Status>> {
-    try_stream! {
+    memory: Arc<rtdb_types::MemoryBudget>,
+    mut subscribe: Admit,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status>
+where
+    F: Future<Output = Outcome<Subscription>> + Send,
+    Admit: FnMut(proto::SubscribeRequest, Arc<rtdb_types::MemoryBudget>) -> F + Send + 'static,
+{
+    use futures::{future::AbortHandle, stream::FuturesUnordered};
+    use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
+
+    if Verb::from_frame(&first)? != Verb::WatchSession {
+        return Err(Status::invalid_argument("Expected the watch_session command"));
+    }
+    Ok(try_stream! {
+        let _session = memory.try_reserve(4096).ok_or_else(|| Status::resource_exhausted("Watch-session memory limit reached"))?;
         let options = IpcWriteOptions::default();
-        let request: proto::SubscribeRequest = decode_control(one_request(Box::pin(requests)).await?)?;
-        let database_id = request.database_id.clone();
-        if database_id.len() != 16
-            || request.from.as_ref().is_none_or(|cut| cut.database_id != database_id)
-            || request.resume_cursor.len() > 64 << 10
-        {
-            Err(Status::invalid_argument("Subscribe requires a starting cut for its database and a bounded cursor"))?;
-        }
-        let mut events = backend.subscribe(request).await.map_err(rtdb_native_api::flight::error::status)?;
+        let mut requests = Box::pin(requests);
+        let mut high = 0;
+        let mut subscriptions = HashMap::<u64, AbortHandle>::new();
+        let mut events = FuturesUnordered::new();
         yield SchemaAsIpc::new(&SCHEMA, &options).into();
-        while let Some(event) = events.next().await {
-            let event = event.map_err(rtdb_native_api::flight::error::status)?;
-            if event.database_id != database_id || event.event.is_none() {
-                Err(Status::internal("The subscription returned an event for another database"))?;
-            }
-            yield encode_frame(event, Rows::empty(), &options)?;
+        loop {
+            let (id, reply) = tokio::select! {
+                frame = requests.next() => {
+                    let Some(frame) = frame.transpose()? else { break };
+                    if frame.encoded_len() > WATCH_FRAME_BYTES {
+                        Err(Status::invalid_argument("Watch-session command exceeds its byte limit"))?;
+                    }
+                    let request: proto::WatchSessionRequest = decode_control(frame)?;
+                    let id = request.subscription_id;
+                    let reply = match request.command {
+                        Some(Command::Subscribe(request)) if id > high => {
+                            high = id;
+                            if request.database_id.len() != 16
+                                || request.from.as_ref().is_none_or(|cut| cut.database_id != request.database_id)
+                                || request.resume_cursor.len() > 64 << 10
+                                || request.capability_chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES
+                            {
+                                Err(Status::invalid_argument("Subscribe requires a starting cut for its database and bounded credentials and cursor"))?;
+                            }
+                            let database = request.database_id.clone();
+                            match memory.try_reserve(4096 + 4 * request.encoded_len()) {
+                                Some(reservation) => match subscribe(request, Arc::clone(&memory)).await {
+                                    Ok(subscription) => {
+                                        let (abort, registration) = AbortHandle::new_pair();
+                                        subscriptions.insert(id, abort);
+                                        let registration = WatchRegistration {
+                                            id, database, events: futures::future::Abortable::new(subscription, registration), _memory: reservation,
+                                        };
+                                        events.push(registration.next());
+                                        Reply::Subscribed(proto::Empty {})
+                                    }
+                                    Err(reason) => Reply::Refusal(refusal(reason)),
+                                },
+                                None => Reply::Refusal(refusal(watch_bytes_refusal())),
+                            }
+                        }
+                        Some(Command::Unsubscribe(_)) if id != 0 && id <= high => {
+                            if let Some(abort) = subscriptions.remove(&id) { abort.abort(); }
+                            Reply::Unsubscribed(proto::Empty {})
+                        }
+                        _ => Err(Status::invalid_argument("Invalid watch-session subscription ID or command"))?,
+                    };
+                    (id, reply)
+                }
+                next = events.next(), if !events.is_empty() => {
+                    let Some((registration, next)) = next else { continue };
+                    let id = registration.id;
+                    if !subscriptions.contains_key(&id) { continue; }
+                    match next {
+                        Some(Ok(event)) => {
+                            if event.database_id != registration.database || event.event.is_none() {
+                                Err(Status::internal("The subscription returned an invalid event"))?;
+                            }
+                            events.push(registration.next());
+                            (id, Reply::Event(event))
+                        }
+                        Some(Err(error)) => {
+                            subscriptions.remove(&id);
+                            (id, Reply::Refusal(refusal(watch_subscription_refusal(&error))))
+                        }
+                        None => {
+                            subscriptions.remove(&id);
+                            continue;
+                        }
+                    }
+                }
+            };
+            yield encode_frame(proto::WatchSessionReply { subscription_id: id, outcome: Some(reply) }, Rows::empty(), &options)?;
         }
-    }.boxed()
+    }.boxed())
+}
+
+pub(crate) fn watch_subscription_refusal(error: &rtdb_types::Anomaly) -> proto::refusal::Reason {
+    use proto::{Empty, refusal::{Reason, Unsupported}};
+    match error.category {
+        _ if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => watch_bytes_refusal(),
+        rtdb_types::AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
+        rtdb_types::AnomalyCategory::Incorrect => Reason::Unsupported(Unsupported { feature: error.code.to_string() }),
+        _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
+    }
 }
 
 /// One request in, the reply schema and one reply out.
@@ -810,7 +914,7 @@ async fn unary(
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
         Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots
-        | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => {
+        | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource | Verb::EditDeadline

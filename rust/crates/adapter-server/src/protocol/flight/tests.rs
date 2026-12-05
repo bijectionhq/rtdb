@@ -2219,58 +2219,72 @@ async fn an_exact_seal_in_a_submit_exchange_always_inlines_its_genesis() {
     assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| !seal.genesis.is_empty())), "{seals:?}");
 }
 
-struct TestSubscription;
-
-#[async_trait::async_trait]
-impl HeadsBackend for TestSubscription {
-    async fn seals_after(&self, _: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-
-    async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
-        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
-    }
-
-    async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
-        unreachable!("a subscription uses the feed")
-    }
-
-    async fn serving_scope(&self, _: Bytes) -> Outcome<proto::ServingScope> {
-        unreachable!("a subscription uses the feed")
-    }
-
-    async fn pool_watch(&self, _: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> {
-        unreachable!("a subscription uses the server-side stream")
-    }
-
-    async fn subscribe(&self, request: proto::SubscribeRequest) -> rtdb_types::Result<Subscription> {
-        let from = request.from.unwrap();
-        let event = proto::SubscriptionEvent {
-            database_id: request.database_id,
-            resume_cursor: Bytes::from_static(b"next"),
-            event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
-                through: Some(proto::Cut { position: from.position + 1, ..from }), sealed: None,
-            })),
-        };
-        Ok(stream::iter([Ok(event)]).boxed())
+fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
+    let database_id = Bytes::from(vec![byte; 16]);
+    proto::WatchSessionRequest {
+        subscription_id: id,
+        command: Some(proto::watch_session_request::Command::Subscribe(proto::SubscribeRequest {
+            database_id: database_id.clone(),
+            from: Some(proto::Cut { database_id, position: 11, time_micros: None }),
+            ..Default::default()
+        })),
     }
 }
 
 #[tokio::test]
-async fn a_subscription_names_its_database_and_resumes_after_the_requested_cut() {
-    let database_id = head_query(3).database_id;
-    let request = proto::SubscribeRequest {
-        database_id: database_id.clone(),
-        from: Some(proto::Cut { database_id: database_id.clone(), position: 11, time_micros: None }),
-        resume_cursor: Bytes::new(),
-    };
-    let mut output = heads_exchange(
-        TestSubscription, schema("rtdb.adapter.v1.subscribe"), stream::iter([frame(request, Rows::empty())]),
+async fn one_watch_session_routes_two_subscriptions_and_unsubscribes_one() {
+    use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
+
+    let (input, requests) = futures::channel::mpsc::unbounded();
+    let mut output = watch_session_exchange(
+        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_types::MemoryBudget::new(1 << 20),
+        |request, _| async move {
+            let from = request.from.unwrap();
+            let event = proto::SubscriptionEvent {
+                database_id: request.database_id, resume_cursor: Bytes::from_static(b"next"),
+                event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
+                    through: Some(proto::Cut { position: from.position + 1, ..from }), sealed: None,
+                })),
+            };
+            Ok(stream::iter([Ok(event)]).chain(stream::pending()).boxed())
+        },
     ).unwrap();
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
-    let reply: proto::SubscriptionEvent = decode_control(output.next().await.unwrap().unwrap()).unwrap();
-    assert_eq!(reply.database_id, database_id);
-    assert_eq!(reply.resume_cursor, Bytes::from_static(b"next"));
-    let Some(proto::subscription_event::Event::Changed(changed)) = reply.event else { panic!("expected a changed cut") };
-    assert_eq!(changed.through.unwrap().position, 12);
+    for (id, byte) in [(1, 21), (2, 22)] {
+        input.unbounded_send(frame(subscribe_command(id, byte), Rows::empty())).unwrap();
+        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(reply.subscription_id, id);
+        assert!(matches!(reply.outcome, Some(Reply::Subscribed(_))));
+        let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(reply.subscription_id, id);
+        let Some(Reply::Event(event)) = reply.outcome else { panic!("expected an event") };
+        assert_eq!(&event.database_id[..], &[byte; 16]);
+        assert_eq!(event.resume_cursor, Bytes::from_static(b"next"));
+        let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a changed cut") };
+        assert_eq!(changed.through.unwrap().position, 12);
+    }
+    input.unbounded_send(frame(proto::WatchSessionRequest {
+        subscription_id: 1, command: Some(Command::Unsubscribe(proto::Empty {})),
+    }, Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert!(matches!(reply.outcome, Some(Reply::Unsubscribed(_))));
+    assert!(poll!(output.next()).is_pending());
+}
+
+#[tokio::test]
+async fn watch_session_refuses_an_unfunded_subscription_without_closing() {
+    use proto::watch_session_reply::Outcome as Reply;
+
+    let (input, requests) = futures::channel::mpsc::unbounded();
+    let mut output = watch_session_exchange(
+        schema("rtdb.adapter.v1.watch_session"), requests, rtdb_types::MemoryBudget::new(4096),
+        |_, _| async { panic!("the subscription had no memory reservation") },
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    input.unbounded_send(frame(subscribe_command(1, 21), Rows::empty())).unwrap();
+    let reply: proto::WatchSessionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.subscription_id, 1);
+    assert_eq!(reply.outcome, Some(Reply::Refusal(refusal(watch_bytes_refusal()))));
+    assert!(poll!(output.next()).is_pending());
 }

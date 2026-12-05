@@ -1905,3 +1905,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(storage): split unit storage from lineage keys` (w3c5b). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --lib`, `cargo test --locked -p rtdb-unit-store --features remote --test remote_lifetime`, `cargo test --locked -p rtdb-unit-store --test read_tiers`, and `cargo check --locked --tests --all-features`.
 - `fix(session): use the unit-store custody vault in fixtures` (w3c5b). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session --lib serving::multi`.
 - `refactor(cell): run disposal through its own lifecycle port` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib disposal` and `cargo test --locked -p rtdb-cell --test declared_loss`.
+
+- `fix(adapter): multiplex database subscriptions on pool watch sessions` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-adapter-server --lib watch_session` and `cargo test --locked -p rtdb-flight-sql --features multi --lib native_routes_have_distinct_admission_verbs`.

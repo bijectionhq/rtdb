@@ -5,7 +5,7 @@ package rtdb.adapter.v1;
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
 // confirm_scopes, pool_watch, feed_position, seals_after, fork_filter_opening, grant_roots,
-// subscribe, create, drop, fork, attach,
+// watch_session, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
@@ -74,10 +74,11 @@ package rtdb.adapter.v1;
 // refused outcome before resolving the next batch. Replies follow request
 // order. If a submission has an unknown outcome, the stream ends after its
 // available reply. Requests without replies have unknown outcomes to clients.
-// All other commands send one request and half-close.
+// A watch_session exchange multiplexes subscriptions for one process and pool.
+// Set x-rtdb-watch-session: 1 on this exchange and keep its request side open.
+// A subscription opens no writer and stores its state in memory.
+// Other commands send one request and half-close.
 // A streamed read can return multiple reply batches in that exchange.
-// Subscribe returns a stream of events for one database over a pool
-// connection. It opens no writer and stores no subscriber state durably.
 // Successful empty responses and all domain refusals use empty record batches
 // when they carry no rows. Invalid framing and transport errors use RPC status.
 
@@ -1604,12 +1605,34 @@ message ConfirmScopesReply {
   repeated ServingScopeReply scopes = 1;
 }
 
+// A new subscription ID must exceed all previously sent subscription IDs.
+message WatchSessionRequest {
+  uint64 subscription_id = 1;
+  oneof command {
+    SubscribeRequest subscribe = 2;
+    Empty unsubscribe = 3;
+  }
+}
+
+message WatchSessionReply {
+  uint64 subscription_id = 1;
+  oneof outcome {
+    Empty subscribed = 2;
+    Empty unsubscribed = 3;
+    SubscriptionEvent event = 4;
+    Refusal refusal = 5;
+  }
+}
+
 message SubscribeRequest {
   bytes database_id = 1;
   // Exclusive starting cut. Its database id must match database_id.
   Cut from = 2;
   // Echo the last resume cursor after processing the corresponding event.
   bytes resume_cursor = 3;
+  // Optional capability_chain JSON bound to the session's client certificate.
+  // An empty value selects the feed grant presented when opening the session.
+  bytes capability_chain = 4;
 }
 
 message SubscriptionEvent {

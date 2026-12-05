@@ -42,7 +42,7 @@ pub(crate) fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::Seal
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
-pub(crate) use flight::read_refusal_frame;
+pub(crate) use flight::{read_refusal_frame, watch_memory, watch_session_exchange, watch_subscription_refusal};
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
     Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, SuspensionRead,

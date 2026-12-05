@@ -176,14 +176,14 @@ impl HeadsBackend for BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
-    async fn subscribe(&self, request: proto::SubscribeRequest) -> Result<crate::protocol::Subscription> {
+    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>) -> Result<crate::protocol::Subscription> {
         if self.writer_epoch.is_some() {
             return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
         }
         let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::new(
             rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", "The pool change feed is unavailable",
         ))?;
-        watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request).await
+        watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {

@@ -108,7 +108,15 @@ The retained evidence still verifies the birth and keeps the filter digest hidin
 
 ## Per-database subscriptions
 
-On the same pool HTTP/2 connection, use `rtdb.adapter.v1.subscribe` with the database id and exclusive starting cut.
+Open one bidirectional `rtdb.adapter.v1.watch_session` exchange per process and pool, with `x-rtdb-watch-session: 1` and the client's TLS certificate.
+Keep the request side open and send Subscribe and Unsubscribe commands on that exchange.
+Each Subscribe command names a new, increasing subscription ID, the database ID, and its exclusive starting cut.
+A Subscribe command can supply a certificate-bound capability chain scoped to that database.
+An empty chain uses the feed grant supplied when the session opened.
+Each reply carries its subscription ID.
+Unsubscribe releases that registration while other subscriptions continue on the exchange.
+The session uses its own 64 MiB ceiling within the node's shared 256 MiB watch budget and consumes no unary call permit.
+A subscription the memory budget cannot admit receives a definite Overloaded refusal for that subscription ID.
 The subscription reuses the pool feed and requires a version 8 feed grant that covers the database's birth key.
 It follows the birth key's head shard and the keepers named by the database's segment evidence.
 After a database parks and the subscriber catches up, only the head shard is needed until a writer opens a new segment.

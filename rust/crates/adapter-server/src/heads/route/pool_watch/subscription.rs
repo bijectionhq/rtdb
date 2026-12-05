@@ -28,6 +28,8 @@ struct Subscriber {
     scope: Option<proto::ServingScope>,
     pending: VecDeque<proto::SubscriptionEvent>,
     ended: bool,
+    memory: Arc<rtdb_types::MemoryBudget>,
+    retained: Option<Arc<rtdb_types::MemoryReservation>>,
 }
 
 impl PoolWatch {
@@ -46,7 +48,7 @@ impl PoolWatch {
     }
 
     pub(in crate::heads::route) async fn subscribe(
-        &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest,
+        &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>,
     ) -> Result<Subscription> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| invalid("Invalid subscription database id"))?;
@@ -62,7 +64,7 @@ impl PoolWatch {
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
             node, principal, database: id, database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
-            pending: VecDeque::new(), ended: false,
+            pending: VecDeque::new(), ended: false, memory, retained: None,
         };
         Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
             subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
@@ -112,6 +114,7 @@ impl Subscriber {
                 databases: self.resume.database.iter().cloned().collect(),
                 wait_millis: 0,
             };
+            let read = self.memory.reserve(2 * CHANGE_BYTES)?;
             let page = match watch.poll_interval(&node, &self.principal, request, Some(self.database)).await {
                 Ok(page) => page,
                 Err(Reason::CursorExpired(expired)) => {
@@ -139,6 +142,11 @@ impl Subscriber {
                     last.resume_cursor = self.resume.encode_to_vec().into();
                 }
             }
+            let retained = self.resume.encoded_len()
+                + self.scope.as_ref().map_or(0, Message::encoded_len)
+                + self.pending.iter().map(Message::encoded_len).sum::<usize>();
+            self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())?);
+            drop(read);
             if self.pending.is_empty() && at_tail {
                 tokio::time::sleep(Duration::from_millis(250)).await;
             }
@@ -256,6 +264,7 @@ mod tests {
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
+            memory: rtdb_types::MemoryBudget::new(1 << 20), retained: None,
         };
 
         host.lifecycle.park(db).await.unwrap();

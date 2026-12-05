@@ -47,6 +47,8 @@ pub(crate) struct Inner {
     pub exact_reads: Registry<Uuid, crate::v1::exact_read::ExactRead>,
     auth: Authentication,
     permits: Arc<Semaphore>,
+    #[cfg(feature = "multi")]
+    watch_memory: Arc<MemoryBudget>,
     pub status: watch::Sender<ServerStatus>,
 }
 
@@ -55,10 +57,21 @@ enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
+    AdapterWatch,
+    #[cfg(feature = "multi")]
     StoreTimedAppend,
 }
 
 impl CallKind {
+    #[cfg(feature = "multi")]
+    fn is_adapter(self) -> bool { matches!(self, Self::Adapter | Self::AdapterWatch) }
+
+    fn uses_unary_permit(self) -> bool {
+        #[cfg(feature = "multi")]
+        if matches!(self, Self::AdapterWatch) { return false; }
+        true
+    }
+
     fn requires_store_release(self) -> bool {
         match self {
             Self::Store | Self::StoreRead | Self::StoreWriter => true,
@@ -91,9 +104,9 @@ impl CallKind {
             Self::StoreRead => Verb::StoreReadRoute,
             Self::StoreWriter => Verb::StoreControl,
             #[cfg(feature = "multi")]
-            Self::Adapter if _pool_adapter => Verb::PoolAdapter,
+            Self::Adapter | Self::AdapterWatch if _pool_adapter => Verb::PoolAdapter,
             #[cfg(feature = "multi")]
-            Self::Adapter => Verb::Adapter,
+            Self::Adapter | Self::AdapterWatch => Verb::Adapter,
             #[cfg(feature = "multi")]
             Self::StoreTimedAppend => Verb::UnscopedRoute,
         }
@@ -146,7 +159,7 @@ impl AsRef<[u8]> for StoreReadBuffer {
 
 struct Admission { service: Service, permit: Option<OwnedSemaphorePermit> }
 impl Admission {
-    fn new(service: Service, permit: OwnedSemaphorePermit) -> Self { service.0.status.send_modify(|status| status.active_calls += 1); Self { service, permit: Some(permit) } }
+    fn new(service: Service, permit: Option<OwnedSemaphorePermit>) -> Self { service.0.status.send_modify(|status| status.active_calls += 1); Self { service, permit } }
 }
 impl Drop for Admission { fn drop(&mut self) { self.permit.take(); self.service.0.status.send_modify(|status| status.active_calls -= 1); self.service.publish(); } }
 struct AcquiredSession { service: Service, session: Arc<ClientSession<FlightNode, StoreRelease, TimedStoreSession>> }
@@ -284,6 +297,9 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
+    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_types::Result<Arc<rtdb_auth::Principal>> {
+        self.service.0.auth.subscription_principal(capability_chain, self.origin.certificate, self.service.0.node.now())
+    }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
     fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.call.runtime_clock() }
@@ -339,7 +355,12 @@ impl Service {
         let clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync> = Arc::new(move || clock.now());
         let runtime_clock = node.runtime_clock();
         let exact_reads = Registry::new(clock.clone(), memory.clone(), runtime_clock);
-        Ok(Self(Arc::new(Inner { sessions: Registry::new(clock.clone(), memory.clone(), runtime_clock), transactions: Registry::new(clock.clone(), memory.clone(), runtime_clock), prepared: Registry::new(clock, memory, runtime_clock), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
+        #[cfg(feature = "multi")]
+        let watch_memory = memory.scope_with_limit(256 * 1024 * 1024);
+        Ok(Self(Arc::new(Inner {
+            #[cfg(feature = "multi")]
+            watch_memory,
+            sessions: Registry::new(clock.clone(), memory.clone(), runtime_clock), transactions: Registry::new(clock.clone(), memory.clone(), runtime_clock), prepared: Registry::new(clock, memory, runtime_clock), exact_read_slots: Arc::new(Semaphore::new(64)), exact_reads, v1: Default::default(), auth: Authentication::new(auth), permits: Arc::new(Semaphore::new(config.maximum_concurrent_calls)), node, config, binding, cancellation, status })))
     }
     pub(crate) fn standalone_custody_owner(&self) -> Option<&'static str> {
         matches!(&self.0.binding, Binding::Standalone).then_some("xtdb")
@@ -404,7 +425,7 @@ impl Service {
         }
         let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
         #[cfg(feature = "multi")]
-        if transport.is_some_and(|transport| transport.relayed) && !matches!(kind, CallKind::Adapter) {
+        if transport.is_some_and(|transport| transport.relayed) && !kind.is_adapter() {
             return Err(Status::permission_denied("The peer relay serves adapter exchanges"));
         }
         let is_handshake = matches!(kind, CallKind::Handshake);
@@ -429,13 +450,28 @@ impl Service {
             return Err(Status::invalid_argument("A store release belongs on the Flight handshake"));
         }
         let sessions = &self.0.sessions;
-        let permit = Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))?;
+        let permit = kind.uses_unary_permit().then(|| {
+            Arc::clone(&self.0.permits).try_acquire_owned().map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))
+        }).transpose()?;
         let admission = Arc::new(Admission::new(self.clone(), permit));
+        let memory = self.memory();
+        #[cfg(feature = "multi")]
+        let memory = if matches!(kind, CallKind::AdapterWatch) {
+            if transport.is_none_or(|transport| transport.client_certificate.is_none() || transport.relayed)
+                || request.metadata().contains_key(FORWARDED_PEER_HEADER)
+                || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER)
+            {
+                return Err(Status::permission_denied("A watch session requires a direct TLS client certificate"));
+            }
+            &self.0.watch_memory
+        } else { memory };
         let header_bytes = request.metadata().iter().try_fold(4096usize, |bytes, entry| {
             let size = match entry { tonic::metadata::KeyAndValueRef::Ascii(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())?, tonic::metadata::KeyAndValueRef::Binary(key, value) => wire::add(key.as_str().len(), value.as_encoded_bytes().len())? };
             wire::add(bytes, wire::mul(size, 16)?)
         })?;
-        let reservation = self.memory().reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(status)?;
+        let reservation = memory.reserve(wire::add(header_bytes, wire::mul(body_bytes, 32)?)?).map_err(|error| {
+            if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
+        })?;
         let requested_database = request.metadata().get("x-xtdb-database").map(|value| value.to_str().map_err(arrow)).transpose()?;
         let follower_attachment: Option<Arc<rtdb_session::node_runtime::Database>> = None;
         #[cfg(feature = "multi")]
@@ -443,7 +479,7 @@ impl Service {
             (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::follower)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::follower)?))
         } else { (requested_database, follower_attachment) };
         #[cfg(feature = "multi")]
-        let pool_adapter = matches!(kind, CallKind::Adapter)
+        let pool_adapter = kind.is_adapter()
             && self.0.config.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
         #[cfg(not(feature = "multi"))]
         let pool_adapter = false;
@@ -688,7 +724,9 @@ impl Service {
             let session = Arc::new(ClientSession::<FlightNode, _, _>::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
                 placement, fresh_replica, store_release, timed_store_session, store_drain_enrolled,
                 exact_resume_principal,
-                self.memory().reserve(capacity).map_err(status)?));
+                memory.reserve(capacity).map_err(|error| {
+                    if kind.uses_unary_permit() { status(error) } else { Status::resource_exhausted("Flight watch-session memory limit reached") }
+                })?));
             if pool_adapter {
                 (session, false, None, false)
             } else {
@@ -736,7 +774,7 @@ impl Service {
             store_epoch, store_admission: None,
             admission, _lease: lease, _active_call: active_call, store_read, _reservation: reservation,
             #[cfg(feature = "multi")]
-            adapter_attachment: if matches!(kind, CallKind::Adapter) { attachment } else { None },
+            adapter_attachment: if kind.is_adapter() { attachment } else { None },
             store_reply: std::sync::Mutex::new(None),
             egress: transport.map(|transport| transport.egress.clone()),
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
@@ -942,7 +980,16 @@ impl FlightService for Service {
             && matches!(&self.0.binding, Binding::Ordinary)
             && !self.0.config.store_only
         {
-            let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, CallKind::Adapter)).await?;
+            let kind = {
+                use rtdb_native_api::flight::exchange::WATCH_SESSION_HEADER;
+                let mut values = request.metadata().get_all(WATCH_SESSION_HEADER).iter();
+                match values.next() {
+                    None => CallKind::Adapter,
+                    Some(value) if value == "1" && values.next().is_none() && adapter.authenticates_each_request() => CallKind::AdapterWatch,
+                    Some(_) => return Err(Status::invalid_argument("Invalid watch-session header")),
+                }
+            };
+            let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, kind)).await?;
             let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
                 rtdb_native_api::flight::exchange::RequestOrigin {
                     certificate: transport.client_certificate, remote: transport.peer.remote_addr(), relayed: transport.relayed,
@@ -1153,7 +1200,12 @@ mod tests {
         assert_eq!(CallKind::StoreWriter.verb(false), Verb::StoreControl);
         assert_eq!(CallKind::V1CustodyRelease.verb(false), Verb::OriginalCustody);
         #[cfg(feature = "multi")]
-        assert_eq!(CallKind::Adapter.verb(true), Verb::PoolAdapter);
+        {
+            assert_eq!(CallKind::AdapterWatch.verb(true), Verb::PoolAdapter);
+            assert!(!CallKind::AdapterWatch.uses_unary_permit());
+            assert!(CallKind::Adapter.uses_unary_permit());
+            assert_eq!(CallKind::Adapter.verb(true), Verb::PoolAdapter);
+        }
     }
 
     #[tokio::test]
