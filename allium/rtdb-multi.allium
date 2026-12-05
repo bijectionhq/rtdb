@@ -137,6 +137,7 @@ contract DomainCollection {
         -- Discard ends an installed hidden child or fences an unborn child at its head key and retains the original disposal receipt.
         -- Every admitted fork staging attempt durably arms its own collector before it can modify storage.
         -- Disposal keeps upload tags while an admitted attempt can still write. An observation made before its writes settled cannot acknowledge their collection.
+        -- An unborn receipt may return while that durable work still owns the fenced child's staging. An installed child's disposal receipt waits for reclamation.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.
         -- The authenticated ordering principal's retry key returns the original child, cut and Exact seal with inline genesis until Store expiry.
         -- Replay authenticates the original request including the feed key, recovers an already sealed birth if its receipt is pending, and leaves an unsealed birth pending without ordering or waking the child.

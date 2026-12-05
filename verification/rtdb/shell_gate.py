@@ -258,6 +258,15 @@ class ShellTests(unittest.TestCase):
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
         shell = "staging-disposal"
+        admission = "self.arm(&due, Some(&token)).await?;\n        let writing = stages.start(preparing).await?;"
+        self.check_rejected_replacements(
+            shell, "the staging timer is durable before admission and the write precedes its completion",
+            admission, ("\n        ".join(reversed(admission.splitlines())),),
+        )
+        self.check_rejected_replacements(
+            shell, "a staging sweep can only remove the version that it observed settled",
+            "if observed.value == ForkStagingPhase::Writing { return Err(staging_pending()); }", ("",),
+        )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",
             "ForkDiscardFence::Unborn(receipt.bytes()),",

@@ -109,7 +109,14 @@ impl CellLifecycle {
             }
         };
 
-        if !self.reclaim_fork_discard(child, source, order, &fence).await? { return Err(pending()); }
+        let reclaimed = self.reclaim_fork_discard(child, source, order, &fence).await?;
+        if !reclaimed {
+            // An unborn fence excludes every serving head. A Writing attempt already has durable work that
+            // will collect its inaccessible artifacts independently of the reservation's receipt.
+            let covered_unborn = matches!(&fence, ForkDiscardFence::Unborn(_))
+                && self.storage.forks.staging(child)?.has_writers().await?;
+            if !covered_unborn { return Err(pending()); }
+        }
         let state = records.fork_disposition(pool, child).await?.ok_or_else(pending)?;
         if state.value == (ForkDisposition::Discarded { order, fence: fence.clone() }) {
             return Ok((Outcome::Done, Some(fence)));

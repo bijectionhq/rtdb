@@ -2,6 +2,31 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/fork_staging.rs"
+      ],
+      "require": {
+        "the staging timer is durable before admission and the write precedes its completion": "self\\.arm\\(&due,\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*write\\.await\\?;\\s*stages\\.finish\\(writing\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/registers/fork_staging.rs"
+      ],
+      "require": {
+        "a staging sweep can only remove the version that it observed settled": "if\\s+observed\\.value\\s*==\\s*ForkStagingPhase::Writing\\s*\\{\\s*return\\s+Err\\(staging_pending\\(\\)\\);\\s*\\}\\s*if\\s+!self\\.store\\.delete_tagged\\(&self\\.key\\(attempt\\),\\s*&observed\\.tag\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "disposal retains upload tags while a staging attempt is open": "let\\s+keep_upload_tags\\s*=\\s*self\\.storage\\.fork_staging\\(rtdb_store::directory::Db\\(db_id\\)\\)\\?\\.has_writers\\(\\)\\.await\\?;[\\s\\S]*?self\\.collect_orphans\\(&mut\\s+family,\\s*&mut\\s+evidence,\\s*db_id,\\s*None,\\s*keep_upload_tags\\)\\.await\\?",
+        "full disposal waits for staging writers": "if\\s+keep_upload_tags\\s*\\{\\s*return\\s+Ok\\(\\(collected,\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}[\\s\\S]*?self\\.sweep_disposed\\(&mut\\s+family,\\s*&mut\\s+evidence,\\s*db_id\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/fork_discard.rs"
       ],
       "require": {

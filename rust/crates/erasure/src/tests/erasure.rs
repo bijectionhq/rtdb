@@ -1837,6 +1837,45 @@ async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
 }
 
 #[tokio::test]
+async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
+    use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
+    use rtdb_store::directory::{Db, log_ended::LogEnded};
+    use rtdb_unit_store::{sealing::Passthrough, upload_tags};
+
+    use crate::passes::collection::DisposalProgress;
+
+    let cell = Cell::new();
+    let staged = cell.storage.fork_staging(Db(CHILD)).unwrap();
+    let attempt = Uuid::from_u128(42);
+    let writer = staged.start(staged.prepare(attempt).await.unwrap()).await.unwrap();
+    let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+    let retirement = RetireUnborn {
+        child: rtdb_log::log_address::db_ref(&scope, CHILD),
+        feed_key: FeedKey::new(CHILD.as_bytes().to_vec()).unwrap(),
+        reservation: [1; 32],
+        decision: [2; 32],
+    };
+    let store = cell.storage.store().as_ref();
+    let object = Passthrough::collection("fork-staging-regression/object").unwrap();
+    upload_tags::tag(store, CHILD, 0, object.key()).await.unwrap();
+
+    let collector = Collector::over(&cell.storage);
+    let reclamation = Reclamation::over(&cell.storage);
+    collector.dispose(LogEnded::retired_unborn(&retirement.receipt())).await.unwrap();
+    assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
+    assert!(upload_tags::of(store, CHILD).await.unwrap().contains_key(object.key()));
+
+    object.write(store, bytes::Bytes::from_static(b"delayed staging object")).await.unwrap();
+    assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
+    assert!(matches!(store.head_fresh(object.key()).await, Err(rtdb_store::error::Error::MissingObject(_))));
+    assert!(upload_tags::of(store, CHILD).await.unwrap().contains_key(object.key()));
+
+    staged.finish(writer).await.unwrap();
+    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
+    assert!(upload_tags::of(store, CHILD).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_database_keeps_its_roots() {
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
