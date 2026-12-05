@@ -15,7 +15,7 @@
 #                                                                       (`allow_domain_rebind`)
 #   due/<pool>/queue/<shard>/...   timer invitations                   that pool's nodes; create-only, then delete
 #   due/<pool>/split/<shard>       split markers                       that pool's nodes; create-only
-#   due/<pool>/by-db/<id>          pending timers for one subject      that pool's nodes; CAS
+#   due/<pool>/by-db/<id>          pending timers for one subject      that pool's nodes; CAS, then delete by tag
 #   deadline/<pool>/slots/<db>    armed deadline roles                 that pool's nodes; CAS
 #   deadline-receipt/<cell>/...   deadline edit receipts               the cell's nodes; create-only
 #   source-watch/<pool>/...       source streams, offsets and waits   that pool's nodes; CAS, then delete waits

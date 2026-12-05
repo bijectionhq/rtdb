@@ -12,7 +12,7 @@
 //! | `alias/<pool>/<kind>/<id>` | `MemberAlias`, a pointer to a node's member key | that node | CAS and delete on drain |
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
 //! | `due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>` | An invitation to fire a timer | a node of that pool | create only; delete once done |
-//! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS |
+//! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS; delete the empty index by tag |
 //! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
 //! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
 //! | `deadline/<pool>/slots/<db>` | Armed deadline roles and a pending change | a node of that pool | CAS |

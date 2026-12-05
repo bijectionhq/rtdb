@@ -498,7 +498,12 @@ impl DueRegisters<'_> {
         let item = marker.index_key();
         while let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
             let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
-            if let PutOutcome::Applied(_) = cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await? {
+            let cleared = if index.value.is_empty() {
+                self.store.delete_tagged(&key, &index.tag).await?
+            } else {
+                cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
+            };
+            if cleared {
                 let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
                 return self.store.delete(&work.key()).await;
             }
@@ -535,6 +540,7 @@ mod tests {
         async fn get_tagged(&self, key: &ObjectKey) -> StoreResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key).await }
         async fn put_if(&self, key: &ObjectKey, bytes: Bytes, condition: Condition) -> StoreResult<PutOutcome> { self.0.put_if(key, bytes, condition).await }
         async fn delete(&self, key: &ObjectKey) -> StoreResult<()> { self.0.delete(key).await }
+        async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> StoreResult<bool> { self.0.delete_tagged(key, tag).await }
         async fn list(&self, _: Option<&ObjectKey>) -> StoreResult<Vec<StoredObject>> { panic!("listed the timer queue") }
         async fn head(&self, key: &ObjectKey) -> StoreResult<StoredObject> { self.0.head(key).await }
         async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> StoreResult<Bytes> { self.0.read_object(key, read).await }
@@ -555,6 +561,22 @@ mod tests {
         assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
         timers.clear(&marker).await.unwrap();
         assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn settling_the_last_timer_deletes_its_index_and_a_stale_settle_spares_the_rearmed_timer() {
+        let store = RegisterObjects::new(Arc::new(MemoryStore::default()));
+        let timers = DueRegisters { store: &store };
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_segment(pool.clone(), 20, DueKind::Fence, 1);
+        timers.arm(&marker, "n").await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
+        timers.settle(&work).await.unwrap();
+        let key = subject_key(&pool, marker.subject()).unwrap();
+        assert!(store.get_tagged(&key).await.unwrap().is_none());
+        timers.arm(&marker, "n").await.unwrap();
+        timers.settle(&work).await.unwrap();
+        assert!(timers.armed(&marker).await.unwrap());
     }
 
     #[tokio::test]
