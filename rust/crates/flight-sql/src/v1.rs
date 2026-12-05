@@ -1,4 +1,3 @@
-use rtdb_session::auth::GrantKind;
 use rtdb_native_api::{
     action::{
         CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, MANAGED_WORKLOAD, OPEN_EXACT_READ,
@@ -13,10 +12,9 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::{self as flight, FlightData};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::serving::Attachment;
-use rtdb_session::{NativeWrite, ROW_VISIBILITY, ServingScope, TransactionWriter};
+use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, ROW_VISIBILITY};
 use rtdb_session::node_runtime::Database;
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_session::auth::{DatabaseAccess, GrantKind, Verb};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
 use rtdb_types::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
 use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
@@ -152,7 +150,7 @@ impl Service {
                 let scoped = call.session.caller.principal.label_scope().is_some();
                 if scoped {
                     let admitted = self.0.node.catalog().database(&call.database).is_ok_and(|database| {
-                        self.serving_scope(&call, database.serving()).is_ok()
+                        self.admit_attached(&call, &database, Verb::Capabilities).is_ok()
                     });
                     features.retain(|feature| admitted && matches!(feature.as_str(), ROW_VISIBILITY | "query" |
                         "query.track" | "query.page" | "query.linearizable" | "changes" | "transact" |
@@ -227,13 +225,12 @@ impl Service {
         } else {
             DatabaseAccess::Write
         };
-        let database = self.wire_attachment(call, access).await?;
-        let driver = database.serving();
+        let verb = Verb::Transaction(access);
+        let database = self.wire_attachment(call, verb).await?;
+        let admitted = self.admit_attached(call, &database, verb)?;
         let request = transact::request(request, call.memory())?;
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(error::anomaly)?;
-        let target = transaction_writer(driver, self.serving_scope(call, driver)?);
-        let receipt = target.transact(transaction, &call.cancellation).await.map_err(error::anomaly)?;
-        self.check_attachment(call, &database)?;
+        let receipt = admitted.transact(transaction).await.map_err(error::anomaly)?;
         Ok(transact::receipt(receipt).encode_to_vec())
     }
 
@@ -243,21 +240,13 @@ impl Service {
         request: proto::TxStatusRequest,
     ) -> Result<Vec<u8>, Status> {
         check_key(&request.key)?;
-        if appointment::is_managed(call) {
-            return self.managed_appointment_status(call, &request.key).await;
+        let database = self.wire_attachment(call, Verb::TxStatus).await?;
+        let admitted = self.admit_attached(call, &database, Verb::TxStatus)?;
+        match admitted.tx_status(request.key, funding_owner(call), appointment::owner(call)).await.map_err(error::anomaly)? {
+            AdmittedStatus::Unscoped(status) => Ok(transact::transaction_status(status, false)?.encode_to_vec()),
+            AdmittedStatus::Labelled(status) => Ok(transact::transaction_status(status, true)?.encode_to_vec()),
+            AdmittedStatus::Workload(receipt) => Ok(transact::receipt(receipt).encode_to_vec()),
         }
-        if call.session.caller.principal.workload_grant().is_some() {
-            return self.managed_workload_status(call, request.key).await;
-        }
-        let database = self.wire_attachment(call, DatabaseAccess::Write).await?;
-        let driver = database
-            .serving();
-        let target = transaction_writer(driver, self.serving_scope(call, driver)?);
-        let receipt = target.tx_status(&request.key, funding_owner(call), appointment::owner(call), &call.cancellation)
-            .await.map_err(error::anomaly)?;
-        self.check_attachment(call, &database)?;
-        let scoped = call.session.caller.principal.label_scope().is_some();
-        Ok(transact::transaction_status(receipt, scoped)?.encode_to_vec())
     }
 
     pub(crate) async fn v1_get(
@@ -282,56 +271,46 @@ impl Service {
         call: &Call,
         branch: &str,
         layer: proto::Layer,
+        verb: Verb,
     ) -> Result<Arc<Database>, Status> {
         require_main_source(branch, layer)?;
         #[cfg(feature = "multi")]
         if let Some(follower) = self.follower() {
             return follower.current(&self.0.node).map_err(error::follower);
         }
-        if call.session.caller.principal.workload_grant().is_some() {
-            return self.require_workload_root_read(call).await;
+        let database = self.wire_attachment(call, verb).await?;
+        let admitted = self.admit_attached(call, &database, verb)?;
+        if let Admitted::Workload(..) = admitted {
+            admitted.workload_cut().await.map_err(error::anomaly)?;
         }
-        let database = self.wire_attachment(call, DatabaseAccess::Read).await?;
         Ok(database)
     }
 
     pub(super) async fn wire_attachment(
         &self,
         call: &Call,
-        access: DatabaseAccess,
+        verb: Verb,
     ) -> Result<Arc<Database>, Status> {
         if self.follower_only() || call.session.fresh_replica {
             return Err(error::unsupported("rtdb.v1.route"));
         }
-        let scoped = call.session.caller.principal.label_scope().is_some();
-        if !scoped {
-            call.session.caller.principal.authorize_database(&call.database, access).map_err(error::anomaly)?;
-        }
+        call.session.caller.principal.permits(verb, Some(&call.database)).map_err(error::anomaly)?;
         self.admit_database(&call.database)
             .await
             .map_err(error::map_status)?;
         let database = if call.session.placed_database().is_some() {
-            call.session
-                .resolve_database(Some(&call.database), &self.0.node)
-                .map_err(error::map_status)?
-                .1
-                .expect("placed session resolves its attachment")
+            let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)
+                .map_err(error::map_status)?;
+            attachment.ok_or_else(|| error::map_status(crate::state::placement_changed()))?
         } else {
             self.0.node.catalog().database(&call.database).map_err(error::anomaly)?
         };
-        database.serving().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
-        if scoped {
-            let driver = database.serving();
-            self.serving_scope(call, driver)?;
-        }
+        self.admit_attached(call, &database, verb)?;
         Ok(database)
     }
 
-    fn serving_scope(&self, call: &Call, driver: &Attachment) -> Result<Option<ServingScope>, Status> {
-        let Some(scope) = call.session.caller.principal.label_scope() else { return Ok(None); };
-        scope.admit(&call.database, driver.database_id()).map_err(error::anomaly)?;
-        scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
-        Ok(Some(ServingScope { labels: scope.labels().clone(), receipt_namespace: scope.receipt_namespace(), custody_evidence: false, hold: None }))
+    fn admit_attached<'a>(&'a self, call: &'a Call, database: &'a Arc<Database>, verb: Verb) -> Result<Admitted<'a>, Status> {
+        rtdb_session::admit(&call.session.caller, database, verb, &self.0.node, &call.cancellation).map_err(error::anomaly)
     }
 
     async fn wire_context(
@@ -358,25 +337,8 @@ impl Service {
     }
 
     pub(crate) fn check_attachment(&self, call: &Call, database: &Arc<Database>) -> Result<(), Status> {
-        database.serving().authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
-        if let Some(scope) = call.session.caller.principal.label_scope() {
-            scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
-        }
-        if call.cancellation.is_cancelled() {
-            return Err(error::map_status(rtdb_native_api::flight::error::cancelled()));
-        }
-        if self
-            .0
-            .node
-            .catalog()
-            .database(&call.database)
-            .is_ok_and(|current| Arc::ptr_eq(&current, database))
-        {
-            return Ok(());
-        }
-        Err(error::unavailable(
-            "Database attachment changed during the request",
-        ))
+        rtdb_session::check_attachment(&call.session.caller.principal, database, &self.0.node, &call.cancellation)
+            .map_err(error::anomaly)
     }
 }
 
@@ -384,13 +346,5 @@ fn trailer(message: impl Message) -> FlightData {
     FlightData {
         app_metadata: message.encode_to_vec().into(),
         ..Default::default()
-    }
-}
-
-fn transaction_writer(driver: &Attachment, scope: Option<ServingScope>) -> TransactionWriter<'_> {
-    let writer = driver.write();
-    match scope {
-        Some(scope) => TransactionWriter::Scoped { writer, scope },
-        None => TransactionWriter::Unscoped(writer),
     }
 }

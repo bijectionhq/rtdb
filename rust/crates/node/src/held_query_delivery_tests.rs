@@ -56,3 +56,31 @@ async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_place
     assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
         "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
 }
+
+#[tokio::test]
+async fn request_admission_expires_when_its_attachment_reopens() {
+    use rtdb_session::{Caller, CallerOwner, admit, auth::{AuthConfig, Authenticator, SystemClock, Verb}};
+    use tokio_util::sync::CancellationToken;
+
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), &rtdb_metrics::ProcessClock);
+    let (node, driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+    tokio::spawn(driver.run());
+    let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+    let id = Uuid::from_u128(7);
+    cell.create(id).await;
+    let database = attach(&node, &cell, "tenant", id, 2, 1).await;
+    let auth = Authenticator::open_native(AuthConfig::default(), Arc::clone(node.memory()), Arc::new(SystemClock),
+        std::time::Duration::from_secs(1), 1024).await.unwrap();
+    let caller = Caller {
+        owner: CallerOwner::Anonymous, principal: auth.unauthenticated().unwrap(), mac: None, verified_credential: false,
+    };
+    let cancellation = CancellationToken::new();
+    let admitted = admit(&caller, &database, Verb::Query, &node, &cancellation).unwrap();
+    admitted.check_still_attached().unwrap();
+
+    let _reopen = node.reopen("tenant");
+    node.detach_local("tenant".into()).await.unwrap();
+    let next = attach(&node, &cell, "tenant", id, 3, 2).await;
+    assert!(admitted.check_still_attached().is_err());
+    assert!(admit(&caller, &next, Verb::Query, &node, &cancellation).is_ok());
+}

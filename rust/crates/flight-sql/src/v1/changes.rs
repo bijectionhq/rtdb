@@ -8,7 +8,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_flight::FlightData;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_native_api::{error, flight::wire, tokens::cursor_expired};
-use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes, StatementRead};
+use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes, auth::Verb};
 use rtdb_session::node_runtime::Database;
 use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, applied_cut::RestoreMark, rtdb_v1::Basis};
 use tonic::{Response, Status};
@@ -27,7 +27,7 @@ impl Service {
         request: proto::ChangesRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = self
-            .wire_database(&call, &request.branch, proto::Layer::Merged)
+            .wire_database(&call, &request.branch, proto::Layer::Merged, Verb::Changes)
             .await
             .map_err(|status| call.error(status))?;
         self.applied_changes(call, database, request).await
@@ -42,21 +42,20 @@ impl Service {
         let progress_only = request.progress_only;
         let observe_positions = request.observe_applied_positions;
         let (page, images, context, initial, headers, cutoff, custody_release_proof) = async {
-            let driver = database.serving();
-            let mut visibility = self.serving_scope(&call, driver)?;
+            let mut admitted = self.admit_attached(&call, &database, Verb::Changes)?;
             if request.custody_release_evidence {
                 self.authorize_scoped_custody(&call)?;
-                visibility.as_mut().ok_or_else(|| error::unsupported(super::custody::SCOPED_CUSTODY))?
+                admitted.scope_mut().ok_or_else(|| error::unsupported(super::custody::SCOPED_CUSTODY))?
                     .custody_evidence = true;
             }
             if observe_positions && (
-                !call.session.caller.verified_credential || visibility.is_some()
+                !call.session.caller.verified_credential || admitted.scope().is_some()
                     || call.session.fresh_replica
             ) {
                 return Err(error::unsupported(APPLIED_POSITIONS));
             }
-            let database_id = visibility.as_ref().map_or_else(|| driver.database_id(), |scope| {
-                scope.labels.main_read_database_id(driver.database_id())
+            let database_id = admitted.scope().map_or_else(|| database.database_id(), |scope| {
+                scope.labels.main_read_database_id(database.database_id())
             });
             let tables = tables(&request.tables)?;
             let read_basis = |basis: proto::Basis| {
@@ -101,41 +100,7 @@ impl Service {
                         limit: request.limit as usize,
                         wait,
             };
-            let (page, context) = if call.session.caller.principal.workload_grant().is_some() {
-                let (page, cut) = change.poll_workload(
-                    driver.feed(), self.0.node.runtime_clock(), &call.cancellation,
-                    || async {
-                        let (admitted, cut) = self.workload_root_cut(&call).await?;
-                        if !Arc::ptr_eq(&admitted, &database) || cut.custody_groups.is_some() {
-                            return Err(error::unavailable("The Original Changes attachment is unavailable"));
-                        }
-                        Ok(cut)
-                    },
-                    error::anomaly,
-                    || error::map_status(rtdb_native_api::flight::error::cancelled()),
-                ).await?;
-                let now = self.0.node.now();
-                let source = rtdb_session::cut::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), rtdb_session::cut::Reads::Tables(change.read_tables()));
-                let view = driver.query().query_workload_root(source, cut, now, &call.cancellation)
-                    .await.map_err(error::anomaly)?;
-                let read = StatementRead::from_view(
-                    &call.database, &database.query_files(), Some(view.snapshot),
-                    Arc::clone(call.memory()), now, &call.cancellation,
-                ).map_err(error::anomaly)?;
-                (page, read.with_plaintext())
-            } else if let Some(scope) = &visibility {
-                let now = self.0.node.now();
-                let page = driver.feed().changes_scoped(change, scope, &call.cancellation).await.map_err(error::anomaly)?;
-                let read = StatementRead::from_view(
-                    &call.database, &database.query_files(), None,
-                    Arc::clone(call.memory()), now, &call.cancellation,
-                ).map_err(error::anomaly)?;
-                (page, read.with_plaintext())
-            } else {
-                let context = self.wire_context(&call, &database, false).await?;
-                driver.feed().changes_with_delivery(change, context, &call.cancellation)
-                    .await.map_err(error::anomaly)?
-            };
+            let (page, context) = admitted.changes(change, call.memory()).await.map_err(error::anomaly)?;
             let mut page = page;
             let custody_release_proof = if request.custody_release_evidence {
                 let (source, contributors) = page.scoped_custody.take()

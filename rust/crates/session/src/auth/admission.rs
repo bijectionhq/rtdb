@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_types::{Result, Timestamp};
 
 use super::{Credentials, DatabaseAccess, GrantKind, Principal, Scope, VerifiedLabelScope, VerifiedWorkloadGrant, forbidden};
 
@@ -42,8 +42,9 @@ impl<'a> GrantView<'a> {
     pub fn grant(self) -> &'a VerifiedWorkloadGrant { self.0 }
     pub fn kind(self) -> GrantKind { self.0.kind() }
 
-    pub fn check_database(self, database_id: [u8; 16]) -> Result<()> {
-        self.0.check_database_id(database_id)
+    pub fn check_attachment(self, database_id: [u8; 16], now: Timestamp) -> Result<()> {
+        self.0.check_database_id(database_id)?;
+        self.0.revalidate(now)
     }
 }
 
@@ -79,7 +80,7 @@ impl Principal {
 impl Verb {
     fn database_access(self) -> Option<DatabaseAccess> {
         match self {
-            Self::Query | Self::Changes => Some(DatabaseAccess::Read),
+            Self::Query | Self::Changes | Self::ScopedAction => Some(DatabaseAccess::Read),
             Self::TxStatus => Some(DatabaseAccess::Write),
             Self::Sql(access) | Self::Store(access) | Self::Transaction(access) => Some(access),
             _ => None,

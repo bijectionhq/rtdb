@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::Attachment;
 use rtdb_session::ServingScope;
-use rtdb_session::auth::DatabaseAccess;
+use rtdb_session::auth::Verb;
 use rtdb_types::scoped_hold::{HoldRequest, PublicationRow, ScopedHold, ScopedHoldCommand};
 use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::Deserialize;
@@ -59,11 +59,10 @@ impl Service {
         let _charge = call.reserve(bytes.len() * 3 + 1024)?;
         let request: Request = serde_json::from_slice(bytes)
             .map_err(|_| error::incorrect("Invalid projected hold request"))?;
-        let database = self.wire_attachment(call, DatabaseAccess::Read).await?;
+        let database = self.wire_attachment(call, Verb::ScopedAction).await?;
         let driver = database.serving();
-        let scope = self
-            .serving_scope(call, driver)?
-            .ok_or_else(hold_unavailable)?;
+        let admitted = self.admit_attached(call, &database, Verb::ScopedAction)?;
+        let scope = admitted.scope().ok_or_else(hold_unavailable)?;
         if !call.session.caller.verified_credential {
             return Err(hold_unavailable());
         }
@@ -140,12 +139,11 @@ impl Service {
         &self,
         call: &Call,
         database: &Arc<Database>,
-        driver: &Attachment,
         scope: &ServingScope,
         handle: &[u8],
     ) -> Result<ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
-        let head = driver.custody()
+        let head = database.serving().custody()
             .current_custody(&call.cancellation)
             .await
             .map_err(error::anomaly)?;

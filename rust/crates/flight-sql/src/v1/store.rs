@@ -1,4 +1,4 @@
-use rtdb_session::auth::GrantKind;
+use rtdb_session::auth::{GrantKind, Permit, Verb};
 //! `rtdb.store.v1`: versioned ordered bytes with read, conditional append, watch, rank and size accounting.
 //!
 //! The actions carry no caller semantics. A read returns ordered entries
@@ -260,7 +260,7 @@ impl Service {
             let (_, attachment) = call.session.resolve_database(Some(&call.database), &self.0.node)?;
             attachment.ok_or_else(|| error::unsupported("rtdb.v1.route"))?
         } else {
-            self.wire_attachment(call, access).await?
+            self.wire_attachment(call, Verb::Store(access)).await?
         };
         let driver = database.serving();
         driver.authorize_provisioned(call.session.caller.principal.user_id()).map_err(error::anomaly)?;
@@ -270,13 +270,13 @@ impl Service {
         {
             return Err(Status::failed_precondition("The timed Store session's writer attachment changed"));
         }
-        let scope = match call.session.caller.principal.workload_grant() {
-            Some(grant) if matches!(grant.kind(), GrantKind::Provisioning) => {
+        let scope = match call.session.caller.principal.permits(Verb::Store(access), Some(&call.database)).map_err(error::anomaly)? {
+            Permit::Workload(grant) if grant.kind() == GrantKind::Provisioning => {
                 Some(self.check_declaration_attachment(call, &database).await?)
             }
-            Some(grant) if matches!(grant.kind(), GrantKind::Store) =>
-                Some(grant.admit_store(&call.database, current, self.0.node.now()).map_err(error::anomaly)?),
-            _ => None,
+            Permit::Workload(grant) => Some(grant.grant().admit_store(&call.database, current, self.0.node.now()).map_err(error::anomaly)?),
+            Permit::Unscoped => None,
+            Permit::Labelled(_) => return Err(error::unsupported("rtdb.store.v1 on a scoped route")),
         };
         if let Some(stated) = stated.filter(|stated| !stated.is_empty())
             && database_id(stated)? != current

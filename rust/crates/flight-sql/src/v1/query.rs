@@ -10,8 +10,8 @@ use rtdb_cell::read_tokens::ReadTokenIssuer;
 use rtdb_types::read_tokens::PageToken;
 use rtdb_cell::read_progress::InflightBasis;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::serving::Attachment;
-use rtdb_session::{QueryView, ResultCursor, ServingScope, StatementRead};
+use rtdb_session::{Admitted, auth::Verb};
+use rtdb_session::{QueryView, ResultCursor, StatementRead};
 use rtdb_session::{auth::SessionIdentity, cut::{QuerySource, Reads}, query_arguments::{QueryArguments, prepare_read}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 #[cfg(test)]
@@ -127,24 +127,16 @@ struct SelectedQuery {
 
 impl Service {
     async fn query_view(
-        &self, call: &Call, driver: &Attachment, source: QuerySource, visibility: Option<&ServingScope>,
+        &self, _call: &Call, admitted: &Admitted<'_>, source: QuerySource,
         request: &proto::QueryRequest, now: Timestamp,
     ) -> Result<SelectedQuery, Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
-            let (view, progress) = route.reader.query(source, now, request.observe_applied_position, &call.cancellation)
+            let (view, progress) = route.reader.query(source, now, request.observe_applied_position, &_call.cancellation)
                 .await.map_err(error::follower)?;
             return Ok(SelectedQuery { view, follower: follower_progress(route, progress) });
         }
-        if call.session.caller.principal.workload_grant().is_some() {
-            let (_, cut) = self.workload_root_cut(call).await?;
-            let view = driver.query().query_workload_root(source, cut, now, &call.cancellation).await.map_err(error::anomaly)?;
-            return Ok(SelectedQuery { view, follower: None });
-        }
-        let view = match visibility {
-            Some(scope) => driver.query().query_scoped(source, request.track, now, scope, &call.cancellation).await,
-            None => driver.query().open(source, request.track, now, &call.cancellation).await,
-        }.map_err(error::anomaly)?;
+        let view = admitted.query(source, request.track, now).await.map_err(error::anomaly)?;
         Ok(SelectedQuery { view, follower: None })
     }
 
@@ -302,7 +294,7 @@ impl Service {
     }
 
     async fn check_scoped_query_delivery(
-        &self, call: &Call, database: &Database, basis: Basis, generation: Option<u64>,
+        &self, call: &Call, database: &Arc<Database>, basis: Basis, generation: Option<u64>,
         groups: &BTreeSet<CustodyGroupId>, read: Option<&super::exact_read::ExactRead>,
     ) -> Result<(), Status> {
         if let Some(read) = read {
@@ -318,20 +310,13 @@ impl Service {
         self.check_query_delivery(call, database, basis, generation, groups).await
     }
 
-    pub(super) async fn check_query_delivery(&self, call: &Call, database: &Database, _basis: Basis, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
+    pub(super) async fn check_query_delivery(&self, call: &Call, database: &Arc<Database>, basis: Basis, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
-            return route.reader.check_delivery(_basis, self.0.node.now(), &call.cancellation).await.map_err(error::follower);
+            return route.reader.check_delivery(basis, self.0.node.now(), &call.cancellation).await.map_err(error::follower);
         }
-        if call.session.caller.principal.workload_grant().is_some() {
-            let (admitted, cut) = self.workload_root_cut(call).await?;
-            if !std::ptr::eq(admitted.as_ref(), database) || !groups.is_empty()
-                || _basis.database_id() != cut.basis.database_id() || _basis > cut.basis
-            {
-                return Err(error::unsupported("managed-workload.read-root"));
-            }
-        }
-        check_read_delivery(call, database, generation, groups).await
+        self.admit_attached(call, database, Verb::Query)?.check_query_delivery(basis, generation, groups)
+            .await.map_err(error::anomaly)
     }
 
     async fn open_exact_replica_query(
@@ -499,16 +484,15 @@ impl Service {
                 return Err(error::unsupported("query.follower-authority"));
             }
         }
-        let database = self.wire_database(call, &source.branch, layer).await?;
+        let database = self.wire_database(call, &source.branch, layer, Verb::Query).await?;
         let exact_read = request.exact_read_scope.as_deref()
             .map(|handle| self.exact_read(call, &database, handle)).transpose()?;
-        let driver = database.serving();
-        let mut visibility = self.serving_scope(call, driver)?;
+        let mut admitted = self.admit_attached(call, &database, Verb::Query)?;
         let scoped_hold = match request.scoped_hold.as_deref() {
             Some(handle) => {
-                let scope = visibility.as_ref().ok_or_else(super::scoped_hold::hold_unavailable)?;
+                let scope = admitted.scope().ok_or_else(super::scoped_hold::hold_unavailable)?;
                 let Some(Selection::Exactly(basis)) = selection else { return Err(super::scoped_hold::hold_unavailable()); };
-                let hold = self.read_scoped_hold(call, &database, driver, scope, handle).await?;
+                let hold = self.read_scoped_hold(call, &database, scope, handle).await?;
                 if basis.value.as_slice() != hold.basis.to_bytes() {
                     return Err(super::scoped_hold::hold_unavailable());
                 }
@@ -521,7 +505,7 @@ impl Service {
         }
         if request.require_clear_rank_input && (
             !request.track || !matches!(selection, Some(Selection::Exactly(_)))
-                || request.custody_release_evidence || visibility.is_some()
+                || request.custody_release_evidence || admitted.scope().is_some()
         ) {
             return Err(error::unsupported(super::CLEAR_RANK_INPUT));
         }
@@ -535,41 +519,36 @@ impl Service {
             return Err(error::unsupported(super::RECEIVER_CLOCK));
         }
         if request.observe_applied_position && (
-            !call.session.caller.verified_credential || visibility.is_some()
+            !call.session.caller.verified_credential || admitted.scope().is_some()
                 || call.session.fresh_replica
         ) {
             return Err(error::unsupported(super::APPLIED_POSITION));
         }
         if request.custody_release_evidence {
-            if visibility.is_some() {
+            if admitted.scope().is_some() {
                 self.authorize_scoped_custody(call)?;
             } else {
                 self.custody_route(call)?;
             }
         }
-        if let Some(scope) = &mut visibility {
+        if let Some(scope) = admitted.scope_mut() {
             scope.custody_evidence = request.custody_release_evidence;
             scope.hold = scoped_hold.as_ref().map(|hold| hold.id);
         }
-        let authority = if request.track || request.page.is_some() || request.observe_receiver_clock || request.custody_release_evidence && visibility.is_none() {
+        let authority = if request.track || request.page.is_some() || request.observe_receiver_clock || request.custody_release_evidence && admitted.scope().is_none() {
             Some(database.read_tokens())
         } else { None };
-        let raw_scope = uuid::Uuid::from_bytes(driver.database_id());
-        let scope = visibility.as_ref().map_or(raw_scope, |scope| {
+        let raw_scope = uuid::Uuid::from_bytes(database.database_id());
+        let scope = admitted.scope().map_or(raw_scope, |scope| {
             uuid::Uuid::from_bytes(scope.labels.main_read_database_id(*raw_scope.as_bytes()))
         });
-        let workload_binding = workload.map(|grant| {
-            let (authority, _, _) = grant.assignment(&call.database, driver.database_id(), self.0.node.now())
-                .map_err(error::anomaly)?;
-            authority.assignment_binding().map_err(error::anomaly)?
-                .ok_or_else(|| error::unsupported("managed-workload.read-root"))
-        }).transpose()?;
+        let workload_binding = admitted.workload_binding().map_err(error::anomaly)?;
         let request_hash = {
             let request_hash = fingerprint(&request);
-            if let Some((grant, binding)) = workload.zip(workload_binding) {
+            if let Some((namespace, binding)) = workload_binding {
                 let mut hash = Sha256::new();
                 hash.update(b"rtdb.v1/workload-root-query\0");
-                hash.update(grant.receipt_namespace());
+                hash.update(namespace);
                 hash.update(binding);
                 hash.update(request_hash);
                 hash.finalize().into()
@@ -590,7 +569,7 @@ impl Service {
         };
         let (continuation, issuer) = match authority {
             Some(authority) if !after.is_empty() => {
-                let (page, issuer) = authority.resume_page_in(after, visibility.as_ref().map(|scope| &scope.labels), self.0.node.now()).await.map_err(error::anomaly)?;
+                let (page, issuer) = authority.resume_page_in(after, admitted.scope().map(|scope| &scope.labels), self.0.node.now()).await.map_err(error::anomaly)?;
                 if page.request != request_hash {
                     return Err(error::incorrect("Continuation belongs to a different query"));
                 }
@@ -614,10 +593,10 @@ impl Service {
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(selection, continuation, now, sql_reads(call, &request))?;
             let SelectedQuery { view, follower } =
-                self.query_view(call, driver, query_source, visibility.as_ref(), &request, now).await?;
+                self.query_view(call, &admitted, query_source, &request, now).await?;
             let cut = view.cut.system_time;
             let inflight = InflightBasis::of(&view.snapshot);
-            let (context, clock) = if visibility.is_some() {
+            let (context, clock) = if admitted.scope().is_some() {
                 let clock = scoped_hold.as_ref().map_or_else(|| continuation.map_or(now, |page| page.clock), |hold| hold.valid_at);
                 let context = StatementRead::from_view(&call.database, &database.query_files(), Some(view.snapshot), Arc::clone(call.memory()), clock, &call.cancellation).map_err(error::anomaly)?
                     .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?;
@@ -651,7 +630,7 @@ impl Service {
             self.0.v1.plans.prepare(scope, &request.sql, &context, types, shared_plans).map_err(error::anomaly)?
         };
         let (cursor, footprint) = context.execute_query(&prepared, parameters.as_ref(), request.track).await.map_err(error::anomaly)?;
-        let claim = if visibility.is_some() && request.track {
+        let claim = if admitted.scope().is_some() && request.track {
             let claim = scoped_claim.ok_or_else(|| error::unsupported("query.track"))?;
             Some(proto::Claim { value: claim.into_bytes() })
         } else if request.track {
@@ -670,7 +649,7 @@ impl Service {
         } else { None };
         let (custody_release_proof, custody_release_inventory) = if request.custody_release_evidence {
             let contributors = custody_contributors.ok_or_else(|| error::unsupported("complete custody release inventory"))?;
-            if visibility.is_some() {
+            if admitted.scope().is_some() {
                 let source = scoped_source_basis.ok_or_else(|| error::unsupported("complete custody release inventory"))?;
                 let proof = self.scoped_custody_read(call, &database, page.basis, source, key_generation, contributors).await?;
                 (Some(proof), None)
@@ -697,14 +676,9 @@ impl Service {
             follower_progress,
             ranked_ivf: None,
         };
-        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, inflight })
+        let labels = admitted.scope().map(|scope| scope.labels.clone());
+        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels, page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read, inflight })
     }
-}
-
-pub(super) async fn check_read_delivery(call: &Call, database: &Database, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>) -> Result<(), Status> {
-    if generation.is_none() && groups.is_empty() { return Ok(()); }
-    let driver = database.serving();
-    driver.query().check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)
 }
 
 fn applied_source(

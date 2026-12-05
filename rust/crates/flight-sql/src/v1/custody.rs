@@ -511,7 +511,7 @@ impl Service {
                 {
                     return Err(Status::permission_denied("Retired evidence requires a managed Original custody grant"));
                 }
-                Ok((self.custody_route(&call)?, self.wire_attachment(&call, DatabaseAccess::Write).await?, None))
+                Ok((self.custody_route(&call)?, self.wire_attachment(&call, rtdb_session::auth::Verb::Sql(DatabaseAccess::Write)).await?, None))
             }
         }.await.map_err(|status| call.error(status))?;
         let deadline = self.custody_cutoff(cutoff).map_err(|status| call.error(status))?;

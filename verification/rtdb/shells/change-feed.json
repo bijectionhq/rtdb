@@ -31,9 +31,7 @@
         "rust/crates/flight-sql/src/v1/changes.rs"
       ],
       "require": {
-        "Flight delegates unscoped feed reading and delivery together": "let context = self\\.wire_context\\(&call, &database, false\\)\\.await\\?;\\s*driver\\.feed\\(\\)\\.changes_with_delivery\\(change, context, &call\\.cancellation\\)\\s*\\.await\\.map_err\\(error::anomaly\\)\\?",
-        "Flight's workload poll re-admits the current attachment and returns its cut": "let \\(page, cut\\) = change\\.poll_workload\\(\\s*driver\\.feed\\(\\), self\\.0\\.node\\.runtime_clock\\(\\), &call\\.cancellation,\\s*\\|\\| async \\{\\s*let \\(admitted, cut\\) = self\\.workload_root_cut\\(&call\\)\\.await\\?;\\s*if !Arc::ptr_eq\\(&admitted, &database\\) \\|\\| cut\\.custody_groups\\.is_some\\(\\) \\{\\s*return Err\\(error::unavailable\\(\"The Original Changes attachment is unavailable\"\\)\\);\\s*\\}\\s*Ok\\(cut\\)",
-        "Flight's workload delivery view uses the cut returned by the poll": "let source = rtdb_session::cut::QuerySource::new\\(rtdb_types::rtdb_v1::At::Exactly\\(cut\\.basis\\), rtdb_session::cut::Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = driver\\.query\\(\\)\\.query_workload_root\\(source, cut, now, &call\\.cancellation\\)"
+        "Flight asks the admitted route for one page and its delivery context": "let \\(page, context\\) = admitted\\.changes\\(change, call\\.memory\\(\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;"
       }
     },
     {
@@ -50,6 +48,16 @@
       ],
       "require": {
         "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let context = context\\.with_plaintext\\(\\);\\s*let page = context\\.0\\.reading\\(self\\.changes\\(request, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)Self::Unscoped\\(_\\) => \\{\\s*let context = cancellation\\.run_until_cancelled\\(\\s*ports\\.node\\.wire_query_context\\(database\\.name\\(\\), ports\\.principal, false, cancellation\\),\\s*\\)\\.await\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*feed\\.changes_with_delivery\\(change, context, cancellation\\)\\.await",
+        "workload cut validates the same attachment and assignment before and after the ordered read": "(?s)pub async fn workload_cut\\(&self\\) -> Result<WorkloadReadCut> \\{.*?self\\.check_still_attached\\(\\)\\?;\\s*let grant = grant\\.grant\\(\\);\\s*let \\(authority, point, expires_at\\) = grant\\.assignment\\(ports\\.database\\.name\\(\\), ports\\.database\\.database_id\\(\\), ports\\.node\\.now\\(\\)\\)\\?;\\s*let cut = ports\\.database\\.serving\\(\\)\\.write\\(\\)\\.read_workload_cut\\(\\s*point, grant\\.receipt_namespace\\(\\), expires_at, authority, ports\\.cancellation,\\s*\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*Ok\\(cut\\)",
+        "the workload feed re-admits before polling and opens the delivery view at the returned cut": "(?s)let \\(page, cut\\) = change\\.poll_workload\\(feed, ports\\.node\\.runtime_clock\\(\\), cancellation, \\|\\| async \\{\\s*let cut = self\\.workload_cut\\(\\)\\.await\\?;\\s*if cut\\.custody_groups\\.is_some\\(\\) \\{.*?\\}\\s*Ok\\(cut\\)\\s*\\}.*?let source = QuerySource::new\\(At::Exactly\\(cut\\.basis\\), Reads::Tables\\(change\\.read_tables\\(\\)\\)\\);\\s*let view = database\\.serving\\(\\)\\.query\\(\\)\\.query_workload_root\\(source, cut, now, cancellation\\)\\.await\\?"
       }
     }
   ]

@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::auth::VerifiedWorkloadGrant;
+use rtdb_session::auth::Verb;
 use rtdb_session::node_runtime::Database;
-use rtdb_session::{WorkloadAction, WorkloadReply, WorkloadRequest};
+use rtdb_session::WorkloadReply;
 use rtdb_types::transaction_api::workload::{
     Applied, Authority, Evidence, Family, Fence, Placement, Predecessor, PredecessorEvidence, Previous, Writer, denied as workload_denied,
 };
@@ -28,18 +28,9 @@ impl Service {
         &self,
         call: &Call,
     ) -> Result<(Arc<Database>, rtdb_session::WorkloadReadCut), Status> {
-        let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving();
-        let (authority, point, expires_at) = grant
-            .assignment(&call.database, driver.database_id(), self.0.node.now())
-            .map_err(error::anomaly)?;
-        let cut = driver.write().read_workload_cut(
-            point, grant.receipt_namespace(), expires_at, authority, &call.cancellation,
-        ).await.map_err(error::anomaly)?;
-        self.check_attachment(call, &database)?;
-        grant
-            .assignment(&call.database, driver.database_id(), self.0.node.now())
-            .map_err(error::anomaly)?;
+        let database = self.managed_workload_attachment(call)?;
+        let cut = self.admit_attached(call, &database, Verb::Capabilities)?
+            .workload_cut().await.map_err(error::anomaly)?;
         Ok((database, cut))
     }
 
@@ -48,15 +39,11 @@ impl Service {
         call: &Call,
         body: Bytes,
     ) -> Result<Vec<u8>, Status> {
-        let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving();
-        let (authority, point, expires_at) = grant
-            .assignment(&call.database, driver.database_id(), self.0.node.now())
-            .map_err(error::anomaly)?;
+        let database = self.managed_workload_attachment(call)?;
+        let admitted = self.admit_attached(call, &database, Verb::ManagedWorkload)?;
         let digest = attempt_digest(&body);
         let proto::ManagedWorkloadRequest { key, operation } = decode_action_body(body)?;
         let (requested, transaction) = decode_authority(operation, &key, digest)?;
-        let action = WorkloadAction::authorize(requested, authority).map_err(error::anomaly)?;
         let transaction = transaction.map(|request| {
             check_key(&key)?;
             if request.key != key {
@@ -64,50 +51,13 @@ impl Service {
             }
             transact::request(request, call.memory())
         }).transpose()?;
-        let request = action.request(
-            point, grant.receipt_namespace(), expires_at, key, transaction, digest, call.request_reservation(),
-        ).map_err(error::anomaly)?;
-        let namespace = request.namespace();
-        let reply = driver.write().execute(request, &call.cancellation).await.map_err(error::anomaly)?;
-        self.check_attachment(call, &database)?;
-        grant
-            .assignment(&call.database, driver.database_id(), self.0.node.now())
-            .map_err(error::anomaly)?;
+        let (reply, namespace) = admitted.execute_workload(
+            requested, key, transaction, digest, call.request_reservation(),
+        ).await.map_err(error::anomaly)?;
         Ok(response(reply, namespace)?.encode_to_vec())
     }
 
-    pub(super) async fn managed_workload_status(
-        &self,
-        call: &Call,
-        key: Vec<u8>,
-    ) -> Result<Vec<u8>, Status> {
-        let (database, grant) = self.managed_workload_attachment(call)?;
-        let driver = database.serving();
-        let (authority, point, expires_at) = grant
-            .assignment(&call.database, driver.database_id(), self.0.node.now())
-            .map_err(error::anomaly)?;
-        let request = WorkloadRequest::receipt_status(point, expires_at, authority, key).map_err(error::anomaly)?;
-        let reply = driver.write().execute(request, &call.cancellation).await.map_err(error::anomaly)?;
-        self.check_attachment(call, &database)?;
-        grant
-            .assignment(&call.database, driver.database_id(), self.0.node.now())
-            .map_err(error::anomaly)?;
-        let WorkloadReply::Receipt(receipt) = reply else {
-            return Err(denied());
-        };
-        Ok(transact::receipt(receipt).encode_to_vec())
-    }
-
-    fn managed_workload_attachment<'a>(
-        &self,
-        call: &'a Call,
-    ) -> Result<(Arc<Database>, &'a VerifiedWorkloadGrant), Status> {
-        let grant = call
-            .session
-            .caller
-            .principal
-            .workload_grant()
-            .ok_or_else(denied)?;
+    fn managed_workload_attachment(&self, call: &Call) -> Result<Arc<Database>, Status> {
         if !call.session.caller.verified_credential
             || self.follower_only()
             || call.session.fresh_replica
@@ -121,7 +71,7 @@ impl Service {
             .database(&call.database)
             .map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
-        Ok((database, grant))
+        Ok(database)
     }
 }
 

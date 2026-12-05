@@ -9,7 +9,7 @@ use rtdb_types::Timestamp;
 use tonic::Status;
 
 use super::{Call, Service, funding_owner, proto};
-use rtdb_native_api::{error, transact};
+use rtdb_native_api::error;
 
 
 pub(super) fn is_managed(call: &Call) -> bool {
@@ -64,11 +64,4 @@ impl Service {
         }.encode_to_vec())
     }
 
-    pub(super) async fn managed_appointment_status(&self, call: &Call, key: &[u8]) -> Result<Vec<u8>, Status> {
-        let (database, appointment) = self.managed_appointment_attachment(call)?;
-        let workload = database.serving().write();
-        let receipt = workload.appointment_status(&appointment, key, &call.cancellation).await.map_err(error::anomaly)?;
-        self.check_managed_appointment_attachment(call, &database, appointment.expires_at())?;
-        Ok(transact::transaction_status(receipt, false)?.encode_to_vec())
-    }
 }

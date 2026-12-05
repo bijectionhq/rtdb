@@ -152,7 +152,7 @@
         "rust/crates/flight-sql/src/v1.rs"
       ],
       "require": {
-        "Flight routes placement-scoped transactions and receipt queries through the typed write port": "(?s)let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?\\);\\s*let receipt = target\\.transact\\(transaction, &call\\.cancellation\\).*?let target = transaction_writer\\(driver, self\\.serving_scope\\(call, driver\\)\\?\\);\\s*let receipt = target\\.tx_status\\(&request\\.key,.*?fn transaction_writer\\(driver: &Attachment, scope: Option<ServingScope>\\) -> TransactionWriter<\\x27_> \\{\\s*let writer = driver\\.write\\(\\);\\s*match scope \\{\\s*Some\\(scope\\) => TransactionWriter::Scoped \\{ writer, scope \\},\\s*None => TransactionWriter::Unscoped\\(writer\\),"
+        "Flight passes transactions and receipt reads through session admission": "(?s)let verb = Verb::Transaction\\(access\\);\\s*let database = self\\.wire_attachment\\(call, verb\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, verb\\)\\?;.*?let receipt = admitted\\.transact\\(transaction\\)\\.await\\.map_err\\(error::anomaly\\)\\?;.*?let database = self\\.wire_attachment\\(call, Verb::TxStatus\\)\\.await\\?;\\s*let admitted = self\\.admit_attached\\(call, &database, Verb::TxStatus\\)\\?;\\s*match admitted\\.tx_status\\(request\\.key, funding_owner\\(call\\), appointment::owner\\(call\\)\\).await"
       }
     },
     {
@@ -178,6 +178,14 @@
       ],
       "require": {
         "the held query delegates residency against its captured head and cut": "(?s)impl HeldQueryRead for QueryHead \\{.*?async fn resident\\(&self, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*self\\.head\\.resident\\(self\\.cut, tables\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "the admitted unscoped and labelled routes use the same attached writer with their own scopes": "(?s)fn transaction_writer\\(&self\\) -> Result<TransactionWriter<\\x27_>> \\{\\s*let writer = self\\.ports\\(\\)\\.database\\.serving\\(\\)\\.write\\(\\);\\s*match self \\{\\s*Self::Unscoped\\(_\\) => Ok\\(TransactionWriter::Unscoped\\(writer\\)\\),\\s*Self::Labelled\\(_, scope\\) => Ok\\(TransactionWriter::Scoped \\{ writer, scope: scope\\.clone\\(\\) \\}\\),\\s*Self::Workload\\(\\.\\.\\) => Err\\(denied\\(\\)\\),"
       }
     }
   ]
