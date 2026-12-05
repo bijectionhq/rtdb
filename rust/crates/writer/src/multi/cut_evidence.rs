@@ -136,8 +136,9 @@ impl WriteView<'_> {
         if birth != openings.first().is_some_and(|frame| frame.header.birth.is_some()) { return Err(invalid_evidence()); }
         let bytes = seal_pack::encode(&segment.genesis, &seals, &openings)?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
-        archive.keep(publication.store.as_ref(), range, bytes).await?;
+        let pack = archive.keep(publication.store.as_ref(), range, bytes).await?;
         publication.keys.publish().await?;
+        archive.publish(pack).await?;
         Ok(())
     }
     pub async fn puncture_parked_records(&self, log: &DatabaseLog, segment: &SegmentRef, coverage: &logkeeper_contract::Checkpoint) -> Result<()> {

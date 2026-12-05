@@ -1317,6 +1317,10 @@ rule DisposeNativeApplication {
 -- An authorized database reader or a client with a feed grant for its birth key can request signed batches up to a database cut, starting above a retained seal or an admitted segment genesis.
 -- A genesis anchor matches the database's own segment identity, chain base and preceding cut, and its first batch links directly to that genesis.
 -- The read links retained evidence packs and held batches without waking the database.
+-- Each database has one manifest of archived ranges and their immutable pack names.
+-- A pack becomes discoverable after its object and keys are durable.
+-- Cut, birth and history reads use the manifest to find the required pack.
+-- Collection retires ranges strictly below the restorable floor and prunes their manifest entries once deleted.
 -- A history page crossing a park and wake checks the parked checkpoint's quorum fence against the predecessor and the held end.
 -- A full page echoes its last batch seal as the exclusive continuation if the requested cut is still ahead.
 -- An anchor below the archive floor is retired.

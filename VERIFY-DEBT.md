@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(storage): index each database's evidence packs` (s11). Built: no. From `rust/`, run `cargo test --locked -p rtdb-unit-store seal_archive`, `cargo test --locked -p rtdb-format format_155_predates_the_evidence_pack_manifest`, `cargo test --locked -p rtdb-adapter-server seals_after_pages_from_the_archive` and `cargo test --locked -p rtdb-writer archived_birth_evidence_is_collected`.
+
 - `refactor(reclaim): require the recorded erase to arm a generation` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-reclaim ledger_erasure_clip_commits_the_cut_and_erasure_state_together`, `cargo test --locked -p rtdb-reclaim erase_arm_reserves_the_next_key_in_the_same_ledger_proposal` and `cargo test --locked -p rtdb-reclaim placed_arm_accepts_only_the_pending_receipts_record`.
 - `refactor(session): the placed attachment owns its writer work gate` (w5e). Built: no. Run `cargo test --locked -p rtdb-session writer_gate`.
 

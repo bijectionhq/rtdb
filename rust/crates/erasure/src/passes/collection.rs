@@ -844,6 +844,8 @@ impl Reclamation<'_> {
         }
         let count = deleted.len();
         self.puncture_retired(db, &deleted, rings).await?;
+        let retired = deleted.iter().map(|(key, _)| key).filter(|key| expired.contains(*key)).collect();
+        archive.forget_deleted(&retired).await?;
         Ok(count)
     }
 

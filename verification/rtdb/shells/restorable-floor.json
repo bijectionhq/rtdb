@@ -60,7 +60,7 @@
         "rust/crates/unit-store/src/seal_archive.rs"
       ],
       "require": {
-        "every pack at the inclusive floor stays": "pub async fn retired\\([^\\n]*\\{\\s*if floor == 0 \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*Ok\\(self\\.ranges\\(\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|\\(range, _\\)\\| range\\.last < floor\\)\\s*\\.map\\(\\|\\(_, key\\)\\| key\\)\\.collect\\(\\)\\)"
+        "every pack at the inclusive floor stays": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\([^\\n]*\\{\\s*if floor == 0 \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))"
       }
     },
     {

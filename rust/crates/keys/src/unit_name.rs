@@ -24,7 +24,7 @@ pub enum KeyFamily {
     RegistryOfNames,
     /// `db/<db>/roots/`: root objects, positions and the reference of a catalog top page.
     RootOfPositions,
-    /// `lineage/`, `unrooted/` and `family/`: manifests of database ids and positions, and each database's parent id.
+    /// Lineage, unrooted, family and evidence manifests containing identifiers and positions.
     ManifestOfIds,
     /// `disposed/`: disposal tombstones naming a database's parent.
     DisposalTombstone,
@@ -52,6 +52,9 @@ impl KeyFamily {
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
                 Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
+                Some((_, path)) if path.strip_prefix("adapter-seals/")
+                    .and_then(|path| path.split_once('/')).is_some_and(|(_, name)| name == "manifest") =>
+                    Some(Self::ManifestOfIds),
                 Some((_, path)) if path.starts_with("adapter-seals/") => Some(Self::AdapterEvidence),
                 _ => None,
             },

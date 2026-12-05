@@ -309,13 +309,16 @@ impl Forks<'_> {
         let options = &self.database.options;
         let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let range = archive_range(&segment, at);
-        if !archive.contains(range).await? {
+        let pack = if !archive.contains(range).await? {
             let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
             let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening])?;
-            archive.keep(publication.store.as_ref(), range, pack).await?;
-        }
+            Some(archive.keep(publication.store.as_ref(), range, pack).await?)
+        } else {
+            None
+        };
         receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;
         publication.keys.publish().await?;
+        if let Some(pack) = pack { archive.publish(pack).await?; }
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
             return Err(invalid_restore());
         }

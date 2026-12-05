@@ -1,11 +1,11 @@
-//! Immutable segment packs under the database's evidence prefix.
+//! Immutable evidence packs and their per-database manifest.
 
-use std::ops::Range;
+use std::{collections::BTreeSet, ops::Range};
 
 use bytes::Bytes;
-use rtdb_store::ObjectRead;
+use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag};
 use rtdb_types::{Result, frame_header::FrameOpening, seal_pack, sealed_frame::{FrameProof, SealedFrames},
-    store::{Error, ObjectKey}, writer_seal::WriterSeal};
+    store::ObjectKey, writer_seal::WriterSeal};
 use uuid::Uuid;
 
 use super::{ObjectStore, receipt_seals};
@@ -16,7 +16,7 @@ pub struct Archive<'a> {
     database: Uuid,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SegmentRange {
     pub first: u64,
     pub last: u64,
@@ -27,16 +27,65 @@ impl SegmentRange {
     fn name(self) -> String {
         format!("{:016x}-{:016x}-{:032x}", self.last, self.first, self.segment)
     }
+}
 
-    fn parse(name: &str) -> Option<Self> {
-        let (last, rest) = name.split_once('-')?;
-        let (first, segment) = rest.split_once('-')?;
-        let range = Self {
-            last: u64::from_str_radix(last, 16).ok()?,
-            first: u64::from_str_radix(first, 16).ok()?,
-            segment: u128::from_str_radix(segment, 16).ok()?,
-        };
-        (range.name() == name && range.first > 0 && range.first <= range.last).then_some(range)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pack {
+    range: SegmentRange,
+    birth: bool,
+}
+
+const MANIFEST_MAGIC: &[u8] = b"RTDB-SEAL-INDEX\x01";
+const ENTRY_BYTES: usize = 33;
+
+#[derive(Default)]
+struct Manifest {
+    retired_through: u64,
+    packs: Vec<Pack>,
+}
+
+impl Manifest {
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        let bytes = bytes.strip_prefix(MANIFEST_MAGIC).ok_or_else(seal_pack::malformed)?;
+        let (retired_through, bytes) = bytes.split_first_chunk::<8>().ok_or_else(seal_pack::malformed)?;
+        let retired_through = u64::from_be_bytes(*retired_through);
+        let (entries, rest) = bytes.as_chunks::<ENTRY_BYTES>();
+        if !rest.is_empty() { return Err(seal_pack::malformed()); }
+
+        let mut packs = Vec::with_capacity(entries.len());
+        let mut previous = retired_through;
+        for entry in entries {
+            let (first, rest) = entry.split_first_chunk::<8>().ok_or_else(seal_pack::malformed)?;
+            let (last, rest) = rest.split_first_chunk::<8>().ok_or_else(seal_pack::malformed)?;
+            let (segment, flag) = rest.split_first_chunk::<16>().ok_or_else(seal_pack::malformed)?;
+            let range = SegmentRange {
+                first: u64::from_be_bytes(*first),
+                last: u64::from_be_bytes(*last),
+                segment: u128::from_be_bytes(*segment),
+            };
+            let birth = match flag { [0] => false, [1] if packs.is_empty() && retired_through == 0 => true, _ => return Err(seal_pack::malformed()) };
+            if range.first <= previous || range.last < range.first { return Err(seal_pack::malformed()); }
+            previous = range.last;
+            packs.push(Pack { range, birth });
+        }
+        Ok(Self { retired_through, packs })
+    }
+
+    fn encode(&self) -> Bytes {
+        let mut bytes = Vec::with_capacity(MANIFEST_MAGIC.len() + 8 + self.packs.len() * ENTRY_BYTES);
+        bytes.extend_from_slice(MANIFEST_MAGIC);
+        bytes.extend_from_slice(&self.retired_through.to_be_bytes());
+        for pack in &self.packs {
+            bytes.extend_from_slice(&pack.range.first.to_be_bytes());
+            bytes.extend_from_slice(&pack.range.last.to_be_bytes());
+            bytes.extend_from_slice(&pack.range.segment.to_be_bytes());
+            bytes.push(u8::from(pack.birth));
+        }
+        bytes.into()
+    }
+
+    fn seek(&self, position: u64) -> usize {
+        self.packs.partition_point(|pack| pack.range.last < position)
     }
 }
 
@@ -53,68 +102,95 @@ impl<'a> Archive<'a> {
         Ok(ObjectKey::new(format!("{}{}", self.prefix(), range.name()))?)
     }
 
-    pub async fn contains(&self, range: SegmentRange) -> Result<bool> {
-        match self.store.head_fresh(&self.key(range)?).await {
-            Ok(_) => Ok(true),
-            Err(Error::MissingObject(_)) => Ok(false),
-            Err(error) => Err(error.into()),
+    fn manifest_key(&self) -> Result<ObjectKey> {
+        Ok(ObjectKey::new(format!("{}/manifest", receipt_seals::prefix(self.domain, self.database)))?)
+    }
+
+    async fn manifest(&self) -> Result<(Manifest, Option<Tag>)> {
+        match self.store.get_tagged(&self.manifest_key()?).await? {
+            Some((bytes, tag)) => Ok((Manifest::decode(&bytes)?, Some(tag))),
+            None => Ok((Manifest::default(), None)),
         }
     }
 
-    pub async fn keep(&self, sealing: &dyn ObjectStore, range: SegmentRange, bytes: Bytes) -> Result<()> {
-        let key = self.key(range)?;
-        let name = rtdb_keys::UnitName::new(key)?;
-        sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
-        Ok(())
+    async fn replace_manifest(&self, manifest: &Manifest, tag: Option<Tag>) -> Result<bool> {
+        let condition = tag.map_or(Condition::Absent, Condition::Matches);
+        let outcome = self.store.put_if(&self.manifest_key()?, manifest.encode(), condition).await?;
+        Ok(matches!(outcome, PutOutcome::Applied(_)))
     }
 
-    async fn ranges(&self) -> Result<Vec<(SegmentRange, ObjectKey)>> {
-        let prefix = self.prefix();
-        let mut ranges: Vec<_> = self.store.list(Some(&ObjectKey::new(prefix.trim_end_matches('/'))?)).await?
-            .into_iter().map(|object| {
-                let range = object.key.as_str().strip_prefix(&prefix).and_then(SegmentRange::parse)
-                    .ok_or_else(seal_pack::malformed)?;
-                Ok((range, object.key))
-            }).collect::<Result<_>>()?;
-        ranges.sort_unstable_by_key(|(range, _)| range.first);
-        Ok(ranges)
+    pub async fn contains(&self, range: SegmentRange) -> Result<bool> {
+        let (manifest, _) = self.manifest().await?;
+        Ok(manifest.packs.get(manifest.seek(range.first)).is_some_and(|pack| pack.range == range))
+    }
+
+    pub async fn keep(&self, sealing: &dyn ObjectStore, range: SegmentRange, bytes: Bytes) -> Result<Pack> {
+        let header = seal_pack::Header::decode(bytes.get(..seal_pack::HEADER_BYTES as usize).ok_or_else(seal_pack::malformed)?)?;
+        if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
+        let name = rtdb_keys::UnitName::new(self.key(range)?)?;
+        sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await?;
+        Ok(Pack { range, birth: header.birth })
+    }
+
+    pub async fn publish(&self, pack: Pack) -> Result<()> {
+        loop {
+            let (mut manifest, tag) = self.manifest().await?;
+            let range = pack.range;
+            if range.last <= manifest.retired_through { return Ok(()); }
+            let at = manifest.seek(range.first);
+            if manifest.packs.get(at) == Some(&pack) { return Ok(()); }
+            if range.first <= manifest.retired_through
+                || manifest.packs.get(at).is_some_and(|next| next.range.first <= range.last || next.birth)
+                || (pack.birth && (at != 0 || manifest.retired_through != 0))
+            {
+                return Err(seal_pack::malformed());
+            }
+            manifest.packs.insert(at, pack);
+            if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
+        }
     }
 
     pub async fn retired(&self, floor: u64) -> Result<Vec<ObjectKey>> {
         if floor == 0 { return Ok(Vec::new()); }
-        Ok(self.ranges().await?.into_iter().filter(|(range, _)| range.last < floor)
-            .map(|(_, key)| key).collect())
+        let (manifest, _) = self.manifest().await?;
+        manifest.packs[..manifest.seek(floor)].iter().map(|pack| self.key(pack.range)).collect()
+    }
+
+    pub async fn forget_deleted(&self, deleted: &BTreeSet<&ObjectKey>) -> Result<()> {
+        if deleted.is_empty() { return Ok(()); }
+        loop {
+            let (mut manifest, tag) = self.manifest().await?;
+            let mut count = 0;
+            for pack in &manifest.packs {
+                if !deleted.contains(&self.key(pack.range)?) { break; }
+                count += 1;
+            }
+            if count == 0 { return Ok(()); }
+            manifest.retired_through = manifest.packs[count - 1].range.last;
+            manifest.packs.drain(..count);
+            if self.replace_manifest(&manifest, tag).await? { return Ok(()); }
+        }
     }
 
     /// The first child frame's keyless opening and original singleton batch seal.
     pub async fn birth(&self) -> Result<Option<(FrameProof, WriterSeal)>> {
-        let ranges = self.ranges().await?;
-        let Some((range, key)) = self.first_birth(&ranges).await? else { return Ok(None) };
-        let Some(mut page) = self.page(range, key, range.first, 1).await? else { return Ok(None) };
+        let (manifest, _) = self.manifest().await?;
+        let Some(pack) = manifest.packs.first().filter(|pack| pack.birth) else { return Ok(None); };
+        let range = pack.range;
+        let Some(mut page) = self.page(range, &self.key(range)?, range.first, 1).await? else { return Ok(None); };
         let SealedFrames { witness, mut frames } = page.pop().ok_or_else(seal_pack::malformed)?;
         let frame = frames.pop().filter(|frame| frames.is_empty() && frame.opening.header.birth.is_some())
             .ok_or_else(seal_pack::malformed)?;
         Ok(Some((frame, witness)))
     }
 
-    async fn first_birth<'r>(&self, ranges: &'r [(SegmentRange, ObjectKey)]) -> Result<Option<(SegmentRange, &'r ObjectKey)>> {
-        for (range, key) in ranges {
-            let header = match self.read(key, 0..seal_pack::HEADER_BYTES).await {
-                Err(error) if error.code == "rtdb.storage/missing-object" => continue,
-                result => seal_pack::Header::decode(&result?)?,
-            };
-            if (header.first, header.last) != (range.first, range.last) { return Err(seal_pack::malformed()); }
-            return Ok(header.birth.then_some((*range, key)));
-        }
-        Ok(None)
-    }
-
     pub async fn cut(&self, position: u64) -> Result<Option<([u8; 32], WriterSeal)>> {
-        let ranges = self.ranges().await?;
-        let Some((range, key)) = ranges.iter().find(|(range, _)| (range.first..=range.last).contains(&position)) else {
+        let (manifest, _) = self.manifest().await?;
+        let Some(pack) = manifest.packs.get(manifest.seek(position)).filter(|pack| pack.range.first <= position) else {
             return Ok(None);
         };
-        let Some(mut page) = self.page(*range, key, position, 1).await? else { return Ok(None); };
+        let range = pack.range;
+        let Some(mut page) = self.page(range, &self.key(range)?, position, 1).await? else { return Ok(None); };
         let SealedFrames { witness, frames } = page.pop().ok_or_else(seal_pack::malformed)?;
         let first = witness.seal.as_ref().ok_or_else(seal_pack::malformed)?.previous_last.0 + 1;
         let frame = frames.get((position - first) as usize).ok_or_else(seal_pack::malformed)?;
@@ -124,11 +200,12 @@ impl<'a> Archive<'a> {
     /// The contiguous archive prefix above `after`. A missing pack leaves the caller at the last signed batch.
     pub async fn seals_after(&self, mut after: u64, through: u64, max: usize) -> Result<Vec<SealedFrames>> {
         if after >= through || max == 0 { return Ok(Vec::new()); }
+        let (manifest, _) = self.manifest().await?;
         let mut result = Vec::new();
-        for (range, key) in self.ranges().await? {
-            if range.last <= after { continue; }
-            if range.first > after.saturating_add(1) || after >= through || result.len() >= max { break; }
-            let Some(seals) = self.page(range, &key, after + 1, max - result.len()).await? else { break; };
+        for pack in &manifest.packs[manifest.seek(after + 1)..] {
+            let range = pack.range;
+            if range.first > after + 1 || result.len() >= max { break; }
+            let Some(seals) = self.page(range, &self.key(range)?, after + 1, max - result.len()).await? else { break; };
             for seal in seals {
                 let batch = seal.witness.seal.as_ref().ok_or_else(seal_pack::malformed)?;
                 after = batch.last.0;
@@ -177,5 +254,43 @@ impl<'a> Archive<'a> {
 
     async fn read(&self, key: &ObjectKey, range: Range<u64>) -> Result<Bytes> {
         Ok(self.store.read_object(key, ObjectRead::Range(range)).await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory_store::MemoryStore;
+
+    #[test]
+    fn seal_manifest_refuses_pack_bytes_and_unknown_versions() {
+        let manifest = Manifest::default().encode();
+        let mut future = manifest.to_vec();
+        future[MANIFEST_MAGIC.len() - 1] = 2;
+        for refused in [b"RTDB-SEALS\x03".as_slice(), &future] {
+            assert_eq!(Manifest::decode(refused).err().unwrap().code, "rtdb.adapter/cut-evidence");
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_pack_publications_survive_retirement_and_retry() {
+        let store = MemoryStore::default();
+        let archive = Archive::new(&store, "domain", Uuid::nil());
+        let first = Pack { range: SegmentRange { first: 4, last: 7, segment: 1 }, birth: true };
+        let second = Pack { range: SegmentRange { first: 8, last: 9, segment: 2 }, birth: false };
+        let third = Pack { range: SegmentRange { first: 12, last: 13, segment: 3 }, birth: false };
+        archive.publish(first).await.unwrap();
+        let (second_write, third_write) = tokio::join!(archive.publish(second), archive.publish(third));
+        second_write.unwrap();
+        third_write.unwrap();
+
+        assert!(archive.retired(7).await.unwrap().is_empty());
+        let retired = archive.retired(8).await.unwrap();
+        assert_eq!(retired, vec![archive.key(first.range).unwrap()]);
+        archive.forget_deleted(&retired.iter().collect()).await.unwrap();
+        archive.publish(first).await.unwrap();
+        assert!(!archive.contains(first.range).await.unwrap());
+        assert!(archive.contains(second.range).await.unwrap());
+        assert!(archive.contains(third.range).await.unwrap());
     }
 }
