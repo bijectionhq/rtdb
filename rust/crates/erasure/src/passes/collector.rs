@@ -1,3 +1,5 @@
+use rtdb_reclaim::collection::disposal::{DisposalEffects, authorize_disposal, dispose};
+use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_types::{Result, Timestamp};
 use uuid::Uuid;
 
@@ -26,21 +28,11 @@ impl Collector {
     /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do ([`Reclamation::collect_disposed`]).
-    pub async fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()> {
-        let db_id = ended.db();
-        let store = self.storage.store().as_ref();
-        let reclamation = Reclamation::over(&self.storage);
-        match super::collection::disposal(store, db_id).await? {
-            super::collection::Disposal::Absent => return Ok(()),
-            super::collection::Disposal::Undisposed => {
-                ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
-                let parent = rtdb_keys::storage::crypt::lineage::lineage(store, db_id).await?.parent();
-                reclamation.record_disposal(db_id).await?;
-                rtdb_keys::storage::disposal::DisposalTombstone::write(store, db_id, parent).await?;
-            }
-            super::collection::Disposal::Disposing => {}
+    pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
+        let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
+        if let Some(authorized) = authorize_disposal(ended, stored) {
+            dispose(authorized, self).await?;
         }
-        reclamation.collect_disposed(db_id).await?;
         Ok(())
     }
 
@@ -55,5 +47,27 @@ impl Collector {
         };
         if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }
         late
+    }
+}
+
+impl DisposalEffects for Collector {
+    async fn resolve_predicates(&self, ended: LogEnded) -> Result<()> {
+        ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await
+    }
+
+    async fn parent(&self, database: Uuid) -> Result<Option<Uuid>> {
+        Ok(rtdb_keys::storage::crypt::lineage::lineage(self.storage.store().as_ref(), database).await?.parent())
+    }
+
+    async fn record_retirement(&self, database: Uuid) -> Result<()> {
+        Reclamation::over(&self.storage).record_disposal(database).await
+    }
+
+    async fn mark_disposed(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
+        rtdb_keys::storage::disposal::DisposalTombstone::write(self.storage.store().as_ref(), database, parent).await
+    }
+
+    async fn collect(&self, database: Uuid) -> Result<()> {
+        Reclamation::over(&self.storage).collect_disposed(database).await.map(drop)
     }
 }

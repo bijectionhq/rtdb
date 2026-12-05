@@ -5,12 +5,13 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "collection follows both directions only through a sharing birth catalog": "async fn reader\\([\\s\\S]*?if let Some\\(\\(parent, root\\)\\) = incoming_root\\(store, member\\)\\.await\\? \\{[\\s\\S]*?if !seen\\.contains\\(&parent\\) && self\\.probes\\.shares\\(root, &wanted\\)\\.await\\? \\{ pending\\.push\\(parent\\); \\}\\s*\\}\\s*for \\(child, root\\) in self\\.probes\\.outgoing\\(member\\)\\.await\\? \\{[\\s\\S]*?if !seen\\.contains\\(&child\\) && self\\.probes\\.shares\\(root, &wanted\\)\\.await\\? \\{ pending\\.push\\(child\\); \\}",
-        "a sharing probe uses the birth catalog and historical erasure successors": "pub\\(crate\\) async fn shares\\([\\s\\S]*?self\\.reclamation\\.reach_catalogs\\(&\\[db_root\\(root\\.0, root\\.1, root\\.2\\)\\], &mut objects, true\\)\\.await\\?;[\\s\\S]*?!self\\.objects\\[&root\\]\\.is_disjoint\\(wanted\\)",
-        "an incoming reference follows loss lineage to its catalog owner": "pub\\(crate\\) async fn incoming_root\\([\\s\\S]*?if let Some\\(\\(at, digest\\)\\) = lineage::birth_root_reference\\(store, birth\\.database, child\\)\\.await\\? \\{\\s*return Ok\\(Some\\(\\(birth\\.database, \\(birth\\.database, at, digest\\)\\)\\)\\);\\s*\\}\\s*if birth\\.birth != lineage::Birth::DeclaredLoss \\{ break; \\}\\s*parent = lineage::lineage\\(store, birth\\.database\\)\\.await\\?\\.born_of;",
-        "disposal forgets the birth reference only after child and open edges leave": "pub\\(crate\\) async fn forget_ended\\([\\s\\S]*?if !lineage::children\\(store, db_id\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{[\\s\\S]*?let reference = incoming_root\\(store, db_id\\)\\.await\\?;[\\s\\S]*?lineage_secrets::forget_birth\\(store, db_id\\)\\.await\\?;\\s*if let Some\\(\\(owner, _\\)\\) = reference \\{\\s*lineage::release_birth_root\\(store, owner, db_id\\)\\.await\\?;",
+        "a sharing probe uses the birth catalog and historical erasure successors": "async fn shares\\([\\s\\S]*?self\\.reclamation\\.reach_catalogs\\(&\\[db_root\\(root\\.0, root\\.1, root\\.2\\)\\], &mut objects, true\\)\\.await\\?;[\\s\\S]*?!self\\.objects\\[&root\\]\\.is_disjoint\\(wanted\\)",
+        "disposal forgets the birth reference only after child and open edges leave": "pub\\(crate\\) async fn forget_ended\\([\\s\\S]*?if !lineage::children\\(store, db_id\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{[\\s\\S]*?let reference = lineage::incoming_birth_catalog\\(store, db_id\\)\\.await\\?;[\\s\\S]*?lineage_secrets::forget_birth\\(store, db_id\\)\\.await\\?;\\s*if let Some\\(\\(owner, _\\)\\) = reference \\{\\s*lineage::release_birth_root\\(store, owner, db_id\\)\\.await\\?;",
         "disposal sweeps ordinary packs while keeping a birth pack held by child edges": "fn has_lineage_holds\\([\\s\\S]*?Ok\\(!lineage::children\\(store, database\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage::lineage\\(store, database\\)\\.await\\?\\.edges\\.is_empty\\(\\)\\)[\\s\\S]*?async fn sweep_disposed\\([\\s\\S]*?let ledger_kept = self\\.has_lineage_holds\\(db_id\\)\\.await\\?;\\s*let birth = if ledger_kept \\{\\s*rtdb_keys::storage::seal_archive::Archive::new\\(store, self\\.storage\\.domain_name\\(\\), db_id\\)\\.birth_key\\(\\)\\.await\\?[\\s\\S]*?for key in listed \\{\\s*if birth\\.as_ref\\(\\) == Some\\(&key\\) \\{ continue; \\}",
-        "orphan collection keeps the birth pack while disposal has child edges": "async fn collect_orphans\\([\\s\\S]*?let birth = if family\\.disposed && self\\.has_lineage_holds\\(db\\)\\.await\\? \\{\\s*archive\\.birth_key\\(\\)\\.await\\?[\\s\\S]*?birth\\.as_ref\\(\\) != Some\\(\\*key\\)"
+        "orphan collection keeps the birth pack while disposal has child edges": "async fn collect_orphans\\([\\s\\S]*?let birth = if family\\.disposed && self\\.has_lineage_holds\\(db\\)\\.await\\? \\{\\s*archive\\.birth_key\\(\\)\\.await\\?[\\s\\S]*?birth\\.as_ref\\(\\) != Some\\(\\*key\\)",
+        "collection delegates its candidate check to reclaim": "rtdb_reclaim::collection::reach\\(\\&mut\\s+current,\\s+\\&mut\\s+self\\.probes,\\s+db,\\s+key,\\s+readers\\)\\.await",
+        "collection uses the checked lineage registers in both directions": "Ok\\(lineage::incoming_birth_catalog\\(store,\\s+child\\)\\.await\\?[\\s\\S]*?Ok\\(lineage::live_birth_catalogs\\(store,\\s+parent\\)\\.await\\?\\.into_iter\\(\\)",
+        "a protected birth page is read from the index page walk": "let\\s+pages\\s+=\\s+reachable_index_pages\\([\\s\\S]*?Ok\\(self\\.pages\\(root\\)\\.await\\?\\.contains\\(key\\)\\)"
       }
     },
     {
@@ -18,7 +19,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "outside reach follows the same birth catalog tests for the original and its successors": "pub\\(super\\) async fn outside_reach\\([\\s\\S]*?let candidates_with_patches = super::with_successors\\(store, self\\.storage\\.units\\(\\), candidates\\.into_iter\\(\\)\\.collect\\(\\)\\)\\.await\\?;[\\s\\S]*?if !inside\\.contains\\(&database\\)[\\s\\S]*?reach_tables\\(&catalog, tables, &mut reached\\)\\.await\\?;[\\s\\S]*?&& probes\\.shares\\(root, &candidates\\)\\.await\\?\\s*\\{\\s*pending\\.push\\(parent\\);\\s*\\}\\s*for \\(child, root\\) in probes\\.outgoing\\(database\\)\\.await\\? \\{\\s*if !seen\\.contains\\(&child\\) && probes\\.shares\\(root, &candidates\\)\\.await\\? \\{\\s*pending\\.push\\(child\\);"
+        "outside reach follows the same birth catalog tests for the original and its successors": "pub\\(super\\) async fn outside_reach\\([\\s\\S]*?let\\s+candidates_with_patches\\s+=\\s+super::with_successors\\(store,\\s+self\\.storage\\.units\\(\\),\\s+candidates\\.into_iter\\(\\)\\.collect\\(\\)\\)\\.await\\?;[\\s\\S]*?if\\s+!inside\\.contains\\(\\&database\\)[\\s\\S]*?reach_tables\\(\\&catalog,\\s+tables,\\s+\\&mut\\s+reached\\)\\.await\\?;[\\s\\S]*?walk\\.follow\\(\\&mut\\s+probes,\\s+database,\\s+\\&candidates,\\s+BirthPages::FollowReferences\\)\\.await\\?;"
       }
     },
     {
@@ -69,6 +70,23 @@
       "require": {
         "history retirement skips the birth pack": "let birth = self\\.first_birth\\(&ranges\\)\\.await\\?\\.map\\(\\|\\(_, key\\)\\| key\\);\\s*Ok\\(ranges\\.iter\\(\\)\\.filter\\(\\|\\(range, key\\)\\| range\\.last < floor && birth != Some\\(key\\)\\)",
         "birth replay reads the singleton batch and its retained authenticated opening": "let Some\\(\\(range, key\\)\\) = self\\.first_birth\\(&ranges\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let Some\\(mut page\\) = self\\.page\\(range, key, range\\.first, 1\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let SealedFrames \\{ witness, mut frames \\} = page\\.pop\\(\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s*let frame = frames\\.pop\\(\\)\\.filter\\(\\|frame\\| frames\\.is_empty\\(\\) && frame\\.opening\\.header\\.birth\\.is_some\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection.rs"
+      ],
+      "require": {
+        "collection follows both directions only through a sharing birth catalog": "pub async fn follow\\([\\s\\S]*?if\\s+let\\s+Some\\(\\(parent,\\s+root\\)\\)\\s+=\\s+edges\\.incoming\\(member\\)\\.await\\?\\s+\\{[\\s\\S]*?if\\s+!self\\.seen\\.contains\\(\\&parent\\)\\s+\\&\\&\\s+edges\\.shares\\(root,\\s+wanted\\)\\.await\\?\\s+\\{\\s+self\\.pending\\.push\\(parent\\);\\s+\\}\\s+\\}\\s+for\\s+\\(child,\\s+root\\)\\s+in\\s+edges\\.outgoing\\(member\\)\\.await\\?\\s+\\{[\\s\\S]*?if\\s+!self\\.seen\\.contains\\(\\&child\\)\\s+\\&\\&\\s+edges\\.shares\\(root,\\s+wanted\\)\\.await\\?\\s+\\{\\s+self\\.pending\\.push\\(child\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(owner\\)\\s+=\\s+walk\\.follow\\(edges,\\s+member,\\s+\\&wanted,\\s+pages\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(owner\\)\\);\\s+\\}",
+        "birth pages protect against collection even when no current member root holds them": "if\\s+let\\s+BirthPages::Protect\\(key\\)\\s+=\\s+pages\\s+\\&\\&\\s+edges\\.protects_page\\(root,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(member\\)\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+BirthPages::Protect\\(key\\)\\s+=\\s+pages\\s+\\&\\&\\s+edges\\.protects_page\\(root,\\s+key\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(child\\)\\);\\s+\\}[\\s\\S]*?Readers::Any\\s+\\|\\s+Readers::OtherThan\\(_\\)\\s+=>\\s+BirthPages::Protect\\(key\\),\\s+Readers::Live\\s+=>\\s+BirthPages::FollowReferences,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/storage/crypt/lineage.rs"
+      ],
+      "require": {
+        "an incoming reference follows loss lineage to its catalog owner": "pub async fn incoming_birth_catalog\\([\\s\\S]*?if\\s+!seen\\.insert\\(birth\\.database\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/lineage\\-cycle\",\\s+\"A\\s+database's\\s+lineage\\s+contains\\s+a\\s+parent\\s+cycle\"\\)\\);\\s+\\}\\s*if\\s+let\\s+Some\\(\\(at,\\s+digest\\)\\)\\s+=\\s+birth_root_reference\\(store,\\s+birth\\.database,\\s+child\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(Some\\(\\(birth\\.database,\\s+\\(at,\\s+digest\\)\\)\\)\\);\\s+\\}\\s+if\\s+birth\\.birth\\s+!=\\s+Birth::DeclaredLoss\\s+\\{\\s+break;\\s+\\}\\s+parent\\s+=\\s+lineage\\(store,\\s+birth\\.database\\)\\.await\\?\\.born_of;"
       }
     }
   ]

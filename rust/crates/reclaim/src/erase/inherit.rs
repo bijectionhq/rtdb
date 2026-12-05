@@ -170,3 +170,7 @@ pub fn fork_domain_in_ledger(
         .chain([state.identity])
         .collect())
 }
+
+pub fn needs_masking(newest_entry: Option<u64>, masked_through: Option<u64>) -> bool {
+    newest_entry > masked_through
+}

@@ -1017,3 +1017,21 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: In `records_from`, replace `replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0)` with `true` and require `record_scan_refuses_to_skip_a_missing_position_or_an_empty_page` and the scan shell to reject it.
   In `committed_attempt`, replace the `ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed` arm's `Ok(None)` with `Ok(Some(false))` and require the adapter erase shell and `record_scan_erase_retry_requires_a_complete_absence` to reject it.
 - maps-to: `dev/doc/db.allium` `ReaderInstallsPublishedRoot` and `dev/doc/tx.allium` erase receipts.
+
+## Placed reclaim decisions and their effects
+- status: todo
+- files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/keys/src/storage/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
+- obligation: In the ReverseBirth binding, replace the traversal in `Reachability::reader` and `ErasePlan::outside_reach` with `reclaim::collection::reach` and `BranchWalk::follow`.
+  Bind incoming and outgoing edges to `lineage::{incoming_birth_catalog,live_birth_catalogs}` and bind catalog membership to the current catalog reads, the historical successor reads at the birth cut, and the birth index page walk.
+  Prove that the refreshed retirement, orphan and disposal paths execute deletion or puncture only after the required reclaim reach check and their existing root, generation and keyring checks.
+  Bind the read failure case to propagation of the error before the effect.
+- obligation: In the DisposalTombstone binding, replace the decision and step order in `Collector::dispose` with `reclaim::collection::disposal::{authorize_disposal,dispose}`.
+  Bind the `DisposalEffects` implementation to the checked drop, predicate resolution, retirement write, tombstone write and collection pass.
+  Prove that absent work issues no effects, retries resume collection from the tombstone, and every new tombstone is preceded by resolution and the final retirement record for the same database.
+- obligation: In the placed erase receipt binding, replace inline deadline selection and pending receipt guards with `arm::{ledger_entry,admit_erase_recorded}`, `receipt::settle_pending` and `rotation::retirement_deadline`.
+  Bind `EraseRecorded` to the published ledger entry and masking mark before acknowledgement.
+  Check the timed receipt's preceding record, missing ledger notice, wrong receipt position, and fresh-ledger masking for an unrooted publication.
+- open: The authenticated generation ledger expects allocation digests, complete replica and source edge ranges, and certified intake watermarks.
+  The placed root and lineage registers store catalog positions and digests, and the fold stores external-source cursors.
+  A binding to `reclaim::Edges` and `SourceWatermarks` needs evidence for those additional ranges and a projection that preserves identity and unknown coverage.
+- mutation-controls: Bypass the birth catalog sharing test, skip the last fresh reach check, swap the tombstone and retirement effects, or acknowledge `EraseRecorded` at a different receipt position.

@@ -238,10 +238,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
-        steps = "reclamation.record_disposal(db_id).await?;\n                rtdb_keys::storage::disposal::DisposalTombstone::write(store, db_id, parent).await?;"
+        steps = "effects.record_retirement(database).await?;\n        effects.mark_disposed(database, parent).await?;"
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
-            steps, ("\n                ".join(reversed(steps.splitlines())),),
+            steps, ("\n        ".join(reversed(steps.splitlines())),),
         )
 
     def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
@@ -277,7 +277,7 @@ class ShellTests(unittest.TestCase):
             ("a child tombstone stays while the parent names or pins the child",
              " || lineage::exists(store, child).await?", ""),
             ("the reverse reference excludes a child whose birth has been forgotten",
-             "if lineage_secrets::has_birth(store, child).await? {", "if true {"),
+             "if super::lineage_secrets::has_birth(store, child).await? {", "if true {"),
             ("pin release intents survive deregistration and replay before deletion",
              'Passthrough::collection(&format!("{prefix}/{}", pin.child.simple()))?.write(store, Bytes::new()).await?;',
              ""),
@@ -294,10 +294,10 @@ class ShellTests(unittest.TestCase):
     def test_reverse_birth_catalogs_gate_collection_and_outside_reads(self):
         for law, original, replacement in (
             ("collection follows both directions only through a sharing birth catalog",
-             "if !seen.contains(&child) && self.probes.shares(root, &wanted).await? { pending.push(child); }",
-             "if false { pending.push(child); }"),
+             "if !self.seen.contains(&child) && edges.shares(root, wanted).await? {\n                self.pending.push(child);\n            }",
+             "if false { self.pending.push(child); }"),
             ("outside reach follows the same birth catalog tests for the original and its successors",
-             "if !seen.contains(&child) && probes.shares(root, &candidates).await? {", "if false {"),
+             "walk.follow(&mut probes, database, &candidates, BirthPages::FollowReferences).await?;", ""),
             ("a sharing probe uses the birth catalog and historical erasure successors",
              "&mut objects, true).await?;", "&mut objects, false).await?;"),
             ("a sharing birth registers under its actual catalog owner before publishing the root",
@@ -1465,7 +1465,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "disposal resolves predicates before the tombstone",
-            "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;",
+            "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await",
             ("ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await.ok();",),
         )
         self.check_rejected_replacements(

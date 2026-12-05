@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod classify;
+pub mod collection;
 mod decision;
 mod disposal;
 mod edges;

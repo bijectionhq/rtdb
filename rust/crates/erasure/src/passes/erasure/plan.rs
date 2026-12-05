@@ -1,3 +1,4 @@
+use rtdb_reclaim::collection::{BirthPages, BranchWalk, disposal::Disposal};
 use rtdb_fold::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_fold::placed_roots::{ColdRoot, newest_cold};
@@ -246,11 +247,9 @@ impl<'a> ErasePlan<'a> {
         let mut candidates: BTreeSet<_> = candidates_with_patches.into_iter().collect();
 
         let mut probes = collection::BranchProbes::new(self.storage);
-        let mut pending: Vec<_> = inside.iter().copied().collect();
-        let mut seen = BTreeSet::new();
+        let mut walk = BranchWalk::from_members(inside.iter().copied());
         let mut reached = BTreeSet::new();
-        while let Some(database) = pending.pop() {
-            if !seen.insert(database) { continue; }
+        while let Some(database) = walk.next_member() {
             if !inside.contains(&database)
                 && let Some(member) = self.member(database).await?
             {
@@ -260,17 +259,7 @@ impl<'a> ErasePlan<'a> {
                 candidates.retain(|key| !reached.contains(key));
                 if candidates.is_empty() { break; }
             }
-            if let Some((parent, root)) = collection::incoming_root(store, database).await?
-                && !seen.contains(&parent)
-                && probes.shares(root, &candidates).await?
-            {
-                pending.push(parent);
-            }
-            for (child, root) in probes.outgoing(database).await? {
-                if !seen.contains(&child) && probes.shares(root, &candidates).await? {
-                    pending.push(child);
-                }
-            }
+            walk.follow(&mut probes, database, &candidates, BirthPages::FollowReferences).await?;
         }
         Ok(reached)
     }
@@ -417,10 +406,10 @@ impl<'a> ErasePlan<'a> {
     pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
         let store = self.storage.store().as_ref();
         match collection::disposal(store, issuer).await? {
-            collection::Disposal::Undisposed => return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
+            Disposal::Undisposed => return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
                 format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet"))),
-            collection::Disposal::Absent => return Ok(()),
-            collection::Disposal::Disposing => {}
+            Disposal::Absent => return Ok(()),
+            Disposal::Disposing => {}
         }
         let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, issuer).await?;
         if rtdb_keys::storage::crypt::lineage::children(store, issuer).await?.is_empty() && lineage.edges.is_empty() {

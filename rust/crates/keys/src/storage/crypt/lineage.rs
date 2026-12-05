@@ -223,6 +223,34 @@ pub async fn birth_root_references(store: &dyn ObjectStore, parent: Uuid) -> Res
     Ok(roots)
 }
 
+/// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
+pub async fn incoming_birth_catalog(store: &dyn ObjectStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
+    let mut parent = lineage(store, child).await?.born_of;
+    let mut seen = BTreeSet::from([child]);
+    while let Some(birth) = parent {
+        if !seen.insert(birth.database) {
+            return Err(Anomaly::fault("rtdb/lineage-cycle", "A database's lineage contains a parent cycle"));
+        }
+        if let Some((at, digest)) = birth_root_reference(store, birth.database, child).await? {
+            return Ok(Some((birth.database, (at, digest))));
+        }
+        if birth.birth != Birth::DeclaredLoss { break; }
+        parent = lineage(store, birth.database).await?.born_of;
+    }
+    Ok(None)
+}
+
+/// Birth catalogs with a child whose birth record still exists.
+pub async fn live_birth_catalogs(store: &dyn ObjectStore, parent: Uuid) -> Result<Vec<(Uuid, (u64, [u8; 32]))>> {
+    let mut live = Vec::new();
+    for (child, root) in birth_root_references(store, parent).await? {
+        if super::lineage_secrets::has_birth(store, child).await? {
+            live.push((child, root));
+        }
+    }
+    Ok(live)
+}
+
 /// Publishes the child's birth before making it visible in the parent's child index.
 pub async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
     if child == parent {

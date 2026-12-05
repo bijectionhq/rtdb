@@ -56,7 +56,7 @@ impl ErasureWork<'_> {
         for issuer in chain {
             let ran = async {
                 let newest = rtdb_fold::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
-                if newest > mark.newest(*issuer.as_bytes()) {
+                if rtdb_reclaim::erase::inherit::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
                     self.database.options.domain_storage.run_erasures(issuer).await?;
                 }
                 Ok::<_, Anomaly>(())

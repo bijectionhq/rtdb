@@ -1134,3 +1134,13 @@ fn placed_receipt_keeps_pending_until_its_own_record_is_armed() {
         Some(Erasure::Armed { unreadable_by: Timestamp(41) }),
     );
 }
+
+#[test]
+fn an_unrooted_publication_needs_a_pass_for_entries_above_its_mask() {
+    use super::inherit::needs_masking;
+
+    assert!(!needs_masking(None, None));
+    assert!(needs_masking(Some(9), None));
+    assert!(needs_masking(Some(9), Some(8)));
+    assert!(!needs_masking(Some(9), Some(9)));
+}

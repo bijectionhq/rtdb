@@ -21,6 +21,7 @@
 
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
+use rtdb_reclaim::collection::{BirthEdges, CatalogRoot, CurrentReaders, Readers, disposal::Disposal};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -103,19 +104,6 @@ pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micr
 
 /// The code of a release asked before the lost database's successor has registered a root of its own.
 pub const LOSS_SUCCESSOR_UNROOTED: &str = "rtdb.multi/loss-successor-unrooted";
-
-/// How far disposing of a database id has got, as the domain's store shows it, read fresh.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Disposal {
-    /// No tombstone, and a root object of it is stored or its roots were released as a declared loss's.
-    Undisposed,
-    /// A tombstone under `disposed/<id>` stands: the disposal began, and the id is still a member of its lineage or a
-    /// parent's registry still pins it.
-    Disposing,
-    /// No tombstone, no root object and no release: a finished disposal whose tombstone went last, or an id nothing was
-    /// ever born under. Only a caller that knows the id was born, as a `LogEnded` proves, reads it as finished.
-    Absent,
-}
 
 pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Disposal> {
     if rtdb_keys::storage::disposal::disposed(store, db_id).await? {
@@ -275,16 +263,13 @@ struct DbRoot {
 
 fn db_root(db: Uuid, through: u64, digest: [u8; 32]) -> DbRoot { DbRoot { db, root: root_ref(db, through, digest) } }
 
-/// A current root of a lineage member: the database whose root it is, its published position and its top digest.
-pub(crate) type Root = (Uuid, u64, [u8; 32]);
-
 /// Passive state of one collection pass. Catalog snapshots identify which fork edges can share a candidate.
 struct Reachability<'a> {
     reclamation: &'a Reclamation<'a>,
     disposed: bool,
-    roots: BTreeSet<Root>,
+    roots: BTreeSet<CatalogRoot>,
     probes: BranchProbes<'a>,
-    reached: BTreeMap<Root, BTreeSet<ObjectKey>>,
+    reached: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
 }
 
 impl<'a> Reachability<'a> {
@@ -308,67 +293,53 @@ impl<'a> Reachability<'a> {
         self.roots.iter().any(|(owner, through, _)| *owner == db && *through < at)
     }
 
-    async fn reaches(&mut self, db: Uuid, key: &ObjectKey, except: Option<Uuid>) -> Result<bool> {
-        Ok(self.reader(db, key, except, false).await?.is_some())
-    }
-
-    async fn live_reader(&mut self, db: Uuid, key: &ObjectKey) -> Result<Option<Uuid>> {
-        self.reader(db, key, None, true).await
-    }
-
-    async fn reader(&mut self, db: Uuid, key: &ObjectKey, except: Option<Uuid>, live: bool) -> Result<Option<Uuid>> {
-        let store = self.reclamation.storage.store().as_ref();
-        let wanted = BTreeSet::from([key.clone()]);
-        let mut seen = BTreeSet::new();
-        let mut pending = vec![db];
-        while let Some(member) = pending.pop() {
-            if !seen.insert(member) { continue; }
-            if Some(member) != except && (!live || !disposed(store, member).await?) {
-                let roots = if member == db { self.roots.clone() } else { current_roots(store, member, disposed(store, member).await?).await? };
-                for root @ (owner, through, digest) in roots {
-                    if let std::collections::btree_map::Entry::Vacant(entry) = self.reached.entry(root) {
-                        let mut reached = BTreeSet::new();
-                        self.reclamation.reach(&[db_root(owner, through, digest)], &mut reached).await?;
-                        entry.insert(reached);
-                    }
-                    if self.reached[&root].contains(key) { return Ok(Some(member)); }
-                }
-            }
-            if let Some((parent, root)) = incoming_root(store, member).await? {
-                if !live && self.probes.pages(root).await?.contains(key) { return Ok(Some(member)); }
-                if !seen.contains(&parent) && self.probes.shares(root, &wanted).await? { pending.push(parent); }
-            }
-            for (child, root) in self.probes.outgoing(member).await? {
-                if !live && self.probes.pages(root).await?.contains(key) { return Ok(Some(child)); }
-                if !seen.contains(&child) && self.probes.shares(root, &wanted).await? { pending.push(child); }
-            }
-        }
-        Ok(None)
+    async fn reader(&mut self, db: Uuid, key: &ObjectKey, readers: Readers) -> Result<Option<Uuid>> {
+        let mut current = RootReads {
+            reclamation: self.reclamation, start: db, roots: &self.roots, reached: &mut self.reached,
+        };
+        rtdb_reclaim::collection::reach(&mut current, &mut self.probes, db, key, readers).await
     }
 }
 
-/// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
-pub(crate) async fn incoming_root(store: &dyn ObjectStore, child: Uuid) -> Result<Option<(Uuid, Root)>> {
-    let mut parent = lineage::lineage(store, child).await?.born_of;
-    let mut seen = BTreeSet::from([child]);
-    while let Some(birth) = parent {
-        if !seen.insert(birth.database) {
-            return Err(Anomaly::fault("rtdb/lineage-cycle", "A database's lineage contains a parent cycle"));
-        }
-        if let Some((at, digest)) = lineage::birth_root_reference(store, birth.database, child).await? {
-            return Ok(Some((birth.database, (birth.database, at, digest))));
-        }
-        if birth.birth != lineage::Birth::DeclaredLoss { break; }
-        parent = lineage::lineage(store, birth.database).await?.born_of;
+struct RootReads<'a, 'pass> {
+    reclamation: &'pass Reclamation<'a>,
+    start: Uuid,
+    roots: &'pass BTreeSet<CatalogRoot>,
+    reached: &'pass mut BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
+}
+
+impl CurrentReaders for RootReads<'_, '_> {
+    async fn disposed(&self, database: Uuid) -> Result<bool> {
+        disposed(self.reclamation.storage.store().as_ref(), database).await
     }
-    Ok(None)
+
+    async fn contains(&mut self, member: Uuid, key: &ObjectKey) -> Result<bool> {
+        let store = self.reclamation.storage.store().as_ref();
+        let other_roots;
+        let roots = if member == self.start {
+            self.roots
+        } else {
+            other_roots = current_roots(store, member, disposed(store, member).await?).await?;
+            &other_roots
+        };
+        for &root in roots {
+            let (owner, through, digest) = root;
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.reached.entry(root) {
+                let mut reached = BTreeSet::new();
+                self.reclamation.reach(&[db_root(owner, through, digest)], &mut reached).await?;
+                entry.insert(reached);
+            }
+            if self.reached[&root].contains(key) { return Ok(true); }
+        }
+        Ok(false)
+    }
 }
 
 /// Passive cache of the snapshot at each reverse reference reached during a pass.
 pub(crate) struct BranchProbes<'a> {
     reclamation: Reclamation<'a>,
-    pages: BTreeMap<Root, BTreeSet<ObjectKey>>,
-    objects: BTreeMap<Root, BTreeSet<ObjectKey>>,
+    pages: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
+    objects: BTreeMap<CatalogRoot, BTreeSet<ObjectKey>>,
 }
 
 impl<'a> BranchProbes<'a> {
@@ -376,27 +347,7 @@ impl<'a> BranchProbes<'a> {
         Self { reclamation: Reclamation::over(storage), pages: BTreeMap::new(), objects: BTreeMap::new() }
     }
 
-    pub(crate) async fn outgoing(&self, parent: Uuid) -> Result<Vec<(Uuid, Root)>> {
-        let store = self.reclamation.storage.store().as_ref();
-        let mut edges = Vec::new();
-        for (child, (at, digest)) in lineage::birth_root_references(store, parent).await? {
-            if lineage_secrets::has_birth(store, child).await? {
-                edges.push((child, (parent, at, digest)));
-            }
-        }
-        Ok(edges)
-    }
-
-    pub(crate) async fn shares(&mut self, root: Root, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
-        if let std::collections::btree_map::Entry::Vacant(entry) = self.objects.entry(root) {
-            let mut objects = BTreeSet::new();
-            self.reclamation.reach_catalogs(&[db_root(root.0, root.1, root.2)], &mut objects, true).await?;
-            entry.insert(objects);
-        }
-        Ok(!self.objects[&root].is_disjoint(wanted))
-    }
-
-    async fn pages(&mut self, root: Root) -> Result<&BTreeSet<ObjectKey>> {
+    async fn pages(&mut self, root: CatalogRoot) -> Result<&BTreeSet<ObjectKey>> {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.pages.entry(root) {
             let storage = self.reclamation.storage;
             let cache = crate::erasure_writer::page_cache(storage.options().cache_bytes, &storage.options().memory);
@@ -410,8 +361,35 @@ impl<'a> BranchProbes<'a> {
     }
 }
 
+impl BirthEdges for BranchProbes<'_> {
+    async fn incoming(&self, child: Uuid) -> Result<Option<(Uuid, CatalogRoot)>> {
+        let store = self.reclamation.storage.store().as_ref();
+        Ok(lineage::incoming_birth_catalog(store, child).await?
+            .map(|(owner, (at, digest))| (owner, (owner, at, digest))))
+    }
+
+    async fn outgoing(&self, parent: Uuid) -> Result<Vec<(Uuid, CatalogRoot)>> {
+        let store = self.reclamation.storage.store().as_ref();
+        Ok(lineage::live_birth_catalogs(store, parent).await?.into_iter()
+            .map(|(child, (at, digest))| (child, (parent, at, digest))).collect())
+    }
+
+    async fn shares(&mut self, root: CatalogRoot, wanted: &BTreeSet<ObjectKey>) -> Result<bool> {
+        if let std::collections::btree_map::Entry::Vacant(entry) = self.objects.entry(root) {
+            let mut objects = BTreeSet::new();
+            self.reclamation.reach_catalogs(&[db_root(root.0, root.1, root.2)], &mut objects, true).await?;
+            entry.insert(objects);
+        }
+        Ok(!self.objects[&root].is_disjoint(wanted))
+    }
+
+    async fn protects_page(&mut self, root: CatalogRoot, key: &ObjectKey) -> Result<bool> {
+        Ok(self.pages(root).await?.contains(key))
+    }
+}
+
 /// The database's own current roots, including registered roots and open edges.
-async fn current_roots(store: &dyn ObjectStore, member: Uuid, disposed: bool) -> Result<BTreeSet<Root>> {
+async fn current_roots(store: &dyn ObjectStore, member: Uuid, disposed: bool) -> Result<BTreeSet<CatalogRoot>> {
     let manifest = lineage::lineage(store, member).await?;
     let mut roots: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
         .map(|(at, digest)| (member, *at, *digest)).collect();
@@ -594,7 +572,7 @@ impl Reclamation<'_> {
                     left = true;
                     break;
                 }
-                if family.reaches(db, &key, Some(db)).await? {
+                if family.reader(db, &key, Readers::OtherThan(db)).await?.is_some() {
                     left = true;
                     continue;
                 }
@@ -689,7 +667,7 @@ impl Reclamation<'_> {
                 if let Some(named) = named {
                     let named = ObjectKey::new(named)?;
                     family.refresh(db).await?;
-                    if family.reaches(db, &named, None).await? {
+                    if family.reader(db, &named, Readers::Any).await?.is_some() {
                         tracing::warn!(metric = "rtdb_collection_shared_puncture_skipped", %db, object = %key, named = %named,
                             "A deleted object's keyring entry names an object a current root reaches; it is not punctured");
                         continue;
@@ -794,7 +772,7 @@ impl Reclamation<'_> {
         family.probes.objects.clear();
         for (key, tags) in ended {
             family.refresh(db).await?;
-            if family.reaches(db, key, None).await? || self.is_current_root_object(family, db, key).await? {
+            if family.reader(db, key, Readers::Any).await?.is_some() || self.is_current_root_object(family, db, key).await? {
                 rtdb_keys::storage::upload_tags::untag(store, tags).await?;
                 continue;
             }
@@ -1086,7 +1064,7 @@ impl Reclamation<'_> {
         for key in listed {
             if birth.as_ref() == Some(&key) { continue; }
             family.refresh(db_id).await?;
-            if family.reaches(db_id, &key, None).await? {
+            if family.reader(db_id, &key, Readers::Any).await?.is_some() {
                 kept = true;
                 reached.push(key);
                 continue;
@@ -1118,7 +1096,7 @@ impl Reclamation<'_> {
         for key in keys {
             if self.seal_of(&key).await?.is_none() { continue; }
             family.refresh(db_id).await?;
-            if !family.reaches(db_id, &key, None).await? { continue; }
+            if family.reader(db_id, &key, Readers::Any).await?.is_none() { continue; }
             let Some(erase_by) = super::erasure::condemned_until(store, self.storage.units(), self.storage.domain_name(), &key).await? else { continue };
             let lower = match witnessed {
                 Some(lower) => lower,
@@ -1129,7 +1107,7 @@ impl Reclamation<'_> {
                     "No keeper witness judges whether a condemned file is reached past its erase_by; the next pass judges it");
             }
             if lower.is_some_and(|lower| lower > erase_by)
-                && let Some(reader) = family.live_reader(db_id, &key).await?
+                && let Some(reader) = family.reader(db_id, &key, Readers::Live).await?
             {
                 let incident = super::erasure::ErasureIncident::ReachedPastDeadline { object: key.clone(), erase_by, reader };
                 incident.raise();
@@ -1149,7 +1127,7 @@ impl Reclamation<'_> {
         if !lineage::children(store, db_id).await?.is_empty() || !lineage.edges.is_empty() {
             return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
-        let reference = incoming_root(store, db_id).await?;
+        let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
         if parent.is_none() {
             self.discharge_family_destroys(db_id).await?;
@@ -1313,7 +1291,7 @@ impl Reclamation<'_> {
 
     /// What `members`' upload tags, retirement records and `unrooted` entries name, and their current roots; or the
     /// members whose state could not be read.
-    async fn accounted(&self, members: &BTreeSet<Uuid>) -> ((BTreeSet<ObjectKey>, BTreeSet<Root>), BTreeSet<Uuid>) {
+    async fn accounted(&self, members: &BTreeSet<Uuid>) -> ((BTreeSet<ObjectKey>, BTreeSet<CatalogRoot>), BTreeSet<Uuid>) {
         let store = self.storage.store().as_ref();
         let (mut accounted, mut roots, mut unreadable) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
         for db in members.iter().copied() {

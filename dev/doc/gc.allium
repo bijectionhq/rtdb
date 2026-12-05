@@ -226,6 +226,7 @@ rule CollectionPass {
     -- No pass reads the domain: an idle database with no event costs nothing.
     -- The pass starts from the database's own roots.
     -- For each candidate object it follows a reverse reference only if the birth catalog on that edge reaches the candidate.
+    -- See: reclaim/src/collection.rs (reach, BranchWalk), keys/src/storage/crypt/lineage.rs (incoming_birth_catalog, live_birth_catalogs).
     -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
     -- It walks the current roots it finds one at a time and stops when one reaches the candidate.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member, and a lost one whose roots were released, keeps only its pins and edges.
@@ -369,7 +370,7 @@ rule TombstoneCollection {
     -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
     -- A finished disposal leaves the `End` head and, for a founder, the key home's `lineage/<l>/destroyed` marker.
     -- A drop's `dropped/` record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
-    -- See: writer/src/domain.rs (forget_left_child, forget_tombstones), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), writer/src/multi/fork.rs (release_forks)
+    -- See: writer/src/domain.rs (forget_left_child, forget_tombstones), reclaim/src/collection/disposal.rs (authorize_disposal, dispose), erasure/src/passes/collection.rs (forget_ended, finish_disposal), writer/src/multi/fork.rs (release_forks)
     when: DatabaseLeftLineage(database)
 
     requires: disposed(database)
