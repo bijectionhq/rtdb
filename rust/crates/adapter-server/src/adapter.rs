@@ -963,8 +963,12 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             return Err(call.error(Status::permission_denied("The peer relay serves only writer exchanges")));
         }
         let principal = call.principal().clone();
-        let scoped = principal.workload_grant().is_some();
+        let workload = principal.workload_grant();
+        let scoped = workload.is_some();
         let serving_admission = match verb {
+            Some(Verb::GrantRoots) => None,
+            _ if workload.is_some_and(|grant| grant.is_placement_fence() || grant.is_provisioning()) =>
+                return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             Some(verb @ (Verb::Read | Verb::Submit | Verb::Changes)) if scoped || self.workload_scope.is_some() => {
                 let route = match verb {
                     Verb::Read => ServingGrantRoute::AdapterRead,
@@ -977,7 +981,6 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 ).await.map_err(|error| call.error(status(error)))?)
             }
             Some(Verb::PoolWatch | Verb::FeedPosition | Verb::Subscribe) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_feed_grant) => None,
-            Some(Verb::GrantRoots) => None,
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
                 grant.is_serving_grant() || grant.is_feed_grant()
             }) => None,

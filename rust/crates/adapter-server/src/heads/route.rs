@@ -180,7 +180,8 @@ impl WorkloadScopeLookup for NodeHeads {
             ServingEpoch::Ended => return Err(Anomaly::ended()),
             ServingEpoch::Absent | ServingEpoch::Retired => return Err(keeper_refusal(Refusal::NotFound)),
         };
-        Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.as_bytes(), writer_epoch, feed_key })
+        let feed_key = rtdb_types::feed_key::at_birth(&feed_key, db);
+        Ok(CurrentWorkloadScope { pool, database_id: *db.as_bytes(), writer_epoch, feed_key })
     }
     async fn capability_roots(&self, cell: &str, pool: &str, version: u64) -> Result<Arc<rtdb_session::auth::CapabilityRoots>> {
         let watch = self.pool_watch.get().filter(|watch| cell == self.access.cell() && pool == watch.pool.as_str())

@@ -450,7 +450,9 @@ impl Service {
         let admit_workload = |principal: &rtdb_session::auth::Principal, fresh_replica| {
             if let Some(grant) = principal.workload_grant() {
                 grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
-                let allowed = if grant.is_placement_fence() {
+                let allowed = if pool_adapter && (grant.is_placement_fence() || grant.is_provisioning()) {
+                    true
+                } else if grant.is_placement_fence() {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
                 } else if grant.is_provisioning() || grant.is_store_grant() {
                     kind.allows_store_grant()

@@ -565,7 +565,7 @@ impl VerifiedWorkloadGrant {
             Permission::Direct if !route.provisioning() => (lookup.current_named(principal, database).await?, None),
             _ => return Err(invalid_grant()),
         };
-        if current.writer_epoch != writer_epoch {
+        if writer_epoch == 0 || current.writer_epoch != writer_epoch {
             return Err(invalid_grant());
         }
         let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), clock).await?;
@@ -1028,18 +1028,23 @@ mod tests {
         });
         let now = Now(Timestamp(59));
         let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
-        let grant = VerifiedWorkloadGrant::from_capability_chain(&raw, Some([7; 32]), now.now()).unwrap();
-        assert!(VerifiedWorkloadGrant::from_capability_chain(&raw, Some([8; 32]), now.now()).is_err());
-        assert!(VerifiedWorkloadGrant::from_capability_chain(&raw, None, now.now()).is_err());
+        let authenticator = crate::auth::Authenticator {
+            authentication: crate::auth::Authentication::SingleRootUser { password: None },
+            memory: rtdb_columnar::MemoryBudget::new(1 << 20),
+        };
+        let authenticate = |raw: &[u8], certificate| authenticator.authenticate_capability_chain(raw, certificate, now.now());
+        let direct = authenticate(&raw, Some([7; 32])).unwrap();
+        let subject = format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode([7; 32]));
+        assert_eq!(direct.user_id(), Some(subject.as_str()));
+        assert!(direct.unscoped_account().is_none());
+        assert!(authenticate(&raw, Some([8; 32])).is_err());
+        assert!(authenticate(&raw, None).is_err());
         let mut oversized = raw.clone();
         oversized.resize(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1, b' ');
-        assert!(VerifiedWorkloadGrant::from_capability_chain(&oversized, Some([7; 32]), now.now()).is_err());
+        assert!(authenticate(&oversized, Some([7; 32])).is_err());
 
-        let mut direct = serving_principal(false, &["read"]);
-        direct.user = None;
-        direct.credentials = crate::auth::Credentials::Scoped(crate::auth::Scope::Workload(grant));
         let oidc = serving_principal(false, &["read"]);
-        for principal in [&direct, &oidc] {
+        for principal in [direct.as_ref(), &oidc] {
             let admit = |epoch| VerifiedWorkloadGrant::admit_serving(
                 principal, Some(&current), "exact", epoch, ServingGrantRoute::AdapterRead, &now,
             );
@@ -1049,11 +1054,22 @@ mod tests {
         let mut forged = due_chain("cell", "pool", DATABASE_ID);
         forged.links[0].signatures[0].signature[0] ^= 1;
         let raw = serde_json::to_vec(&forged).unwrap();
-        let grant = VerifiedWorkloadGrant::from_capability_chain(&raw, Some([7; 32]), now.now()).unwrap();
-        direct.credentials = crate::auth::Credentials::Scoped(crate::auth::Scope::Workload(grant));
+        let direct = authenticate(&raw, Some([7; 32])).unwrap();
         assert!(VerifiedWorkloadGrant::admit_serving(
             &direct, Some(&current), "exact", 9, ServingGrantRoute::AdapterRead, &now,
         ).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn issuer_provisioning_grants_can_discover_pool_roots() {
+        let current = ObservedScope(CurrentWorkloadScope {
+            pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1],
+        });
+        let roots = current.capability_roots("cell", "pool", 1).await.unwrap();
+        let principal = serving_principal(true, &["submit"]);
+        let grant = principal.workload_grant().unwrap();
+        assert_eq!(grant.read_grant_roots(&roots, "cell", "pool", Timestamp(1)).unwrap().version, 1);
+        assert!(grant.read_grant_roots(&roots, "cell", "elsewhere", Timestamp(1)).is_err());
     }
 
     #[tokio::test]

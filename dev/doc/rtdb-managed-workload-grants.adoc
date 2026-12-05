@@ -465,8 +465,10 @@ A pool node relays the original thumbprint inside the authenticated peer request
 The v8 claim includes a `capability_chain` alongside its existing operation, audience, pinned writer epoch where applicable, and `cnf`.
 On the mTLS pool adapter a client can send the capability chain JSON object directly as `x-rtdb-capability-chain` on each request, without an issuer.
 Send exactly one header with a maximum value of 7168 bytes, without an authorization header or a Flight session cookie.
+The leaf expires within five minutes of admission.
 The signed scope authorizes the target of an adapter serving or feed request, and the leaf confirmation binds it to the TLS certificate.
 A direct serving request names the database and its current writer epoch in the same headers as an issuer-minted request.
+For a provisioned deployment with named access grants, the direct credential's principal name is `mtls:sha256:` followed by the unpadded base64url certificate digest in `cnf.x5t#S256`.
 The receiving pool node and any writer relay verify both credentials through the same v8 chain verifier.
 The adapter proto defines the JSON and the exact bytes that sign each link and rotation.
 Admission verifies the TLS certificate at the receiving node and at the writer after a relay, then admits the chain against the pool's current roots and the requested target.
