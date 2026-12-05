@@ -157,10 +157,16 @@ impl HeadsBackend for BoundHeads {
 
 #[async_trait::async_trait]
 impl WorkloadScopeLookup for NodeHeads {
+    async fn current_named(&self, principal: &Principal, database: &str) -> Result<CurrentWorkloadScope> {
+        let route = self.registers.routes().route(&self.cell, database).await?.ok_or_else(no_binding)?;
+        let db = self.registers.names().name(&route.value.pool, database).await?
+            .and_then(|held| held.value.serving()).ok_or_else(no_binding)?;
+        self.current(principal, database, *db.0.as_bytes()).await
+    }
+
     async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope> {
         let Binding { db, pool, feed_key } = self.resolve(principal, &database_id, Some(database)).await?
-            .map_err(|_| Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
-                "The workload grant has no current database binding"))?;
+            .map_err(|_| no_binding())?;
         let log = self.logs.of(&pool)?.database(db.0);
         let (head, writer_epoch) = log.head_with_epoch().await.map_err(log_error)?;
         if matches!(head.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {
@@ -175,6 +181,11 @@ impl WorkloadScopeLookup for NodeHeads {
         watch.roots.for_version(version).await
     }
 
+}
+
+fn no_binding() -> Anomaly {
+    Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+        "The workload grant has no current database binding")
 }
 
 impl std::fmt::Debug for NodeHeads {

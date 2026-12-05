@@ -1421,7 +1421,7 @@ async fn relay_exchange<D: AdapterAttachment>(
         }
     };
     let mut request = Request::new(frames);
-    for header in ["authorization", "x-xtdb-database", wire::WRITER_EPOCH_HEADER] {
+    for header in ["authorization", rtdb_session::auth::CAPABILITY_CHAIN_HEADER, "x-xtdb-database", wire::WRITER_EPOCH_HEADER] {
         if let Some(value) = metadata.get(header) {
             request.metadata_mut().insert(header, value.clone());
         }

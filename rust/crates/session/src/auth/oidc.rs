@@ -218,7 +218,7 @@ impl Provider {
             .ok_or_else(|| invalid("Principal identity is too large"))?;
         let reservation = self.memory.reserve(bytes)?;
         let credentials = match scope {
-            Some(scope) => PrincipalCredentials::ScopedOidc(scope),
+            Some(scope) => PrincipalCredentials::Scoped(scope),
             None => PrincipalCredentials::Oidc(Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) }),
         };
         Ok(Arc::new(Principal { user: Some(user.to_owned()), credentials, static_grants: None, _reservation: reservation }))

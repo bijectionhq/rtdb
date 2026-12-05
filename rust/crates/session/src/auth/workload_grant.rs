@@ -18,6 +18,8 @@ use crate::auth::{Clock, Method, MethodRule, Principal, forbidden};
 
 pub(super) const CLAIM: &str = "rtdb_workload_grant";
 pub(super) const MAX_LIFETIME_MICROS: i64 = 300_000_000;
+pub const CAPABILITY_CHAIN_HEADER: &str = "x-rtdb-capability-chain";
+pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7168;
 
 #[derive(Clone, Debug)]
 pub struct WorkloadGrantConfig {
@@ -246,6 +248,10 @@ pub struct CurrentWorkloadScope {
 pub trait WorkloadScopeLookup: std::fmt::Debug + Send + Sync {
     async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope>;
 
+    async fn current_named(&self, _principal: &Principal, _database: &str) -> Result<CurrentWorkloadScope> {
+        Err(invalid_grant())
+    }
+
     async fn capability_roots(&self, _cell: &str, _pool: &str, _version: u64) -> Result<Arc<CapabilityRoots>> {
         Err(invalid_grant())
     }
@@ -293,6 +299,7 @@ pub struct VerifiedWorkloadGrant {
 }
 
 enum Permission {
+    Direct,
     Feed(Box<FeedClaim>),
     Create(WorkloadOperation),
     Assignment { authority: Box<Authority>, point: Point },
@@ -304,6 +311,32 @@ enum Permission {
 }
 
 impl VerifiedWorkloadGrant {
+    pub(super) fn from_capability_chain(raw: &[u8], presented: Option<[u8; 32]>, now: Timestamp) -> Result<Self> {
+        if raw.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES { return Err(invalid_grant()); }
+        let chain: Chain = serde_json::from_slice(raw).map_err(|_| invalid_grant())?;
+        if !chain.valid() { return Err(invalid_grant()); }
+        let leaf = chain.links.last().filter(|leaf| leaf.delegate.is_none()).ok_or_else(invalid_grant)?;
+        let expires_at = Timestamp(leaf.expires_at_micros);
+        if !expires_at.0.checked_sub(now.0).is_some_and(|remaining| (1..=MAX_LIFETIME_MICROS).contains(&remaining)) {
+            return Err(invalid_grant());
+        }
+        let certificate = leaf.cnf.as_ref().and_then(Confirmation::certificate).ok_or_else(invalid_grant)?;
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.v1/direct-capability\0");
+        hash.update(chain.signing_bytes(chain.links.len() - 1).ok_or_else(invalid_grant)?);
+        let grant = Self {
+            database: String::new(),
+            database_id: [0; 16],
+            permission: Permission::Direct,
+            receipt_namespace: hash.finalize().into(),
+            expires_at,
+            client_certificate: Some(certificate),
+            capability_chain: Some(chain),
+        };
+        grant.check_client_certificate(presented)?;
+        Ok(grant)
+    }
+
     pub(super) fn from_userinfo(
         raw: &serde_json::Value,
         issuer: &str,
@@ -466,6 +499,8 @@ impl VerifiedWorkloadGrant {
         &self.database
     }
 
+    pub fn is_direct(&self) -> bool { matches!(self.permission, Permission::Direct) }
+
     pub fn is_assignment(&self) -> bool { matches!(self.permission, Permission::Assignment { .. }) }
 
     pub(super) fn is_assignment_issued(&self) -> bool {
@@ -497,7 +532,7 @@ impl VerifiedWorkloadGrant {
     }
 
     pub fn is_serving_grant(&self) -> bool {
-        matches!(self.permission, Permission::Serving(_))
+        matches!(self.permission, Permission::Serving(_) | Permission::Direct)
     }
 
     pub fn is_provisioning(&self) -> bool {
@@ -510,41 +545,48 @@ impl VerifiedWorkloadGrant {
     ) -> Result<ServingAdmission> {
         let grant = principal.workload_grant().ok_or_else(invalid_grant)?;
         let lookup = lookup.ok_or_else(invalid_grant)?;
-        let Permission::Serving(scope) = &grant.permission else { return Err(invalid_grant()) };
-        if grant.database != database || writer_epoch != scope.writer_epoch
-            || scope.declarations.is_some() != route.provisioning() || !scope.ops.contains(&route.operation())
-        {
-            return Err(invalid_grant());
-        }
         grant.revalidate(clock.now())?;
-        let current = lookup.current(principal, database, grant.database_id).await?;
-        if current.pool.as_str() != scope.pool.as_ref() || current.writer_epoch != scope.writer_epoch {
+        let (current, declarations) = match &grant.permission {
+            Permission::Serving(scope) if grant.database == database && writer_epoch == scope.writer_epoch
+                && scope.declarations.is_some() == route.provisioning() && scope.ops.contains(&route.operation()) => {
+                let current = lookup.current(principal, database, grant.database_id).await?;
+                if current.pool.as_str() != scope.pool.as_ref() { return Err(invalid_grant()); }
+                (current, scope.declarations.clone())
+            }
+            Permission::Direct if !route.provisioning() => (lookup.current_named(principal, database).await?, None),
+            _ => return Err(invalid_grant()),
+        };
+        if current.writer_epoch != writer_epoch {
             return Err(invalid_grant());
         }
         let capability = grant.admit_capability(lookup, &current.pool, Target::Database(current.database_id, &current.feed_key), clock).await?;
         let admitted = ServingAdmission {
-            pool: scope.pool.clone(), database_id: grant.database_id, writer_epoch,
-            expires_at: grant.expires_at.min(capability.expires_at), declarations: scope.declarations.clone(), capability,
+            pool: current.pool.into(), database_id: current.database_id, writer_epoch,
+            expires_at: grant.expires_at.min(capability.expires_at), declarations, capability,
         };
         admitted.check(current.database_id, clock.now())?;
         Ok(admitted)
     }
 
-    pub fn is_feed_grant(&self) -> bool { matches!(&self.permission, Permission::Feed(_)) }
+    pub fn is_feed_grant(&self) -> bool { matches!(&self.permission, Permission::Feed(_) | Permission::Direct) }
 
     pub fn admit_feed(&self, cell: &str, pool: &str, requested: &[FeedInterval], now: Timestamp) -> Result<()> {
-        let Permission::Feed(scope) = &self.permission else { return Err(invalid_grant()) };
-        if scope.cell != cell || scope.pool != pool || requested.is_empty()
-            || !requested.iter().all(|range| scope.intervals.iter().any(|grant| grant.covers(range)))
-        {
-            return Err(invalid_grant());
+        if requested.is_empty() { return Err(invalid_grant()); }
+        match &self.permission {
+            Permission::Feed(scope) if scope.cell == cell && scope.pool == pool
+                && requested.iter().all(|range| scope.intervals.iter().any(|grant| grant.covers(range))) => {}
+            Permission::Direct if self.capability_chain.as_ref().is_some_and(|chain| chain.cell == cell && chain.pool == pool) => {}
+            _ => return Err(invalid_grant()),
         }
         self.revalidate(now)
     }
 
     pub fn admit_feed_change(&self, key: &[u8], now: Timestamp) -> Result<()> {
-        let Permission::Feed(scope) = &self.permission else { return Err(invalid_grant()) };
-        if !scope.intervals.iter().any(|grant| grant.contains(key)) { return Err(invalid_grant()); }
+        match &self.permission {
+            Permission::Feed(scope) if scope.intervals.iter().any(|grant| grant.contains(key)) => {}
+            Permission::Direct => {}
+            _ => return Err(invalid_grant()),
+        }
         self.revalidate(now)
     }
 
@@ -650,7 +692,7 @@ impl VerifiedWorkloadGrant {
 
     pub(super) fn memory_bytes(&self) -> usize {
         self.database.capacity() + self.capability_chain.as_ref().map_or(0, |chain| chain.links.len() * 8192) + match &self.permission {
-            Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
+            Permission::Direct | Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
             Permission::Feed(scope) => scope.cell.capacity() + scope.pool.capacity() + scope.audience.capacity()
                 + scope.intervals.iter().map(|range| range.start.capacity() + range.end.as_ref().map_or(0, Vec::capacity)).sum::<usize>(),
             Permission::Store(grant) => {
@@ -849,6 +891,7 @@ mod tests {
         let mut raw = json!({
             "version": 8, "audience": "assignment", "database": "exact",
             "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
+            "capability_chain": due_chain("cell", "pool", DATABASE_ID),
             "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
             "scope": {
                 "audience": "assignment", "pool": "pool", "database_id": DATABASE_ID,
@@ -931,6 +974,11 @@ mod tests {
 
     #[async_trait::async_trait]
     impl WorkloadScopeLookup for ObservedScope {
+        async fn current_named(&self, principal: &Principal, name: &str) -> Result<CurrentWorkloadScope> {
+            if name != "exact" { return Err(invalid_grant()); }
+            self.current(principal, name, self.0.database_id).await
+        }
+
         async fn current(&self, _: &Principal, _: &str, _: [u8; 16]) -> Result<CurrentWorkloadScope> {
             Ok(CurrentWorkloadScope {
                 pool: self.0.pool.clone(), database_id: self.0.database_id,
@@ -956,12 +1004,47 @@ mod tests {
     fn serving_principal(provisioning: bool, ops: &[&str]) -> Principal {
         Principal {
             user: Some("worker".into()),
-            credentials: crate::auth::Credentials::ScopedOidc(crate::auth::Scope::Workload(
+            credentials: crate::auth::Credentials::Scoped(crate::auth::Scope::Workload(
                 verify_serving(&serving_claim(provisioning, ops), &serving_config()).unwrap(),
             )),
             static_grants: None,
             _reservation: rtdb_columnar::MemoryBudget::new(1 << 20).reserve(4096).unwrap(),
         }
+    }
+
+    #[tokio::test]
+    async fn direct_mtls_and_userinfo_grants_use_the_same_serving_verification() {
+        let current = ObservedScope(CurrentWorkloadScope {
+            pool: "pool".into(), database_id: DATABASE_ID, writer_epoch: 9, feed_key: vec![1],
+        });
+        let now = Now(Timestamp(59));
+        let raw = serde_json::to_vec(&due_chain("cell", "pool", DATABASE_ID)).unwrap();
+        let grant = VerifiedWorkloadGrant::from_capability_chain(&raw, Some([7; 32]), now.now()).unwrap();
+        assert!(VerifiedWorkloadGrant::from_capability_chain(&raw, Some([8; 32]), now.now()).is_err());
+        assert!(VerifiedWorkloadGrant::from_capability_chain(&raw, None, now.now()).is_err());
+        let mut oversized = raw.clone();
+        oversized.resize(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1, b' ');
+        assert!(VerifiedWorkloadGrant::from_capability_chain(&oversized, Some([7; 32]), now.now()).is_err());
+
+        let mut direct = serving_principal(false, &["read"]);
+        direct.user = None;
+        direct.credentials = crate::auth::Credentials::Scoped(crate::auth::Scope::Workload(grant));
+        let oidc = serving_principal(false, &["read"]);
+        for principal in [&direct, &oidc] {
+            let admit = |epoch| VerifiedWorkloadGrant::admit_serving(
+                principal, Some(&current), "exact", epoch, ServingGrantRoute::AdapterRead, &now,
+            );
+            assert!(admit(9).await.unwrap().check(DATABASE_ID, now.now()).is_ok());
+            assert!(admit(10).await.is_err());
+        }
+        let mut forged = due_chain("cell", "pool", DATABASE_ID);
+        forged.links[0].signatures[0].signature[0] ^= 1;
+        let raw = serde_json::to_vec(&forged).unwrap();
+        let grant = VerifiedWorkloadGrant::from_capability_chain(&raw, Some([7; 32]), now.now()).unwrap();
+        direct.credentials = crate::auth::Credentials::Scoped(crate::auth::Scope::Workload(grant));
+        assert!(VerifiedWorkloadGrant::admit_serving(
+            &direct, Some(&current), "exact", 9, ServingGrantRoute::AdapterRead, &now,
+        ).await.is_err());
     }
 
     #[tokio::test]

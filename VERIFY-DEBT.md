@@ -1732,3 +1732,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `test(adapter): characterize the signed frame boundary` (feed-verify): built: no. Run `cargo test --locked -p rtdb-tx --lib fork_birth_plaintext` and `cargo test --locked -p rtdb-tx --lib a_control_batch`.
 - `feat(adapter): start seal history at an admitted genesis` (wave9-auth). Built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib seals_after_pages_from_the_archive` and `cargo test --locked -p rtdb-adapter-server seals_after_uses_the_directory_exchange`.
+- `feat(auth): accept direct capability chains on the pool adapter` (wave9-auth). Built: no. Run `cargo test --locked -p rtdb-session direct_mtls_and_userinfo_grants_use_the_same_serving_verification`, `cargo test --locked -p rtdb-flight-sql --features multi a_capability_chain_header_is_single_and_bounded` and `cargo check --locked -p rtdb-host --features hosted`.

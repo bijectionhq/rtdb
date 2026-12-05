@@ -22,11 +22,12 @@ package rtdb.adapter.v1;
 // Each reply to a database exchange echoes the request's database id.
 // A request reaching a rebound name is refused Gone, with its rescope.
 //
-// Managed Read, Changes and Submit require a version 8 workload serving
-// grant and exactly one decimal x-rtdb-writer-epoch header. Read and Changes
-// require the read operation, and Submit requires the submit operation.
-// Every request, including a retry, must match the grant's pool, database id
-// and writer epoch. Other calls bound to a ScopeRef carry the same header.
+// Managed Read, Changes and Submit require a version 8 serving grant and
+// exactly one decimal x-rtdb-writer-epoch header. The epoch must be current
+// for the database and must match the epoch pinned by an issuer-minted grant.
+// Issuer-minted grants require the read operation for Read and Changes and the
+// submit operation for Submit. Other calls bound to a ScopeRef carry the same
+// epoch header.
 // Version 8 cnf.x5t#S256 names the DER client TLS leaf certificate by its
 // unpadded base64url SHA-256 digest. The certificate must match on every call.
 // A v8 rtdb_workload_grant also carries capability_chain {cell, pool, root_id,
@@ -40,6 +41,10 @@ package rtdb.adapter.v1;
 // Each signatures item is {key_id,signature:[bytes]}; key_id is null for a
 // single-key signature and a distinct configured ID for each threshold signer.
 // The leaf must set cnf and every cnf must match the request certificate.
+// The pool adapter also accepts the capability_chain JSON object as the sole
+// credential in one x-rtdb-capability-chain header (at most 7168 bytes).
+// Its signed scope authorizes serving and feed requests; serving requests
+// resolve the name to the current database id and check the requested epoch.
 // Link signing bytes are ASCII "rtdb/capability-link/v1" and a NUL, then compact
 // UTF-8 JSON [cell,pool,root_id,root_version,parent,scope,expires_at_micros,delegate,cnf].
 // parent is the 32-byte SHA-256 of the previous link's signing bytes, all zero

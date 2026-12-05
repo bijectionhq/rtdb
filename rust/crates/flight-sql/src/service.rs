@@ -479,7 +479,7 @@ impl Service {
                     || self.follower_only()
                     || fresh_replica
                     || forwarded_peer.is_some()
-                    || requested_database.is_some_and(|name| name != grant.database())
+                    || !grant.is_direct() && requested_database.is_some_and(|name| name != grant.database())
                 {
                     return Err(Status::permission_denied("The credential requires its exact workload route"));
                 }
@@ -488,7 +488,13 @@ impl Service {
         };
         let credentials = Credentials::parse(request)?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
-        if pool_adapter && (cookie.is_some() || credentials.raw().is_none() || forwarded_peer.is_some()) {
+        let capability_chain = auth::capability_chain(request.metadata())?;
+        if capability_chain.is_some() && (!pool_adapter || !matches!(credentials, Credentials::None)
+            || cookie.is_some() || forwarded_peer.is_some())
+        {
+            return Err(auth::unauthenticated("A capability chain must be the pool adapter request's sole credential"));
+        }
+        if pool_adapter && (cookie.is_some() || (credentials.raw().is_none() && capability_chain.is_none()) || forwarded_peer.is_some()) {
             return Err(auth::unauthenticated("Pool adapter requests require their own credentials"));
         }
         #[cfg(feature = "multi")]
@@ -615,9 +621,12 @@ impl Service {
             } else {
                 (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None, None)
             };
-            let caller = match &resumed_principal {
-                Some(principal) => self.0.auth.authenticate_resumed(principal.as_deref(), peer.as_deref())?,
-                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
+            let caller = match (&resumed_principal, capability_chain) {
+                (Some(principal), _) => self.0.auth.authenticate_resumed(principal.as_deref(), peer.as_deref())?,
+                (None, Some(chain)) => self.0.auth.authenticate_capability_chain(
+                    chain, transport.and_then(|transport| transport.client_certificate), self.0.node.now(),
+                )?,
+                (None, None) => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
             };
             if (exact_replica.is_some() || exact_writer)
                 && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some())
@@ -726,6 +735,8 @@ impl Service {
             .or_else(|| session.caller.principal.workload_grant().filter(|grant| !grant.is_feed_grant()).map(|grant| grant.database()));
         let (database, attachment) = if store_close {
             (session.store_drain_database(requested_database)?, None)
+        } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.is_direct()) {
+            (requested_database.unwrap_or_default().into(), None)
         } else if session.caller.principal.workload_grant().is_some_and(|grant| grant.is_feed_grant()) {
             (String::new(), None)
         } else if matches!(kind, CallKind::SessionClose) {

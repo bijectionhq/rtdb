@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use base64::Engine;
-use rtdb_session::auth::{Authenticator, Method, Principal};
+use rtdb_session::auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, Principal};
 use rtdb_session::auth::SessionIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory};
 use subtle::ConstantTimeEq;
@@ -11,6 +11,18 @@ use rtdb_session::{Caller, CallerOwner, ClientSessionKeys};
 use crate::protocol::XTDB_BASE64;
 
 pub(crate) const COOKIE: &str = "arrow_flight_session_id";
+
+pub(crate) fn capability_chain(metadata: &tonic::metadata::MetadataMap) -> Result<Option<&[u8]>, Status> {
+    let mut values = metadata.get_all(CAPABILITY_CHAIN_HEADER).iter();
+    let Some(value) = values.next() else { return Ok(None); };
+    if values.next().is_some() { return Err(unauthenticated("more than one capability chain header")); }
+    let bytes = value.as_encoded_bytes();
+    if bytes.len() > MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+        return Err(unauthenticated("capability chain header exceeds 7168 bytes"));
+    }
+    Ok(Some(bytes))
+}
+
 fn decode_pair(encoded: &str, scheme: &str) -> Result<(Zeroizing<String>, Zeroizing<String>), Status> {
     let malformed = || unauthenticated(format!("malformed {scheme} credentials"));
     let bytes = Zeroizing::new(XTDB_BASE64.decode(encoded).map_err(|_| malformed())?);
@@ -59,6 +71,13 @@ impl Authentication {
     pub fn new(authenticator: Arc<Authenticator>) -> Self {
         Self { authenticator, keys: ClientSessionKeys::default() }
     }
+
+    pub fn authenticate_capability_chain(
+        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp,
+    ) -> Result<Arc<Caller<Principal>>, Status> {
+        let principal = self.authenticator.authenticate_capability_chain(raw, certificate, now).map_err(auth_error)?;
+        Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None, verified_credential: true }))
+    }
     pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
         let (principal, verified_credential) = match credentials {
             Credentials::None => { if self.authenticator.method_for(None, peer) != Some(Method::Trust) { return Err(unauthenticated("authentication required")); } (self.authenticator.unauthenticated().map_err(auth_error)?, false) }
@@ -104,6 +123,21 @@ pub(crate) fn unauthenticated(message: impl Into<String>) -> Status { Status::un
 mod tests {
     use super::*;
     use base64::engine::general_purpose::STANDARD;
+
+    #[test]
+    fn a_capability_chain_header_is_single_and_bounded() {
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        assert_eq!(capability_chain(&metadata).unwrap(), None);
+        let largest = "a".repeat(MAX_CAPABILITY_CHAIN_HEADER_BYTES);
+        metadata.insert(CAPABILITY_CHAIN_HEADER, largest.parse().unwrap());
+        assert_eq!(capability_chain(&metadata).unwrap(), Some(largest.as_bytes()));
+        metadata.append(CAPABILITY_CHAIN_HEADER, "{}".parse().unwrap());
+        assert!(capability_chain(&metadata).is_err());
+        let oversized = "a".repeat(MAX_CAPABILITY_CHAIN_HEADER_BYTES + 1);
+        metadata.remove(CAPABILITY_CHAIN_HEADER);
+        metadata.insert(CAPABILITY_CHAIN_HEADER, oversized.parse().unwrap());
+        assert!(capability_chain(&metadata).is_err());
+    }
 
     #[tokio::test]
     async fn label_scope_survives_flight_credential_authentication() {

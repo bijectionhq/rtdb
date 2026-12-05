@@ -27,7 +27,7 @@ pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use session::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
 pub use visibility_scope::VerifiedLabelScope;
-pub use workload_grant::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
+pub use workload_grant::{CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH, OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 
 #[derive(Clone)]
 pub struct Secret(Zeroizing<String>);
@@ -220,6 +220,13 @@ impl Authenticator {
 
     /// Trusted embedded callers may construct a principal regardless of network authentication rules.
     pub fn authenticate_trusted(&self, user: &str) -> Result<Arc<Principal>> { self.principal(Some(user)) }
+
+    pub fn authenticate_capability_chain(&self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp) -> Result<Arc<Principal>> {
+        let grant = VerifiedWorkloadGrant::from_capability_chain(raw, certificate, now)?;
+        let scope = Scope::Workload(grant);
+        let reservation = self.memory.reserve(std::mem::size_of::<Principal>() + scope.memory_bytes())?;
+        Ok(Arc::new(Principal { user: None, credentials: Credentials::Scoped(scope), static_grants: None, _reservation: reservation }))
+    }
     pub fn unauthenticated(&self) -> Result<Arc<Principal>> { self.principal(None) }
 
     /// The principal for `user`, bound by whatever databases the configuration grants it.
@@ -284,7 +291,7 @@ impl rtdb_plan::CatalogUsers for Authenticator {
     }
 }
 
-enum Credentials { Static, Oidc(oidc::Credentials), ScopedOidc(Scope) }
+enum Credentials { Static, Oidc(oidc::Credentials), Scoped(Scope) }
 
 enum Scope {
     Labels(VerifiedLabelScope),
@@ -321,15 +328,15 @@ impl Principal {
         match &self.credentials {
             Credentials::Static => Some((None, subject)),
             Credentials::Oidc(credentials) => Some((Some(credentials.issuer()), subject)),
-            Credentials::ScopedOidc(_) => None,
+            Credentials::Scoped(_) => None,
         }
     }
 
     pub fn label_scope(&self) -> Option<&VerifiedLabelScope> {
-        match &self.credentials { Credentials::ScopedOidc(Scope::Labels(scope)) => Some(scope), _ => None }
+        match &self.credentials { Credentials::Scoped(Scope::Labels(scope)) => Some(scope), _ => None }
     }
     pub fn workload_grant(&self) -> Option<&VerifiedWorkloadGrant> {
-        match &self.credentials { Credentials::ScopedOidc(Scope::Workload(grant)) => Some(grant), _ => None }
+        match &self.credentials { Credentials::Scoped(Scope::Workload(grant)) => Some(grant), _ => None }
     }
     pub fn may_handoff_writer(&self, database: &str) -> bool {
         self.static_grants.as_ref()
@@ -345,13 +352,13 @@ impl SessionIdentity for Principal {
         match &self.credentials {
             Credentials::Static => Ok(()),
             Credentials::Oidc(credentials) => credentials.revalidate(now, self.user.as_deref().unwrap_or_default()).await,
-            Credentials::ScopedOidc(Scope::Labels(scope)) => scope.revalidate(now),
-            Credentials::ScopedOidc(Scope::Workload(grant)) => grant.revalidate(now),
+            Credentials::Scoped(Scope::Labels(scope)) => scope.revalidate(now),
+            Credentials::Scoped(Scope::Workload(grant)) => grant.revalidate(now),
         }
     }
     fn delegable(&self) -> bool { matches!(self.credentials, Credentials::Static) }
     fn authorize_database(&self, database: &str, access: DatabaseAccess) -> Result<()> {
-        if matches!(self.credentials, Credentials::ScopedOidc(_)) {
+        if matches!(self.credentials, Credentials::Scoped(_)) {
             return Err(forbidden("rtdb.auth/scoped-route", "The credential requires a scoped database route"));
         }
         let Some(grants) = &self.static_grants else { return Ok(()) };
