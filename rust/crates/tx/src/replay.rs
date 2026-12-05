@@ -873,8 +873,8 @@ impl Committed {
                 }
                 self.store_purge_floor = self.store_purge_floor.max(*keep_from);
             }
-            Record::EraseRecorded { at } => {
-                self.transactions.arm_erasure(*at)?;
+            Record::EraseRecorded { at, ledger_at, masked_through } => {
+                self.transactions.arm_erasure(*at, *ledger_at, *masked_through)?;
             }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}

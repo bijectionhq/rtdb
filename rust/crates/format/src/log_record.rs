@@ -135,10 +135,11 @@ pub enum Record {
     FormatFloor {
         version: u64,
     },
-    /// The erase committed at position `at` has its entry in the database's erase ledger, so its receipt is armed
-    /// under the erase's folded `erase_by`.
+    /// The pending receipt at `at` is armed by the entry at `ledger_at` and the masking mark observed after publishing it.
     EraseRecorded {
         at: u64,
+        ledger_at: u64,
+        masked_through: u64,
     },
     /// An erase job's keyring swap punctured objects for the erase at ledger position `erase` of `issuer`, this database
     /// or an ancestor of it: a cut below this record may have read a page that no longer opens. Masking.

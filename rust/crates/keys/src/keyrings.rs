@@ -278,6 +278,16 @@ impl UnitKeyrings {
         Ok(self.held(ring).await?.map(|keyring| keyring.objects().map(|(object, name)| (object, name.to_owned())).collect()))
     }
 
+    pub async fn publish_names(&self, ring: KeyringId, names: &BTreeMap<u16, String>) -> Result<()> {
+        self.keyrings
+            .update(home(ring.lineage), &keyring_name(ring.keyring), |keyring| {
+                names.iter().try_for_each(|(ordinal, name)| keyring.name_object(u32::from(*ordinal), name))
+            })
+            .await
+            .map(drop)
+            .map_err(|error| Error::Task(format!("Publication keyring {} does not record its objects: {error}", hex(&ring.keyring))))
+    }
+
     /// `ring` as the key home holds it: `None` before it is published, and once it is retired.
     async fn held(&self, ring: KeyringId) -> Result<Option<Keyring>> {
         match self.keyrings.read(home(ring.lineage), &keyring_name(ring.keyring)).await {
@@ -425,14 +435,8 @@ impl PublicationKeys {
         if !objects.created {
             return Ok(());
         }
-        let ring = keyring_name(self.id);
-        self.keyrings.keyrings
-            .update(home(self.lineage), &ring, |keyring| {
-                objects.ordinals.iter().try_for_each(|(name, ordinal)| keyring.name_object(u32::from(*ordinal), name))
-            })
-            .await
-            .map(drop)
-            .map_err(|error| Error::Task(format!("Publication keyring {} does not record its objects: {error}", hex(&self.id))))
+        let names = objects.ordinals.iter().map(|(name, &ordinal)| (ordinal, name.clone())).collect();
+        self.keyrings.publish_names(self.ring(), &names).await
     }
 
     fn seal(&self, object: u16) -> UnitSeal {

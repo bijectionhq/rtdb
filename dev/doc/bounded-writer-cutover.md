@@ -613,6 +613,7 @@ The register of formats:
 | 142 | Logkeeper format 20 stores an ordered list of split successors with fixed 32-byte filter digests. Terminal register format 4 stores the same digests, and cold root format 13 seals the staged selection under the birth record key. Readers refuse format 141 stores, Logkeeper format 19 heads, terminal register format 3 and cold root format 12. |
 | 143 | Scoped head format 7 includes the checked declared-loss basis alongside fork birth evidence. A pool adoption publishes the evidence and committed floor annex with the destination head. Readers refuse format 142 stores, scoped head format 6 and private restore wrapper format 3. |
 | 144 | Deadline registers and edit receipts use envelope format 2, and the head-change feed carries version 3 Due entries. Readers refuse format 143 stores, format 1 deadline registers and receipts, and version 2 Due entries. With old writers stopped, retire the old deadline state, receipts and timer invitations before re-arming deadlines under fresh retry keys. |
+| 145 | Erase acknowledgements carry the ledger entry position and the masking mark observed after key publication and mark advancement. Readers refuse format 144 stores and acknowledgements missing either field. |
 
 For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
 Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.

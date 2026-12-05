@@ -55,26 +55,37 @@ impl ErasureView<'_> {
     /// Writes the ledger entry of the pending erase when the writer that committed it stopped before writing it.
     /// Nothing is published between an erase's commit and its entry, so the fold that replayed its record owes it;
     /// without the entry the erasure rewrite would witness an erase it cannot mask.
-    pub(super) async fn ensure_pending_ledger_entry(&self) -> Result<()> {
-        let Some(basis) = self.database.state().transactions.pending_erasure() else { return Ok(()) };
+    pub(super) async fn ensure_pending_ledger_entry(&self, at: u64) -> Result<(u64, u64)> {
         let written = erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, self.database.options.database).await?;
         let owed = self.database.state().transactions.owed_notice().map(|owed| owed.at().0);
-        match ledger_entry(basis.position(), &written, owed) {
-            LedgerEntry::Recorded => Ok(()),
-            LedgerEntry::Write(at) => self.write_owed_ledger_entry(at).await,
-            LedgerEntry::MissingNotice => Err(Anomaly::fault(
+        let ledger_at = match ledger_entry(at, &written, owed) {
+            LedgerEntry::Recorded(ledger_at) => ledger_at,
+            LedgerEntry::Write(ledger_at) => {
+                self.write_ledger_entry(ledger_at).await?;
+                ledger_at
+            }
+            LedgerEntry::MissingNotice => return Err(Anomaly::fault(
                 "rtdb.multi/erase-ledger", "The pending erase owes no ledger entry in the replayed fold",
             )),
-        }
+        };
+        let masked_through = self.publish_and_mark_ledger_entry(ledger_at).await?;
+        Ok((ledger_at, masked_through))
     }
 
     /// Writes the ledger entry the erase this writer committed at `position` owes, sealed as a publication of its own in
     /// the database's fork family, and advances the database's masking mark to it; nothing where it owes none. A
     /// retry rewrites the same entry.
     pub(super) async fn write_owed_ledger_entry(&self, position: u64) -> Result<()> {
-        let Some(owed) = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {
-            return Ok(());
-        };
+        if self.database.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == position) {
+            self.write_ledger_entry(position).await?;
+            self.publish_and_mark_ledger_entry(position).await?;
+        }
+        Ok(())
+    }
+
+    async fn write_ledger_entry(&self, position: u64) -> Result<()> {
+        let owed = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position)
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no ledger notice")))?;
         let Some(erase_by) = open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
         };
@@ -93,11 +104,18 @@ impl ErasureView<'_> {
         rtdb_fold_persisted::ledger::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
             predicate, source_cursor, self.database.options.erase_inflight,
-        ).await?;
-        publication.keys.publish().await?;
+        ).await
+    }
+
+    async fn publish_and_mark_ledger_entry(&self, position: u64) -> Result<u64> {
+        let database = self.database.options.database;
+        erase_ledger::publish_entry_keys(self.database.options.units.units(), &self.database.options.domain, database, position).await?;
         if let Some(marks) = self.database.options.domain_storage.masking_marks() {
-            marks.advance(self.database.options.database, MaskingMark { erase: Some(position), revocation: None }).await?;
+            marks.advance(database, MaskingMark { erase: Some(position), revocation: None }).await?;
+            return marks.read(database).await?.erase.filter(|&at| at >= position).ok_or_else(|| {
+                Anomaly::fault("rtdb.multi/erase-ledger", "The masking mark omitted the published erase")
+            });
         }
-        Ok(())
+        Ok(position)
     }
 }

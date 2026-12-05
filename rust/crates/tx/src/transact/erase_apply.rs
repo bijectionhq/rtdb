@@ -23,14 +23,15 @@ impl TransactState {
 
     /// Folds the `EraseRecorded` that arms the pending erase's receipt. Its `rtdb$receipts` row keeps the `Pending` it
     /// committed with: [`Self::settle_erasure`] reads it as armed from here on.
-    pub fn arm_erasure(&mut self, at: u64) -> Result<()> {
+    pub fn arm_erasure(&mut self, at: u64, ledger_at: u64, masked_through: u64) -> Result<()> {
         let pending = self.pending_erasure.as_ref().map(|pending| {
             let receipt = &pending.receipt.receipt;
             (receipt.basis.position(), receipt.erasure)
         });
-        admit_erase_recorded(at, pending).map_err(|refusal| match refusal {
+        admit_erase_recorded(at, ledger_at, masked_through, pending).map_err(|refusal| match refusal {
             RecordEraseRefusal::WrongPosition => crate::replay::invalid("An erase is recorded where no erase receipt is pending"),
             RecordEraseRefusal::InvalidReceipt => invalid_record(),
+            RecordEraseRefusal::Unmasked => crate::replay::invalid("An erase acknowledgement requires a masking mark covering its ledger entry"),
         })?;
         self.pending_erasure = None;
         Ok(())

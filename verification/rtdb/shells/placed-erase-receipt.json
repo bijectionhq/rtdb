@@ -6,8 +6,8 @@
       ],
       "require": {
         "a timed erase checks the receipt and immediately preceding positions": "pub\\(super\\)\\s+fn\\s+receipt_positions\\(position:\\s+u64\\)\\s+\\->\\s+\\[u64;\\s+2\\]\\s+\\{\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\}",
-        "a ledger decision needs a matching written entry or owed notice": "let\\s+positions\\s+=\\s+receipt_positions\\(position\\);\\s+if\\s+written\\.iter\\(\\)\\.any\\(\\|at\\|\\s+positions\\.contains\\(at\\)\\)\\s+\\{\\s+LedgerEntry::Recorded\\s+\\}\\s+else\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+owed\\.filter\\(\\|at\\|\\s+positions\\.contains\\(at\\)\\)\\s+\\{\\s+LedgerEntry::Write\\(at\\)\\s+\\}\\s+else\\s+\\{\\s+LedgerEntry::MissingNotice\\s+\\}",
-        "erase record admission requires the exact pending position": "match\\s+pending\\s+\\{\\s+Some\\(\\(position,\\s+Some\\(Erasure::Pending\\)\\)\\)\\s+if\\s+position\\s+==\\s+at\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(\\(position,\\s+_\\)\\)\\s+if\\s+position\\s+==\\s+at\\s+=>\\s+Err\\(RecordEraseRefusal::InvalidReceipt\\),\\s+_\\s+=>\\s+Err\\(RecordEraseRefusal::WrongPosition\\),\\s+\\}"
+        "a ledger decision needs a matching written entry or owed notice": "let\\s+positions\\s*=\\s*receipt_positions\\(position\\);\\s*if\\s+let\\s+Some\\(at\\)\\s*=\\s*positions\\.into_iter\\(\\)\\.find\\(\\|at\\|\\s*written\\.contains\\(at\\)\\)\\s*\\{\\s*LedgerEntry::Recorded\\(at\\)\\s*\\}\\s*else\\s+if\\s+let\\s+Some\\(at\\)\\s*=\\s*owed\\.filter\\(\\|at\\|\\s*positions\\.contains\\(at\\)\\)\\s*\\{\\s*LedgerEntry::Write\\(at\\)\\s*\\}\\s*else\\s*\\{\\s*LedgerEntry::MissingNotice\\s*\\}",
+        "erase record admission requires the exact pending position": "match\\s+pending\\s*\\{\\s*Some\\(\\(position,\\s*Some\\(Erasure::Pending\\)\\)\\)\\s+if\\s+position\\s*==\\s*at\\s*=>\\s*\\{\\s*if\\s+!receipt_positions\\(at\\)\\.contains\\(&ledger_at\\)\\s*\\|\\|\\s*masked_through\\s*<\\s*ledger_at\\s*\\{\\s*return\\s+Err\\(RecordEraseRefusal::Unmasked\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*Some\\(\\(position,\\s*_\\)\\)\\s+if\\s+position\\s*==\\s*at\\s*=>\\s*Err\\(RecordEraseRefusal::InvalidReceipt\\),\\s*_\\s*=>\\s*Err\\(RecordEraseRefusal::WrongPosition\\),\\s*\\}"
       }
     },
     {
@@ -31,8 +31,9 @@
         "rust/crates/writer/src/multi/erase_ledger.rs"
       ],
       "require": {
-        "the writer refuses an erase without a matching ledger entry or notice": "match\\s+ledger_entry\\(basis\\.position\\(\\),\\s+\\&written,\\s+owed\\)\\s+\\{\\s+LedgerEntry::Recorded\\s+=>\\s+Ok\\(\\(\\)\\),\\s+LedgerEntry::Write\\(at\\)\\s+=>\\s+self\\.write_owed_ledger_entry\\(at\\)\\.await,\\s+LedgerEntry::MissingNotice\\s+=>\\s+Err\\(Anomaly::fault\\(\\s+\"rtdb\\.multi/erase\\-ledger\",\\s+\"The\\s+pending\\s+erase\\s+owes\\s+no\\s+ledger\\s+entry\\s+in\\s+the\\s+replayed\\s+fold\",\\s+\\)\\),\\s+\\}",
-        "a new ledger write publishes its keys before advancing its masking mark": "rtdb_fold_persisted::ledger::erase_ledger::write\\(\\s+publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+position,\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+owed\\.erased\\(\\),\\s+owed\\.scoped\\(\\),\\s+\\&scope,\\s+predicate,\\s+source_cursor,\\s+self\\.database\\.options\\.erase_inflight,\\s+\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(marks\\)\\s+=\\s+self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\)\\s+\\{\\s+marks\\.advance\\(self\\.database\\.options\\.database,\\s+MaskingMark\\s+\\{\\s+erase:\\s+Some\\(position\\),\\s+revocation:\\s+None\\s+\\}\\)\\.await\\?;\\s+\\}"
+        "the writer refuses an erase without a matching ledger entry or notice": "let ledger_at = match ledger_entry\\(at, &written, owed\\)\\s*\\{\\s*LedgerEntry::Recorded\\(ledger_at\\) => ledger_at,\\s*LedgerEntry::Write\\(ledger_at\\) => \\{\\s*self\\.write_ledger_entry\\(ledger_at\\)\\.await\\?;\\s*ledger_at\\s*\\}\\s*LedgerEntry::MissingNotice => return Err\\(Anomaly::fault\\(\\s*\"rtdb.multi/erase-ledger\", \"The pending erase owes no ledger entry in the replayed fold\",\\s*\\)\\),\\s*\\};\\s*let masked_through = self\\.publish_and_mark_ledger_entry\\(ledger_at\\)\\.await\\?;\\s*Ok\\(\\(ledger_at, masked_through\\)\\)",
+        "new ledger entries are written before publishing and marking": "self\\.write_ledger_entry\\(position\\)\\.await\\?;\\s*self\\.publish_and_mark_ledger_entry\\(position\\)\\.await\\?;",
+        "a new or recovered ledger entry publishes keys before raising and reading its mark": "(?s)erase_ledger::publish_entry_keys\\(self\\.database\\.options\\.units\\.units\\(\\), &self\\.database\\.options\\.domain, database, position\\)\\.await\\?;\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(database, MaskingMark \\{ erase: Some\\(position\\), revocation: None \\}\\)\\.await\\?;\\s*return marks\\.read\\(database\\)\\.await\\?\\.erase\\.filter\\(\\|&at\\| at >= position\\)"
       }
     },
     {
@@ -40,7 +41,7 @@
         "rust/crates/writer/src/multi/reclaim.rs"
       ],
       "require": {
-        "the writer checks the ledger before appending at the pending receipt position": "let\\s+writer_epoch\\s+=\\s+self\\.database\\.authority\\(\\)\\?;\\s+self\\.database\\.erasure\\(\\)\\.ensure_pending_ledger_entry\\(\\)\\.await\\?;\\s+self\\.database\\.writes\\(\\)\\.append_control\\(writer_epoch,\\s+Record::EraseRecorded\\s+\\{\\s+at:\\s+basis\\.position\\(\\)\\s+\\}\\)\\.await",
+        "the writer checks the ledger before appending at the pending receipt position": "let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let at = basis\\.position\\(\\);\\s*let \\(ledger_at, masked_through\\) = self\\.database\\.erasure\\(\\)\\.ensure_pending_ledger_entry\\(at\\)\\.await\\?;\\s*self\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.database\\.writes\\(\\)\\.append_control\\(writer_epoch, Record::EraseRecorded \\{ at, ledger_at, masked_through \\}\\)\\.await",
         "the reply reads back an armed receipt after recording the erase": "if\\s+receipt\\.erasure\\s+==\\s+Some\\(Erasure::Pending\\)\\s+\\{\\s+self\\.finish_pending_erasure\\(\\)\\.await\\?;\\s+let\\s+stored\\s+=\\s+self\\.database\\.write_view\\(\\)\\.current_tx_status\\(\\&receipt\\.key,\\s+scope\\)\\.await\\?;\\s+let\\s+unreadable_by\\s+=\\s+armed_deadline\\(stored\\.erasure\\)\\.ok_or_else\\(erasure_pending\\)\\?;\\s+receipt\\.erasure\\s+=\\s+Some\\(Erasure::Armed\\s+\\{\\s+unreadable_by\\s+\\}\\);\\s+\\}",
         "retirement uses the fold deadline for the erase position": "let\\s+deadline\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(erase\\.0\\);\\s+retirement_deadline\\(deadline\\)\\.ok_or_else\\(\\|\\|\\s+rtdb_types::Anomaly::fault\\("
       }
@@ -50,7 +51,7 @@
         "rust/crates/tx/src/transact/erase_apply.rs"
       ],
       "require": {
-        "the fold clears the pending receipt only after matching its position and status": "admit_erase_recorded\\(at,\\s+pending\\)\\.map_err\\(\\|refusal\\|\\s+match\\s+refusal\\s+\\{\\s+RecordEraseRefusal::WrongPosition\\s+=>\\s+crate::replay::invalid\\(\"An\\s+erase\\s+is\\s+recorded\\s+where\\s+no\\s+erase\\s+receipt\\s+is\\s+pending\"\\),\\s+RecordEraseRefusal::InvalidReceipt\\s+=>\\s+invalid_record\\(\\),\\s+\\}\\)\\?;\\s+self\\.pending_erasure\\s+=\\s+None;",
+        "the fold clears the pending receipt only after matching its position and status": "admit_erase_recorded\\(at,\\s+ledger_at,\\s+masked_through,\\s+pending\\)\\.map_err\\(\\|refusal\\|\\s+match\\s+refusal\\s+\\{\\s+RecordEraseRefusal::WrongPosition\\s+=>\\s+crate::replay::invalid\\(\"An\\s+erase\\s+is\\s+recorded\\s+where\\s+no\\s+erase\\s+receipt\\s+is\\s+pending\"\\),\\s+RecordEraseRefusal::InvalidReceipt\\s+=>\\s+invalid_record\\(\\),\\s+RecordEraseRefusal::Unmasked\\s+=>\\s+crate::replay::invalid\\(\"An erase acknowledgement requires a masking mark covering its ledger entry\"\\),\\s+\\}\\)\\?;\\s+self\\.pending_erasure\\s+=\\s+None;",
         "the fold settles against the current pending basis and its legal deadline": "receipt\\.erasure\\s+=\\s+settle_pending\\(receipt\\.erasure,\\s+receipt\\.basis,\\s+self\\.pending_erasure\\(\\),\\s+\\|at\\|\\s+meta\\.erase_by\\(at\\)\\);"
       }
     },
@@ -69,6 +70,22 @@
       ],
       "require": {
         "fresh masking compares the latest entry to the mark": "pub\\s+fn\\s+needs_masking\\(newest_entry:\\s+Option<u64>,\\s+masked_through:\\s+Option<u64>\\)\\s+\\->\\s+bool\\s+\\{\\s+newest_entry\\s+>\\s+masked_through\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "the entry supplies its original page names for key publication": "(?s)let written = entry\\(units, domain, issuer, position\\)\\.await\\?;\\s*let mut keys = vec!\\[entry_key\\(domain, issuer, position\\)\\?\\];.*?keys\\.push\\(page_key\\(domain, issuer, position, table, page\\)\\?\\);\\s*\\}\\s*\\}\\s*units\\.publish_stored_names\\(keys\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
+      "require": {
+        "republishing authenticates each stored unit and writes to the original keyring": "(?s)let sealed = self\\.inner\\.read_object\\(&key, ObjectRead::Fresh\\)\\.await\\?;\\s*let seal = UnitHeader::parse\\(&key, &sealed\\)\\?\\.seal;\\s*self\\.open\\(&key, &sealed\\)\\.await\\?;\\s*match rings.entry\\(seal\\.ring\\(\\)\\)\\.or_default\\(\\)\\.entry\\(seal\\.object\\).*?self\\.keys\\.publish_names\\(ring, &names\\)\\.await\\?;"
       }
     }
   ]

@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(writer): finish masking before acknowledging recovered erases` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-writer recovered_erase_acknowledgement_carries_the_advanced_masking_mark`, `cargo test --locked -p rtdb-reclaim placed_arm_accepts_only_the_pending_receipts_record` and `cargo test --locked -p rtdb-format erase_acknowledgements_without_a_masking_mark_are_refused`.
+
 - `fix(writer): withdraw the seat when a move fence fails` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer a_failed_move_fence_leaves_the_actor_withdrawn` and `cargo test --locked -p rtdb-writer the_actor_fences_a_move`.
 
 - `refactor(writer): unify serial transaction execution` (w4a). Built: no. Run `cargo test --locked -p rtdb-writer serving_submit_rechecks_epoch_and_expiry_before_replay`, `cargo test --locked -p rtdb-writer scoped_validation_uses_the_serial_path`, `cargo test --locked -p rtdb-writer a_revocation_acknowledged_serially_or_amid` and the affected erasure and session cases.

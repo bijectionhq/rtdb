@@ -1050,7 +1050,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## Placed reclaim decisions and their effects
 - status: written a60528235b
 - claimed: codex-rtdb 2026-12-05T09:37:46+01:00
-- status (masking mark before a recovered `EraseRecorded`): blocked (the ledger-listed retry bypasses marking)
+- status (masking mark before a recovered `EraseRecorded`): todo
 - status (authenticated generation ledger projection): blocked (the placed records lack certified ranges and intake watermarks)
 - files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
 - obligation: In the ReverseBirth binding, replace the traversal in `Reachability::reader` and `ErasePlan::outside_reach` with `reclaim::collection::reach` and `BranchWalk::follow`.
@@ -1063,11 +1063,11 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: In the placed erase receipt binding, replace inline deadline selection and pending receipt guards with `arm::{ledger_entry,admit_erase_recorded}`, `receipt::settle_pending` and `rotation::retirement_deadline`.
   Bind `EraseRecorded` to the published ledger entry and masking mark before acknowledgement.
   Check the timed receipt's preceding record, missing ledger notice, wrong receipt position, and fresh-ledger masking for an unrooted publication.
-- question: How does a recovered `EraseRecorded` establish that the ledger entry's publication and masking mark completed?
-  `write_owed_ledger_entry` writes the entry, publishes its keys, and advances the masking mark in separate awaits.
-  If the attempt stops after publishing the keys and before advancing the mark, `erase_ledger::listed` still finds the entry.
-  `ensure_pending_ledger_entry` then returns `Ok(())` from `LedgerEntry::Recorded`, allowing `finish_pending_erasure` to append `EraseRecorded` with the old mark.
-  The new-write order is bound below, and the recovered acknowledgement obligation needs a source change.
+- answered: In the placed erase receipt binding, replace the `LedgerEntry::Recorded => Ok(())` recovery arm with the recorded entry position flowing through `publish_and_mark_ledger_entry` before acknowledgement.
+  Bind `publish_entry_keys` to the stored units' original keyrings and the idempotent name puts, and bind the mark advance to the monotone register CAS followed by the fresh mark read.
+  Bind `EraseRecorded` to that observed mark and the exact ledger position.
+  Prove the recovery obligation at a stop after key publication and before mark advance, including masking for a reader of the earlier cut.
+  Mutation control: return success from the recorded-entry arm before re-driving key publication and mark advance.
 - proof: The placed collection and disposal effects are gated by reach and checked drop evidence, with separate controls for reach errors and retirement order.
   The receipt proof covers the ledger decision, same-position admission, deadline selection and fresh-ledger masking for an unrooted publication.
 - open: The authenticated generation ledger expects allocation digests, complete replica and source edge ranges, and certified intake watermarks.

@@ -256,12 +256,9 @@ impl MaskingMarks {
         self.registers.masking_marks().advance_masking_mark(&self.domain, Db(db), to).await
     }
 
-    /// Advances `db`'s mark to the newest entry and record its ledgers hold, for a writer that may have stopped between
-    /// writing one and advancing the mark.
-    pub async fn repair(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {
-        let erase = listed(store, &self.domain, db).await?.last().copied();
+    pub async fn repair_revocations(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {
         let revocation = revocations_listed(store, &self.domain, db).await?.last().copied();
-        self.advance(db, MaskingMark { erase, revocation }).await
+        self.advance(db, MaskingMark { erase: None, revocation }).await
     }
 }
 
@@ -460,6 +457,20 @@ pub async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Resu
 pub async fn entry(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Entry> {
     let bytes = store.read_object(&entry_key(domain, issuer, position)?, ObjectRead::Whole).await?;
     ciborium::from_reader(bytes.as_ref()).map_err(corrupt)
+}
+
+pub async fn publish_entry_keys(
+    units: &rtdb_unit_store::unit_store::UnitStore, domain: &str, issuer: Uuid, position: u64,
+) -> Result<()> {
+    let written = entry(units, domain, issuer, position).await?;
+    let mut keys = vec![entry_key(domain, issuer, position)?];
+    for (table, (_, pages)) in written.tables.into_iter().enumerate() {
+        for page in 0..pages {
+            keys.push(page_key(domain, issuer, position, table, page)?);
+        }
+    }
+    units.publish_stored_names(keys).await?;
+    Ok(())
 }
 
 /// `issuer`'s entry at `position`, where it is written yet.

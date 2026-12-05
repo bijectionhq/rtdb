@@ -1584,6 +1584,39 @@ async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_j
 }
 
 #[tokio::test]
+async fn recovered_erase_acknowledgement_carries_the_advanced_masking_mark() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.apply_transaction(&put(1, 1, "erase first")).await.unwrap();
+    writer.apply_transaction(&erase(2, 1)).await.unwrap();
+    let visible = writer.apply_transaction(&put(3, 2, "erase on recovery")).await.unwrap();
+    let cut = rtdb_types::applied_cut::Cut { basis: visible.basis, system_time: visible.system_time };
+    assert_eq!(visible_docs_at(&writer, cut).await, 1);
+    let marks = cell.storage.masking_marks().unwrap();
+    let before = marks.read(DATABASE).await.unwrap().erase.unwrap();
+
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(writer.apply_transaction(&erase(4, 2)).await.is_err());
+    let pending = writer.state().transactions.pending_erasure().unwrap().position();
+    let [entries, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(cell.storage.domain_name(), DATABASE);
+    let key = rtdb_types::store::ObjectKey::new(format!("{entries}/{pending:016x}")).unwrap();
+    let seal = cell.storage.units().seal_of(&key).await.unwrap();
+    let published = cell.keyrings.recorded_objects(seal.ring()).await.unwrap().unwrap();
+    assert!(published.iter().any(|name| name == key.as_str()));
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(before));
+    drop(writer);
+
+    cell.marks.failing.store(false, Ordering::SeqCst);
+    let successor = cell.writer(DATABASE, 2).await;
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(pending));
+    assert!(successor.state().records.contains(&Record::EraseRecorded {
+        at: pending, ledger_at: pending, masked_through: pending,
+    }));
+    assert_eq!(visible_docs_at(&cell.reader(DATABASE).await, cut).await, 0);
+}
+
+#[tokio::test]
 async fn a_failed_custody_key_destroy_arms_a_revoke_due_item_now() {
     let cell = Cell::new();
     cell.at(1_000);

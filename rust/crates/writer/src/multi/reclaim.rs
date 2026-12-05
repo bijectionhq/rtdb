@@ -96,8 +96,10 @@ impl ErasureWork<'_> {
             let Some(basis) = self.database.state().transactions.pending_erasure() else { return Ok(()) };
             let recorded = async {
                 let writer_epoch = self.database.authority()?;
-                self.database.erasure().ensure_pending_ledger_entry().await?;
-                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at: basis.position() }).await
+                let at = basis.position();
+                let (ledger_at, masked_through) = self.database.erasure().ensure_pending_ledger_entry(at).await?;
+                self.refresh_ledgers_now().await?;
+                self.database.writes().append_control(writer_epoch, Record::EraseRecorded { at, ledger_at, masked_through }).await
             }.await;
             self.database.erasure().arm_obligations().await;
             recorded

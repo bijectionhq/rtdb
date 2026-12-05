@@ -1111,11 +1111,14 @@ fn placed_arm_accepts_only_the_pending_receipts_record() {
     use super::arm::{LedgerEntry, RecordEraseRefusal, admit_erase_recorded, ledger_entry};
     use rtdb_types::transaction_api::settlement::Erasure;
 
-    assert_eq!(admit_erase_recorded(8, Some((9, Some(Erasure::Pending)))), Err(RecordEraseRefusal::WrongPosition));
-    assert_eq!(admit_erase_recorded(9, Some((9, None))), Err(RecordEraseRefusal::InvalidReceipt));
-    assert_eq!(admit_erase_recorded(9, Some((9, Some(Erasure::Pending)))), Ok(()));
+    let pending = Some((9, Some(Erasure::Pending)));
+    assert_eq!(admit_erase_recorded(8, 8, 8, pending), Err(RecordEraseRefusal::WrongPosition));
+    assert_eq!(admit_erase_recorded(9, 8, 8, Some((9, None))), Err(RecordEraseRefusal::InvalidReceipt));
+    assert_eq!(admit_erase_recorded(9, 8, 7, pending), Err(RecordEraseRefusal::Unmasked));
+    assert_eq!(admit_erase_recorded(9, 7, 9, pending), Err(RecordEraseRefusal::Unmasked));
+    assert_eq!(admit_erase_recorded(9, 8, 8, pending), Ok(()));
 
-    assert_eq!(ledger_entry(9, &[8], None), LedgerEntry::Recorded);
+    assert_eq!(ledger_entry(9, &[8], None), LedgerEntry::Recorded(8));
     assert_eq!(ledger_entry(9, &[7], Some(8)), LedgerEntry::Write(8));
     assert_eq!(ledger_entry(9, &[7], Some(7)), LedgerEntry::MissingNotice);
 }

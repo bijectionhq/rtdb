@@ -95,6 +95,10 @@ struct DroppedSketches {
 struct EraseRecorded {
     #[prost(uint64, tag = "1")]
     at: u64,
+    #[prost(uint64, optional, tag = "2")]
+    ledger_at: Option<u64>,
+    #[prost(uint64, optional, tag = "3")]
+    masked_through: Option<u64>,
 }
 
 #[derive(Message)]
@@ -415,7 +419,9 @@ impl TryFrom<&super::Record> for Record {
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
             FlushCut { tx_lsn, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
-            EraseRecorded { at } => Kind::EraseRecorded(self::EraseRecorded { at: *at }),
+            EraseRecorded { at, ledger_at, masked_through } => Kind::EraseRecorded(self::EraseRecorded {
+                at: *at, ledger_at: Some(*ledger_at), masked_through: Some(*masked_through),
+            }),
             Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: *erase }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
                 tables: tables.iter().map(|table| self::DroppedSketches { oid: table.oid, through: table.through }).collect(),
@@ -511,7 +517,11 @@ impl TryFrom<Record> for super::Record {
                     seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
                 },
                 Kind::Beacon(_) => Self::Beacon,
-                Kind::EraseRecorded(recorded) => Self::EraseRecorded { at: recorded.at },
+                Kind::EraseRecorded(recorded) => Self::EraseRecorded {
+                    at: recorded.at,
+                    ledger_at: recorded.ledger_at.ok_or_else(|| invalid("An erase acknowledgement names its ledger entry"))?,
+                    masked_through: recorded.masked_through.ok_or_else(|| invalid("An erase acknowledgement carries its observed masking mark"))?,
+                },
                 Kind::Punctured(punctured) => Self::Punctured {
                     issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,
                     erase: punctured.erase,

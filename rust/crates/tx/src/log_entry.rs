@@ -242,7 +242,8 @@ mod tests {
             assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
         }
 
-        for record in [Record::FlushCut { tx_lsn: 1, seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx_lsn: 1 }, Record::EraseRecorded { at: 3 },
+        for record in [Record::FlushCut { tx_lsn: 1, seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx_lsn: 1 },
+            Record::EraseRecorded { at: 3, ledger_at: 3, masked_through: 3 },
             Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
             Record::FormatFloor { version: 2 }]
         {

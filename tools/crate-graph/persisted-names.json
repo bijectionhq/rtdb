@@ -1,5 +1,5 @@
 {
- "format_version": 144,
+ "format_version": 145,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1360,6 +1360,8 @@
    "DroppedSketches#1=uint32",
    "DroppedSketches#2=int64",
    "EraseRecorded#1=uint64",
+   "EraseRecorded#2=uint64,optional",
+   "EraseRecorded#3=uint64,optional",
    "FlushCut#1=uint64",
    "FlushCut#2=bytes=\"vec\"",
    "Fork#1=bytes",

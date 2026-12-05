@@ -282,10 +282,8 @@ impl SeatLifecycle<'_> {
         if let Some(basis) = &named {
             self.check_root_basis(&cold, basis).await?;
         }
-        // A predecessor that stopped between a ledger write and its mark left a committed erase or revocation whose retry
-        // this writer acknowledges from the fold, so the mark covers it before anything is served.
         if let Some(marks) = self.database.options.domain_storage.masking_marks() {
-            marks.repair(self.database.store.as_ref(), self.database.options.database).await?;
+            marks.repair_revocations(self.database.store.as_ref(), self.database.options.database).await?;
         }
         self.database.recover_archive_prefix(opened).await?;
         self.database.refresh().await?;

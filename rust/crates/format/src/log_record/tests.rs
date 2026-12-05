@@ -58,7 +58,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::HistoryPinReleased { name: "nightly".into() },
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: None, scope_change: None },
         Record::Restored { cap: 150, position: 3, at: 9, root: [9; 32], kept: Some(KeptFork { child: Uuid::from_u128(10), name: "orders-before".into() }), scope_change: None },
-        Record::EraseRecorded { at: u64::MAX },
+        Record::EraseRecorded { at: u64::MAX, ledger_at: u64::MAX - 1, masked_through: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
     ];
@@ -72,6 +72,14 @@ fn record_kinds_round_trip_with_fixed_tags() {
         assert_eq!(&encoded[RECORD_HEADER.len()..][..key.len()], key, "{record:?}");
         assert_eq!(Record::decode(&encoded).unwrap(), record);
     }
+}
+
+#[test]
+fn erase_acknowledgements_without_a_masking_mark_are_refused() {
+    let mut previous = RECORD_HEADER.to_vec();
+    previous.extend_from_slice(&[0xaa, 0x02, 0x02, 0x08, 0x09]);
+    assert_eq!(Record::decode(&previous).unwrap_err().code, "rtdb.format/invalid-log-envelope");
+    assert_eq!(crate::require_format(144).unwrap_err().code, crate::FORMAT_BELOW_FLOOR);
 }
 
 #[test]

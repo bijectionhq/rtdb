@@ -374,6 +374,24 @@ impl UnitStore {
         Ok(self.header_of(key).await?.seal)
     }
 
+    pub async fn publish_stored_names(&self, names: impl IntoIterator<Item = ObjectKey>) -> Result<()> {
+        let mut rings = std::collections::BTreeMap::<KeyringId, std::collections::BTreeMap<u16, String>>::new();
+        for key in names {
+            let sealed = self.inner.read_object(&key, ObjectRead::Fresh).await?;
+            let seal = UnitHeader::parse(&key, &sealed)?.seal;
+            self.open(&key, &sealed).await?;
+            match rings.entry(seal.ring()).or_default().entry(seal.object) {
+                std::collections::btree_map::Entry::Vacant(slot) => { slot.insert(key.to_string()); }
+                std::collections::btree_map::Entry::Occupied(slot) if slot.get() == key.as_str() => {}
+                std::collections::btree_map::Entry::Occupied(_) => return Err(Error::ConflictingObject(key.to_string())),
+            }
+        }
+        for (ring, names) in rings {
+            self.keys.publish_names(ring, &names).await?;
+        }
+        Ok(())
+    }
+
     /// `range` of `view`: each page its overlay names read from the patch page in its place, every other page from
     /// its base. A view is authenticated page by page by the seals it opens under, since its bytes match no one stored
     /// digest.

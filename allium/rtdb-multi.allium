@@ -236,7 +236,10 @@ contract DomainCollection {
         -- Only a read or feed below an erase its masks do not hold yet, one whose ledger entry is unwritten or unread while a file or the live index may still hold its rows, refuses `rtdb/erasure-pending`; it clears once the entry is written and read, which is before the erase is acknowledged, never at the rewrite.
         -- A database re-reads its chain's ledgers at a fresh read and at each flush cut, each ledger cached by its newest entry.
         -- Each database has a masking mark, `masking-mark/<domain>/<database>` in the directory's registers, naming the newest entry of its erase ledger and the newest of its revocation records.
-        -- Its writer advances the mark by conditional put, never backwards, after writing an entry or record and before acknowledging the erase or revocation, and a writer opening the database advances it over whatever its ledgers hold before serving.
+        -- The writer publishes the entry's keys before advancing its masking mark by conditional put.
+        -- Recovery of a pending erase completes key publication under the entry's original keyrings and advances the mark monotonically.
+        -- The acknowledgement records the ledger entry position and the observed mark covering it.
+        -- A writer opening the database also advances the revocation mark over its revocation records.
         -- A re-read reads the database's own mark afresh and each ancestor's as the node read it within `L_KEY` on its lease clock, the clock its keyrings are leased on, so a steady read costs one mark read per ancestor per `L_KEY`.
         -- It lists a ledger only where the mark is past the entry or record it last read, so a steady read lists nothing; the first read of a ledger lists it whatever its mark.
         -- A flush cut and a root's publication read every ancestor's mark afresh, so no object written holds a version an acknowledged erase hides, and so does a reclaim pass a due item drives, since the due item is spent once it runs.
