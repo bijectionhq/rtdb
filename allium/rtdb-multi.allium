@@ -1873,6 +1873,7 @@ rule DroppedDatabaseIsPagedBeforeItsDeadline {
 rule CollectDropDeadline {
     -- The disposal timer keeps the drop's deadline register until disposal is complete and the keepers' lower bound on time is past the recorded deadline plus the lifecycle retry window.
     -- Completed storage disposal removes the database's deadline slots, deadline edit receipts and database timers by database id.
+    -- It removes the suspension, quarantine and terminal seal evidence after the readers have released their holds.
     -- The disposal timer and fork edge timers settle after fulfilling their own obligations.
     -- A timer waiting for the retry window polls without paging for unfinished disposal.
     -- The retained End head settles later drop attempts without recreating the deadline record.

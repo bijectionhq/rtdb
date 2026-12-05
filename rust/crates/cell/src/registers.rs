@@ -31,10 +31,10 @@
 //! | `retry/<pool>/v4/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | that pool's nodes | create-only, then CAS and delete on expiry |
 //! | `fork-retry-watermark/<pool>/through` | Latest retired fork retry issuance time in milliseconds | that pool's nodes | monotone CAS |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): evidence of the newest parked end | the node that parks it | CAS before dropping the segment, delete after disposal |
-//! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
-//! | `quarantine/<cell>/<db>` | [`QuarantineRecord`](quarantine::QuarantineRecord): writer equivocation, its seals and its resolution | the cell's nodes | create-only, then CAS |
+//! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS, delete after disposal |
+//! | `quarantine/<cell>/<db>` | [`QuarantineRecord`](quarantine::QuarantineRecord): writer equivocation, its seals and its resolution | the cell's nodes | create-only, then CAS, delete after disposal |
 //! | `terminal/<cell>/<db>` | [`TerminalRecord`](terminal::TerminalRecord): a terminal seal decision and its later drop | the node serving the lifecycle operation | CAS |
-//! | `terminal-seal/<cell>/<db>` | [`TerminalEvidence`](terminal::TerminalEvidence): evidence of the terminal decision's cut | the node sealing the database | create-only |
+//! | `terminal-seal/<cell>/<db>` | [`TerminalEvidence`](terminal::TerminalEvidence): evidence of the terminal decision's cut | the node sealing the database | create-only, delete after disposal |
 //! | `masking-mark/<domain>/<db>` | [`MaskingMark`](masking_mark::MaskingMark): the acknowledged positions of the erase and revocation ledgers | the database's writer | CAS, delete after disposal |
 //! | `placed-reclaim/<domain>/<db>` | Certified placed history and its reclaim decisions | the database's writer and dropper | create-only, then CAS |
 //!

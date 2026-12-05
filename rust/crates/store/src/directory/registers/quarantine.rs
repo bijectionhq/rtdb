@@ -84,6 +84,10 @@ impl QuarantineRegisters<'_> {
     ) -> Result<PutOutcome> {
         cas(self.store, &Self::key(cell, db)?, Some(&current.tag), &QuarantineRecord { status, ..current.value.clone() }).await
     }
+
+    pub async fn forget(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&Self::key(cell, db)?).await
+    }
 }
 
 #[cfg(test)]

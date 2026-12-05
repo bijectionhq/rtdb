@@ -321,6 +321,10 @@ impl SuspensionRegisters<'_> {
     pub async fn put_suspension(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &SuspensionRecord) -> Result<PutOutcome> {
         cas(self.store, &Self::suspension_key(cell, db)?, observed, record).await
     }
+
+    pub async fn forget(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&Self::suspension_key(cell, db)?).await
+    }
 }
 
 #[cfg(test)]

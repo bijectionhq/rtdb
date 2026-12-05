@@ -107,6 +107,9 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     shared.masking_marks().forget(domain.as_str(), db).await?;
     shared.deadlines().forget(cell, pool, db).await?;
     shared.source_watches().forget(pool, db).await?;
+    shared.suspensions().forget(cell, db).await?;
+    shared.quarantines().forget(cell, db).await?;
+    shared.terminals().forget_seal(cell, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge) {
@@ -228,6 +231,9 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
         deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt},
         masking_mark::MaskingMark,
         parked_seal::ParkedSeal,
+        quarantine::{QuarantineRecord, QuarantineStatus},
+        suspension::SuspensionRegisters,
+        terminal::TerminalRegisters,
     };
     use rtdb_testkit::memory_store::MemoryStore;
 
@@ -245,12 +251,20 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
     let deadlines = registers.shared().deadlines();
     let parks = registers.shared().parked_seals();
     let marks = registers.shared().masking_marks();
+    let suspensions = registers.shared().suspensions();
+    let quarantines = registers.shared().quarantines();
+    let objects = registers.shared().objects();
     for db in [db, other] {
         deadlines.swap(&pool, db, None, &Default::default()).await.unwrap();
         deadlines.record_receipt(&cell, db, &receipt).await.unwrap();
         parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
             .await.unwrap().applied().unwrap();
         marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
+        objects.put_if(&SuspensionRegisters::suspension_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
+        objects.put_if(&TerminalRegisters::terminal_seal_key(&cell, db).unwrap(), Vec::new(), rtdb_store::Condition::Absent).await.unwrap();
+        quarantines.record(&cell, db, &QuarantineRecord {
+            genesis: vec![1], held: None, sent: vec![2], status: QuarantineStatus::Pending,
+        }).await.unwrap();
         registers.timers().arm(&DueMarker {
             pool: pool.clone(), at: 20, kind: DueKind::DeadlineReceiptExpiry,
             id: format!("{db}.{}", token.simple()),
@@ -269,6 +283,14 @@ async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
     assert!(parks.parked_seal(&cell, other).await.unwrap().is_some());
     assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());
     assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
+    assert!(suspensions.suspension(&cell, db).await.unwrap().is_none());
+    assert!(quarantines.quarantine(&cell, db).await.unwrap().is_none());
+    assert!(quarantines.quarantine(&cell, other).await.unwrap().is_some());
+    for (db, retained) in [(db, false), (other, true)] {
+        for key in [SuspensionRegisters::suspension_key(&cell, db), TerminalRegisters::terminal_seal_key(&cell, db)] {
+            assert_eq!(objects.get_tagged(&key.unwrap()).await.unwrap().is_some(), retained);
+        }
+    }
     let timers = registers.timers();
     assert_eq!(timers.markers_of(&pool, &db.to_string()).await.unwrap(), vec![dispose.clone()]);
     timers.clear(&dispose).await.unwrap();

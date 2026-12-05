@@ -238,6 +238,10 @@ impl TerminalRegisters<'_> {
     pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalEvidence) -> Result<PutOutcome> {
         cas_at(self.store, &Self::terminal_seal_key(cell, db)?, None, seal, SEAL_REGISTER_FORMAT).await
     }
+
+    pub async fn forget_seal(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&Self::terminal_seal_key(cell, db)?).await
+    }
 }
 
 #[cfg(test)]
