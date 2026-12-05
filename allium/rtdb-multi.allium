@@ -1557,10 +1557,12 @@ rule NodeAdmitsByOneBudgetFunction {
     -- An attachment admits reads before starting its writer pipeline.
     -- The first queued write starts the writer pipeline for that attachment.
     -- A node short of memory or open slots refuses, so the caller tries the next node of the ring.
-    -- A node's open slots default to its execution memory divided by its allowance for an open database's retained metadata and live state, within a floor and a ceiling.
-    -- An operator may set the number of open slots.
+    -- A node derives its open slots, activation slots and concurrent placed replays from its execution memory and their per-operation memory allowances.
+    -- The keeper genesis rate, storage prefix pace and activation queue grow with that same memory budget.
+    -- An operator may set the number of open or activation slots.
     -- No activation parks another database to make room: past the open slots it refuses, and only idle parking frees a slot.
     -- A wake refuses past its share of the activations, and a failover, being a recovery, queues there instead.
+    -- A node with one activation slot shares it between both kinds.
     -- A spent pace queues either kind.
     -- A queue is bounded in length and in wait, and a request past either refuses.
     -- See: cell/src/agent/admission.rs (decide, Admission), cell/src/agent/residency.rs (Residency::wake)

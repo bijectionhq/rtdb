@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
+use rtdb_cell::agent::admission::placed_opens_for;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
@@ -108,7 +109,6 @@ pub struct NodeDriver {
     catalog: LocalCatalogDriver<Database, PlacedServingAttachment>,
 }
 
-const MAXIMUM_PLACED_OPENS: usize = 8;
 impl Node {
     /// The provider observes current catalog generations and keeps no node or database alive between samples.
     pub fn metrics_provider(&self) -> Result<Arc<dyn CatalogMetrics>> {
@@ -138,7 +138,7 @@ impl Node {
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
             indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }), options });
         let (placement, catalog_driver) = LocalPlacement::channel(
-            Arc::clone(&catalog), factory.options.command_capacity, MAXIMUM_PLACED_OPENS, closed,
+            Arc::clone(&catalog), factory.options.command_capacity, placed_opens_for(factory.memory.limit_bytes() as u64), closed,
         );
         let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());

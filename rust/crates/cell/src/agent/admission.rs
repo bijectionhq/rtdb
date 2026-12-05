@@ -136,22 +136,37 @@ pub const MIN_OPEN: usize = 8;
 
 /// How many awake databases `memory_bytes` holds at `per_open` each, with a floor of [`MIN_OPEN`].
 pub fn max_open_for(memory_bytes: u64, per_open: u64) -> usize {
-    usize::try_from(memory_bytes / per_open.max(1)).unwrap_or(usize::MAX).max(MIN_OPEN)
+    slots_for(memory_bytes, per_open.max(1)).max(MIN_OPEN)
+}
+
+// Activating holds both current metadata and a candidate view.
+const ACTIVATION_FOOTPRINT: u64 = 2 * AWAKE_IDLE_FOOTPRINT;
+// Replay also needs space for decoding and applying a log record.
+const PLACED_OPEN_FOOTPRINT: u64 = 8 * AWAKE_IDLE_FOOTPRINT;
+
+fn slots_for(memory_bytes: u64, footprint: u64) -> usize {
+    usize::try_from(memory_bytes / footprint).unwrap_or(usize::MAX).max(1)
+}
+
+pub fn placed_opens_for(memory_bytes: u64) -> usize {
+    slots_for(memory_bytes, PLACED_OPEN_FOOTPRINT)
 }
 
 impl AdmissionOptions {
     /// The default limits for a node whose execution memory is `memory_bytes`.
     pub fn for_memory(memory_bytes: u64) -> Self {
+        let max_activations = slots_for(memory_bytes, ACTIVATION_FOOTPRINT);
+        let queue_within = Duration::from_secs(30);
         Self {
-            max_activations: 64,
+            max_activations,
             failover_share: 0.2,
             max_open: max_open_for(memory_bytes, AWAKE_IDLE_FOOTPRINT),
             max_writes_in_flight: None,
             memory_per_open: AWAKE_IDLE_FOOTPRINT,
-            geneses_per_second: 100.0,
-            prefix_reads_per_second: 200.0,
-            max_queued: 1_024,
-            queue_within: Duration::from_secs(30),
+            geneses_per_second: slots_for(memory_bytes, AWAKE_IDLE_FOOTPRINT) as f64,
+            prefix_reads_per_second: max_activations as f64,
+            max_queued: max_activations.saturating_mul(queue_within.as_secs() as usize),
+            queue_within,
         }
     }
 }
@@ -299,7 +314,9 @@ impl Admission {
             max_writes_in_flight: options.max_writes_in_flight,
             activations: state.activations,
             max_activations,
-            failover_reserved: ((max_activations as f32) * options.failover_share.clamp(0.0, 1.0)).ceil() as usize,
+            failover_reserved: if max_activations == 1 { 0 } else {
+                ((max_activations as f32) * options.failover_share.clamp(0.0, 1.0)).ceil() as usize
+            },
             genesis, prefix: prefix_pace,
             queued: state.queued - usize::from(*queued),
             max_queued: options.max_queued,
@@ -398,6 +415,25 @@ mod tests {
         let options = AdmissionOptions::for_memory(512 << 20);
         assert_eq!((options.max_open, options.memory_per_open), (64, AWAKE_IDLE_FOOTPRINT));
         assert_eq!(AdmissionOptions::default().max_open, 64, "the default node's 512 MiB");
+    }
+
+    #[test]
+    fn admission_envelopes_scale_with_execution_memory() {
+        let memory = 512 << 20;
+        let small = AdmissionOptions::for_memory(memory);
+        let large = AdmissionOptions::for_memory(4 * memory);
+        assert_eq!(large.max_activations, 4 * small.max_activations);
+        assert_eq!(large.geneses_per_second, 4.0 * small.geneses_per_second);
+        assert_eq!(large.prefix_reads_per_second, 4.0 * small.prefix_reads_per_second);
+        assert_eq!(large.max_queued, 4 * small.max_queued);
+        assert_eq!(placed_opens_for(4 * memory), 4 * placed_opens_for(memory));
+        assert_eq!(placed_opens_for(1), 1);
+    }
+
+    #[tokio::test]
+    async fn a_single_activation_slot_can_serve_a_wake() {
+        let admission = Admission::new(AdmissionOptions::for_memory(ACTIVATION_FOOTPRINT), &rtdb_testkit::TestHostClock);
+        assert!(admission.admit(Activation::Wake, Uuid::nil(), 0, load).await.is_ok());
     }
 
     /// No park-to-admit path exists: an activation past the cap refuses `AwakeState`, so the caller tries the next node of

@@ -271,6 +271,8 @@ Reuse checks each source page through the store so the decoded image follows the
 An installed head brings table bodies into its read view on demand, even if they are already cached.
 Each install opens sketch pages through storage so a cached checkpoint observes punctures.
 Activation admission reads the node's in-flight count incrementally and paces keeper geneses and storage prefix reads.
+The node's execution memory determines its default activation concurrency, keeper genesis and storage prefix rates, queue depth, and concurrent placed replays.
+Use `--activations` or `--max-holdings` to override the corresponding concurrency limit.
 The pool lineage KEK is coalesced in the key service, so activation no longer resolves a family to account for a KMS unwrap.
 
 ## Pool routing

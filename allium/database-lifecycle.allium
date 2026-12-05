@@ -185,7 +185,7 @@ rule StartupCreatesFixedSet {
 rule PlacementAdmitsLocally {
     -- A placed node runs a database when the authority placing it says so, and no log-borne instruction reaches it.
     -- Preparing an attachment occupies its name in the placement queue until the request completes.
-    -- Different names can prepare concurrently up to the placed-open limit.
+    -- Different names can prepare concurrently up to the placed-open limit derived from the node's execution memory.
     -- The catalog owner publishes each successful preparation before it acts on the next local request for that name.
     -- A membership update replaces one name in the catalog's persistent map.
     -- A reader holding an earlier catalog version keeps that version's membership.

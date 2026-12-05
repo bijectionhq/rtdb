@@ -136,7 +136,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let agent = AgentOptions {
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
         admission: AdmissionOptions {
-            max_activations: arguments.number("activations", defaults.admission.max_activations)?,
+            max_activations: arguments.number("activations", node_admission.max_activations)?,
             max_open: arguments.number("max-holdings", node_admission.max_open)?,
             ..node_admission
         },
