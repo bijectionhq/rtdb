@@ -37,7 +37,7 @@ use rtdb_fold::live::StagedWrite;
 
 use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
 use rtdb_fold::persisted::{ReadKey, ReadSet};
-use super::state::{Input, Resolved, refused_terminal};
+use super::state::{Input, Resolved, Settlement, refused_terminal};
 use super::*;
 
 /// What the pipeline asks the driver to do with one request.
@@ -271,7 +271,7 @@ impl TransactPipeline {
     pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
         let head = self.speculative()?;
         let reads = db_writer::Reads::new(reads, &head);
-        let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
+        let view = state::View { head: &head, cut: self.cut, reads: &reads, settlement: Settlement::Ready };
         let result = address_close::scan::next_route(&view, after);
         let misses = reads.misses();
         if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
@@ -283,7 +283,7 @@ impl TransactPipeline {
     pub fn closure_scan_ready(&self, reads: &ReadSet, route: ClosureRoute) -> Result<Lookup<bool>> {
         let head = self.durable_read()?;
         let reads = db_writer::Reads::new(reads, &head);
-        let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
+        let view = state::View { head: &head, cut: self.cut, reads: &reads, settlement: Settlement::Ready };
         let result = address_close::scan::PreparedScan::take(&view, route).map(|scan| scan.is_some());
         let misses = reads.misses();
         if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }
@@ -303,7 +303,7 @@ impl TransactPipeline {
         let head = self.durable_read()?;
         let set = reads;
         let reads = db_writer::Reads::new(set, &head);
-        let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
+        let view = state::View { head: &head, cut: self.cut, reads: &reads, settlement: Settlement::Ready };
         let staged = (|| {
             address_close::scan::require_writer(&view, writer)?;
             let Some(scan) = address_close::scan::PreparedScan::take(&view, route)? else { return Ok(None); };
@@ -418,7 +418,7 @@ impl TransactPipeline {
         let resolve = |request, head: &HeadState, position, timing| -> Result<std::result::Result<Staged, BTreeSet<ReadKey>>> {
             let input = Input { request, position, now, features, claims, authority: None, workload: None, funding: None,
                 timed_store: timing, derive_work_capacity };
-            match state::resolve(head, false, memory, self.durable.adapter_receipt_retention(), reads, input)? {
+            match state::resolve(head, Settlement::Ready, memory, self.durable.adapter_receipt_retention(), reads, input)? {
                 Resolved::NeedReads(keys) => Ok(Err(keys)),
                 Resolved::Answered(_) => Err(timed_store_refused()),
                 Resolved::Decided(prepared, write) => {
@@ -503,7 +503,7 @@ impl TransactPipeline {
         if timed_store.is_none() && funding.is_none() && workload.is_none() && request.validates_only() {
             // A validation answers at the durable head: never reveal an unacknowledged decision.
             let position = self.durable.cut().basis.position();
-            return match state::resolve(&self.durable_read()?, false, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
+            return match state::resolve(&self.durable_read()?, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
                 Resolved::Answered(receipt) => Ok(Decision::Answer(receipt)),
                 Resolved::NeedReads(keys) => Ok(Decision::NeedReads(keys)),
                 Resolved::Decided(..) => Err(order_error("A validation cannot append")),
@@ -516,7 +516,7 @@ impl TransactPipeline {
         self.require_after_decided(frame.position)?;
         let position = frame.position;
         let head = self.speculative()?;
-        let (prepared, write) = match state::resolve(&head, false, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
+        let (prepared, write) = match state::resolve(&head, Settlement::Ready, self.durable.memory(), self.durable.adapter_receipt_retention(), reads, Input { position, ..input })? {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
             Resolved::Decided(prepared, write) => (prepared, write),

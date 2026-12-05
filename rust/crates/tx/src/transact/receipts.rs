@@ -139,7 +139,7 @@ fn lookup<T>(set: &rtdb_fold::persisted::ReadSet, head: &HeadState, read: impl F
 pub(crate) fn lookup_view<T>(
     set: &ReadSet, head: &HeadState, read: impl FnOnce(&super::state::View<'_>) -> Result<T>,
 ) -> Result<Lookup<T>> {
-    lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads, pending: false }))
+    lookup(set, head, |reads| read(&super::state::View { head, cut: head.cut(), reads, settlement: state::Settlement::Ready }))
 }
 
 impl TransactState {
@@ -195,7 +195,7 @@ impl TransactState {
         allows_family: impl Fn(WorkloadFamily) -> bool,
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), |reads| {
-            let view = state::View { head: self.head(), cut: self.cut(), reads, pending: self.pending.is_some() };
+            let view = state::View { head: self.head(), cut: self.cut(), reads, settlement: self.settlement() };
             decide::exact_original_receipt(&view, key, namespace, basis, allows_family)
         })
     }

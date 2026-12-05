@@ -133,7 +133,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         });
     }
 
-    if view.pending { return Err(pending_error()); }
+    view.settlement.require_ready()?;
     let head = view.cut;
     let validation = !funded_request && workload.is_none() && request.ops.is_empty() && request.otherwise.is_empty();
     let before = if funded_request {

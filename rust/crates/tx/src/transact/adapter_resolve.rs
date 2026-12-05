@@ -261,7 +261,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     {
         return Err(adapter_shape());
     }
-    if view.pending { return Err(pending_error()); }
+    view.settlement.require_ready()?;
     let predecessor = ViewPredecessor::read(view, request.key.clone(), submit, stored, receipt_retention)?;
     let resolution = match resolve(&predecessor, *principal, submit, now, crate::system_time::DEFAULT_SYSTEM_TIME_LEAD_MICROS) {
         Ok(resolution) => resolution,

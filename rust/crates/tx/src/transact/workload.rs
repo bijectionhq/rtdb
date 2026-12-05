@@ -82,7 +82,7 @@ pub enum Prepared {
 /// Runs `check` at the durable head through `set`, or names what `set` lacks.
 fn at_head<T>(state: &TransactState, set: &ReadSet, check: impl FnOnce(&View<'_>) -> Result<T>) -> Result<Lookup<T>> {
     let reads = db_writer::Reads::new(set, state.head());
-    let view = View { head: state.head(), cut: state.cut(), reads: &reads, pending: state.pending.is_some() };
+    let view = View { head: state.head(), cut: state.cut(), reads: &reads, settlement: state.settlement() };
     let result = check(&view);
     let misses = reads.misses();
     if !misses.is_empty() { return Ok(Lookup::NeedReads(misses)); }

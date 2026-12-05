@@ -18,6 +18,13 @@ fn stored(key: &[u8]) -> StoredReceipt {
 }
 
 #[test]
+fn an_unsettled_timed_write_blocks_a_new_decision() {
+    state::Settlement::Ready.require_ready().unwrap();
+    let error = state::Settlement::AwaitingTerminal.require_ready().unwrap_err();
+    assert_eq!(error.code, "rtdb/transaction-pending");
+}
+
+#[test]
 fn a_stored_receipt_survives_its_row_encoding() {
     let original = stored(&[4; 16]);
     let decoded = StoredReceipt::decode(&original.encode().unwrap()).unwrap();

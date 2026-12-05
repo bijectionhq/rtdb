@@ -87,12 +87,27 @@ pub struct TransactState {
     adapter_receipt_retention: std::time::Duration,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Settlement {
+    Ready,
+    AwaitingTerminal,
+}
+
+impl Settlement {
+    pub(super) fn require_ready(self) -> Result<()> {
+        match self {
+            Self::Ready => Ok(()),
+            Self::AwaitingTerminal => Err(pending_error()),
+        }
+    }
+}
+
 /// A decision's view of the state it decides at: the (speculative) head and the reads fetched for it.
 pub(crate) struct View<'a> {
     pub(crate) head: &'a HeadState,
     pub(crate) cut: Cut,
     pub(crate) reads: &'a Reads<'a>,
-    pub(crate) pending: bool,
+    pub(super) settlement: Settlement,
 }
 
 impl View<'_> {
@@ -209,6 +224,13 @@ impl TransactState {
 
     pub fn head(&self) -> &HeadState { &self.head }
 
+    pub(super) fn settlement(&self) -> Settlement {
+        match self.pending {
+            Some(_) => Settlement::AwaitingTerminal,
+            None => Settlement::Ready,
+        }
+    }
+
     /// Raises the store history floor in the head's fold metadata, as a `StorePurgeReclaim` record does; the cut is unchanged.
     pub fn reclaim_store_history(&mut self, keep_from: u64) -> Result<()> {
         self.fold_control(FoldMetaEffect::ReclaimStoreHistory { keep_from })
@@ -272,7 +294,7 @@ impl TransactState {
     ) -> Result<Resolved> {
         let input = Input { request, position, now, features, claims, authority, workload: None, funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK };
-        resolve(&self.head, self.pending.is_some(), &self.memory, self.adapter_receipt_retention, reads, input)
+        resolve(&self.head, self.settlement(), &self.memory, self.adapter_receipt_retention, reads, input)
     }
 
     /// The deadline the pending timed write must be witnessed before, when it is the one at `tx_lsn`.
@@ -615,11 +637,11 @@ pub(super) struct Input<'a> {
 /// Resolves `input.request` at `head`, through `set`. A decision that missed a read reports every
 /// key it missed instead of its outcome, whatever that outcome would have been.
 pub(super) fn resolve(
-    head: &HeadState, pending: bool, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
+    head: &HeadState, settlement: Settlement, memory: &Arc<MemoryBudget>, adapter_receipt_retention: std::time::Duration, set: &ReadSet,
     input: Input<'_>,
 ) -> Result<Resolved> {
     let reads = Reads::new(set, head);
-    let view = View { head, cut: head_cut(head), reads: &reads, pending };
+    let view = View { head, cut: head_cut(head), reads: &reads, settlement };
     let result = super::decide::decide_request(&view, input, adapter_receipt_retention);
     let misses = reads.misses();
     if !misses.is_empty() || matches!(&result, Err(error) if error.code == NEED_READS) {

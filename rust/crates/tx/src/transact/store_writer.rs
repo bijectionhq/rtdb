@@ -121,7 +121,7 @@ pub(super) struct WriterChangeResolve<'a> {
 
 pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<'_>) -> Result<decide::Decision> {
     let WriterChangeResolve { request, command, position, now, fingerprint, canonical_request, prior } = input;
-    if view.pending { return Err(pending_error()); }
+    view.settlement.require_ready()?;
     let WriterCommand { database_id, change } = command;
     let head = view.cut;
     let meta = view.meta();
