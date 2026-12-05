@@ -342,7 +342,8 @@ fn query(db: Db) -> proto::HeadQuery {
 
 #[tokio::test]
 async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis() {
-    use super::pool_watch::{SealStep, seal_step, wire_head};
+    use rtdb_cell::pool_watch::SealStep;
+    use super::pool_watch::{seal_step, wire_head};
     use rtdb_cell::pool_watch::{KeeperWatchEntry, PoolWatchLog};
 
     let fixture = Fixture::new();

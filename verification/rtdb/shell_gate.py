@@ -195,8 +195,17 @@ class ShellTests(unittest.TestCase):
     def test_drop_reply_cannot_recompute_its_deadline(self):
         deadline = "unreadable_by_micros: record.unreadable_by_micros"
         self.check_rejected_replacements(
-            "drop-deadline", "the drop reply and the encoded erasure proof return the recorded deadline",
+            "drop-deadline", "the drop reply returns the recorded deadline",
             deadline, (deadline.replace("record.unreadable_by_micros", "retry_deadline"),),
+        )
+        self.check_rejected_replacements(
+            "drop-deadline", "the erasure proof encodes the drop reply and preserves its deadline",
+            "proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros",
+            ("proof: dropped.encode_to_vec(), unreadable_by_micros: retry_deadline",),
+        )
+        self.check_rejected_replacements(
+            "drop-deadline", "a persisted drop receipt is selected only through its exact origin",
+            ".filter(|record| record.origin == *origin)", ("",),
         )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):
@@ -622,12 +631,13 @@ class ShellTests(unittest.TestCase):
 
     def test_public_terminal_replay_uses_the_retained_database_and_pool(self):
         for original, replacement in (
-            ("terminals.terminal(self.cell(), db).await", "terminals.terminal(self.cell(), replacement_db).await"),
+            ("let kept = match terminals.terminal(&self.cell, db).await?",
+             "let kept = match terminals.terminal(&self.cell, replacement_db).await?"),
             ("if !caller.admits(&kept.value.pool) {", "if false {"),
             ("self.acts.act(&kept.value.pool, Some(db), &act)", "self.acts.act(&replacement_pool, Some(db), &act)"),
         ):
             self.check_rejected_replacements(
-                "terminal-split", "a dropped terminal database replays through its retained decision",
+                "terminal-split", "terminal replay retries the retained decision around the name lookup and uses that decision’s pool",
                 original, (replacement,),
             )
         for law, original, replacement in (
@@ -753,7 +763,7 @@ class ShellTests(unittest.TestCase):
              "EndCause::Terminal { last: None, .. } | EndCause::Split { .. }", "EndCause::Terminal { last: None, .. }"),
             ("a split receipt preserves the asked cause and verifies its parent Exact seal",
              "sealed.cause != asked.cause.as_ref().map(proto::terminal_sealed::Cause::from)", "false"),
-            ("a dropped terminal database replays through its retained decision",
+            ("terminal replay retries the retained decision around the name lookup and uses that decision’s pool",
              "let act = Act::ReplayTerminal { name: kept.value.name, db, decision };",
              "let act = Act::SealTerminal { name: kept.value.name, decision, replay: false };"),
         ):
@@ -1378,12 +1388,12 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
-        guard = "self.begin(&id, &request.digest(), None).await.map_err(|error| refusal(&error))?;\n"
+        guard = "self.retries().begin(&id, &request.digest(), None, None).await.map_err(|error| refusal(&error))?;\n"
         terminal = "registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended()?;"
         observed = "let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;"
         for law, original, replacement in (
             ("a retained retry outcome is returned before the lifecycle request drives again",
-             "return unhex(&outcome).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()));",
+             "return request.recorded_reply(&outcome);",
              "return Err(unavailable());"),
             ("a matching resume retry reuses its register decision",
              "ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }",

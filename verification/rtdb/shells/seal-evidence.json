@@ -32,7 +32,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/heads/route/pool_watch.rs"
+        "rust/crates/cell/src/pool_watch.rs"
       ],
       "require": {
         "the keeper path accepts only links and genuine reseals": "if\\s+seal\\.reseals\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(if\\s+seal\\.commit\\s*>\\s*before\\.commit\\s*\\{\\s*SealStep::Advance\\s*\\}\\s*else\\s*\\{\\s*SealStep::Duplicate\\s*\\}\\);\\s*\\}[\\s\\S]*?if\\s+seal\\.links_onto\\(\\&before\\)\\s*\\{\\s*return\\s+Ok\\(SealStep::Advance\\);\\s*\\}"

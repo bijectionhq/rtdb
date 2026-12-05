@@ -2,12 +2,12 @@ use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
-    Versioned, chain_base, root_digest,
+    Versioned,
 };
 use crate::protocol::seal_evidence::{continues, decode, verify};
 use rtdb_cell::pool_watch::{
     ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
-    PoolKeeperId, PoolWatchLog, WatchTime,
+    PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
     page::{self, Entry, PageSource, Position},
 };
 use rtdb_session::auth::{Clock, VerifiedWorkloadGrant};
@@ -443,87 +443,18 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
 fn links_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCursor, change: &HeadChange, head: &proto::PoolWatchHead) -> Reply<bool> {
     if state.head.as_ref().is_some_and(|before| head.version <= before.version) { return Err(incomplete()); }
     let Some(observed) = &change.head else { return Err(incomplete()) };
-    let next = &observed.head.value;
     let previous = cursor_head(log, db, state)?;
     let last = last_seal(log, db, state)?;
-    if change.kind == ChangeKind::Lost { return Ok(true); }
-    if let Some(Head::Cold { root, through, chain, basis, last_masking }) = &previous
-        && let Head::End { end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
-            cause: EndCause::Split { .. } } = next
-        && (end != through || ended_root.as_ref() != Some(root) || ended_chain != chain
-            || ended_basis != basis || ended_masking != last_masking)
-    {
-        return Err(incomplete());
-    }
-    if let Some(Head::Cold { root, through, chain, basis, .. }) = &previous
-        && let Head::Hot { genesis, .. } = next
-    {
-        let linked = match &genesis.predecessor {
-            Predecessor::Empty => matches!(basis, RootBasis::Empty),
-            Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
-            Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
-                *digest == root_digest(root) && cut == through && digest_chain == chain && previous_basis == basis,
-            Predecessor::Segment { .. } => false,
-        };
-        if !linked { return Err(incomplete()); }
-    }
-    if let Some(Head::Hot { genesis: previous, .. }) = &previous {
-        let point = match next {
-            Head::Hot { genesis, .. } => {
-                let continuation = continues(previous, genesis).map_err(|_| incomplete())?;
-                Some((continuation.last, continuation.chain))
-            }
-            Head::Cold { .. } | Head::End { .. } => next.checkpoint()
-                .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
-        };
-        if let Some((through, chain)) = point {
-            let before = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id())
-                .map_or((previous.predecessor_end(), chain_base(previous.id())), |(_, seal)| (seal.last, seal.chain));
-            if before.0 < through { return Ok(false); }
-            if before != (through, chain) { return Err(incomplete()); }
-        }
-    }
-    if let Some((_, seal)) = last {
-        if next.recorded() < seal.commit.min(seal.last) { return Err(incomplete()); }
-    }
-    Ok(true)
+    rtdb_cell::pool_watch::links_head(previous, last, &observed.head.value, change.kind, |before, after| {
+        continues(before, after).ok().map(|end| (end.last, end.chain))
+    }).map_err(|_| incomplete())
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum SealStep { Wait, Duplicate, Advance }
-
 pub(super) fn seal_step(log: &PoolWatchLog, state: &proto::PoolWatchDatabaseCursor, entry: &KeeperWatchEntry) -> Reply<SealStep> {
-    let genesis = &entry.genesis;
-    let seal = &entry.seal;
-    let prior = last_seal(log, &genesis.db, state)?;
-    if entry.feed_key.as_ref() != genesis.feed_key.as_bytes() || !log.verify_genesis(genesis) || verify(genesis, seal).is_err() {
-        return Err(incomplete());
-    }
-    let current = cursor_head(log, &genesis.db, state)?;
-    if matches!(&current, Some(Head::End { cause: EndCause::Lost { .. }, .. })) {
-        return Ok(SealStep::Duplicate);
-    }
-    if !matches!(&current, Some(Head::Hot { segment, .. }) if *segment == genesis.id()) {
-        return Ok(if current.as_ref().is_some_and(|head| head.recorded() >= seal.last) {
-            SealStep::Duplicate
-        } else {
-            SealStep::Wait
-        });
-    }
-    if let Some((_, before)) = prior.filter(|(previous, _)| previous.id() == genesis.id()) {
-        if seal.reseals(&before) {
-            return Ok(if seal.commit > before.commit { SealStep::Advance } else { SealStep::Duplicate });
-        }
-        if seal.last <= before.previous_last { return Ok(SealStep::Duplicate); }
-        if seal.links_onto(&before) { return Ok(SealStep::Advance); }
-        if seal.previous_last > before.last { return Ok(SealStep::Wait); }
-        return Err(incomplete());
-    }
-    if seal.previous_last == genesis.predecessor_end() && seal.previous == chain_base(genesis.id()) {
-        Ok(SealStep::Advance)
-    } else {
-        Ok(SealStep::Wait)
-    }
+    let prior = last_seal(log, &entry.genesis.db, state)?;
+    if !log.verify_keeper_entry(entry) { return Err(incomplete()); }
+    let current = cursor_head(log, &entry.genesis.db, state)?;
+    rtdb_cell::pool_watch::seal_step(current, prior, entry).map_err(|_| incomplete())
 }
 
 fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCursor) -> Reply<Option<Head>> {

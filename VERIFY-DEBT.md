@@ -43,6 +43,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(feed): check keeper continuation in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; python3 verification/rtdb/shell_gate.py --selftest.
+
+- `refactor(feed): check keeper continuation in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; python3 verification/rtdb/shell_gate.py --selftest.
+
 - `refactor(storage): keep placed domain defaults with the writer` (roots-thin). Built: no. cargo check --locked -p rtdb-multi; cargo test --locked -p rtdb-host --features hosted --test config.
 
 - `refactor(lifecycle): put directory decisions behind the cell port` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server lifecycle; cargo check --locked -p rtdb-host --features hosted.
