@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(storage): keep placed domain defaults with the writer` (roots-thin). Built: no. cargo check --locked -p rtdb-multi; cargo test --locked -p rtdb-host --features hosted --test config.
+
 - `refactor(lifecycle): put directory decisions behind the cell port` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server lifecycle; cargo check --locked -p rtdb-host --features hosted.
 
 - `refactor(feed): serve heads and pool watch through cell ports` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server heads; cargo test --locked -p rtdb-host --features hosted lifecycle_api.

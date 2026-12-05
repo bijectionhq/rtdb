@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "s3", "backup-object-holds", "dep:logkeeper-contract", "dep:prost", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:sha2"]
+hosted = ["multi", "s3", "backup-object-holds", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store"]
 registers-s3 = ["hosted", "rtdb-store/s3"]
 aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
@@ -34,16 +34,13 @@ rtdb-spatial.workspace = true
 rtdb-vector.workspace = true
 chrono-tz.workspace = true
 rtdb-keys.workspace = true
-logkeeper-contract = { workspace = true, optional = true }
 parking_lot.workspace = true
-prost = { workspace = true, optional = true }
 rtdb-azure = { workspace = true, optional = true }
 rtdb-cell.workspace = true
 rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }
 rtdb-gcs = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
-sha2 = { workspace = true, optional = true }
 rtdb-fold.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
@@ -105,12 +102,9 @@ tracing.workspace = true
 [dev-dependencies]
 ring = "0.17"
 rtdb-store.workspace = true
-logkeeper.workspace = true
-logkeeper-testkit.workspace = true
 rtdb-testkit.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }
 rtdb-pg-source.workspace = true
-store.workspace = true
 arrow-flight = "=58.4.1"
 prost.workspace = true
 prost-types.workspace = true

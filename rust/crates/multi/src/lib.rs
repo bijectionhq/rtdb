@@ -32,8 +32,6 @@ pub mod node_assembly;
 mod sealing_metrics;
 pub mod cache_metrics;
 mod resources;
-#[cfg(feature = "multi")]
-pub mod domain;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, PlacedOptions};
 #[cfg(feature = "multi")]
 pub use resources::{domain_segment_keys, domain_source_credentials, source_factories};

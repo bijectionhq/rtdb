@@ -4,6 +4,7 @@
 //! edge only splices bytes and holds none. No mode keeps
 //! durable state (R2); no mode needs a control service to serve (R4).
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,11 +14,17 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_store::directory::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
-use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, NodeConfiguration, PeerCacheSettings}};
+use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_keys::storage::{IoRegion, ObjectStore};
 use rtdb_keys::storage::disk_cache::DiskCache;
+use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_keys::storage::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
+use rtdb_erasure::ByReachability;
+use rtdb_fold::meta::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
+use rtdb_store_fs::LocalStore;
+use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, LineageSecrets, Result, Timestamp};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -38,11 +45,65 @@ use rtdb_cell::zone_peers;
 /// How long a node's drain may take: inside ECS's `stopTimeout = 90` (SPEC §5.5).
 pub const DRAIN_WITHIN: Duration = Duration::from_secs(80);
 
+/// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
+/// Its databases charge their memory to a scope of the node's `memory`. With `cache`, the node's or worker's disk
+/// cache, its immutable objects are read from that cache, then from the zone peer the cache consults, then from storage.
+/// Each database derives its iids from its fork family's lineage secret, from the domain's key home; its log records
+/// are sealed by Logkeeper's client under each segment's own key `K_S`.
 pub async fn domain_storage(
     configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>,
-    cache: Option<&Arc<DiskCache>>, clock: &'static dyn rtdb_types::HostClock,
-) -> Result<rtdb_writer::DomainStorage> {
-    crate::domain::domain_storage(configuration, scope, memory, cache, clock, open_cloud_objects).await
+    cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_types::HostClock,
+) -> Result<DomainStorage> {
+    let settings = configuration.domain_storage.as_ref().ok_or_else(|| {
+        Anomaly::incorrect("rtdb.multi/domain-storage", "A placed node requires a domainStorage section")
+    })?;
+    let domain = settings.domain.clone();
+    tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
+    let store: Arc<dyn ObjectStore> = match &settings.objects {
+        DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()), runtime_clock)?),
+        DomainObjects::S3 { bucket, prefix } => {
+            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+            let mut objects = rtdb_s3::S3Config::new(bucket.clone());
+            objects.prefix = prefix.clone();
+            objects.region = aws.region().map(|region| region.as_ref().to_owned());
+            objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?
+        }
+        DomainObjects::Cloud(objects) => {
+            open_cloud_objects(objects, &ObjectKey::new(format!("data/{domain}"))?, IoRegion::new()).await?
+        }
+    };
+    let keys = crate::resources::domain_key_service(settings).await?;
+    let keyrings = crate::resources::domain_keyrings(settings, scope).await?;
+    let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));
+    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(move || rtdb_session::auth::Clock::now(&runtime_clock));
+    let options = DomainOptions::placed(PlacedDomainInputs {
+        runtime_clock,
+        memory: memory.scope(),
+        clock,
+        disposal_pace: settings.collection_interval,
+        artefact_kinds: crate::node_assembly::default_artefact_kinds(crate::node_assembly::SearchFileFormat::default()),
+        search_audit: Arc::new(rtdb_search::SearchRunAudit),
+        read_cache: cache.cloned(),
+        plaintext_cache: plaintext_cache(settings, memory)?,
+        lineage_secrets,
+        adapter_erasure: Arc::new(rtdb_erasure::OrderedAdapterErasure),
+        erase_inflight: EraseInflight::new(settings.erase_inflight, ERASE_REWRITE_BOUND)?,
+    });
+    DomainStorage::new(domain, store, Arc::new(keys), keyrings, options, Arc::new(ByReachability))
+}
+
+/// The plaintext cache `settings` configure, charged to `memory`; `None` where none is configured or the node
+/// may not run one (DEC-E6), which `PlaintextCache::enable` warns of.
+fn plaintext_cache(
+    settings: &crate::config::DomainStorageSettings, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Arc<PlaintextCache>>> {
+    let Some(cache) = &settings.plaintext_cache else { return Ok(None) };
+    let config = PlaintextCacheConfig {
+        memory_bytes: cache.memory_bytes,
+        spill: cache.spill_path.clone().map(|directory| SpillConfig { directory, bytes: cache.spill_bytes }),
+        swap_encrypted: cache.swap_encrypted,
+    };
+    Ok(PlaintextCache::enable(&config, memory.scope(), Arc::new(SystemPageLock))?)
 }
 
 async fn open_cloud_objects(objects: &CloudObjects, root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {

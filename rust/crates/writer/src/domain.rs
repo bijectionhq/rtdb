@@ -83,6 +83,48 @@ pub struct DomainOptions {
     pub erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight,
 }
 
+pub struct PlacedDomainInputs {
+    pub runtime_clock: &'static dyn rtdb_types::HostClock,
+    pub memory: Arc<rtdb_types::MemoryBudget>,
+    pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    pub disposal_pace: Duration,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    pub search_audit: Arc<dyn rtdb_fold::io::SearchAudit>,
+    pub read_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
+    pub plaintext_cache: Option<Arc<rtdb_keys::storage::plaintext_cache::PlaintextCache>>,
+    pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
+    pub adapter_erasure: Arc<dyn AdapterErasure>,
+    pub erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight,
+}
+
+impl DomainOptions {
+    pub fn placed(inputs: PlacedDomainInputs) -> Self {
+        Self {
+            runtime_clock: inputs.runtime_clock,
+            drift_micros: 250_000,
+            limits: rtdb_fold::table_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
+            fold_meta_limits: rtdb_fold::meta::FoldMetaLimits::default(),
+            flush_max_age: Duration::from_secs(60),
+            cache_bytes: 64 << 20,
+            memory: inputs.memory,
+            buffer_bytes: 256 << 20,
+            clock: inputs.clock,
+            disposal_pace: inputs.disposal_pace,
+            artefact_kinds: inputs.artefact_kinds,
+            search_audit: inputs.search_audit,
+            read_cache: inputs.read_cache,
+            plaintext_cache: inputs.plaintext_cache,
+            lineage_secrets: inputs.lineage_secrets,
+            adapter_erasure: inputs.adapter_erasure,
+            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_inflight: inputs.erase_inflight,
+        }
+    }
+}
+
 /// Passive: the domain's collaborators, shared by every database it opens.
 #[derive(Clone)]
 pub struct DomainStorage {

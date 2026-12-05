@@ -96,7 +96,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   A `run_jobs` error is logged and does not fail the install.
   The node builds one `rtdb_writer::JobDispatcher::new(storage.clone(), RosterWorkers::new(table), worker_client_tls(&identity)?)` in `Agent::new` and shares it (`Arc`) across all holdings.
   The worker's job service only serves jobs (`DomainStorage::serve_jobs`).
-- **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_host::domain::domain_storage(configuration, scope, stamps, memory)`.
+- **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_host::process::domain_storage`.
   That function reads the `domainStorage:` section (`{bucket, prefix, domain, collectionInterval, jobInterval, keyService}`).
   The ledger-cipher parameter it briefly took is gone: storage seals the key ledgers under a domain data key it derives from the domain's `KeyService` (`3b8e647e12`), so the control plane passes no cipher.
   The `--domain` flag stays until the configuration carries the domain everywhere; `reconcile --domains` stays, because one reconciler serves several domains.
@@ -654,8 +654,8 @@ pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerCon
 // rtdb_writer::JobDispatcher (landed): one per node
 pub fn new(storage: DomainStorage, directory: Arc<dyn WorkerDirectory>, tls: Arc<rustls::ClientConfig>) -> Self;
 
-// rtdb_host::domain (landed): the ledger cipher is derived inside storage, from the domain KeyService
-pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>) -> Result<rtdb_writer::DomainStorage>;
+// rtdb_host::process (landed): the ledger cipher is derived inside storage, from the domain KeyService
+pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope, memory: &Arc<MemoryBudget>, cache: Option<&Arc<DiskCache>>, runtime_clock: &'static dyn rtdb_types::HostClock) -> Result<rtdb_writer::DomainStorage>;
 
 // rtdb_session::serving::MultiServing (landed)
 pub fn database(&self) -> &Arc<tokio::sync::Mutex<MultiDatabase>>;
