@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
+use rtdb_types::writer_seal::VerifiedSeal;
 use tonic::Status;
 
 use crate::protocol::{Rows, proto, seal_evidence};
@@ -693,7 +694,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
 fn restorable_floor(
     cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
 ) -> Result<(), Status> {
-    use crate::protocol::seal_evidence::{decode, verify};
+    use crate::protocol::seal_evidence::decode;
     let invalid = || Status::internal("invalid adapter restorable floor");
     let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
         .ok_or_else(invalid)?;
@@ -701,7 +702,7 @@ fn restorable_floor(
     match &floor.evidence {
         Some(Evidence::Exact(exact)) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
             let (genesis, batch) = decode(exact, None).map_err(|_| invalid())?;
-            let batch = batch.as_ref().and_then(|batch| verify(&genesis, batch).ok()).ok_or_else(invalid)?;
+            let batch = batch.as_ref().and_then(|batch| VerifiedSeal::verify(&genesis, batch).ok()).ok_or_else(invalid)?;
             if genesis.db.db.0.to_be_bytes().as_slice() != cut.database_id.as_ref()
                 || !batch.holds(logkeeper_contract::Lsn(start.position))
                 || (start.position > cut.position && awake != Some(&genesis))
@@ -840,7 +841,7 @@ fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Sta
     let invalid = || Status::internal("adapter receipt seal is not an exact seal of its cut");
     let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
-    let verified = crate::protocol::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;
+    let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
     if !verified.holds(Lsn(at)) {
         return Err(invalid());
     }
@@ -1203,7 +1204,7 @@ mod seal_terminal_tests {
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok(), "the head at 4 lies inside the batch (2, 5]");
         let (held, alone) = seal_evidence::decode(&exact, None).unwrap();
-        let verified = seal_evidence::verify(&held, &alone.unwrap()).unwrap();
+        let verified = VerifiedSeal::verify(&held, &alone.unwrap()).unwrap();
         assert!(verified.holds(Lsn(4)) && !verified.holds(Lsn(2)), "the receipt alone proves which batch held the cut");
         let covering = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Covering);
         assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(covering)), ..sealed.clone() }, &asked).is_err());

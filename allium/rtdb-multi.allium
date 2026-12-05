@@ -627,6 +627,10 @@ contract HostedMulti {
         -- `head/<pool>/<db>` names at most one writer, in `Hot{segment, writer}`, and its compare-and-set is the only decision about who writes.
         -- Keepers accept an append only from the writer key fixed by the segment's genesis, and only until a quorum has fenced the segment.
         -- A seal fences the current segment at a quorum and installs its successor by a compare-and-set that carries the fence certificate, whose recovered end is the greatest `accepted` it names.
+        -- A segment roll preserves the database and feed identity and starts immediately after the predecessor's recovered end.
+        -- The roll names the predecessor's exact base and roster and carries a quorum fence for the end and chain.
+        -- For a nonempty predecessor, its writer's final seal identifies the same end and chain and preserves the identity of any held seal at that end.
+        -- An empty predecessor ends at its chain base.
         -- Before the successor's segment is installed, the recovered tail is replicated back to a quorum, so every acknowledged append is in the successor's history.
         -- Any two quorums intersect, so once a seal's fence holds, the writer it displaced can append nothing more.
         -- A writer that loses the compare-and-set, or finds its own segment fenced, has lost authority and withdraws.
@@ -1258,10 +1262,12 @@ rule DisposeNativeApplication {
 -- A node expires its observation after 30 seconds and refreshes immediately on presentation of a newer activation version.
 -- A root's prior activation version is refused after the node observes the rotation.
 -- The watch verifies inline head evidence and writer seals, checks continuity against supplied database cursors, and delivers one entry per changed database.
+-- A watch cursor on the predecessor waits until it reaches the authenticated end of a roll before advancing to the successor.
 -- The source vector records exclusive head-range and keeper-interval positions, and each head range exposes its observed tail.
 -- An authorized database reader or a client with a feed grant for its birth key can request signed batches up to a database cut, starting above a retained seal or an admitted segment genesis.
 -- A genesis anchor matches the database's own segment identity, chain base and preceding cut, and its first batch links directly to that genesis.
 -- The read links retained evidence packs and held batches without waking the database.
+-- A history page crossing a park and wake checks the parked checkpoint's quorum fence against the predecessor and the held end.
 -- A full page echoes its last batch seal as the exclusive continuation if the requested cut is still ahead.
 -- An anchor below the archive floor is retired.
 -- A watch may wait for a matching change or published deadline for up to 30 seconds.
@@ -1363,10 +1369,10 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- An operator can read the quarantine by name without activating the database.
     -- Logkeeper verifies the held seal chain on a quorum, and RTDB records the verified bound with the incident.
     -- Resolving the incident may continue the database only through the verified held seal chain, with later records excluded.
-    -- The current authority admits acceptance when the fenced end and chain equal the bound, and otherwise retains quarantine.
+    -- The current authority admits acceptance through an exact segment successor whose quorum fence and final writer seal agree with the verified bound.
     -- An explicit drop ends the quarantined database without opening a writer or folding its tail.
     -- A rootless drop retains log disposal as an obligation, and an active quarantine refuses a deployment erasure receipt.
-    -- See: adapter/src/seal_evidence.rs, writer/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
+    -- See: log/src/segment_continuity.rs, types/src/writer_seal.rs, adapter-server/src/protocol/seal_evidence.rs and PROOF-TASKS.md P29.
     when: AdapterReplySealed(database, cut, seal)
 
     requires: seal.signed_by = database.segment.genesis.segment_key

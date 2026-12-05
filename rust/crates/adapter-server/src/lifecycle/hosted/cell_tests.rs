@@ -467,7 +467,7 @@ async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
     let sealed = marker.exact.as_ref().unwrap().sealed.as_ref().unwrap();
     let (genesis, batch) = crate::protocol::seal_evidence::decode(sealed, None).unwrap();
     assert_eq!(genesis.base.0, at);
-    assert_eq!(crate::protocol::seal_evidence::verify(&genesis, &batch.unwrap()).unwrap().seal.last.0, at);
+    assert_eq!(rtdb_types::writer_seal::VerifiedSeal::verify(&genesis, &batch.unwrap()).unwrap().seal().last.0, at);
 
     let unwritten = scoped_restore(db, after.version.0, at + 1, 3);
     assert_eq!(backend.restore(unwritten.clone()).await, Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: unwritten.to })));
@@ -1524,7 +1524,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let Some(proto::terminal_sealed::Evidence::Exact(exact)) = &sealed.evidence else { panic!("split receipt has Exact evidence"); };
     let (genesis, batch) = seal_evidence::decode(exact, None).unwrap();
     assert_eq!(genesis.db.db.0, parent.0.as_u128());
-    assert!(seal_evidence::verify(&genesis, &batch.unwrap()).unwrap().holds(advanced));
+    assert!(rtdb_types::writer_seal::VerifiedSeal::verify(&genesis, &batch.unwrap()).unwrap().holds(advanced));
 
     let log = local.node.db(parent);
     let ended = log.head().await.unwrap();

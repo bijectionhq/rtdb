@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentId, chain_base};
+use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_keys::storage::{ObjectStore, seal_archive::Archive};
-use rtdb_log::{DatabaseLog, log_error};
-use rtdb_types::{Anomaly, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
+use rtdb_types::{Anomaly, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}};
 
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
@@ -178,9 +178,10 @@ async fn check_floor(log: &DatabaseLog, at: Lsn) -> Result<(), HistoryError> {
 }
 
 fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError> {
-    witness.seal.as_ref().filter(|seal| seal.last > seal.previous_last
-        && seal.span_valid(witness.genesis.base) && seal.verifies_batch(&witness.genesis.header()))
-        .ok_or(HistoryError::Discontinuous)
+    let seal = witness.seal.as_ref().filter(|seal| seal.last > seal.previous_last)
+        .ok_or(HistoryError::Discontinuous)?;
+    VerifiedSeal::verify(&witness.genesis, seal).map_err(|_| HistoryError::Discontinuous)?;
+    Ok(seal)
 }
 
 fn links(log: &DatabaseLog, prior: &WriterSeal, next: &WriterSeal) -> Result<bool, HistoryError> {
@@ -194,22 +195,5 @@ fn links(log: &DatabaseLog, prior: &WriterSeal, next: &WriterSeal) -> Result<boo
     if genesis.predecessor_end() != before.last || seal.previous_last != before.last || seal.previous != chain_base(genesis.id()) {
         return Ok(false);
     }
-    Ok(continues(log, &prior.genesis, before, genesis))
-}
-
-fn continues(log: &DatabaseLog, prior: &SegmentGenesis, before: &BatchSeal, next: &SegmentGenesis) -> bool {
-    match &next.predecessor {
-        Predecessor::Segment { id, base, end, members, chain, seal, fence, .. } => {
-            *id == prior.id() && *base == prior.base && members == &prior.members
-                && *end == before.last && *chain == before.chain
-                && seal.as_ref().is_none_or(|seal| seal.reseals(before) && seal.verifies_batch(&prior.header()))
-                && fence.check_for(*id, prior.predecessor_end(), members, log.verifier.as_ref()).ok() == Some((*end, *chain, true))
-        }
-        Predecessor::Checkpoint(checkpoint) => {
-            checkpoint.genesis() == &prior.header() && checkpoint.db == prior.db
-                && checkpoint.through == before.last && checkpoint.chain == before.chain
-                && checkpoint.verify_evidence(log.verifier.as_ref()).is_ok()
-        }
-        Predecessor::Root { .. } | Predecessor::Empty => false,
-    }
+    Ok(genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok())
 }

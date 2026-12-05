@@ -1,6 +1,6 @@
 use logkeeper_contract::{BatchSeal, Head, Lsn, Predecessor, SegmentGenesis, SegmentRef};
 use rtdb_store::directory::{Db, Put, registers::quarantine::{QuarantineBound, QuarantineStatus, quarantined}};
-use rtdb_log::{log_error, write_error};
+use rtdb_log::{log_error, write_error, segment_continuity::SegmentContinuation};
 use rtdb_types::{Anomaly, Result};
 
 use super::CellLifecycle;
@@ -55,6 +55,8 @@ impl CellLifecycle {
             current
         };
 
+        let continues = |next: &SegmentRef| matches!(&next.genesis.predecessor, Predecessor::Segment { .. })
+            && next.genesis.continuation_of(&segment.genesis, Some(&held), Some(self.own.verifier.as_ref())).is_ok();
         let mut installed = None;
         let successor = if head.value.segment().is_some_and(|hot| hot.id == segment.id) {
             let fence = self.own.maintenance.fence(&segment).await.map_err(write_error)?;
@@ -63,13 +65,13 @@ impl CellLifecycle {
             }
             let admission = self.admission(db).await?;
             let sealed = self.seal_me(db, &head).await?.map_err(log_error)?;
-            let successor = sealed.head().value.segment().filter(|next| continues(next, &segment, &held, self.own.verifier.as_ref()))
+            let successor = sealed.head().value.segment().filter(continues)
                 .ok_or_else(|| outside_bound(db, verified.through))?;
             installed = Some((sealed, head.value, admission));
             successor
         } else {
             // A prior accept may have sealed the exact successor before its quarantine CAS was recorded.
-            head.value.segment().filter(|next| continues(next, &segment, &held, self.own.verifier.as_ref()))
+            head.value.segment().filter(continues)
                 .ok_or_else(|| outside_bound(db, verified.through))?
         };
 
@@ -83,12 +85,6 @@ impl CellLifecycle {
         }
         Ok(Outcome::Done)
     }
-}
-
-fn continues(next: &SegmentRef, source: &SegmentRef, held: &BatchSeal, verifier: &dyn logkeeper_contract::IdentityVerifier) -> bool {
-    next.db() == source.db() && matches!(&next.genesis.predecessor, Predecessor::Segment { id, end, chain, fence, .. }
-        if *id == source.id && *end == held.last && *chain == held.chain
-            && fence.admits(source, *end, chain, false, verifier).is_ok())
 }
 
 fn outside_bound(db: Db, through: Lsn) -> Anomaly {

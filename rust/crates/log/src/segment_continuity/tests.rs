@@ -1,0 +1,158 @@
+use logkeeper_contract::{
+    CellId, Checkpoint, DbId, DbRef, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId,
+    SegmentRef, SignedFenced, Signer, chain_base,
+};
+use logkeeper_testkit::TestIdentities;
+
+use super::*;
+
+struct Roll {
+    prior: SegmentGenesis,
+    next: SegmentGenesis,
+    writer: Signer,
+    held: BatchSeal,
+    identities: TestIdentities,
+}
+
+impl Roll {
+    fn new() -> Self {
+        let writer = Signer::from_seed(&[1; 32]);
+        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
+        let prior = SegmentGenesis {
+            format: LOG_FORMAT,
+            feed_key: FeedKey::for_database(db.db),
+            db,
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: writer.public_key(),
+            base: Lsn(1),
+            predecessor: Predecessor::Empty,
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: format!("zone-{id}") }).collect(),
+            masking_base: Lsn(0),
+            nonce: 1,
+        };
+        let held = BatchSeal::sign_batch(&writer, prior.id(), Lsn(2), Lsn(1), [2; 32], [3; 32], [4; 32], Lsn(1));
+        let final_seal = BatchSeal::sign_batch(&writer, prior.id(), held.last, held.previous_last,
+            held.previous, held.chain, held.plain_root, held.last);
+        let identities = TestIdentities::new();
+        let end = BatchEnd { segment: prior.id(), last: held.last, chain: held.chain };
+        let next = SegmentGenesis {
+            base: Lsn(3),
+            predecessor: Predecessor::Segment {
+                id: end.segment,
+                base: prior.base,
+                end: end.last,
+                members: prior.members.clone(),
+                chain: end.chain,
+                seal: Some(final_seal),
+                fence: fence(&identities, &prior, end),
+                checkpoint: None,
+            },
+            segment_key: Signer::from_seed(&[5; 32]).public_key(),
+            nonce: 2,
+            ..prior.clone()
+        };
+        Self { prior, next, writer, held, identities }
+    }
+
+    fn check(&self) -> Result<BatchEnd, ContinuityRefusal> {
+        self.next.continuation_of(&self.prior, Some(&self.held), Some(&self.identities))
+    }
+}
+
+fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> FenceCertificate {
+    let replies = prior.members.iter().take(2).map(|member| {
+        SignedFenced::sign(&identities.issue(member.keeper), end.segment, end.last, end.chain, 1).unwrap()
+    }).collect();
+    FenceCertificate { replies }
+}
+
+#[test]
+fn segment_continuity_accepts_a_fenced_reseal() {
+    let roll = Roll::new();
+    assert_eq!(roll.check(), Ok(BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain }));
+}
+
+#[test]
+fn segment_continuity_refuses_a_gap() {
+    let mut roll = Roll::new();
+    roll.next.base = Lsn(4);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::Gap));
+}
+
+#[test]
+fn segment_continuity_refuses_a_different_roster_even_with_the_same_keeper_ids() {
+    let mut roll = Roll::new();
+    let Predecessor::Segment { members, .. } = &mut roll.next.predecessor else { unreachable!() };
+    members[0].zone = "wrong-zone".into();
+    assert_eq!(roll.check(), Err(ContinuityRefusal::WrongMembers));
+}
+
+#[test]
+fn segment_continuity_requires_a_quorum_at_the_recorded_end() {
+    let mut roll = Roll::new();
+    let Predecessor::Segment { fence, .. } = &mut roll.next.predecessor else { unreachable!() };
+    fence.replies.truncate(1);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::Unfenced));
+    assert_eq!(roll.next.continuation_of(&roll.prior, Some(&roll.held), None), Err(ContinuityRefusal::Unfenced));
+}
+
+#[test]
+fn segment_continuity_refuses_an_untrusted_writer_signature_despite_the_fence() {
+    let mut roll = Roll::new();
+    let Predecessor::Segment { seal, .. } = &mut roll.next.predecessor else { unreachable!() };
+    seal.as_mut().unwrap().signature = roll.held.signature;
+    assert_eq!(roll.check(), Err(ContinuityRefusal::BadSignature));
+}
+
+#[test]
+fn segment_continuity_refuses_a_seal_for_a_different_chain_than_the_claimed_end() {
+    let mut roll = Roll::new();
+    let Predecessor::Segment { chain, .. } = &mut roll.next.predecessor else { unreachable!() };
+    *chain = [7; 32];
+    assert_eq!(roll.check(), Err(ContinuityRefusal::WrongEnd));
+}
+
+#[test]
+fn segment_continuity_refuses_a_new_previous_chain_under_the_same_fenced_end() {
+    let mut roll = Roll::new();
+    roll.held = BatchSeal::sign_batch(&roll.writer, roll.prior.id(), roll.held.last, roll.held.previous_last,
+        [7; 32], roll.held.chain, roll.held.plain_root, roll.held.commit);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::ResealMismatch));
+}
+
+#[test]
+fn segment_continuity_waits_for_a_held_seal_behind_a_verified_end() {
+    let mut roll = Roll::new();
+    roll.held = BatchSeal::sign_batch(&roll.writer, roll.prior.id(), Lsn(1), Lsn(0),
+        chain_base(roll.prior.id()), roll.held.previous, [4; 32], Lsn(1));
+    assert_eq!(roll.check(), Err(ContinuityRefusal::HeldBehind));
+}
+
+#[test]
+fn segment_continuity_accepts_an_empty_fenced_predecessor() {
+    let mut roll = Roll::new();
+    let end = BatchEnd::genesis(&roll.prior);
+    roll.next.base = roll.prior.base;
+    roll.next.predecessor = Predecessor::Segment {
+        id: end.segment, base: roll.prior.base, end: end.last, members: roll.prior.members.clone(), chain: end.chain,
+        seal: None, fence: fence(&roll.identities, &roll.prior, end), checkpoint: None,
+    };
+    assert_eq!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)), Ok(end));
+}
+
+#[test]
+fn segment_continuity_checks_a_parked_predecessors_fenced_checkpoint() {
+    let mut roll = Roll::new();
+    let end = BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain };
+    let segment = SegmentRef::new(roll.prior.clone());
+    let checkpoint = Checkpoint::sealed(&segment, end.last, end.chain, [5; 32], Lsn(0), fence(&roll.identities, &roll.prior, end));
+    roll.next.predecessor = Predecessor::Checkpoint(Box::new(checkpoint));
+    assert_eq!(roll.check(), Ok(end));
+
+    let writer_checkpoint = Checkpoint::committed(&segment, end.last, end.chain, [5; 32], Lsn(0),
+        BatchSeal::sign_batch(&roll.writer, end.segment, end.last, roll.held.previous_last,
+            roll.held.previous, end.chain, roll.held.plain_root, end.last));
+    roll.next.predecessor = Predecessor::Checkpoint(Box::new(writer_checkpoint));
+    assert_eq!(roll.check(), Err(ContinuityRefusal::Unfenced));
+}

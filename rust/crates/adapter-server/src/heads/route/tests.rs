@@ -7,7 +7,8 @@ use logkeeper_contract::{
     RootBasis, RootFetch, Scope, Writer as _, chain_base, root_digest,
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
-use crate::protocol::seal_evidence::{decode, verify};
+use crate::protocol::seal_evidence::decode;
+use rtdb_types::writer_seal::VerifiedSeal;
 use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_types::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
@@ -452,7 +453,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     assert_eq!(observed.cut, RecordedCut::parked(None, saved.marker.frame_digest));
     let marker = WriterSeal::decode(&saved.marker.sealed).unwrap();
     assert_eq!(marker.genesis.base.0, saved.restore.at);
-    assert!(verify(&marker.genesis, &marker.seal.unwrap()).unwrap().holds(Lsn(saved.restore.at)));
+    assert!(VerifiedSeal::verify(&marker.genesis, &marker.seal.unwrap()).unwrap().holds(Lsn(saved.restore.at)));
 }
 
 fn query(db: Db) -> proto::HeadQuery {
@@ -490,6 +491,38 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     entry.seal = seal;
     entry.feed_key = Bytes::from_static(b"elsewhere");
     assert_eq!(seal_step(&log, &cursor, &entry), Err(Reason::IncompleteHistory(Empty {})));
+}
+
+#[tokio::test]
+async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
+    use logkeeper_contract::Predecessor;
+    use rtdb_cell::pool_watch::{ChangeKind, PoolWatchLog};
+
+    let fixture = Fixture::new();
+    let db = fixture.create("orders", 1).await;
+    let address = address(db);
+    let (previous, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+    let segment = previous.value.segment().unwrap();
+    let writer = writer.unwrap();
+    for at in 1_u64..=2 {
+        writer.append(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).await.unwrap();
+    }
+    let before = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
+    let final_seal = fixture.log.seal_holding(&segment, Lsn(2)).await.unwrap();
+    let (next, _) = fixture.log.seal(&address, previous.version, Next::Hot { checkpoint: None })
+        .await.unwrap().into_parts();
+
+    let log = PoolWatchLog::open(fixture.logs.as_ref(), &Pool::new("pool")).unwrap().unwrap();
+    let held = |seal| Some((segment.genesis.clone(), seal));
+    assert!(!log.links_head(Some(previous.value.clone()), None, &next.value, ChangeKind::Continued).unwrap());
+    assert!(!log.links_head(Some(previous.value.clone()), held(before), &next.value, ChangeKind::Continued).unwrap());
+    assert!(log.links_head(Some(previous.value.clone()), held(final_seal), &next.value, ChangeKind::Continued).unwrap());
+
+    let mut invalid = next.value.segment().unwrap().genesis;
+    let Predecessor::Segment { members, .. } = &mut invalid.predecessor else { unreachable!() };
+    members[0].zone = "wrong-zone".into();
+    assert!(log.links_head(Some(previous.value), held(final_seal), &Head::hot(invalid), ChangeKind::Continued).is_err());
 }
 
 #[tokio::test]

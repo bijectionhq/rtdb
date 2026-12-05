@@ -2206,7 +2206,7 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
     let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
     assert!(validate::erase_recorded(&receipt(exact.clone()), &DATABASE).is_ok());
     let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
-    assert!(crate::protocol::seal_evidence::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
+    assert!(rtdb_types::writer_seal::VerifiedSeal::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
     let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
     assert!(validate::erase_recorded(&receipt(covering), &DATABASE).is_err(), "a custody receipt never carries a covering seal");
     let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };

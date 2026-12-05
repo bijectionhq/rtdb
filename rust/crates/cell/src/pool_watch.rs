@@ -2,12 +2,12 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use logkeeper_contract::{BatchSeal, DbRef, Digest32, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
-use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime};
+use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, RootBasis, Scope, SegmentGenesis, SegmentRef, chain_base, root_digest};
+use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
 use rtdb_store::directory::Pool;
-use rtdb_types::{Result, feed_key::FeedInterval};
+use rtdb_types::{Result, feed_key::FeedInterval, writer_seal::VerifiedSeal};
 
 use crate::Logs;
 
@@ -67,12 +67,62 @@ impl PoolWatchLog {
         }
     }
 
+    pub fn links_head(
+        &self, previous: Option<Head>, last: Option<(SegmentGenesis, BatchSeal)>, next: &Head, kind: ChangeKind,
+    ) -> std::result::Result<bool, IncompleteHistory> {
+        if kind == ChangeKind::Lost { return Ok(true); }
+        if let Some(Head::Cold { root, through, chain, basis, last_masking }) = &previous
+            && let Head::End { end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
+                cause: EndCause::Split { .. } } = next
+            && (end != through || ended_root.as_ref() != Some(root) || ended_chain != chain
+                || ended_basis != basis || ended_masking != last_masking)
+        {
+            return Err(IncompleteHistory);
+        }
+        if let Some(Head::Cold { root, through, chain, basis, .. }) = &previous
+            && let Head::Hot { genesis, .. } = next
+        {
+            let linked = match &genesis.predecessor {
+                Predecessor::Empty => matches!(basis, RootBasis::Empty),
+                Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
+                Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
+                    *digest == root_digest(root) && cut == through && digest_chain == chain && previous_basis == basis,
+                Predecessor::Segment { .. } => false,
+            };
+            if !linked { return Err(IncompleteHistory); }
+        }
+        if let Some(Head::Hot { genesis: previous, .. }) = &previous {
+            let point = match next {
+                Head::Hot { genesis, .. } if matches!(&genesis.predecessor, Predecessor::Segment { .. }) => {
+                    let held = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id()).map(|(_, seal)| seal);
+                    match genesis.continuation_of(previous, held, Some(self.log.verifier.as_ref())) {
+                        Ok(end) => Some((end.last, end.chain)),
+                        Err(ContinuityRefusal::HeldBehind) => return Ok(false),
+                        Err(_) => return Err(IncompleteHistory),
+                    }
+                }
+                Head::Hot { .. } => return Err(IncompleteHistory),
+                Head::Cold { .. } | Head::End { .. } => next.checkpoint()
+                    .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
+            };
+            if let Some((through, chain)) = point {
+                let before = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id())
+                    .map_or((previous.predecessor_end(), chain_base(previous.id())), |(_, seal)| (seal.last, seal.chain));
+                if before.0 < through { return Ok(false); }
+                if before != (through, chain) { return Err(IncompleteHistory); }
+            }
+        }
+        if let Some((_, seal)) = last {
+            if next.recorded() < seal.commit.min(seal.last) { return Err(IncompleteHistory); }
+        }
+        Ok(true)
+    }
+
     pub fn verify_keeper_entry(&self, entry: &KeeperWatchEntry) -> bool {
         let genesis = &entry.genesis;
         entry.feed_key.as_ref() == genesis.feed_key.as_bytes()
             && self.verify_genesis(genesis)
-            && entry.seal.verifies_batch(&genesis.header())
-            && entry.seal.span_valid(genesis.base)
+            && VerifiedSeal::verify(genesis, &entry.seal).is_ok()
     }
 
     pub async fn current_head(&self, address: &DbRef) -> Result<HeadObservation> {
@@ -293,52 +343,6 @@ pub struct IncompleteHistory;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SealStep { Wait, Duplicate, Advance }
-
-pub fn links_head(
-    previous: Option<Head>, last: Option<(SegmentGenesis, BatchSeal)>, next: &Head, kind: ChangeKind,
-    continues: impl FnOnce(&SegmentGenesis, &SegmentGenesis) -> Option<(Lsn, Digest32)>,
-) -> std::result::Result<bool, IncompleteHistory> {
-    if kind == ChangeKind::Lost { return Ok(true); }
-    if let Some(Head::Cold { root, through, chain, basis, last_masking }) = &previous
-        && let Head::End { end, root: ended_root, chain: ended_chain, basis: ended_basis, last_masking: ended_masking,
-            cause: EndCause::Split { .. } } = next
-        && (end != through || ended_root.as_ref() != Some(root) || ended_chain != chain
-            || ended_basis != basis || ended_masking != last_masking)
-    {
-        return Err(IncompleteHistory);
-    }
-    if let Some(Head::Cold { root, through, chain, basis, .. }) = &previous
-        && let Head::Hot { genesis, .. } = next
-    {
-        let linked = match &genesis.predecessor {
-            Predecessor::Empty => matches!(basis, RootBasis::Empty),
-            Predecessor::Checkpoint(checkpoint) => basis.checkpoint() == Some(checkpoint.as_ref()),
-            Predecessor::Root { digest, through: cut, chain: digest_chain, basis: previous_basis } =>
-                *digest == root_digest(root) && cut == through && digest_chain == chain && previous_basis == basis,
-            Predecessor::Segment { .. } => false,
-        };
-        if !linked { return Err(IncompleteHistory); }
-    }
-    if let Some(Head::Hot { genesis: previous, .. }) = &previous {
-        let point = match next {
-            Head::Hot { genesis, .. } => {
-                Some(continues(previous, genesis).ok_or(IncompleteHistory)?)
-            }
-            Head::Cold { .. } | Head::End { .. } => next.checkpoint()
-                .filter(|cp| cp.genesis().id() == previous.id()).map(|cp| (cp.through, cp.chain)),
-        };
-        if let Some((through, chain)) = point {
-            let before = last.as_ref().filter(|(genesis, _)| genesis.id() == previous.id())
-                .map_or((previous.predecessor_end(), chain_base(previous.id())), |(_, seal)| (seal.last, seal.chain));
-            if before.0 < through { return Ok(false); }
-            if before != (through, chain) { return Err(IncompleteHistory); }
-        }
-    }
-    if let Some((_, seal)) = last {
-        if next.recorded() < seal.commit.min(seal.last) { return Err(IncompleteHistory); }
-    }
-    Ok(true)
-}
 
 pub fn seal_step(
     current: Option<Head>, prior: Option<(SegmentGenesis, BatchSeal)>, entry: &KeeperWatchEntry,

@@ -1,10 +1,10 @@
 //! Open a placed root over a verified chain of fenced segments.
 
 use logkeeper_contract::{
-    Head, HeadVersion, IdentityVerifier, Predecessor, Refusal, SegmentRef,
+    Head, HeadVersion, Predecessor, Refusal, SegmentRef,
     Versioned, Writer, root_digest,
 };
-use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly};
+use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly, segment_continuity::SegmentContinuation};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 
@@ -30,8 +30,8 @@ impl Won {
 
     /// The `Won` of a failover, a move or a reseal onto new members, where the CAS that returned `won` and `writer`
     /// replaced a `Hot` head: walks the genesis predecessors from the genesis `won` carries down to the newest root
-    /// object, and takes every fenced segment above that root as the tail. Each step checks the recorded end against the
-    /// fence certificate the predecessor's members signed, and refuses `rtdb/predecessor-unsigned` otherwise.
+    /// object, and takes every fenced segment above that root as the tail. Each step checks the predecessor's
+    /// final seal and quorum fence, and refuses `rtdb/predecessor-unsigned` otherwise.
     /// A walk that reaches the genesis of a woken root opens from that root's object. Refuses `rtdb/root-missing` when
     /// no root object covers the walk, and `rtdb/root-mismatch` when the object at the woken root's position is not
     /// the root its genesis names by digest. Refuses `rtdb/no-writer` unless `writer` writes the segment `won` names.
@@ -65,7 +65,7 @@ pub async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentR
                 let mut above = segment.clone();
                 while let Predecessor::Segment { .. } = &above.genesis.predecessor
                     && let Ok(Some(older)) = reads.predecessor(&above).await
-                    && continues(&older, &above.genesis.predecessor, verifier)
+                    && above.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_ok()
                     && !matches!(reads.read(&older, older.genesis.base, 1).await, Err(Refusal::Punctured))
                 {
                     tail.push(older.clone());
@@ -76,10 +76,10 @@ pub async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &SegmentR
             (Predecessor::Segment { .. }, None) => {
                 let older = reads.predecessor(&segment).await.map_err(log_anomaly)?
                     .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
-                if !continues(&older, &segment.genesis.predecessor, verifier) {
-                    return Err(Anomaly::fault("rtdb/predecessor-unsigned",
-                        "A segment's recorded predecessor end is not what that predecessor's members fenced"));
-                }
+                segment.genesis.continuation_of(&older.genesis, None, Some(verifier)).map_err(|reason| {
+                    Anomaly::fault("rtdb/predecessor-unsigned", "The segment's recorded predecessor evidence failed verification")
+                        .with_context("reason", format!("{reason:?}").into())
+                })?;
                 tail.push(older.clone());
                 segment = older;
             }
@@ -142,12 +142,3 @@ fn names(predecessor: &Predecessor, image: &ColdImage) -> Option<bool> {
         _ => None,
     }
 }
-
-/// Whether `predecessor`, a genesis's record of the segment it continues, is `older` as its members fenced it: the
-/// same segment, base and members, and an end and chain the fence certificate's replies recover.
-fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn IdentityVerifier) -> bool {
-    let Predecessor::Segment { id, base, end, members, chain, fence, .. } = predecessor else { return false };
-    older.id == *id && older.genesis.base == *base && older.genesis.members == *members
-        && fence.check_for(older.id, older.genesis.predecessor_end(), &older.genesis.members, verifier).is_ok_and(|(recovered, at, _)| recovered == *end && at == *chain)
-}
-

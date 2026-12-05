@@ -4,7 +4,7 @@ use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, Head, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
     Versioned,
 };
-use crate::protocol::seal_evidence::{continues, decode, verify};
+use crate::protocol::seal_evidence::decode;
 use rtdb_cell::pool_watch::{
     ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
@@ -15,7 +15,7 @@ use rtdb_cell::head_access::{SuspensionChange, suspension_change};
 use rtdb_types::{capability::Target, feed_key::FeedInterval};
 use rtdb_session::auth::CapabilityAdmission;
 
-use rtdb_types::writer_seal::WriterSeal;
+use rtdb_types::writer_seal::{VerifiedSeal, WriterSeal};
 
 use super::*;
 
@@ -446,9 +446,7 @@ fn links_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCu
     let Some(observed) = &change.head else { return Err(incomplete()) };
     let previous = cursor_head(log, db, state)?;
     let last = last_seal(log, db, state)?;
-    rtdb_cell::pool_watch::links_head(previous, last, &observed.head.value, change.kind, |before, after| {
-        continues(before, after).ok().map(|end| (end.last, end.chain))
-    }).map_err(|_| incomplete())
+    log.links_head(previous, last, &observed.head.value, change.kind).map_err(|_| incomplete())
 }
 
 pub(super) fn seal_step(log: &PoolWatchLog, state: &proto::PoolWatchDatabaseCursor, entry: &KeeperWatchEntry) -> Reply<SealStep> {
@@ -532,7 +530,7 @@ fn last_seal(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseCur
     state.last.as_ref().map(|evidence| {
         let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
         let seal = seal.ok_or_else(incomplete)?;
-        if &genesis.db != db || !log.verify_genesis(&genesis) || verify(&genesis, &seal).is_err() { return Err(incomplete()); }
+        if &genesis.db != db || !log.verify_genesis(&genesis) || VerifiedSeal::verify(&genesis, &seal).is_err() { return Err(incomplete()); }
         Ok((genesis, seal))
     }).transpose()
 }
@@ -542,7 +540,7 @@ fn verify_suspension_seal(evidence: Option<&proto::SealEvidence>, cut: Option<&p
     if cut.position == 0 { return Ok(()); }
     let (genesis, seal) = decode(evidence.ok_or_else(incomplete)?, None).map_err(|_| incomplete())?;
     let seal = seal.ok_or_else(incomplete)?;
-    if &genesis.db != db || !seal.holds(Lsn(cut.position)) || verify(&genesis, &seal).is_err() {
+    if &genesis.db != db || !seal.holds(Lsn(cut.position)) || VerifiedSeal::verify(&genesis, &seal).is_err() {
         return Err(incomplete());
     }
     Ok(())

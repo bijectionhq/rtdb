@@ -43,7 +43,10 @@ An applied receipt carries the exact requested time and the digest of the commit
 A retained read at the same adapter cut reports that receipt's frame digest as its cut evidence.
 A write-free validation carries both the requested time and the confirmed cut's history time.
 
-An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal with the segment genesis that names the writer key; `seal_evidence` is the client's check of a seal, of the seal chain within a segment and across a roll, and of an equivocating pair.
+An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal with the segment genesis that names the writer key.
+The adapter's `seal_evidence` module decodes this evidence.
+`VerifiedSeal` and `BatchEnd::reaches` check writer seals and paths within a segment.
+The cell checks continuity across a roll using the predecessor's writer seal and quorum fence.
 
 A positive terminal cut can carry either Exact writer-batch evidence or FenceBacked evidence of an empty continuation's fenced end.
 The FenceBacked arm retains the parked Logkeeper checkpoint and its signing keepers' certificate chains, which a verifier can check offline using the trusted cell CA.

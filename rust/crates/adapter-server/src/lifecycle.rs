@@ -606,7 +606,7 @@ pub fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::S
     let evidence = evidence.filter(|evidence| evidence.kind == proto::SealKind::Exact as i32).ok_or_else(invalid)?;
     let (genesis, seal) = seal_evidence::decode(evidence, None).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
-    let verified = seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;
+    let verified = rtdb_types::writer_seal::VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
     if !verified.holds(logkeeper_contract::Lsn(cut.position)) { return Err(invalid()); }
     let bytes = rtdb_types::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
     Ok((cut, bytes))
