@@ -55,13 +55,7 @@ pub enum Done {
 
 impl Request {
     pub fn recorded_reply(&self, encoded: &str) -> Reply<Done> {
-        let reply = unhex(encoded).and_then(|bytes| decode_reply(self.verb(), &bytes)).ok_or_else(unavailable)?;
-        if let (Self::Fork(request), Ok(Done::Forked(forked))) = (self, &reply)
-            && forked.filter != request.filter.as_ref().map(proto::forked::Filter::from)
-        {
-            return Err(unavailable());
-        }
-        reply
+        unhex(encoded).and_then(|bytes| decode_reply(self.verb(), &bytes)).ok_or_else(unavailable)?
     }
 
     pub fn verb(&self) -> Verb {
@@ -317,6 +311,7 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             proto::fork_reply::Outcome::Forked(forked) => {
                 require_wire_scope(forked.scope.as_ref(), &forked.database_id)?;
                 fork_evidence(forked.at.as_ref(), forked.sealed.as_ref()).ok()?;
+                crate::protocol::seal_evidence::verify_fork_birth(forked.birth.as_ref()?).ok()?;
                 Ok(Done::Forked(forked))
             }
             proto::fork_reply::Outcome::Refusal(refusal) => reason(refusal),

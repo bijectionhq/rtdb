@@ -118,10 +118,17 @@ impl CellLifecycle {
                 None => None,
             };
             let same_birth = if let Some(published) = published {
-                published.frame.opening.header.birth.is_some_and(|birth| {
-                    birth.parent == parent.0 && birth.position == cut.position && birth.time_micros == cut.time_micros
-                        && birth.filter.as_ref() == selection.as_ref().map(|selection| &selection.filter)
-                })
+                let same_cut = published.frame.opening.header.birth.is_some_and(|birth| {
+                    birth.cut.parent == parent.0 && birth.cut.position == cut.position && birth.cut.time_micros == cut.time_micros
+                        && birth.filter_digest.is_some() == selection.is_some()
+                });
+                if same_cut && let Some(selection) = &selection {
+                    self.storage.filtered_fork_birth(parent, child).await?.is_some_and(|birth| {
+                        birth.position == cut.position && Some(birth.time_micros) == cut.time_micros && birth.filter == selection.filter
+                    })
+                } else {
+                    same_cut
+                }
             } else if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&existing.value)
                 && let rtdb_fold::placed_roots::ColdRoot::Fork(fork) = cold.decode()?
                 && let rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut

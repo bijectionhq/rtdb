@@ -253,11 +253,10 @@ impl SeatLifecycle<'_> {
                 rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),
                 _ => (fork.at, fork.as_of().map(|time| time.0)),
             };
-            self.database.db_log.set_fork_birth(rtdb_types::frame_header::ForkBirth {
+            self.database.db_log.set_fork_birth(rtdb_types::frame_header::ForkBirthCut {
                 child: self.database.options.database, parent: fork.parent,
                 position: fork.filtered.as_ref().map_or(position, |selection| selection.position),
                 time_micros: fork.filtered.as_ref().map(|selection| selection.time.0).or(time_micros),
-                filter: fork.filtered.as_ref().map(|selection| selection.filter.clone()),
             });
         }
         let is_fork = matches!(cold, ColdRoot::Fork(_));

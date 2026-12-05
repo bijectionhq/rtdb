@@ -594,12 +594,16 @@ impl Storage for FakeStorage {
             if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&previous)
                 && let rtdb_fold::placed_roots::ColdRoot::Fork(root) = cold.decode()?
             {
-                use rtdb_types::frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening};
+                use rtdb_types::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest};
                 let selected = root.filtered.as_ref();
                 let position = selected.map_or(root.at, |image| image.position);
-                let birth = ForkBirth { child: db.0, parent: root.parent, position,
-                    time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
-                    filter: selected.map(|image| image.filter.clone()) };
+                let birth = ForkBirth {
+                    cut: ForkBirthCut {
+                        child: db.0, parent: root.parent, position,
+                        time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
+                    },
+                    filter_digest: selected.map(|image| fork_filter_digest(&[4; 32], &image.filter)).transpose()?,
+                };
                 let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control,
                     digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
                 let commit = opening.commitment()?;

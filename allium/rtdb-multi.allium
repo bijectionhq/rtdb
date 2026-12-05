@@ -155,9 +155,11 @@ contract DomainCollection {
         -- The child starts with depth zero and a closed active parent edge.
         -- The request digest binds the selection to the caller's retry key.
         -- The birth root records the selection, holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
-        -- The child's writer commits the child id, parent cut and selection in the first batch's birth header.
+        -- The child's writer commits the child id, parent cut and a hiding digest of the selection in the first batch's birth header.
+        -- The selection and the salt that blinds its digest are inside the birth payload encrypted under the per-record key.
         -- Replay validates that first record against the fold's immutable birth edge.
         -- The adapter's `Forked` receipt and the `FORKED` feed event follow the signed birth batch and carry its header opening with inline genesis.
+        -- A caller authorized to read the attached child can open the selection while the birth record and its key remain readable.
         -- A node that cannot retrieve that root refuses the transition.
 
     @invariant ForkAnywhereInTheWindow

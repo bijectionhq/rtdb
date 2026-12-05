@@ -404,6 +404,22 @@ impl DomainStorage {
         self.open(db_id).await
     }
 
+    pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_types::frame_header::ForkFilterOpening>> {
+        let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
+        let database = log.database();
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let protection = crate::record_protection::LogRecordProtection {
+            keys: self.log_record_keys(database, founder), registers: self.directory_registers.clone(),
+        };
+        let at = birth.witness.genesis.base;
+        let frame = &birth.frame.opening;
+        let Some((payload, rtdb_format::db_log::Record::Forked { filter: Some(filter), .. })) =
+            protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
+        else { return Ok(None); };
+        let header = frame.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
+        payload.fork_filter_opening(filter, header).map(Some)
+    }
+
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,

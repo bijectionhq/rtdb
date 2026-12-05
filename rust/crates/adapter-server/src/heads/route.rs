@@ -10,8 +10,8 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_session::auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
-use rtdb_cell::head_access::{Binding, HeadAccess, ServingEpoch, keeper_refusal};
+use rtdb_session::auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
+use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, ServingEpoch, keeper_refusal};
 use rtdb_cell::head_evidence::BindingRefusal;
 use rtdb_types::{Anomaly, Result};
 
@@ -30,11 +30,16 @@ pub struct NodeHeads {
     access: HeadAccess,
     pool_watch: OnceLock<pool_watch::PoolWatch>,
     seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
+    fork_filter_reader: OnceLock<ForkFilterReader>,
 }
 
 impl NodeHeads {
     pub fn new(access: HeadAccess) -> Arc<Self> {
-        Arc::new(Self { access, pool_watch: OnceLock::new(), seal_history: OnceLock::new() })
+        Arc::new(Self { access, pool_watch: OnceLock::new(), seal_history: OnceLock::new(), fork_filter_reader: OnceLock::new() })
+    }
+
+    pub fn attach_fork_filter_reader(&self, reader: ForkFilterReader) {
+        let _ = self.fork_filter_reader.set(reader);
     }
 
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
@@ -89,6 +94,39 @@ impl HeadsBackend for BoundHeads {
 
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
+    }
+
+    async fn open_fork_filter(&self, request: proto::OpenForkFilterRequest) -> Reply<proto::ForkFilterOpening> {
+        let grant = self.principal.workload_grant();
+        let name = grant.map(|grant| grant.database());
+        let Binding { database, pool, .. } = self.heads.resolve(&self.principal, &request.database_id, name)
+            .await.map_err(|error| refusal(&error))??;
+        let serving = if let Some(grant) = grant {
+            if !grant.is_serving_grant() || !grant.admits_scope_confirmation(&request.database_id, &pool) {
+                return Err(Reason::Forbidden(Empty {}));
+            }
+            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            let epoch = self.writer_epoch.ok_or(Reason::Forbidden(Empty {}))?;
+            let admission = VerifiedWorkloadGrant::admit_serving(
+                &self.principal, Some(self.heads.as_ref()), grant.database(), epoch, ServingGrantRoute::AdapterRead, &watch.clock,
+            ).await.map_err(|error| refusal(&error))?;
+            Some((admission, watch.clock))
+        } else {
+            None
+        };
+        let reader = self.heads.fork_filter_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
+        let opening = self.heads.access.open_fork_filter(reader, &pool, database, self.writer_epoch)
+            .await.map_err(|error| refusal(&error))?;
+        let current = self.heads.resolve(&self.principal, &request.database_id, name).await.map_err(|error| refusal(&error))??;
+        if current.pool != pool { return Err(Reason::Unavailable(Empty {})); }
+        if let Some((admission, clock)) = serving {
+            admission.check(*database.as_bytes(), (&clock).now()).map_err(|error| refusal(&error))?;
+        }
+        let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None }))?;
+        Ok(proto::ForkFilterOpening {
+            canonical_filter: opening.filter.split_bytes().map_err(|error| refusal(&error))?.into(),
+            salt: Bytes::copy_from_slice(&opening.salt),
+        })
     }
 
     async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Reply<proto::GrantRootSet> {

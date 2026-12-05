@@ -3,8 +3,12 @@
 use bytes::Bytes;
 use keyhome::Keyring;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use rtdb_types::frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening, hiding_digest, record_leaf};
+use rtdb_types::frame_header::{
+    ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameHeader, FrameKind, FrameOpening,
+    fork_filter_digest, hiding_digest, record_leaf,
+};
 use rtdb_types::kernel::UnitSeal;
+use rtdb_types::lineage::ForkFilter;
 use rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_types::store::{Error, ObjectKey};
 use zeroize::Zeroizing;
@@ -23,13 +27,30 @@ impl RecordPayload {
         Ok(Self(bytes))
     }
 
-    fn plaintext(&self) -> &[u8] {
+    pub fn plaintext(&self) -> &[u8] {
         &self.0[32..]
     }
 
-    pub fn opening(&self, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirth>) -> FrameOpening {
+    pub fn opening(&self, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>) -> Result<FrameOpening> {
+        let birth = birth.map(|birth| {
+            Ok::<_, Anomaly>(ForkBirth {
+                cut: birth.cut, filter_digest: birth.filter.map(|filter| self.fork_filter_digest(filter)).transpose()?,
+            })
+        }).transpose()?;
         let header = FrameHeader { recorded_micros, kind, digest: self.digest(), birth };
-        FrameOpening { header, record_leaf: self.leaf() }
+        Ok(FrameOpening { header, record_leaf: self.leaf() })
+    }
+
+    pub fn fork_filter_digest(&self, filter: &ForkFilter) -> Result<[u8; 32]> {
+        fork_filter_digest(self.salt(), filter)
+    }
+
+    pub fn fork_filter_opening(&self, filter: ForkFilter, birth: &ForkBirth) -> Result<ForkFilterOpening> {
+        let opening = ForkFilterOpening { filter, salt: *self.salt() };
+        if !opening.verifies(birth)? {
+            return Err(Anomaly::fault("rtdb.log/plain-commitment", "The fork filter differs from its signed commitment"));
+        }
+        Ok(opening)
     }
 
     fn leaf(&self) -> [u8; 32] {
@@ -94,12 +115,12 @@ mod tests {
         let position = 1;
         let plain = b"record".as_slice();
         let payload = RecordPayload::new(plain).unwrap();
-        let opening = payload.opening(10, FrameKind::Batch, None);
+        let opening = payload.opening(10, FrameKind::Batch, None).unwrap();
         let commit = opening.commitment().unwrap();
         let ciphertext = keys.seal(position, &payload).await.unwrap();
 
         let opened = keys.open(position, &opening.header, &commit, &ciphertext).await.unwrap();
-        assert_eq!(opened.as_deref(), Some(plain));
+        assert_eq!(opened.as_ref().map(RecordPayload::plaintext), Some(plain));
 
         keys.puncture(position, &ciphertext).await.unwrap();
         assert!(keys.open(position, &opening.header, &commit, &ciphertext).await.unwrap().is_none());
@@ -112,7 +133,7 @@ mod tests {
         let mut batch = Vec::new();
         for (ordinal, bytes) in [b"first".as_slice(), b"erased", b"last"].into_iter().enumerate() {
             let payload = RecordPayload::new(bytes).unwrap();
-            let header = payload.opening(10 + ordinal as i64, FrameKind::Batch, None).header;
+            let header = payload.opening(10 + ordinal as i64, FrameKind::Batch, None).unwrap().header;
             let leaf = payload.leaf();
             let commit = header.commitment(&leaf).unwrap();
             let (seal, name) = coordinate(ordinal as u16);
@@ -156,7 +177,7 @@ mod tests {
     fn valid_ciphertext_that_opens_a_different_commitment_is_refused() {
         let keys = Keyring::new().unwrap();
         let payload = RecordPayload::new(b"actual").unwrap();
-        let header = payload.opening(11, FrameKind::Batch, None).header;
+        let header = payload.opening(11, FrameKind::Batch, None).unwrap().header;
         let (seal, name) = coordinate(0);
         let bytes = payload.seal(&keys, seal, &name).unwrap();
         let wrong = header.commitment(&record_leaf(payload.salt(), b"claimed")).unwrap();
@@ -188,13 +209,12 @@ impl RecordKeys {
         payload.seal(&assigned, assigned.seal, &name)
     }
 
-    /// Returns the verified plaintext of an unpunctured record after the caller has checked its position against the signed batch.
-    pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<Bytes>> {
+    /// Opens an unpunctured payload after the caller has checked the commitment against the signed batch.
+    pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
         let name = self.name(position)?;
         let seal = self.unit_seal(&name, bytes)?;
         let keys = self.keys.fresh(&name, seal).await?;
-        let Some(payload) = RecordPayload::open(&keys, &name, bytes, header, commit)? else { return Ok(None); };
-        Ok(Some(Bytes::copy_from_slice(payload.plaintext())))
+        RecordPayload::open(&keys, &name, bytes, header, commit)
     }
 
     pub async fn puncture(&self, position: u64, bytes: &[u8]) -> Result<()> {

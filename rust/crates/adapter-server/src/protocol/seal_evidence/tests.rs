@@ -183,14 +183,18 @@ fn the_genesis_before_feed_keys_is_refused() {
 pub(crate) fn birth_evidence(
     child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_types::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
-    use rtdb_types::{frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+    use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest},
+        sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
     let signer = Signer::generate();
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
         header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, digest: [3; 32],
-            birth: Some(ForkBirth { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros, filter }) },
+            birth: Some(ForkBirth {
+                cut: ForkBirthCut { child: uuid::Uuid::from_bytes(child), parent: uuid::Uuid::from_bytes(parent), position, time_micros },
+                filter_digest: filter.as_ref().map(|filter| fork_filter_digest(&[4; 32], filter).unwrap()),
+            }) },
         record_leaf: [5; 32],
     };
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
@@ -203,11 +207,26 @@ pub(crate) fn birth_evidence(
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_types::lineage::ForkFilter::Prefix(b"orders/".to_vec())));
     let opened = verify_fork_birth(&receipt).unwrap();
-    assert_eq!((*opened.child.as_bytes(), *opened.parent.as_bytes(), opened.position, opened.time_micros), ([6; 16], [8; 16], 21, Some(77)));
+    let cut = opened.cut;
+    assert_eq!((*cut.child.as_bytes(), *cut.parent.as_bytes(), cut.position, cut.time_micros), ([6; 16], [8; 16], 21, Some(77)));
     let mut edited = receipt.clone();
     let frame = edited.frame.as_mut().unwrap();
     let mut header = rtdb_types::frame_header::FrameHeader::decode(&frame.header).unwrap();
     header.recorded_micros += 1;
     frame.header = header.encode().unwrap().into();
     assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));
+}
+
+#[test]
+fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
+    use rtdb_types::lineage::ForkFilter;
+    let filter = ForkFilter::Range { start: b"patient-123".to_vec(), end: Some(b"patient-456".to_vec()) };
+    let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
+    let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
+    assert_eq!(verify_fork_filter_opening(&evidence, &opening).unwrap(), filter);
+    let different_filter = ForkFilter::Prefix(b"patient-123".to_vec());
+    let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
+    let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
 }

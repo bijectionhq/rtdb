@@ -282,6 +282,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.clone(), pool.clone(), due_keys);
         settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, grants);
         settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(storage.buffers().object_store().clone(), storage.domain_name().into()));
+        settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), storage.clone()));
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
             timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, Arc::clone(&membership),

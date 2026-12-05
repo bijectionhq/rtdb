@@ -51,6 +51,7 @@ pub enum Verb {
     PoolWatch,
     FeedPosition,
     SealsAfter,
+    OpenForkFilter,
     GrantRoots,
     ServingScope,
     ConfirmScopes,
@@ -94,6 +95,7 @@ impl Verb {
             b"rtdb.adapter.v1.erase" => Some(Self::Erase),
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
             b"rtdb.adapter.v1.seals_after" => Some(Self::SealsAfter),
+            b"rtdb.adapter.v1.open_fork_filter" => Some(Self::OpenForkFilter),
             b"rtdb.adapter.v1.grant_roots" => Some(Self::GrantRoots),
             b"rtdb.adapter.v1.feed_position" => Some(Self::FeedPosition),
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
@@ -344,6 +346,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage>;
+    async fn open_fork_filter(&self, _request: proto::OpenForkFilterRequest) -> Outcome<proto::ForkFilterOpening> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
     async fn grant_roots(&self, _request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> {
         Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
@@ -359,6 +364,9 @@ impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> { (**self).feed_position(request).await }
     async fn seals_after(&self, request: proto::SealsAfterRequest) -> Outcome<proto::SealsAfterPage> { (**self).seals_after(request).await }
+    async fn open_fork_filter(&self, request: proto::OpenForkFilterRequest) -> Outcome<proto::ForkFilterOpening> {
+        (**self).open_fork_filter(request).await
+    }
     async fn grant_roots(&self, request: proto::GrantRootsRequest) -> Outcome<proto::GrantRootSet> { (**self).grant_roots(request).await }
 }
 
@@ -504,7 +512,9 @@ pub fn heads_exchange(
     if verb == Verb::Subscribe {
         return Ok(subscription_frames(backend, requests));
     }
-    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes) {
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::OpenForkFilter
+        | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes)
+    {
         return Err(Status::unimplemented("expected an adapter directory read"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
@@ -512,6 +522,7 @@ pub fn heads_exchange(
             Verb::ServingScope => serving_scope(&backend, frame, &options).await,
             Verb::ConfirmScopes => confirm_scopes(&backend, frame, &options).await,
             Verb::SealsAfter => seals_after(&backend, frame, &options).await,
+            Verb::OpenForkFilter => open_fork_filter(&backend, frame, &options).await,
             Verb::GrantRoots => grant_roots(&backend, frame, &options).await,
             Verb::FeedPosition => feed_position(&backend, frame, &options).await,
             Verb::PoolWatch => pool_watch(&backend, frame, &options).await,
@@ -541,7 +552,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::OpenForkFilter | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -798,7 +809,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::OpenForkFilter | Verb::GrantRoots
         | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
@@ -1065,6 +1076,19 @@ async fn seals_after(
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
     encode_frame(proto::SealsAfterReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn open_fork_filter(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::open_fork_filter_reply::Outcome;
+    let request: proto::OpenForkFilterRequest = decode_control(frame)?;
+    validate::database(&request.database_id)?;
+    let outcome = match backend.open_fork_filter(request).await {
+        Ok(opening) => Outcome::Opening(opening),
+        Err(reason) => Outcome::Refusal(refusal(reason)),
+    };
+    encode_frame(proto::OpenForkFilterReply { outcome: Some(outcome) }, Rows::empty(), options)
 }
 
 async fn feed_position(

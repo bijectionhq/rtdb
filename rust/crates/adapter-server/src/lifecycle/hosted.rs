@@ -402,8 +402,8 @@ impl LifecycleApi {
                 let Some(evidence) = acted.sealed.as_ref() else { return Ok(Err(unavailable())); };
                 let birth = rtdb_types::sealed_frame::SealedBirth::decode(evidence)?;
                 let header = birth.frame.opening.header.birth.as_ref().ok_or_else(rtdb_types::seal_pack::malformed)?;
-                if header.child != child.0 || header.parent != parent_db.0 || header.position != parent.position
-                    || header.time_micros != parent.time_micros || header.filter != fork_filter(request)?
+                if header.cut.child != child.0 || header.cut.parent != parent_db.0 || header.cut.position != parent.position
+                    || header.cut.time_micros != parent.time_micros || header.filter_digest.is_some() != request.filter.is_some()
                 {
                     return Err(rtdb_types::seal_pack::malformed());
                 }
@@ -411,7 +411,7 @@ impl LifecycleApi {
                 Ok(Done::Forked(proto::Forked {
                     database_id: wire(child), at: Some(parent.clone()), sealed: request.parent_seal.clone(),
                     scope: Some(scope_proto(acted.require_scope(child)?)),
-                    filter: request.filter.as_ref().map(proto::forked::Filter::from), birth: Some(birth),
+                    birth: Some(birth),
                 }))
             }
             Ok(_) => Err(unavailable()),

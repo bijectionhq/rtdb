@@ -4,7 +4,7 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, feed_position, seals_after, grant_roots,
+// confirm_scopes, pool_watch, feed_position, seals_after, open_fork_filter, grant_roots,
 // subscribe, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
@@ -814,7 +814,32 @@ message SealedFrames {
 message ForkBirthEvidence {
   // The child's singleton birth batch with genesis inline.
   SealEvidence sealed = 1;
+  // The birth header carries the child, parent cut and optional hiding filter digest.
   FrameEvidence frame = 2;
+}
+
+// rtdb.adapter.v1.open_fork_filter. Unary, with no rows. Send to a node serving
+// the attached child. The caller needs current read access to that child.
+message OpenForkFilterRequest {
+  bytes database_id = 1;
+}
+
+message ForkFilterOpening {
+  // Canonical ForkFilter::split_bytes: compact JSON with byte arrays of
+  // unsigned integers, either {"Prefix":[...]} or {"Range":{"start":[...],"end":null}}.
+  // A bounded range uses a byte array for end.
+  bytes canonical_filter = 1;
+  // The birth record's 32-byte salt. Verify the signed birth header, then check
+  // its filter digest against SHA-256("rtdb/fork-filter/v1\0" || salt || canonical_filter).
+  bytes salt = 2;
+}
+
+message OpenForkFilterReply {
+  oneof outcome {
+    ForkFilterOpening opening = 1;
+    // CutUnsealable if the child has no readable filtered birth record.
+    Refusal refusal = 2;
+  }
 }
 
 message SealsAfterPage {
@@ -1305,16 +1330,13 @@ message ForkRequest {
 }
 
 message Forked {
+  reserved 5, 6;
+  reserved "key_prefix", "key_range";
   bytes database_id = 1;
   Cut at = 2;
   // The Exact seal of at, with its segment genesis inline on every answer.
   SealEvidence sealed = 3;
   ServingScope scope = 4;
-  // The selection authenticated by the child's sealed birth frame.
-  oneof filter {
-    bytes key_prefix = 5;
-    ByteRange key_range = 6;
-  }
   ForkBirthEvidence birth = 7;
 }
 

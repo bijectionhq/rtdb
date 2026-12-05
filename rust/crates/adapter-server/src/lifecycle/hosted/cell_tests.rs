@@ -958,11 +958,10 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     assert_eq!(receipt.database_id, fork.child_database_id);
     assert_eq!(receipt.at, fork.parent_cut);
     assert_eq!(receipt.sealed, fork.parent_seal);
-    assert_eq!(receipt.filter, Some(proto::forked::Filter::KeyPrefix(Bytes::from_static(b"left/"))));
     let evidence = receipt.birth.as_ref().unwrap();
     let birth = crate::protocol::seal_evidence::verify_fork_birth(evidence).unwrap();
-    assert_eq!(birth.child, db_of(&fork.child_database_id).0);
-    assert_eq!(birth.filter, Some(rtdb_types::lineage::ForkFilter::Prefix(b"left/".to_vec())));
+    assert_eq!(birth.cut.child, db_of(&fork.child_database_id).0);
+    assert!(birth.filter_digest.is_some());
     let (genesis, batch) = crate::protocol::seal_evidence::decode(evidence.sealed.as_ref().unwrap(), None).unwrap();
     let batch = batch.unwrap();
     let child = local.node.db(db_of(&fork.child_database_id));

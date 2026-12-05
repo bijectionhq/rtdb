@@ -5,6 +5,8 @@ use rtdb_log::{DatabaseLog, head_feed::HeadFeed};
 use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_types::{Anomaly, Result, writer_seal::WriterSeal};
+use rtdb_types::frame_header::ForkFilterOpening;
+use rtdb_writer::DomainStorage;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -18,6 +20,17 @@ pub struct HeadAccess {
     registers: Registers,
     logs: Arc<dyn Logs>,
     cell: Cell,
+}
+
+pub struct ForkFilterReader {
+    pool: Pool,
+    storage: DomainStorage,
+}
+
+impl ForkFilterReader {
+    pub fn new(pool: Pool, storage: DomainStorage) -> Self {
+        Self { pool, storage }
+    }
 }
 
 pub struct Binding {
@@ -55,6 +68,22 @@ impl HeadAccess {
 
     pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
         head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
+    }
+
+    pub async fn open_fork_filter(
+        &self, reader: &ForkFilterReader, pool: &str, database: Uuid, writer_epoch: Option<u64>,
+    ) -> Result<Option<ForkFilterOpening>> {
+        if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
+        let db = Db(database);
+        self.registers.quarantines().require_clear(&self.cell, db).await?;
+        let pool = self.logs.of(&reader.pool)?;
+        let opening = reader.storage.open_fork_filter(&pool.database(database)).await?;
+        let current = head_evidence::observe(&pool, db).await?;
+        if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
+        if let Some(epoch) = writer_epoch {
+            head_evidence::require_scope(&self.registers, &self.cell, &pool, db, &current, epoch).await?;
+        }
+        Ok(opening)
     }
 
     pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {

@@ -1,31 +1,42 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
+use rtdb_format::db_log::Record;
 use rtdb_keys::record_payload::{RecordKeys, RecordPayload};
 use rtdb_log::db_log::commitment::RecordProtection;
-use rtdb_types::{Result, frame_header::{ForkBirth, FrameKind, FrameOpening}};
+use rtdb_types::{Anomaly, Result, frame_header::{ForkBirthRecord, FrameKind, FrameOpening}};
 
 pub(crate) struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
     pub(crate) registers: Option<rtdb_store::directory::Registers>,
 }
 
+impl LogRecordProtection {
+    pub(crate) async fn open_payload(
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+    ) -> Result<Option<(RecordPayload, Record)>> {
+        let Some(payload) = self.keys.open(at.0, &opening.header, commit, sealed).await? else { return Ok(None); };
+        let record = rtdb_tx::log_entry::payload_record(payload.plaintext())?;
+        if !rtdb_tx::log_entry::agrees_with_header(self.keys.database(), &record, &opening.header, |filter| payload.fork_filter_digest(filter))? {
+            return Err(Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
+        }
+        Ok(Some((payload, record)))
+    }
+}
+
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
     async fn seal(
-        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirth>, plain: &[u8],
+        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)> {
         let payload = RecordPayload::new(plain)?;
-        let opening = payload.opening(recorded_micros, kind, birth);
+        let opening = payload.opening(recorded_micros, kind, birth)?;
         let sealed = self.keys.seal(at.0, &payload).await?;
         Ok((opening, sealed))
     }
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>> {
-        let Some(plain) = self.keys.open(at.0, &opening.header, commit, sealed).await? else { return Ok(None); };
-        if !rtdb_tx::log_entry::agrees_with_header(self.keys.database(), &plain, &opening.header)? {
-            return Err(rtdb_types::Anomaly::fault("rtdb.log/plain-commitment", "The recorded metadata disagrees with the decrypted frame"));
-        }
-        Ok(Some(plain))
+        Ok(self.open_payload(at, opening, commit, sealed).await?
+            .map(|(payload, _)| Bytes::copy_from_slice(payload.plaintext())))
     }
 
     async fn puncture(&self, at: Lsn, sealed: &[u8]) -> Result<()> {

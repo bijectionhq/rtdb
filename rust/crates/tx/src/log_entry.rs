@@ -5,7 +5,7 @@ use rtdb_format::db_log::Record;
 use rtdb_fold::meta::FoldMetaEffect;
 use rtdb_log::db_log::{DbLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
-use rtdb_types::frame_header::{FrameHeader, FrameKind};
+use rtdb_types::{frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, lineage::ForkFilter};
 use crate::transact::{Effect, TransactionRecord};
 use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
@@ -32,8 +32,9 @@ impl RecordLog for DbLog {
         let masks = masking(&entry.record, settled)?;
         let folds_witness = !matches!(entry.record, Record::RootPublish(_));
         let (kind, time) = frame_kind(&entry.record, now)?;
-        let birth = if let Record::Forked { .. } = &entry.record {
-            Some(self.fork_birth().cloned().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?)
+        let birth = if let Record::Forked { filter, .. } = &entry.record {
+            let cut = self.fork_birth().ok_or_else(|| Anomaly::fault("rtdb.log/fork-header", "The fork has no authenticated parent cut"))?;
+            Some(ForkBirthRecord { cut, filter: filter.as_ref() })
         } else {
             None
         };
@@ -76,15 +77,22 @@ fn frame_kind(record: &Record, now: i64) -> Result<(FrameKind, i64)> {
     }
 }
 
-pub fn agrees_with_header(database: uuid::Uuid, plain: &[u8], header: &FrameHeader) -> Result<bool> {
+pub fn payload_record(plain: &[u8]) -> Result<Record> {
     let framed = rtdb_log::db_log::unframe_payload(plain)?;
-    let record = Record::decode(&framed.record)?;
-    let (kind, time) = frame_kind(&record, header.recorded_micros)?;
+    Record::decode(&framed.record)
+}
+
+pub fn agrees_with_header(
+    database: uuid::Uuid, record: &Record, header: &FrameHeader,
+    filter_digest: impl FnOnce(&ForkFilter) -> Result<[u8; 32]>,
+) -> Result<bool> {
+    let (kind, time) = frame_kind(record, header.recorded_micros)?;
     if (header.kind, header.recorded_micros) != (kind, time) { return Ok(false); }
     match (record, &header.birth) {
-        (Record::Forked { parent, at, cap, filter, .. }, Some(birth)) => Ok(birth.child == database
-            && birth.parent == parent && birth.position <= at && birth.filter == filter
-            && cap.is_none_or(|cap| Some(cap) == birth.time_micros)),
+        (Record::Forked { parent, at, cap, filter, .. }, Some(birth)) => Ok(birth.cut.child == database
+            && birth.cut.parent == *parent && birth.cut.position <= *at
+            && cap.is_none_or(|cap| Some(cap) == birth.cut.time_micros)
+            && filter.as_ref().map(filter_digest).transpose()? == birth.filter_digest),
         (Record::Forked { .. }, None) | (_, Some(_)) => Ok(false),
         (_, None) => Ok(true),
     }

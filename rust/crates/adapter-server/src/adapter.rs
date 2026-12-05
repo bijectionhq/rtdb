@@ -984,6 +984,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             Some(Verb::SealsAfter) if principal.workload_grant().is_some_and(|grant| {
                 grant.is_serving_grant() || grant.is_feed_grant()
             }) => None,
+            Some(Verb::OpenForkFilter) if workload.is_some_and(VerifiedWorkloadGrant::is_serving_grant) => None,
             Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(|grant| {
                 grant.is_serving_grant() || grant.is_feed_grant()
             }) => None,
@@ -993,7 +994,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
-        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe)) {
+        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::OpenForkFilter
+            | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe))
+        {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
         let route = match verb {

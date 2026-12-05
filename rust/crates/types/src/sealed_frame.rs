@@ -65,7 +65,7 @@ impl SealedBirth {
         let seal = self.witness.seal.as_ref().ok_or_else(malformed)?;
         let birth = self.frame.opening.header.birth.as_ref().ok_or_else(malformed)?;
         if seal.last != genesis.base || seal.previous_last != genesis.predecessor_end()
-            || birth.child != crate::log_address::database(&genesis.db)
+            || birth.cut.child != crate::log_address::database(&genesis.db)
             || !genesis.well_formed()
         {
             return Err(malformed());

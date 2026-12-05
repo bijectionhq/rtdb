@@ -960,11 +960,14 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## H3/H5 RTDB plaintext frame commitment and erasure
 - status (sealed once and checked opening): written abdc6cef79
-- status (hiding and public-header privacy): blocked (the filtered birth header discloses the fork selection)
+- status (hiding and public-header privacy): todo
 - question: Is a filtered fork's disclosed selection allowed to contain subject or user identifiers, or must the evidence hide those bytes?
   A caller may use the complete bytes of a binary `_id` as a prefix, and `filtered_fork_rows` applies that prefix to the row's `_id`.
   `SeatLifecycle` copies the filter into `ForkBirth`, and `FrameHeader::encode` serializes its canonical bytes into the retained opening.
   Puncturing the payload key leaves this public metadata intact, so the universal header-privacy claim cannot be derived from the salted digest or key puncture.
+- answered: (design partner, 2026-12-05) The public header carries the child, parent cut and only a hiding digest of the selection.
+  `RecordPayload::opening` computes `fork_filter_digest` from the birth record's own salt and the canonical filter in `Record::Forked`.
+  `open_fork_filter` requires current read access to the attached child and opens the original checked payload under its per-record key.
 - question: Which production successor opens a surviving frame under its original signed commitment and re-seals that same payload under a successor key?
 - answered: (design partner, 2026-12-05) Frames are sealed once on the write path.
   Erasure rewrites Arrow pages and punctures per-record keys, with covered segments handled by `puncture_segment_records`.
@@ -981,5 +984,11 @@ No prover runs until the final pass: a written task names its checker command in
   Bind the read-before-apply check at `DbLog::open_frame`.
   An erased record's commitment hides its content because the salt lives inside the payload encrypted under K_rec.
   The disclosed header contains no subject or user identifier, and its salted digest is hiding, so recorded time can remain public write metadata.
+- obligation (filtered birth): Bind `RecordPayload::opening` and `agrees_with_header` to `fork_filter_digest = H("rtdb/fork-filter/v1\0" || salt || canonical filter)` using the record leaf's salt.
+  Bind the signed record lookup at `DatabaseLog::fork_birth_ciphertext`, the checked opening at `DomainStorage::open_fork_filter`, the authorization at `BoundHeads::open_fork_filter` and the custody verification at `verify_fork_filter_opening`.
+  `FrameHeader::encode`, `Forked`, the `FORKED` event and seal packs expose neither the filter nor the salt.
+  Puncturing the birth record's key makes the retained birth evidence hide the filter under the punctured key view.
 - mutation-controls: Skip the reader check in `DbLog::open_frame`.
-  In `RecordKeys::open`, insert `let _ = self.seal(position, &payload).await?;` immediately before `Ok(Some(Bytes::copy_from_slice(payload.plaintext())))` to re-seal a payload on a production read.
+  In `RecordKeys::open`, replace `RecordPayload::open(&keys, &name, bytes, header, commit)` with `let Some(payload) = RecordPayload::open(&keys, &name, bytes, header, commit)? else { return Ok(None); }; let _ = self.seal(position, &payload).await?; Ok(Some(payload))` to re-seal a payload on a production read.
+  In `FrameHeader::encode`, append the canonical filter bytes in the clear after the filter digest, carrying the original selection from `ForkBirthRecord` into `ForkBirth` for the mutation.
+  `a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened` must fail when the encoded header carries the canonical selection.

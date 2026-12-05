@@ -608,6 +608,7 @@ The register of formats:
 | 137 | Reverse birth-root references use format 2 and survive the child’s first root publication. Readers refuse references written in format 1. |
 | 138 | Logkeeper batch/v3 signs a 184-byte seal with a position-bound plaintext root. RTDB uses an erasable record envelope containing a randomly salted payload, segment evidence pack format 3, scoped head format 5 and cold root format 12. Readers refuse format 137, plaintext log entries and packs that expose a fork's original frame. |
 | 139 | Logkeeper head format 19 carries an opaque host annex. RTDB scoped head format 6 and private restore format 3 preserve the last lifecycle seal version alongside the writer epoch. The annex stores the inclusive restorable cut. Readers refuse format 138 and the previous head encodings. |
+| 140 | Frame header format 2 carries a salted fork-filter digest, with the selection inside the erasable birth payload. The adapter reserves the former cleartext filter fields on `Forked`. Readers refuse format 139 stores and version 1 frame headers, including those in stored frames, archived evidence and fork receipts. |
 
 For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
 Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.

@@ -11,7 +11,7 @@ fn require(valid: bool, message: &'static str) -> Result<(), Status> {
         .ok_or_else(|| Status::invalid_argument(message))
 }
 
-fn database(bytes: &[u8]) -> Result<(), Status> {
+pub(super) fn database(bytes: &[u8]) -> Result<(), Status> {
     require(bytes.len() == 16, "adapter database id must be 16 bytes")
 }
 
@@ -871,7 +871,6 @@ pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
 pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Result<(), Status> {
     serving_scope_reply(forked.scope.as_ref(), &request.child_database_id)?;
     if forked.database_id != request.child_database_id || forked.at != request.parent_cut || forked.sealed.is_none()
-        || forked.filter != request.filter.as_ref().map(proto::forked::Filter::from)
     {
         return Err(Status::internal("adapter fork answered another decision or omitted its seal"));
     }
@@ -879,15 +878,9 @@ pub(super) fn forked(forked: &proto::Forked, request: &proto::ForkRequest) -> Re
     custody_seal(forked.sealed.as_ref(), cut.position)?;
     let evidence = forked.birth.as_ref().ok_or_else(|| Status::internal("adapter fork omitted the sealed child birth"))?;
     let birth = seal_evidence::verify_fork_birth(evidence).map_err(|_| Status::internal("adapter fork has invalid birth evidence"))?;
-    let filter = request.filter.as_ref().map(|filter| match filter {
-        proto::fork_request::Filter::KeyPrefix(prefix) => rtdb_types::lineage::ForkFilter::Prefix(prefix.to_vec()),
-        proto::fork_request::Filter::KeyRange(range) => rtdb_types::lineage::ForkFilter::Range {
-            start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
-        },
-    });
-    if birth.child.as_bytes().as_slice() != request.child_database_id.as_ref()
-        || birth.parent.as_bytes().as_slice() != cut.database_id.as_ref() || birth.position != cut.position
-        || birth.time_micros != cut.time_micros || birth.filter != filter
+    if birth.cut.child.as_bytes().as_slice() != request.child_database_id.as_ref()
+        || birth.cut.parent.as_bytes().as_slice() != cut.database_id.as_ref() || birth.cut.position != cut.position
+        || birth.cut.time_micros != cut.time_micros || birth.filter_digest.is_some() != request.filter.is_some()
     {
         return Err(Status::internal("adapter fork birth evidence names another decision"));
     }
@@ -1231,7 +1224,6 @@ mod seal_terminal_tests {
             at: fork.parent_cut.clone(),
             sealed: Some(sealed),
             scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: fork.child_database_id.clone(), writer_epoch: 1 }, "p", "c")),
-            filter: fork.filter.as_ref().map(proto::forked::Filter::from),
             birth: Some(seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position, None,
@@ -1241,7 +1233,7 @@ mod seal_terminal_tests {
         let requested = fork(3);
         let receipt = reply(&requested, exact.clone());
         assert!(forked(&receipt, &requested).is_ok());
-        assert!(forked(&proto::Forked { filter: None, ..receipt }, &requested).is_err());
+        assert!(forked(&receipt, &proto::ForkRequest { filter: None, ..requested.clone() }).is_err());
         assert!(forked(&reply(&requested, other_batch), &requested).is_err(), "the seal is of the batch holding the fork's cut");
         let requested = fork(5);
         assert!(forked(&reply(&requested, exact), &requested).is_ok(), "a cut at the batch's end is held by it");

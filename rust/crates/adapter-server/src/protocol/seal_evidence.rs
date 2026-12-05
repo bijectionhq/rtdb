@@ -285,6 +285,19 @@ pub fn verify_fork_birth(
     }
     let header = verify_frame(frame, sealed, genesis.base)?;
     let birth = header.birth.ok_or(SealRefused::Malformed)?;
-    if birth.child != rtdb_types::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
+    if birth.cut.child != rtdb_types::log_address::database(&genesis.db) { return Err(SealRefused::Discontinuous); }
     Ok(birth)
+}
+
+pub fn verify_fork_filter_opening(
+    evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
+) -> Result<rtdb_types::lineage::ForkFilter, SealRefused> {
+    use rtdb_types::{frame_header::ForkFilterOpening, lineage::ForkFilter};
+
+    let birth = verify_fork_birth(evidence)?;
+    let filter = ForkFilter::from_split_bytes(&opening.canonical_filter).map_err(|_| SealRefused::Malformed)?;
+    let salt = opening.salt.as_ref().try_into().map_err(|_| SealRefused::Malformed)?;
+    let opening = ForkFilterOpening { filter, salt };
+    if !opening.verifies(&birth).map_err(|_| SealRefused::Malformed)? { return Err(SealRefused::BadSignature); }
+    Ok(opening.filter)
 }

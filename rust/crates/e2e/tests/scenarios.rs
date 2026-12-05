@@ -1881,6 +1881,57 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
     node.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
+    use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
+    use rtdb_store::directory::registers::{route::Tier, terminal::TerminalCut};
+    use rtdb_types::{lineage::ForkFilter, sealed_frame::SealedBirth};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.put(parent, &[(1, "parent row")]).await.unwrap();
+    node.park(parent).await.unwrap();
+    let observed = node.head_evidence(parent).await.unwrap();
+    let ConfirmedKind::Parked { evidence: Some(ParkedEvidence::Exact(parent_seal)), .. } = observed.kind else {
+        panic!("expected Exact evidence of the parent cut");
+    };
+    let child = Db(uuid::Uuid::new_v4());
+    let start = b"patient-id-start";
+    let end = b"patient-id-stop";
+    let filter = ForkFilter::Range { start: start.to_vec(), end: Some(end.to_vec()) };
+    let acted = wire::run(node.lifecycle(), Act::PrepareFilteredFork {
+        parent, child, filter: filter.clone(),
+        cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
+        evidence: parent_seal.bytes().unwrap(),
+        tier: Tier::Standard,
+        expires_at: now_micros().div_euclid(1_000) + 60_000,
+    }).await.unwrap();
+    assert_eq!(acted.outcome.outcome().unwrap(), Outcome::Created { db: child });
+    let birth = SealedBirth::decode(&acted.sealed.unwrap()).unwrap();
+    let header = &birth.frame.opening.header;
+    let bytes = header.encode().unwrap();
+    let canonical = filter.split_bytes().unwrap();
+    for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
+        assert!(!bytes.windows(clear.len()).any(|part| part == clear));
+    }
+    let log = node.lifecycle().log().database(child.0);
+    let opening = node.storage().open_fork_filter(&log).await.unwrap().unwrap();
+    assert_eq!(opening.filter, filter);
+    assert!(opening.verifies(header.birth.as_ref().unwrap()).unwrap());
+    assert!(!bytes.windows(opening.salt.len()).any(|part| part == opening.salt.as_slice()));
+
+    node.park(child).await.unwrap();
+    assert!(node.storage().open_fork_filter(&log).await.unwrap().is_none());
+    let archive = rtdb_keys::storage::seal_archive::Archive::new(
+        node.storage().buffers().object_store().as_ref(), node.storage().domain_name(), child.0,
+    );
+    let (frame, witness) = archive.birth().await.unwrap().unwrap();
+    assert_eq!(frame, birth.frame);
+    frame.verify(&witness, witness.genesis.base).unwrap();
+    node.kill().await;
+}
+
 // A terminal seal's exact seal (SEALREC-v1), parked and awake.
 // Setup: one cell, one node.
 // Actions and assertions:

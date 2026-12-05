@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use rtdb_types::{Anomaly, Result, frame_header::{ForkBirth, FrameKind, FrameOpening}, sealed_frame::FrameProof};
+use rtdb_types::{Anomaly, Result, frame_header::{ForkBirthRecord, FrameKind, FrameOpening}, sealed_frame::FrameProof};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
@@ -11,7 +11,7 @@ const OPENED: &[u8] = b"RTDB-OPENED\x01";
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
     async fn seal(
-        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirth>, plain: &[u8],
+        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)>;
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
@@ -85,7 +85,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     if commit != record.plain_commit
         || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
         || opening.header.birth.as_ref().is_some_and(|birth| {
-            birth.child != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
+            birth.cut.child != Uuid::from_u128(segment.genesis.db.db.0) || path.index != 0
                 || batch.seal.last != at || segment.genesis.base != at
         })
     {
@@ -99,6 +99,27 @@ fn invalid() -> Anomaly {
 }
 
 impl crate::DatabaseLog {
+    pub async fn fork_birth_ciphertext(&self) -> Result<Option<(rtdb_types::sealed_frame::SealedBirth, Bytes)>> {
+        let Some(registers) = &self.scoped_heads else { return Ok(None); };
+        let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };
+        if !birth.frame.opening.header.birth.as_ref().is_some_and(|birth| birth.filter_digest.is_some()) {
+            return Ok(None);
+        }
+        let segment = SegmentRef::new(birth.witness.genesis.clone());
+        let at = segment.genesis.base;
+        let page = match self.reads.read(&segment, at, 1).await {
+            Ok(page) => page,
+            Err(logkeeper_contract::Refusal::NotFound | logkeeper_contract::Refusal::Punctured | logkeeper_contract::Refusal::Trimmed { .. }) => return Ok(None),
+            Err(error) => return Err(crate::log_anomaly(error)),
+        };
+        let (_, record) = page.records.first().filter(|(position, _)| *position == at).ok_or_else(invalid)?;
+        let frame = StoredFrame::decode(&record.bytes)?;
+        if frame.opening != birth.frame.opening || record.plain_commit != birth.frame.opening.commitment()? {
+            return Err(invalid());
+        }
+        Ok(Some((birth, record.bytes.slice_ref(frame.ciphertext))))
+    }
+
     pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<rtdb_types::sealed_frame::SealedFrames> {
         use rtdb_types::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 

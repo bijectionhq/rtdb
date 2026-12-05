@@ -197,6 +197,16 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
+    let fixture = Fixture::new();
+    fixture.bind("parent", 1).await;
+    let child = fixture.bind("child", 2).await;
+    let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
+    let request = proto::OpenForkFilterRequest { database_id: Bytes::copy_from_slice(child.0.as_bytes()) };
+    assert_eq!(backend.open_fork_filter(request).await, Err(Reason::Unauthorized(Empty {})));
+}
+
+#[tokio::test]
 async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
     use rtdb_cell::grant_roots::GrantRoots;
     use rtdb_session::auth::Clock as _;

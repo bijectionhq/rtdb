@@ -618,7 +618,7 @@ mod tests {
     #[tokio::test]
     async fn a_fork_enters_the_feed_only_after_its_singleton_birth_seal() {
         use logkeeper_contract::{BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
-        use rtdb_types::{frame_header::{ForkBirth, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
+        use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
 
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
@@ -656,7 +656,10 @@ mod tests {
             .flat_map(|page| &page.entries).all(|event| event.kind != ChangeKind::Forked));
 
         let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control, digest: [3; 32],
-            birth: Some(ForkBirth { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 1, time_micros: Some(40), filter: None }) },
+            birth: Some(ForkBirth {
+                cut: ForkBirthCut { child: Uuid::from_u128(2), parent: Uuid::from_u128(1), position: 1, time_micros: Some(40) },
+                filter_digest: None,
+            }) },
             record_leaf: [7; 32] };
         let root = plain_root(Lsn(2), [opening.commitment().unwrap()].into_iter()).unwrap();
         let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(2), Lsn(1), chain_base(genesis.id()), [9; 32], root, Lsn(2));

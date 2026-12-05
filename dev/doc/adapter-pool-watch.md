@@ -88,9 +88,17 @@ Format 138 retains each signed frame's public header and opaque record leaf, wit
 The header names the recorded time and a hiding frame digest.
 The batch's `plain_root` authenticates each opening without access to the record's decryption key or salt.
 `seals_after` returns the header, record leaf and Merkle path for every frame in each signed batch.
-A fork's birth header includes the child database id, parent cut and selection.
+A fork's birth header includes the child database id, parent cut and, for a filtered fork, a hiding digest of the selection.
 The adapter's `Forked` reply and the pool feed's `FORKED` event carry the child's signed singleton birth batch with genesis inline.
 Both follow the successful seal of that batch.
+The birth record's encrypted payload holds the selection and the same salt used for the record leaf.
+
+To check the selection, a caller with current read access to the attached child sends the child's database id to `rtdb.adapter.v1.open_fork_filter` on a node serving its pool.
+A serving workload grant needs `AdapterRead` for the child and its current writer epoch.
+Verify the child's signed birth header, then check the opening against its filter digest as `SHA-256("rtdb/fork-filter/v1\0" || salt || canonical_filter)`.
+The opening uses the canonical `ForkFilter::split_bytes` encoding described in the adapter proto.
+The opening is available while the original birth record is retained and its per-record key can decrypt it.
+After puncture or segment retirement, the retained evidence still verifies the birth and keeps the filter digest hiding.
 
 ## Per-database subscriptions
 
