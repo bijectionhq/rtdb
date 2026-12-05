@@ -83,7 +83,6 @@ mod view_cache;
 pub mod visibility;
 pub mod source_watch;
 pub mod wire;
-pub mod work_gate;
 pub mod zone_peers;
 
 #[cfg(test)]

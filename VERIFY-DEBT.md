@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(reclaim): require the recorded erase to arm a generation` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-reclaim ledger_erasure_clip_commits_the_cut_and_erasure_state_together`, `cargo test --locked -p rtdb-reclaim erase_arm_reserves_the_next_key_in_the_same_ledger_proposal` and `cargo test --locked -p rtdb-reclaim placed_arm_accepts_only_the_pending_receipts_record`.
+- `refactor(session): the placed attachment owns its writer work gate` (w5e). Built: no. Run `cargo test --locked -p rtdb-session writer_gate`.
 
 - `refactor(reclaim): authenticate edge coverage in the ledger revision` (w1e-bind). Built: no. Run `cargo test --locked -p rtdb-reclaim certified_ranges_join_adjacent_coverage_without_inventing_edges_at_gaps`, `cargo test --locked -p rtdb-reclaim disposal_requires_intake_certified_at_the_current_cut`, `cargo test --locked -p rtdb-reclaim the_ledger_refuses_old_revisions_without_certified_history` and the reclaim grant, trim and clip cases.
 - `refactor(log): cut RTDB over to Logkeeper birth and read roles` (lk-pin). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log keeper::tier`, `cargo test --locked -p rtdb-log fresh::tests`, `cargo test --locked -p rtdb-cell test_logkeeper`, `cargo test --locked -p rtdb-format format_151_predates_the_keeper_fence_state_cutover` and `cargo test --locked -p rtdb-simulation the_pinned_keeper_rejects_the_previous_fence_state_encoding`. Check the changed host, writer and test targets together against the pin.
@@ -213,7 +214,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `dev(verification): file wire protocol checks in the per-commit ledger` (wire-protocols): built: no. Ledger only.
 - `refactor(cell): keep read tokens and custody key checks behind cell ports` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib custody_scan`, `cargo test --locked -p rtdb-session --lib serving::multi` and `cargo test --locked -p rtdb-flight-sql --test flight v1_contract`.
 
-- `refactor(cell): issue writer handles to the session` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib database_handle`, `cargo test --locked -p rtdb-cell --lib owned_writer_gate`, `cargo test --locked -p rtdb-session --lib serving::multi` and `cargo check --locked -p rtdb-multi -p rtdb-conformance -p rtdb-node -p rtdb-flight-sql -p rtdb-pgwire --all-features --tests`.
+- `refactor(cell): issue writer handles to the session` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib database_handle`, `cargo test --locked -p rtdb-session --lib serving::multi` and `cargo check --locked -p rtdb-multi -p rtdb-conformance -p rtdb-node -p rtdb-flight-sql -p rtdb-pgwire --all-features --tests`.
 
 - `refactor(cell): route placed adapter operations through the handle` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
 

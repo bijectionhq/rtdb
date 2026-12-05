@@ -6,16 +6,14 @@ use std::sync::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
 
-/// The lifetime gate shared by one owned writer's client and ordinary
-/// placement operations. An orderly release uses the already-owned writer.
 #[derive(Default)]
-pub struct WriterWorkGate {
+pub(super) struct WriterWorkGate {
     closed: AtomicBool,
     admitted: Arc<RwLock<()>>,
 }
 
 impl WriterWorkGate {
-    pub fn enter(&self) -> Result<OwnedRwLockReadGuard<()>> {
+    pub(super) fn enter(&self) -> Result<OwnedRwLockReadGuard<()>> {
         let admitted = self
             .admitted
             .clone()
@@ -27,15 +25,15 @@ impl WriterWorkGate {
         Ok(admitted)
     }
 
-    pub fn is_closed(&self) -> bool {
+    fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
     }
 
-    pub fn close(&self) {
+    pub(super) fn close(&self) {
         self.closed.store(true, Ordering::Release);
     }
 
-    pub async fn wait_drained(&self) {
+    pub(super) async fn wait_drained(&self) {
         drop(self.admitted.write().await);
     }
 }

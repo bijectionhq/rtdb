@@ -1,3 +1,5 @@
+mod work_gate;
+
 use rtdb_types::transaction_api::workload::{denied as workload_denied};
 use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::future::Future;
@@ -16,7 +18,6 @@ use rtdb_cell::read_tokens::ReadTokens;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::{
     database_handle::{AttachmentHealth, DatabaseHandle, DatabaseMaintenance}, read_progress::InflightBasis,
-    work_gate::WriterWorkGate,
 };
 use rtdb_cell::{read_capture::CapturedHead, transaction::OrderedTransaction};
 use rtdb_types::applied_cut::Cut;
@@ -31,6 +32,7 @@ use rtdb_types::{
 };
 use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
+use work_gate::WriterWorkGate;
 
 use crate::custody::release::CustodyOrdering;
 use rtdb_cell::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
