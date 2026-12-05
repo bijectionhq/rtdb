@@ -1126,3 +1126,22 @@ No prover runs until the final pass: a written task names its checker command in
   For each surviving anchor, prove that coverage and object dependencies above W are unchanged and that exact intake never comes from a different cut.
 - mutation-control: In `PlacedHistory::fold`, replace `retained_from.saturating_sub(1).min(self.punctured_through)` with `self.punctured_through`.
   The floor test must reject the resulting fold of entries at and above the committed floor.
+
+## Saturating adapter counters
+
+- status: todo
+- files: `rust/crates/tx/src/adapter.rs` (`effective_delta`, `materialize`), `rust/crates/tx/src/adapter/frame.rs` (`SubmitFrame`), and `verification/rtdb/RTDB/Core/Resolve.lean`.
+- binding: in `Resolve.lean`, replace `structure CounterCell where` with the following definition followed by the original `structure CounterCell where`.
+
+  ```lean
+  def saturatingDelta (current requested minimum maximum : Int) : Int :=
+    if 0 < requested then min requested (max 0 (maximum - current))
+    else max requested (min 0 (minimum - current))
+  ```
+
+- obligation: bind `effective_delta` to `saturatingDelta` and show both the delta and the resulting counter fit signed 64 bits for all signed 64-bit inputs.
+  At `inductive ProposedOp (V : Type) where`, add a saturating add operation with a counter cell, signed delta, inclusive bounds, optional predecessor floor and optional crossing threshold with a put.
+  At `def runProgram`, thread the original state alongside the evolving state and record each selected saturating result alongside its writes, including zero deltas.
+  Prove the eligibility read uses the original state, headroom and the forward crossing use the evolving state, and replay recovers the ordered outcomes of the original committed frame.
+- maps-to: `dev/doc/tx.allium` adapter submission and retry sentences.
+- mutation-controls: compute headroom in signed 64-bit arithmetic, check eligibility from the evolving state, omit zero results, make a downward crossing emit a put, or recompute results at the retry head.

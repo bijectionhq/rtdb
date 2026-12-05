@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use {rtdb_budget::kernel::Digest, rtdb_value::position::Pos};
 use rtdb_value::timestamp::Timestamp;
-use crate::adapter_request::{BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Op, Predecessor, Recorded, Refusal, RetainedReceipt, Submit, Touch, Value, Write};
+use crate::adapter_request::{BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Key, Op, Predecessor, Recorded, Refusal, RetainedReceipt, SaturatingAddResult, Submit, Touch, Value, Write};
+use bytes::Bytes;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -18,7 +19,7 @@ pub use frame::SubmitFrame;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BatchOutcome {
-    Writes { branch: Branch, writes: Vec<Write> },
+    Writes { branch: Branch, writes: Vec<Write>, saturating_adds: Vec<SaturatingAddResult> },
     Refused(Refusal),
 }
 
@@ -151,15 +152,37 @@ fn counter(
     if spec.min > spec.max {
         return Err(Refusal::CounterBound { mutation });
     }
-    let previous = match current {
-        Some(Value::Counter(current)) => *current,
-        None => 0,
-        Some(Value::Bytes(_)) => return Err(Refusal::CounterType { mutation }),
-    };
+    let previous = counter_value(current, mutation)?;
     Ok(bounded_add::checked(previous, spec.delta, spec.min, spec.max).map(|next| Write {
         key: spec.key.clone(),
         value: Some(Value::Counter(next)),
     }))
+}
+
+fn counter_value(current: Option<&Value>, mutation: usize) -> Result<i64, Refusal> {
+    match current {
+        Some(Value::Counter(current)) => Ok(*current),
+        None => Ok(0),
+        Some(Value::Bytes(_)) => Err(Refusal::CounterType { mutation }),
+    }
+}
+
+fn effective_delta(current: i64, requested: i64, min: i64, max: i64) -> i64 {
+    let current = i128::from(current);
+    let requested = i128::from(requested);
+    let delta = if requested > 0 {
+        requested.min((i128::from(max) - current).max(0))
+    } else {
+        requested.max((i128::from(min) - current).min(0))
+    };
+    delta as i64
+}
+
+fn byte_write(key: &Key, value: &Bytes, current: Option<&Value>, mutation: usize) -> Result<Write, Refusal> {
+    if matches!(current, Some(Value::Counter(_))) {
+        return Err(Refusal::CounterType { mutation });
+    }
+    Ok(Write { key: key.clone(), value: Some(Value::Bytes(value.clone())) })
 }
 
 fn conditional_adds(
@@ -222,40 +245,63 @@ fn selected<'a>(
 
 fn materialize(
     view: &impl Predecessor,
+    branch: Branch,
     mut writes: Vec<Write>,
     ops: &[Op],
-) -> Result<Vec<Write>, Refusal> {
+) -> Result<BatchOutcome, Refusal> {
     let mut latest: BTreeMap<_, _> = writes
         .iter()
         .enumerate()
         .map(|(index, write)| (write.key.clone(), index))
         .collect();
+    let mut saturating_adds = Vec::new();
     for (mutation, op) in ops.iter().enumerate() {
         let current = |key| match latest.get(key) {
             Some(&index) => Ok(writes[index].value.as_ref()),
             None => view.value(key),
         };
-        let write = match op {
-            Op::Put { key, value } => {
-                if matches!(current(key)?, Some(Value::Counter(_))) {
-                    return Err(Refusal::CounterType { mutation });
+        let (write, crossing_write) = match op {
+            Op::Put { key, value } => (Some(byte_write(key, value, current(key)?, mutation)?), None),
+            Op::Delete(key) => (Some(Write { key: key.clone(), value: None }), None),
+            Op::Add(spec) => (Some(counter(current(&spec.key)?, spec, mutation)?
+                .ok_or(Refusal::CounterBound { mutation })?), None),
+            Op::SaturatingAdd(spec) => {
+                if spec.min > spec.max {
+                    return Err(Refusal::CounterBound { mutation });
                 }
-                Write {
-                    key: key.clone(),
-                    value: Some(Value::Bytes(value.clone())),
-                }
+                let before = counter_value(current(&spec.key)?, mutation)?;
+                let eligible = match spec.if_predecessor_at_least {
+                    Some(floor) => counter_value(view.value(&spec.key)?, mutation)? >= floor,
+                    None => true,
+                };
+                let delta = if eligible {
+                    effective_delta(before, spec.requested_delta, spec.min, spec.max)
+                } else {
+                    0
+                };
+                let after = before + delta;
+                let crossing = spec.crossing.as_ref().filter(|crossing| before < crossing.at && after >= crossing.at);
+                let crossing_write = crossing.map(|crossing| {
+                    if crossing.put == spec.key {
+                        return Err(Refusal::CounterType { mutation });
+                    }
+                    byte_write(&crossing.put, &crossing.value, current(&crossing.put)?, mutation)
+                }).transpose()?;
+                saturating_adds.push(SaturatingAddResult {
+                    mutation_ordinal: u32::try_from(mutation).map_err(|_| Refusal::EvidenceUnavailable)?,
+                    effective_delta: delta,
+                    crossed: crossing.is_some(),
+                });
+                let write = (delta != 0).then(|| Write { key: spec.key.clone(), value: Some(Value::Counter(after)) });
+                (write, crossing_write)
             }
-            Op::Delete(key) => Write {
-                key: key.clone(),
-                value: None,
-            },
-            Op::Add(spec) => counter(current(&spec.key)?, spec, mutation)?
-                .ok_or(Refusal::CounterBound { mutation })?,
         };
-        latest.insert(write.key.clone(), writes.len());
-        writes.push(write);
+        for write in write.into_iter().chain(crossing_write) {
+            latest.insert(write.key.clone(), writes.len());
+            writes.push(write);
+        }
     }
-    Ok(writes)
+    Ok(BatchOutcome::Writes { branch, writes, saturating_adds })
 }
 
 pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
@@ -324,10 +370,7 @@ pub fn resolve(
         observed: observed.0,
     };
     let (time, outcome) = match system_time::assign(lead, previous, request) {
-        Ok(time) => {
-            let writes = materialize(view, writes, ops)?;
-            (Timestamp(time), BatchOutcome::Writes { branch, writes })
-        }
+        Ok(time) => (Timestamp(time), materialize(view, branch, writes, ops)?),
         // The caller can propose a new time under the same key after this check.
         Err(refusal @ TimeRefusal::NotAfterPredecessor { .. }) => return Err(refusal.into()),
         Err(refusal) => {

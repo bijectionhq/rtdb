@@ -29,6 +29,19 @@ Each row's entity id is its key bytes, held under the keyed iid like any other e
 A row's value is a Binary cell `v`, or for a counter an I64 cell `n`.
 A submission resolves in the ordered transaction pipeline as one adapter operation, its receipt keyed by the principal and the retry key, and its record carries the submit frame that replay folds.
 Its receipt answers a retry for 24 hours, or for the database's history window when that is shorter, measured by the folded keeper-witnessed lower bound on now; a later retry refuses `KeyExpired`.
+The fixed-delta `BoundedAdd` applies the whole signed delta within its inclusive bounds.
+`SaturatingBoundedAdd` applies up to the requested magnitude toward the bound for that direction, without a guard on the counter's value.
+An absent, deleted or erased counter reads as zero, and an ordinary byte value at the same key is a counter type error.
+The Arrow row for the counter supplies only a key.
+A stored SQL NULL in the counter cell is an invalid adapter row.
+Positive requests apply the lesser of the request and `max(0, max - current)`; negative requests apply the greater of the request and `min(0, min - current)`.
+Headroom is computed in wide arithmetic, including at the signed 64-bit limits.
+The optional eligibility threshold uses the actual append predecessor, while headroom uses the value after earlier mutations in the selected arm.
+A forward crossing from below the supplied threshold to at or above it puts the nominated ordinary row as part of the same mutation.
+The counter and crossing row use ordinary write admission, custody and erasure rules, and the AppendEnvelope charges one mutation and the bytes of both referenced rows.
+An ineligible or exhausted operation reports zero and leaves the counter row untouched.
+Each selected saturating add has a result in the applied receipt, ordered by its zero-based index in the selected arm.
+The exact frame commits the deltas and crossing outcomes along with the writes, including for a batch of zero deltas, and a retained retry returns the original results, cut and Exact evidence.
 The engine handoff operation takes a database and its departing writer epoch and returns the verified cut and last writer.
 It flushes and publishes the departing writer's head and withdraws that writer, so a submission still bound to its epoch refuses `Fenced`.
 The successor claims the next epoch through the cell lifecycle's planned move, which seals the head register at the version the handoff names.

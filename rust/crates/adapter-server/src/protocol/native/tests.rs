@@ -35,7 +35,7 @@ impl tx::Predecessor for View {
     ) -> Result<Option<tx::RetainedReceipt>, tx::Refusal> {
         assert_eq!(*principal, PRINCIPAL);
         assert_eq!(key, [9; 16]);
-        Ok(self.receipt)
+        Ok(self.receipt.clone())
     }
 
     fn changes(&self, _: &TableRef, _: Pos) -> Result<&[tx::Change], tx::ChangeError> {
@@ -107,6 +107,50 @@ fn adapter_native_submit_retains_exact_arrow_keys_and_values_after_lowering() {
 }
 
 #[test]
+fn saturating_add_lowers_the_crossing_row_and_charges_the_append_envelope() {
+    let rows = |value: &[u8]| Rows::new(
+        RecordBatch::try_new(
+            Rows::schema(),
+            vec![
+                Arc::new(BinaryArray::from_vec(vec![b"counter".as_slice(), b"notice"])),
+                Arc::new(BinaryArray::from_opt_vec(vec![None, Some(value)])),
+                Arc::new(Int64Array::new_null(2)),
+            ],
+        ).unwrap(),
+    ).unwrap();
+    let key = |row| proto::Key {
+        table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
+        row,
+    };
+    let mutation = proto::Mutation {
+        op: Some(proto::mutation::Op::SaturatingAdd(proto::SaturatingBoundedAdd {
+            key: Some(key(0)),
+            requested_delta: 6,
+            min: 0,
+            max: 10,
+            if_predecessor_at_least: Some(1),
+            crossing: Some(proto::CounterCrossing { at: 10, put: Some(key(1)) }),
+        })),
+    };
+    let mut request = submit();
+    request.mutations = vec![mutation.clone()];
+    let lowered = lower_data_submit(&writer(), &request, &rows(b"rollover")).unwrap();
+    let [tx::Op::SaturatingAdd(add)] = lowered.ops.as_slice() else { panic!("expected a saturating add") };
+    assert_eq!(add.key.bytes.as_ref(), b"counter");
+    assert_eq!(add.if_predecessor_at_least, Some(1));
+    let crossing = add.crossing.as_ref().unwrap();
+    assert_eq!(crossing.at, 10);
+    assert_eq!(crossing.put.bytes.as_ref(), b"notice");
+    assert_eq!(crossing.value.as_ref(), b"rollover");
+
+    let envelope = crate::protocol::APPEND_ENVELOPE;
+    let large = vec![0; envelope.max_bytes_per_operation as usize];
+    assert!(matches!(lower_data_submit(&writer(), &request, &rows(&large)), Err(DataSubmitError::EnvelopeExceeded)));
+    request.mutations = vec![mutation; envelope.max_mutations as usize + 1];
+    assert!(matches!(lower_data_submit(&writer(), &request, &rows(b"rollover")), Err(DataSubmitError::EnvelopeExceeded)));
+}
+
+#[test]
 fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
     let (request, _) = put();
     let mut view = View {
@@ -130,6 +174,7 @@ fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
             head: head(4, 87),
             branch: tx::Branch::Primary,
             batch_digest: [4; 32],
+            saturating_adds: vec![],
         },
     });
     let SubmitDecision::Reply(SubmitResult::Applied(applied)) =
@@ -176,6 +221,11 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
         adapter: Some(tx::Evidence::Applied {
             branch: tx::Branch::Alternative,
             batch_digest: digest,
+            saturating_adds: vec![tx::SaturatingAddResult {
+                mutation_ordinal: 2,
+                effective_delta: 0,
+                crossed: false,
+            }],
         }),
     };
     let Ok(SubmitResult::Applied(applied)) = receipt_submit(DATABASE, &receipt.clone().into()) else {
@@ -191,6 +241,9 @@ fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
     );
     assert!(applied.took_alternative);
     assert_eq!(applied.batch_digest.as_ref(), digest);
+    assert_eq!(applied.saturating_adds, vec![proto::SaturatingAddResult {
+        mutation_ordinal: 2, effective_delta: 0, crossed: false,
+    }]);
 
     let other = DatabaseId([6; 16]);
     assert!(matches!(
@@ -301,7 +354,7 @@ fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() 
         else {
             panic!("expected an ordered fallback");
         };
-        let tx::BatchOutcome::Writes { branch, writes } = batch.outcome() else {
+        let tx::BatchOutcome::Writes { branch, writes, .. } = batch.outcome() else {
             panic!("expected one fallback effect");
         };
         assert_eq!(*branch, tx::Branch::Alternative);

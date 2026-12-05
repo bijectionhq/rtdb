@@ -136,6 +136,26 @@ message BoundedAdd {
   sint64 max = 4;
 }
 
+message SaturatingBoundedAdd {
+  Key key = 1;
+  // An absent counter starts at zero. Apply up to the requested magnitude
+  // toward the relevant bound, using wide arithmetic to compute headroom.
+  sint64 requested_delta = 2;
+  sint64 min = 3;
+  sint64 max = 4;
+  // Compared with the counter before any mutation in this submit. Headroom
+  // and crossing use the counter after earlier mutations in the selected arm.
+  optional sint64 if_predecessor_at_least = 5;
+  CounterCrossing crossing = 6;
+}
+
+message CounterCrossing {
+  sint64 at = 1;
+  // Put this ordinary Arrow row when the counter goes from below at to at
+  // or above it. The row must have a different key from the counter.
+  Key put = 2;
+}
+
 message EraseScope {
   Table table = 1;
   // The union of these half-open ranges in this table.
@@ -160,6 +180,7 @@ message Mutation {
     BoundedAdd add = 3;
     Floor floor = 5;
     DropTable drop_table = 6;
+    SaturatingBoundedAdd saturating_add = 7;
   }
   // Erase is its own action, rtdb.adapter.v1.erase (EraseRequest).
   reserved 4;
@@ -219,7 +240,7 @@ message AppendEnvelope {
   // key and value bytes charged each time a guard or mutation references a row.
   uint32 max_bytes = 3;
   // One guard, mutation or condition member's encoded protobuf message
-  // plus the key and value bytes of its referenced row, if any.
+  // plus the key and value bytes of every row it references.
   uint32 max_bytes_per_operation = 4;
 }
 
@@ -238,6 +259,16 @@ message Applied {
   // A covering reply may omit its seal when the writer cannot seal its tip.
   // An Exact seal always inlines the segment genesis.
   SealEvidence sealed = 4;
+  // One result per saturating add in the selected mutation arm, in ordinal
+  // order, including zero deltas. A retained retry returns the original results.
+  repeated SaturatingAddResult saturating_adds = 5;
+}
+
+message SaturatingAddResult {
+  // Zero-based index into mutations, or into on_false if took_alternative.
+  uint32 mutation_ordinal = 1;
+  sint64 effective_delta = 2;
+  bool crossed = 3;
 }
 
 // Which seal a reply's SealEvidence carries.

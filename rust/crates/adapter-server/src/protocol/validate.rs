@@ -128,6 +128,22 @@ fn mutations(mutations: &[proto::Mutation], rows: &Rows, budget: &mut AppendBudg
             Some(Op::Put(put)) => Some(key(Some(put), rows, true)?),
             Some(Op::Delete(delete)) => Some(key(Some(delete), rows, false)?),
             Some(Op::Add(update)) => Some(add(update, rows)?),
+            Some(Op::SaturatingAdd(update)) => {
+                let counter_key = update.key.as_ref().ok_or_else(|| Status::invalid_argument("missing adapter counter key"))?;
+                let counter = key(Some(counter_key), rows, false)?;
+                require(update.min <= update.max, "adapter counter bounds are reversed")?;
+                let crossing = update.crossing.as_ref().map(|crossing| {
+                    let put_key = crossing.put.as_ref().ok_or_else(|| Status::invalid_argument("missing adapter crossing key"))?;
+                    let put = key(Some(put_key), rows, true)?;
+                    require(
+                        put.key != counter.key || put_key.table != counter_key.table,
+                        "adapter crossing names the counter key",
+                    )?;
+                    Ok::<_, Status>(put)
+                }).transpose()?;
+                budget.operation(mutation, std::iter::once(counter).chain(crossing))?;
+                continue;
+            }
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;
                 permit(&floor.permit_digest)?;
@@ -162,8 +178,10 @@ struct AppendBudget {
 }
 
 impl AppendBudget {
-    fn operation(&mut self, message: &impl Message, row: Option<Row<'_>>) -> Result<(), SubmitError> {
-        let row_bytes = row.map_or(0, |row| row.key.len() + row.value.map_or(0, <[u8]>::len));
+    fn operation<'a>(&mut self, message: &impl Message, rows: impl IntoIterator<Item = Row<'a>>) -> Result<(), SubmitError> {
+        let row_bytes: usize = rows.into_iter()
+            .map(|row| row.key.len() + row.value.map_or(0, <[u8]>::len))
+            .sum();
         if message.encoded_len().saturating_add(row_bytes) > APPEND_ENVELOPE.max_bytes_per_operation as usize {
             return Err(SubmitError::EnvelopeExceeded);
         }

@@ -431,6 +431,56 @@ fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64
 }
 
 #[tokio::test]
+async fn saturating_add_replays_the_committed_delta_crossing_and_exact_seal() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let add = adapter::SaturatingBoundedAdd {
+        key: key(b"counter"),
+        requested_delta: 4,
+        min: 0,
+        max: 5,
+        if_predecessor_at_least: None,
+        crossing: Some(adapter::CounterCrossing {
+            at: 5, put: key(b"notice"), value: Bytes::from_static(b"rollover"),
+        }),
+    };
+    let initial = submission(&cell, &writer, 1, vec![], vec![adapter::Op::SaturatingAdd(add.clone())]);
+    submit(&mut writer, epoch, initial).await;
+    let crossed = submission(&cell, &writer, 2, vec![], vec![
+        adapter::Op::SaturatingAdd(add.clone()),
+        adapter::Op::SaturatingAdd(adapter::SaturatingBoundedAdd {
+            max: 9, if_predecessor_at_least: Some(5), ..add.clone()
+        }),
+    ]);
+    let applied = submit(&mut writer, epoch, crossed.clone()).await;
+    let Some(Evidence::Applied { saturating_adds, .. }) = &applied.adapter else { panic!("expected an applied receipt") };
+    assert_eq!(saturating_adds.as_slice(), &[
+        adapter::SaturatingAddResult { mutation_ordinal: 0, effective_delta: 1, crossed: true },
+        adapter::SaturatingAddResult { mutation_ordinal: 1, effective_delta: 0, crossed: false },
+    ]);
+    assert_eq!(fork_byte_rows(&writer).await, vec![(b"notice".to_vec(), b"rollover".to_vec())]);
+    let at = applied.basis.position();
+    let seal = seals_exactly(writer.write_view().adapter_exact_seal(&applied).await.unwrap(), at);
+
+    let exhausted = submission(&cell, &writer, 3, vec![], vec![adapter::Op::SaturatingAdd(add)]);
+    let zero = submit(&mut writer, epoch, exhausted).await;
+    assert!(zero.basis.position() > at);
+    let Some(Evidence::Applied { saturating_adds, .. }) = &zero.adapter else { panic!("expected an applied zero-delta receipt") };
+    assert_eq!(saturating_adds.as_slice(), &[
+        adapter::SaturatingAddResult { mutation_ordinal: 0, effective_delta: 0, crossed: false },
+    ]);
+    let head = writer.head().cut();
+    let replayed = submit(&mut writer, epoch, crossed).await;
+    assert!(replayed.replayed);
+    assert_eq!(writer.head().cut(), head);
+    assert_eq!(replayed.basis, applied.basis);
+    assert_eq!(replayed.adapter, applied.adapter);
+    let original = seals_exactly(writer.write_view().adapter_exact_seal(&replayed).await.unwrap(), at);
+    assert_eq!((original.last, original.chain), (seal.last, seal.chain));
+}
+
+#[tokio::test]
 async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

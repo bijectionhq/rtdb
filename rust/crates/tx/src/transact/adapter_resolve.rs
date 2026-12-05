@@ -103,6 +103,10 @@ impl ViewPredecessor {
             None => None,
         };
         let mut values = BTreeMap::new();
+        let mut changes = BTreeMap::new();
+        if receipt.is_some() {
+            return Ok(Self { head, key, receipt, values, changes });
+        }
         for key in submit.keys() {
             if !values.contains_key(key) {
                 values.insert(key.clone(), value(view, key)?);
@@ -114,7 +118,6 @@ impl ViewPredecessor {
                 ranges.entry((table.clone(), Pos(*since))).or_default().push(range);
             }
         }
-        let mut changes = BTreeMap::new();
         for ((table, since), ranges) in ranges {
             let selected = if since > head.cut.through { Err(ChangeError::Unavailable) } else { table_changes(view, &table, since, &ranges)? };
             changes.insert((table, since), selected);
@@ -132,7 +135,7 @@ impl Predecessor for ViewPredecessor {
         if adapter::receipt_key(principal, key) != self.key {
             return Err(Refusal::EvidenceUnavailable);
         }
-        Ok(self.receipt)
+        Ok(self.receipt.clone())
     }
 
     fn changes(&self, table: &TableRef, after: Pos) -> std::result::Result<&[Change], ChangeError> {
@@ -154,7 +157,7 @@ fn retained(stored: &StoredReceipt, db_log: rtdb_budget::kernel::DatabaseId) -> 
     let position = Pos(receipt.basis.position());
     let Some(fingerprint) = stored.fingerprint.digest() else { return Ok(RetainedReceipt::Redacted { position }); };
     let head = Head { cut: KernelCut { database_id: db_log, through: position }, time: Some(receipt.system_time) };
-    let recorded = receipt.adapter.and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
+    let recorded = receipt.adapter.as_ref().and_then(|evidence| evidence.recorded(head)).ok_or_else(conflicting_key)?;
     Ok(RetainedReceipt::Comparable { fingerprint, recorded })
 }
 
@@ -361,7 +364,26 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
         return Err(invalid_record());
     }
     match frame.outcome() {
-        BatchOutcome::Writes { writes, .. } => {
+        BatchOutcome::Writes { branch, writes, saturating_adds } => {
+            let ops = match branch {
+                adapter::Branch::Primary => submit.ops.as_slice(),
+                adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
+            };
+            let mut adds = saturating_adds.iter();
+            for (ordinal, op) in ops.iter().enumerate() {
+                if let adapter::Op::SaturatingAdd(spec) = op {
+                    let add = adds.next().ok_or_else(invalid_record)?;
+                    if add.mutation_ordinal as usize != ordinal
+                        || !(spec.requested_delta.min(0)..=spec.requested_delta.max(0)).contains(&add.effective_delta)
+                        || add.crossed && spec.crossing.is_none()
+                    {
+                        return Err(invalid_record());
+                    }
+                }
+            }
+            if adds.next().is_some() {
+                return Err(invalid_record());
+            }
             let written = lower(writes).iter().flat_map(|op| match op {
                 Op::Put { table, rows, .. } => rows.iter().map(|row| (table.clone(), row.id.clone(), true)).collect::<Vec<_>>(),
                 Op::Delete { table, ids, .. } => ids.iter().map(|id| (table.clone(), id.clone(), false)).collect(),
@@ -503,6 +525,13 @@ mod tests {
         assert_eq!(refused(|tx| tx.adapter_frame = None), invalid, "adapter evidence without a frame");
         let other_log = check_record(&record(), Cut { basis: Basis::new([8; 16], 0), system_time: Timestamp::MIN });
         assert_eq!(other_log.unwrap_err().code, invalid, "a frame bound to another database's log");
+    }
+
+    #[test]
+    fn saturating_add_cutover_refuses_the_previous_adapter_record_version() {
+        let mut encoded = TransactionRecord::Tx(record()).encode().unwrap().to_vec();
+        encoded[0] = 16;
+        assert_eq!(TransactionRecord::decode(&encoded).unwrap_err().code, "rtdb/transaction-version");
     }
 
     #[test]

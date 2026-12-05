@@ -71,11 +71,17 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             head,
             branch,
             batch_digest,
+            saturating_adds,
         } => SubmitResult::Applied(proto::Applied {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
+            saturating_adds: saturating_adds.into_iter().map(|add| proto::SaturatingAddResult {
+                mutation_ordinal: add.mutation_ordinal,
+                effective_delta: add.effective_delta,
+                crossed: add.crossed,
+            }).collect(),
         }),
         tx::Recorded::Refused { head, cause } => SubmitResult::RecordedRefusal {
             cut: cut(database, head),
@@ -104,17 +110,17 @@ pub fn receipt_submit(
         },
         time: Some(receipt.system_time),
     };
-    match receipt.adapter {
+    match &receipt.adapter {
         Some(tx::Evidence::Validated {
             head,
             branch,
             requested,
         }) if head.cut.database_id == db_log => Ok(SubmitResult::Validated(proto::Validated {
-            cut: Some(cut(database, head)),
-            took_alternative: branch == tx::Branch::Alternative,
+            cut: Some(cut(database, *head)),
+            took_alternative: *branch == tx::Branch::Alternative,
             requested_micros: Some(requested.0),
         })),
-        Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, refusal)),
+        Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, *refusal)),
         Some(evidence) => evidence
             .recorded(applied)
             .map(|recorded| complete_submit(database, recorded))
@@ -299,6 +305,24 @@ fn lower_add(add: &proto::BoundedAdd, rows: &Rows) -> Result<tx::BoundedAdd, Sta
     })
 }
 
+fn lower_saturating_add(add: &proto::SaturatingBoundedAdd, rows: &Rows) -> Result<tx::SaturatingBoundedAdd, Status> {
+    let key = add.key.as_ref().ok_or_else(|| Status::invalid_argument("missing adapter counter key"))?;
+    let crossing = add.crossing.as_ref().map(|crossing| {
+        let put = crossing.put.as_ref().ok_or_else(|| Status::invalid_argument("missing adapter crossing key"))?;
+        let (put, value) = lower_key(put, rows)?;
+        let value = value.ok_or_else(|| Status::invalid_argument("missing adapter crossing value"))?;
+        Ok::<_, Status>(tx::CounterCrossing { at: crossing.at, put, value })
+    }).transpose()?;
+    Ok(tx::SaturatingBoundedAdd {
+        key: lower_key(key, rows)?.0,
+        requested_delta: add.requested_delta,
+        min: add.min,
+        max: add.max,
+        if_predecessor_at_least: add.if_predecessor_at_least,
+        crossing,
+    })
+}
+
 fn lower_mutations(
     mutations: &[proto::Mutation],
     rows: &Rows,
@@ -318,6 +342,7 @@ fn lower_mutations(
             }
             Some(Op::Delete(delete)) => Ok(tx::Op::Delete(lower_key(delete, rows)?.0)),
             Some(Op::Add(add)) => Ok(tx::Op::Add(lower_add(add, rows)?)),
+            Some(Op::SaturatingAdd(add)) => Ok(tx::Op::SaturatingAdd(lower_saturating_add(add, rows)?)),
             Some(Op::Floor(_) | Op::DropTable(_)) => {
                 Err(DataSubmitError::RequiresOrderedControl)
             }

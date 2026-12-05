@@ -121,6 +121,30 @@ pub struct BoundedAdd {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SaturatingBoundedAdd {
+    pub key: Key,
+    pub requested_delta: i64,
+    pub min: i64,
+    pub max: i64,
+    pub if_predecessor_at_least: Option<i64>,
+    pub crossing: Option<CounterCrossing>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CounterCrossing {
+    pub at: i64,
+    pub put: Key,
+    pub value: Bytes,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SaturatingAddResult {
+    pub mutation_ordinal: u32,
+    pub effective_delta: i64,
+    pub crossed: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<BoundedAdd>")]
 pub struct BoundedAddGroup(Vec<BoundedAdd>);
 
@@ -146,6 +170,7 @@ pub enum Op {
     Put { key: Key, value: Bytes },
     Delete(Key),
     Add(BoundedAdd),
+    SaturatingAdd(SaturatingBoundedAdd),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -203,11 +228,13 @@ impl Submit {
                 Guard::Unchanged { .. } => None,
             }
         }
-        fn op_key(op: &Op) -> &Key {
-            match op {
-                Op::Put { key, .. } | Op::Delete(key) => key,
-                Op::Add(add) => &add.key,
-            }
+        fn op_keys(op: &Op) -> impl Iterator<Item = &Key> {
+            let (key, crossing) = match op {
+                Op::Put { key, .. } | Op::Delete(key) => (key, None),
+                Op::Add(add) => (&add.key, None),
+                Op::SaturatingAdd(add) => (&add.key, add.crossing.as_ref().map(|crossing| &crossing.put)),
+            };
+            std::iter::once(key).chain(crossing)
         }
         let condition: Vec<&Key> = match self.alternative.as_ref().map(|alternative| &alternative.condition) {
             Some(Condition::Assert(guard)) => guard_key(guard).into_iter().collect(),
@@ -218,8 +245,8 @@ impl Submit {
         };
         self.guards.iter().filter_map(guard_key)
             .chain(condition)
-            .chain(self.ops.iter().map(op_key))
-            .chain(self.alternative.iter().flat_map(|alternative| alternative.on_false.iter().map(op_key)))
+            .chain(self.ops.iter().flat_map(op_keys))
+            .chain(self.alternative.iter().flat_map(|alternative| alternative.on_false.iter().flat_map(op_keys)))
     }
 
     /// Every `(table, since)` an unchanged guard reads the changes of, in either branch.
@@ -267,12 +294,13 @@ pub enum Refusal {
     EvidenceUnavailable,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Recorded {
     Applied {
         head: Head,
         branch: Branch,
         batch_digest: Digest,
+        saturating_adds: Vec<SaturatingAddResult>,
     },
     Refused {
         head: Head,
@@ -280,7 +308,7 @@ pub enum Recorded {
     },
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RetainedReceipt {
     Comparable {
         fingerprint: Digest,
@@ -328,11 +356,11 @@ pub trait Predecessor {
 }
 
 /// What a transaction receipt says of an adapter submission beyond its cut.
-/// A recorded batch carries its branch and the SHA-256 of its submit frame, or the clock refusal it recorded.
+/// An applied batch carries its branch, the SHA-256 of its submit frame and its saturating add results.
 /// A validation and an unrecorded refusal answer at the head and are never stored.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Evidence {
-    Applied { branch: Branch, batch_digest: Digest },
+    Applied { branch: Branch, batch_digest: Digest, saturating_adds: Vec<SaturatingAddResult> },
     Refused(Refusal),
     #[serde(skip)]
     Validated { head: Head, branch: Branch, requested: Timestamp },
@@ -342,10 +370,12 @@ pub enum Evidence {
 
 impl Evidence {
     /// The recorded outcome of a batch applied at `head`; `None` for an answer that recorded nothing.
-    pub fn recorded(self, head: Head) -> Option<Recorded> {
+    pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { branch, batch_digest } => Some(Recorded::Applied { head, branch, batch_digest }),
-            Self::Refused(cause) => Some(Recorded::Refused { head, cause }),
+            Self::Applied { branch, batch_digest, saturating_adds } => Some(Recorded::Applied {
+                head, branch: *branch, batch_digest: *batch_digest, saturating_adds: saturating_adds.clone(),
+            }),
+            Self::Refused(cause) => Some(Recorded::Refused { head, cause: *cause }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
         }
     }

@@ -7,7 +7,7 @@ pub(super) const MANAGED_APPOINTMENT_RECORD_VERSION: u8 = 9;
 const STORE_RECORD_VERSION: u8 = 14;
 pub(super) const TIMED_STORE_RECORD_VERSION: u8 = 15;
 /// A record carrying an adapter submission's submit frame beside the transaction.
-pub(super) const ADAPTER_RECORD_VERSION: u8 = 16;
+pub(super) const ADAPTER_RECORD_VERSION: u8 = 17;
 
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {

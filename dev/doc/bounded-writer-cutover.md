@@ -640,6 +640,10 @@ The register of formats:
 | 168 | Head feed summaries use format 2 under `headfeed-summary/<pool>/current/<root>`, and summary marks use format 2 with changed feed keys. Peer summary notices carry the key set and range checkpoints use a format 2 cursor prefix. Readers refuse format 167 stores and the previous summary, mark, cursor and notice encodings. With admissions stopped, finish outstanding head publications and drain summary marks with the old nodes. Stop the old nodes and remove the pool-wide summary before starting the new nodes. Resume clients from fresh positions after reconciling their selected ranges. |
 | 169 | Same-pool peers send arm and cancel notices for exact timer invitations. Upgrade nodes together. Readers refuse format 168 stores. Durable timer keys and values retain their encodings. |
 | 170 | Register disposal uses the `register_disposal` invitation in its drop pool and a peer act on an advertised control replica. Readers refuse format 169 stores. With admissions stopped, drain the old register disposal queue with the old nodes and control processes. Stop them and verify that the old prefix is empty before upgrading together. For any residual request, use its stored pool and database key to re-arm the invitation through the normal timer register write path at deadline zero before removing the old key. |
+| 171 | Adapter transaction records use version 17 with version 2 Submit frames, and retained Applied receipts and replies carry effective deltas and crossing outcomes. |
+
+Format 171 readers refuse format 170 stores, version 16 adapter records and version 1 Submit frames.
+Upgrade adapter clients and nodes together before admitting format 171 traffic.
 
 For the source-watch cutover, stop the old nodes and retain the saved upstream offsets, including offsets already acknowledged to PostgreSQL.
 Rewrite each `source-watch/<pool>/observed/<source>` value as a format 2 checkpoint with its original `observed` offset, `generation` and `revision` zero, and `demand` set to `Vacant`.

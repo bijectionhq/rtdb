@@ -2,7 +2,7 @@ use std::cell::Cell;
 
 use bytes::Bytes;
 use {rtdb_value::id::TableRef, rtdb_budget::kernel::{Cut, DatabaseId}};
-use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, ByteRange, Change, Key};
+use crate::adapter_request::{Alternative, AssertionGroup, BoundedAddGroup, ByteRange, Change, CounterCrossing, Key, SaturatingBoundedAdd};
 
 use super::*;
 
@@ -49,7 +49,7 @@ impl Predecessor for View {
             .receipt_expires_at
             .zip(self.head.time)
             .is_some_and(|(expiry, history_time)| history_time >= expiry);
-        Ok(self.receipt.map(|receipt| {
+        Ok(self.receipt.clone().map(|receipt| {
             if expired {
                 RetainedReceipt::Expired
             } else {
@@ -129,6 +129,60 @@ fn bounded(delta: i64, min: i64, max: i64) -> BoundedAdd {
         min,
         max,
     }
+}
+
+#[test]
+fn saturating_add_uses_wide_headroom_and_only_moves_in_the_requested_direction() {
+    let min = i64::MIN;
+    let max = i64::MAX;
+    assert_eq!(effective_delta(min, max, min, max), max);
+    assert_eq!(effective_delta(max, min, min, max), min);
+    assert_eq!(effective_delta(max - 1, max, min, max), 1);
+    assert_eq!(effective_delta(min + 1, min, min, max), -1);
+    assert_eq!(effective_delta(12, 1, 0, 10), 0);
+    assert_eq!(effective_delta(-2, -1, 0, 10), 0);
+    assert_eq!(effective_delta(-2, 1, 0, 10), 1);
+    assert_eq!(effective_delta(12, -1, 0, 10), -1);
+}
+
+#[test]
+fn saturating_add_checks_predecessor_eligibility_and_crosses_in_mutation_order() {
+    let mut request = submit();
+    let counter = SaturatingBoundedAdd {
+        key: key(b"counter"),
+        requested_delta: 9,
+        min: 0,
+        max: 5,
+        if_predecessor_at_least: None,
+        crossing: Some(CounterCrossing { at: 5, put: key(b"notice"), value: Bytes::from_static(b"rollover") }),
+    };
+    request.ops = vec![
+        Op::Add(bounded(2, 0, 9)),
+        Op::SaturatingAdd(counter.clone()),
+        Op::SaturatingAdd(SaturatingBoundedAdd { max: 10, if_predecessor_at_least: Some(5), ..counter }),
+    ];
+    let mut view = View::default();
+    let BatchOutcome::Writes { writes, saturating_adds, .. } = append(decide(&view, &request)).into_outcome() else {
+        panic!("expected counter and crossing writes");
+    };
+    assert_eq!(writes, vec![
+        Write { key: key(b"counter"), value: Some(Value::Counter(2)) },
+        Write { key: key(b"counter"), value: Some(Value::Counter(5)) },
+        Write { key: key(b"notice"), value: Some(Value::Bytes(Bytes::from_static(b"rollover"))) },
+    ]);
+    assert_eq!(saturating_adds, vec![
+        SaturatingAddResult { mutation_ordinal: 1, effective_delta: 3, crossed: true },
+        SaturatingAddResult { mutation_ordinal: 2, effective_delta: 0, crossed: false },
+    ]);
+
+    view.values.insert(key(b"counter"), Value::Counter(5));
+    let BatchOutcome::Writes { saturating_adds, .. } = append(decide(&view, &request)).into_outcome() else {
+        panic!("expected the overlap to have headroom");
+    };
+    assert_eq!(saturating_adds, vec![
+        SaturatingAddResult { mutation_ordinal: 1, effective_delta: 0, crossed: false },
+        SaturatingAddResult { mutation_ordinal: 2, effective_delta: 3, crossed: false },
+    ]);
 }
 
 fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
@@ -233,6 +287,7 @@ fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
                 key: key(b"fallback"),
                 value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3])))
             }],
+            saturating_adds: vec![],
         }
     );
 }
@@ -258,6 +313,7 @@ fn a_conditional_add_applies_before_primary_adds_and_starts_at_zero() {
                     value: Some(Value::Counter(value))
                 })
                 .collect(),
+            saturating_adds: vec![],
         }
     );
     view.values
@@ -335,11 +391,12 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
         head: head(6, Some(110)),
         branch: Branch::Primary,
         batch_digest: [4; 32],
+        saturating_adds: vec![],
     };
     view.head = head(9, Some(200));
     view.receipt = Some(RetainedReceipt::Comparable {
         fingerprint: prepared.fingerprint,
-        recorded,
+        recorded: recorded.clone(),
     });
     view.values.insert(key(b"body"), Value::Bytes(Bytes::new()));
     view.value_reads.set(0);
@@ -419,7 +476,8 @@ fn a_group_applies_all_counter_writes_before_the_primary_program() {
         append(decide(&view, &request)).outcome,
         BatchOutcome::Writes {
             branch: Branch::Primary,
-            writes
+            writes,
+            saturating_adds: vec![],
         }
     );
 }
@@ -446,7 +504,8 @@ fn a_group_applies_only_the_fallback_if_any_counter_fails_its_bound() {
             writes: vec![Write {
                 key: key(b"denied"),
                 value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3]))),
-            }]
+            }],
+            saturating_adds: vec![],
         }
     );
     request.alternative.as_mut().unwrap().on_false.clear();
@@ -539,11 +598,12 @@ fn a_retry_expires_only_at_the_confirmed_history_time() {
         head: head(6, Some(110)),
         branch: Branch::Primary,
         batch_digest: [4; 32],
+        saturating_adds: vec![],
     };
     view.head = head(6, Some(110));
     view.receipt = Some(RetainedReceipt::Comparable {
         fingerprint: prepared.fingerprint,
-        recorded,
+        recorded: recorded.clone(),
     });
     view.receipt_expires_at = Some(Timestamp(200));
     assert_eq!(
@@ -575,7 +635,7 @@ fn grouped_assertions_choose_one_branch_from_the_same_predecessor() {
         ),
         on_false: vec![put(b"denied")],
     });
-    let BatchOutcome::Writes { branch, writes } = append(decide(&view, &request)).into_outcome()
+    let BatchOutcome::Writes { branch, writes, .. } = append(decide(&view, &request)).into_outcome()
     else {
         panic!("expected a primary write");
     };
@@ -583,7 +643,7 @@ fn grouped_assertions_choose_one_branch_from_the_same_predecessor() {
     assert_eq!(writes.len(), 1);
     assert_eq!(writes[0].key, key(b"primary"));
     view.values.insert(first, Value::Bytes(Bytes::new()));
-    let BatchOutcome::Writes { branch, writes } = append(decide(&view, &request)).into_outcome()
+    let BatchOutcome::Writes { branch, writes, .. } = append(decide(&view, &request)).into_outcome()
     else {
         panic!("expected a fallback write");
     };
@@ -664,6 +724,7 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
                     value: None
                 },
             ],
+            saturating_adds: vec![],
         }
     );
     let stored_frame_digest = [32; 32];
@@ -679,6 +740,7 @@ fn submit_frame_recovers_selected_writes_and_replays_at_the_original_cut() {
             head: head(6, Some(110)),
             branch: Branch::Alternative,
             batch_digest: stored_frame_digest,
+            saturating_adds: vec![],
         }))
     );
     request.ops.push(put(b"different"));
