@@ -8,12 +8,12 @@ use rtdb_fold_core::{temporal::ResolvedRow};
 use rtdb_format::data::PutText;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
-use rtdb_query_columnar::{Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
+use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead,
     PreparedSearchQuery, basis::bounds, gather_with_funded_columns, live_match, resolved_match_column};
 use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, MemoryBudget, Result, TemporalBounds, Timestamp};
 
-use crate::{context::Execution, invalid, scan::{PushdownFilters, ScanCursor, ScanOpening, bind_partition, include_iid}};
+use crate::{context::Execution, invalid, scan::{PushdownFilters, admission::ScanAdmission, bind_partition, include_iid, open::{PrimaryPartition, open_primary_partition}}};
 
 use super::{ExecutionConstants, access_path::live_terms};
 
@@ -128,8 +128,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
         let schema = Schema::new(scan.columns.clone())?;
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         scan.access.clear_points();
-        let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, ScanOpening::Local, self.constants.search_queries, Some(&iids))).await?;
+        let mut cursor = self.open_primary(scan, Some(&iids)).await?;
         let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
         let mut visible = vec![false; iids.len()];
         while let Some(batch) = cursor.next_batch().await? {
@@ -197,6 +196,13 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
 }
 
 impl ScanVerifier<'_> {
+    async fn open_primary(&self, scan: Scan, candidates: Option<&CandidateIids>) -> Result<PrimaryPartition> {
+        let admission = ScanAdmission::normalize(scan, &self.execution.context.catalog, std::slice::from_ref(self.partition),
+            self.execution.parameters.evaluator(), candidates)?;
+        Box::pin(open_primary_partition(admission, self.execution, self.partition, self.storage,
+            self.constants, self.pushdowns.clone())).await
+    }
+
     /// Whether an erase of the database's lineage hides `row`: a resolved version at or below its iid's `t_e` leaves
     /// the entity absent at this cut, since every version older than it is erased too.
     pub(super) fn erased(&self, row: &crate::ResolvedSearchRow) -> bool {
@@ -352,8 +358,7 @@ impl ScanVerifier<'_> {
         let schema = Schema::new(scan.columns.clone())?;
         let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
         scan.access.restrict(iids);
-        let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, ScanOpening::Local, self.constants.search_queries, None)).await?;
+        let mut cursor = self.open_primary(scan, None).await?;
         let mut selected_rows = 0usize;
         while let Some(batch) = cursor.next_batch().await? {
             let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {

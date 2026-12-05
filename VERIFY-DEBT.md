@@ -1909,3 +1909,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(adapter): multiplex database subscriptions on pool watch sessions` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-adapter-server --lib watch_session` and `cargo test --locked -p rtdb-flight-sql --features multi --lib native_routes_have_distinct_admission_verbs`.
 - `refactor(adapter): admitted calls have concrete ports` (eg-s8/attach-ports). Built: no. From `rust/`, run `cargo check --locked -p rtdb-session -p rtdb-adapter-server -p rtdb-flight-sql -p rtdb-host -p rtdb-e2e --features rtdb-host/hosted --all-targets`, `cargo test --locked -p rtdb-flight-sql --features multi --test flight adapter::`, and `cargo test --locked -p rtdb-e2e --test scenarios a_session_reads_on_across_a_roll_on_its_node`.
+
+- `refactor(query): split scan selection from opening` (eg-s8/w4c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query --lib scan::`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-node --test search`.
