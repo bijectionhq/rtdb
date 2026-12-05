@@ -1160,13 +1160,13 @@ use rtdb_query_operators::expression_execution::OuterRows;
                 input, order_by: order_by.clone(), offset: None, fetch: Some(Expr::Literal(Value::I64(1))),
             }).unwrap())
         };
-        let physical = rtdb_query_operators::lower(sorted(scan.clone()));
+        let physical = rtdb_plan::PhysicalNode::lower(sorted(scan.clone()));
         let direct = rtdb_query_operators::EmittedRelation::emit(physical, &[], &memory, rtdb_plan::EmissionMode::Execution).unwrap();
         assert!(crate::operators::build_ordered_columns(direct, execution.clone(), vec![0]).await.unwrap().is_none());
         assert_eq!(probe.0.load(Ordering::Relaxed), 0);
 
         scan.access = ScanAccess::Ordered(OrderedTopK { order: order_by.clone(), residuals: vec![], distinct: false });
-        let physical = rtdb_query_operators::lower(sorted(scan));
+        let physical = rtdb_plan::PhysicalNode::lower(sorted(scan));
         let ordered = rtdb_query_operators::EmittedRelation::emit(physical, &[], &memory, rtdb_plan::EmissionMode::Execution).unwrap();
         assert!(crate::operators::build_ordered_columns(ordered, execution, vec![0]).await.unwrap().is_none());
         assert_eq!(probe.0.load(Ordering::Relaxed), 1);

@@ -4,17 +4,17 @@ use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
 use crate::{Ids, decorrelate, with_children};
 
-pub fn prepare(relation: Arc<Relation>, decorrelates: bool, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<Arc<Relation>> {
+pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
     let relation = if decorrelates { decorrelate(relation, &mut ids)? } else { relation };
-    prepare_with(relation, &mut ids, persisted)
+    prepare_with(relation, &mut ids)
 }
 
 /// The row counts of the tables a plan scans, and the distinct values of their columns, which order its joins.
 pub fn prepare_with_statistics(relation: Arc<Relation>, decorrelates: bool,
-    persisted: fn(&rtdb_types::TableRef) -> bool, statistics: &mut dyn TableStatistics,
+    statistics: &mut dyn TableStatistics,
 ) -> Result<Arc<Relation>> {
-    order_joins(prepare(relation, decorrelates, persisted)?, statistics)
+    order_joins(prepare(relation, decorrelates)?, statistics)
 }
 
 pub trait TableStatistics {
@@ -259,16 +259,16 @@ fn order_within_leaves(relation: &Arc<Relation>, statistics: &mut dyn TableStati
     Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Join { left: ordered_left, right: ordered_right, kind: *kind, condition: condition.clone() })?))
 }
 
-fn prepare_with(relation: Arc<Relation>, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<Arc<Relation>> {
+fn prepare_with(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     let required = relation.schema().ids();
-    annotate_top_k(prune(relation, &required, ids, persisted)?, ids)
+    annotate_top_k(prune(relation, &required, ids)?, ids)
 }
 
 /// Rewrites each `match(column, query)` of the scan's predicates whose query is constant into a column the scan evaluates itself (fts.allium: MatchEvaluatedByTheScan).
 /// Inspection and system tables are not read by the scan that evaluates such columns, so their MATCHes stay predicates.
 /// Returns whether it added any.
-fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<bool> {
-    if !persisted(&scan.table.name.table) || scan.access.ordered().is_some() { return Ok(false); }
+fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
+    if !scan.table.source().is_stored() || scan.access.ordered().is_some() { return Ok(false); }
     let mut added = Vec::new();
     let mut failure = None;
     for predicate in &mut scan.predicates {
@@ -302,24 +302,24 @@ fn without_matches(scan: Arc<Relation>) -> Result<Arc<Relation>> {
 }
 
 /// Prunes the scan a predicate was pushed into, through the nodes `select` pushes through, so that a column only a pushed MATCH read goes.
-fn prune_pushed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<Arc<Relation>> {
+fn prune_pushed(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
     let node = match relation.node() {
-        RelationNode::Scan(_) => return prune(relation, required, ids, persisted),
+        RelationNode::Scan(_) => return prune(relation, required, ids),
         RelationNode::Filter { input, predicate } => {
             let mut columns = required.clone(); columns.extend(predicate.referenced_columns());
-            return Ok(Arc::new(prune_pushed(Arc::clone(input), &columns, ids, persisted)?.filter(predicate.clone())?));
+            return Ok(Arc::new(prune_pushed(Arc::clone(input), &columns, ids)?.filter(predicate.clone())?));
         }
         RelationNode::Extend { input, expressions } => {
             let mut columns = required.clone(); columns.extend(expressions.iter().flat_map(|named| named.expr.referenced_columns()));
-            return Ok(Arc::new(prune_pushed(Arc::clone(input), &columns, ids, persisted)?.extend(expressions.clone())?));
+            return Ok(Arc::new(prune_pushed(Arc::clone(input), &columns, ids)?.extend(expressions.clone())?));
         }
         RelationNode::Project { input, expressions } => {
             let columns = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-            RelationNode::Project { input: prune_pushed(Arc::clone(input), &columns, ids, persisted)?, expressions: expressions.clone() }
+            RelationNode::Project { input: prune_pushed(Arc::clone(input), &columns, ids)?, expressions: expressions.clone() }
         }
         RelationNode::Rename { input, prefix, expressions } => {
             let columns = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-            RelationNode::Rename { input: prune_pushed(Arc::clone(input), &columns, ids, persisted)?, prefix: prefix.clone(), expressions: expressions.clone() }
+            RelationNode::Rename { input: prune_pushed(Arc::clone(input), &columns, ids)?, prefix: prefix.clone(), expressions: expressions.clone() }
         }
         _ => return Ok(relation),
     };
@@ -551,16 +551,16 @@ fn has_match_on(predicate: &Expr, column: ColumnId, analyzer: rtdb_text::Analyze
     }
 }
 
-fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<Arc<Relation>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || prune_at(relation, required, ids, persisted))
+fn prune(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || prune_at(relation, required, ids))
 }
 
-fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<Arc<Relation>> {
+fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Ids) -> Result<Arc<Relation>> {
     match relation.node() {
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
             let expressions = expressions.iter().filter(|named| required.contains(&named.field.id)).cloned().collect::<Vec<_>>();
             let columns = expressions.iter().flat_map(|named| named.expr.referenced_columns()).collect();
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             let schema = Schema::new(expressions.iter().map(|named| named.field.clone()).collect())?;
             let node = match relation.node() {
                 RelationNode::Rename { prefix, .. } => RelationNode::Rename { input, prefix: prefix.clone(), expressions },
@@ -574,18 +574,18 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
         RelationNode::Extend { input, expressions } => {
             let mut columns = required.clone();
             columns.extend(expressions.iter().flat_map(|named| named.expr.referenced_columns()));
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             Ok(Arc::new(input.extend(expressions.clone())?))
         }
         RelationNode::Filter { input, predicate } => {
             let mut columns = required.clone(); columns.extend(predicate.referenced_columns());
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             let selected = reorder_selected(select(input, predicate.clone())?)?;
-            if has_match(predicate) { prune_pushed(selected, required, ids, persisted) } else { Ok(selected) }
+            if has_match(predicate) { prune_pushed(selected, required, ids) } else { Ok(selected) }
         }
         RelationNode::Scan(scan) => {
             let mut scan = scan.clone();
-            let evaluated = evaluate_matches(&mut scan, ids, persisted)?;
+            let evaluated = evaluate_matches(&mut scan, ids)?;
             let mut columns = required.clone(); for predicate in &scan.predicates { columns.extend(predicate.referenced_columns()); }
             scan.columns.retain(|field| columns.contains(&field.id));
             scan.nullness.retain(|id| columns.contains(id));
@@ -596,34 +596,34 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
         // An opened VALUES table evaluates every cell, including fields discarded by a parent projection.
         RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } => Ok(relation),
         RelationNode::Limit { input, offset, fetch } => {
-            let child = prune(Arc::clone(input), required, ids, persisted)?;
+            let child = prune(Arc::clone(input), required, ids)?;
             bounds(child, offset.clone(), fetch.clone())
         }
         RelationNode::Sort { input, order_by } => {
             let mut columns = required.clone(); for order in order_by { columns.extend(order.expr.referenced_columns()); }
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit { input, order_by: order_by.clone(), offset: None, fetch: None })?))
         }
         RelationNode::SortLimit { input, order_by, offset, fetch } => {
             let mut columns = required.clone(); for order in order_by { columns.extend(order.expr.referenced_columns()); }
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit { input, order_by: order_by.clone(), offset: offset.clone(), fetch: fetch.clone() })?))
         }
         RelationNode::Distinct { input } => {
-            let input = prepare_with(Arc::clone(input), ids, persisted)?;
+            let input = prepare_with(Arc::clone(input), ids)?;
             Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::Distinct { input })?))
         }
         RelationNode::Let { binding, body } => {
-            let body = prune(Arc::clone(body), required, ids, persisted)?;
+            let body = prune(Arc::clone(body), required, ids)?;
             Ok(Arc::new(Relation::new(body.schema().clone(), RelationNode::Let { binding: Arc::clone(binding), body })?))
         }
-        RelationNode::Join { .. } => join_tree(&relation, required, true, ids, persisted),
+        RelationNode::Join { .. } => join_tree(&relation, required, true, ids),
         RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
-            let input = prepare_with(Arc::clone(input), ids, persisted)?; let dependent = prepare_with(Arc::clone(dependent), ids, persisted)?;
+            let input = prepare_with(Arc::clone(input), ids)?; let dependent = prepare_with(Arc::clone(dependent), ids)?;
             Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Mark { input, dependent, arguments: arguments.clone(), condition: condition.clone(), comparison: comparison.clone(), output: output.clone() })?))
         }
         RelationNode::Apply { input, dependent, arguments, kind, output } => {
-            let input = prepare_with(Arc::clone(input), ids, persisted)?; let dependent = prepare_with(Arc::clone(dependent), ids, persisted)?;
+            let input = prepare_with(Arc::clone(input), ids)?; let dependent = prepare_with(Arc::clone(dependent), ids)?;
             Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Apply { input, dependent, arguments: arguments.clone(), kind: *kind, output: output.clone() })?))
         }
         RelationNode::Aggregate { input, groups, aggregates } => {
@@ -643,7 +643,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
                 required_values.extend(aggregate.filter.iter().flat_map(Expr::referenced_columns));
                 required_values.extend(aggregate.order_by.iter().flat_map(|order| order.expr.referenced_columns()));
             }
-            let input = annotate_top_k(prune(Arc::clone(input), &columns, ids, persisted)?, ids)?;
+            let input = annotate_top_k(prune(Arc::clone(input), &columns, ids)?, ids)?;
             required_nullness.retain(|id| !required_values.contains(id));
             let (input, lowered) = scan_nullness(input, &required_nullness)?;
             let mut aggregates = aggregates.clone();
@@ -662,22 +662,22 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
                 WindowFunction::Lead { column, .. } | WindowFunction::Lag { column, .. } => Some(column),
                 WindowFunction::RowNumber => None,
             }));
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             let schema = Schema::new(input.schema().fields().iter().cloned().chain(expressions.iter().map(|expression| expression.field.clone())).collect())?;
             Ok(Arc::new(Relation::new(schema, RelationNode::Window { input, partition_by: partition_by.clone(), order_by: order_by.clone(), expressions: expressions.clone() })?))
         }
         RelationNode::Set { left, right, operator, all } => {
-            let left = prepare_with(Arc::clone(left), ids, persisted)?; let right = prepare_with(Arc::clone(right), ids, persisted)?;
+            let left = prepare_with(Arc::clone(left), ids)?; let right = prepare_with(Arc::clone(right), ids)?;
             Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Set { left, right, operator: *operator, all: *all })?))
         }
         RelationNode::Ordinality { input, field, scope } => {
-            let input = prepare_with(Arc::clone(input), ids, persisted)?;
+            let input = prepare_with(Arc::clone(input), ids)?;
             Ok(Arc::new(input.with_ordinality(field.clone(), *scope)?))
         }
         RelationNode::Unnest { input, expr, element, ordinality, outer } => {
             let mut columns = required.clone();
             columns.extend(expr.referenced_columns());
-            let input = prune(Arc::clone(input), &columns, ids, persisted)?;
+            let input = prune(Arc::clone(input), &columns, ids)?;
             let schema = Schema::new(input.schema().fields().iter().cloned().chain([element.clone()]).chain(ordinality.iter().cloned()).collect())?;
             Ok(Arc::new(Relation::new(schema, RelationNode::Unnest { input, expr: expr.clone(), element: element.clone(), ordinality: ordinality.clone(), outer: *outer })?))
         }
@@ -872,14 +872,14 @@ fn reorderable_join(relation: &Relation) -> bool {
 
 /// Prunes a join's inputs to the columns its parent and condition read; the outermost of a run of inner and cross joins
 /// then reorders that run, as the reference's mega-join does.
-fn join_tree(relation: &Arc<Relation>, required: &BTreeSet<ColumnId>, outermost: bool, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<Arc<Relation>> {
-    let RelationNode::Join { left, right, kind, condition } = relation.node() else { return prune(Arc::clone(relation), required, ids, persisted) };
+fn join_tree(relation: &Arc<Relation>, required: &BTreeSet<ColumnId>, outermost: bool, ids: &mut Ids) -> Result<Arc<Relation>> {
+    let RelationNode::Join { left, right, kind, condition } = relation.node() else { return prune(Arc::clone(relation), required, ids) };
     let mut columns = required.clone();
     if let Some(condition) = condition { columns.extend(condition.referenced_columns()); }
     let mut side = |input: &Arc<Relation>| -> Result<Arc<Relation>> {
         let mut needed: BTreeSet<ColumnId> = input.schema().ids().intersection(&columns).copied().collect();
         if needed.is_empty() { needed.extend(input.schema().fields().first().map(|field| field.id)); }
-        if reorderable_join(relation) && reorderable_join(input) { join_tree(input, &needed, false, ids, persisted) } else { prune(Arc::clone(input), &needed, ids, persisted) }
+        if reorderable_join(relation) && reorderable_join(input) { join_tree(input, &needed, false, ids) } else { prune(Arc::clone(input), &needed, ids) }
     };
     let joined = join(side(left)?, side(right)?, *kind, condition.clone())?;
     if outermost && reorderable_join(&joined) { reorder(joined) } else { Ok(joined) }
@@ -1111,7 +1111,7 @@ mod tests {
     use rtdb_types::{LogicalType, ScalarType, Value};
 
     fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
-        super::prepare(relation, true, |_| true)
+        super::prepare(relation, true)
     }
 
     fn prepare_with_statistics(relation: Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<Relation>> {
@@ -1128,11 +1128,7 @@ mod tests {
     fn base_scan(columns: Vec<Field>) -> Arc<Relation> {
         use crate::{QualifiedTable, Scan, TableBinding, TemporalFilter};
         use rtdb_types::TableRef;
-        let table = TableBinding {
-            name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") },
-            oid: None,
-            columns: columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect(),
-        };
+        let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, None, columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect());
         Arc::new(Relation::scan(Scan {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, access: crate::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
@@ -1188,7 +1184,9 @@ mod tests {
         let base = base_scan(vec![field.clone()]);
         let RelationNode::Scan(scan) = base.node() else { unreachable!() };
         let mut scan = scan.clone();
-        scan.table.name.table.table = name.into();
+        let mut table = scan.table.name.clone();
+        table.table.table = name.into();
+        scan.table = crate::TableBinding::new(table, scan.table.oid, scan.table.columns);
         Arc::new(Relation::scan(scan).unwrap())
     }
 
@@ -1440,7 +1438,14 @@ mod tests {
             return_type: LogicalType::Scalar(ScalarType::Bool).maybe(),
         };
         let input = Arc::new(base_scan(vec![body]).filter(matching.clone()).unwrap());
-        let prepared = super::prepare(input, true, |_| false).unwrap();
+        let RelationNode::Filter { input, predicate } = input.node() else { unreachable!() };
+        let RelationNode::Scan(scan) = input.node() else { unreachable!() };
+        let mut scan = scan.clone();
+        scan.table = crate::TableBinding::new(crate::QualifiedTable {
+            database: "xtdb".into(), table: rtdb_types::TableRef::new("pg_catalog", "pg_class"),
+        }, None, scan.table.columns);
+        let input = Arc::new(Arc::new(Relation::scan(scan).unwrap()).filter(predicate.clone()).unwrap());
+        let prepared = super::prepare(input, true).unwrap();
         let RelationNode::Scan(scan) = prepared.node() else { panic!("Expected a scan") };
         assert!(scan.access.matches().is_empty());
         assert_eq!(scan.predicates, [matching]);
@@ -1557,7 +1562,7 @@ mod tests {
         let prepared = prepare(Arc::clone(&applied)).unwrap();
         let RelationNode::Join { right, .. } = prepared.node() else { panic!("Expected the application decorrelated into a join: {prepared:?}") };
         assert!(matches!(right.node(), RelationNode::Unnest { input, .. } if matches!(input.node(), RelationNode::Filter { .. })));
-        let captured = super::prepare(applied, false, |_| true).unwrap();
+        let captured = super::prepare(applied, false).unwrap();
         let RelationNode::Apply { dependent, .. } = captured.node() else { panic!("Expected captured application") };
         assert!(matches!(dependent.node(), RelationNode::Unnest { input, .. } if matches!(input.node(), RelationNode::Filter { .. })));
     }

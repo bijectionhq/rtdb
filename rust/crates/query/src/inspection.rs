@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
-use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, Scan, Schema};
+use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, InspectionTable, Scan, Schema};
 use rtdb_types::{Anomaly, LogicalType, Result, Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid};
@@ -45,17 +45,14 @@ pub(crate) struct InspectionCursor {
 }
 
 impl InspectionCursor {
-    pub async fn new(scan: Scan, execution: Execution, constraints: &Constraints) -> Result<Self> {
+    pub async fn new(scan: Scan, table: InspectionTable, execution: Execution, constraints: &Constraints) -> Result<Self> {
         let scope = execution.scope()?;
         let request_reservation = execution.context.memory.reserve(256)?;
-        let request = match scan.table.name.table.table.as_str() {
-            "source_log_msgs" | "replica_log_msgs" => {
-                let (from, to) = range(&constraints.values(&scan, "msg_id", &execution, &scope).await?, integer)?
-                    .ok_or_else(|| Anomaly::incorrect("xtdb/missing-log-bounds", "Queries on log tables require msg_id bounds (e.g. WHERE msg_id = N or WHERE msg_id BETWEEN x AND y)"))?;
-                if scan.table.name.table.table == "source_log_msgs" { InspectionRequest::SourceLog { from, to, tx_ops: scan.columns.iter().any(|field| field.name == "tx_ops") } }
-                else { InspectionRequest::ReplicaLog { from, to } }
-            }
-            name => return Err(invalid("inspection-table", format!("xt.{name} is not an inspection table"))),
+        let (from, to) = range(&constraints.values(&scan, "msg_id", &execution, &scope).await?, integer)?
+            .ok_or_else(|| Anomaly::incorrect("xtdb/missing-log-bounds", "Queries on log tables require msg_id bounds (e.g. WHERE msg_id = N or WHERE msg_id BETWEEN x AND y)"))?;
+        let request = match table {
+            InspectionTable::SourceLogMsgs => InspectionRequest::SourceLog { from, to, tx_ops: scan.columns.iter().any(|field| field.name == "tx_ops") },
+            InspectionTable::ReplicaLogMsgs => InspectionRequest::ReplicaLog { from, to },
         };
         Ok(Self { scan, execution, request: Some(request), _request_reservation: request_reservation, input: None, rows: VecDeque::new(), done: false })
     }

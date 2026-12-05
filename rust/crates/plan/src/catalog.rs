@@ -21,14 +21,145 @@ impl Identifier {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct QualifiedTable { pub database: String, pub table: TableRef }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableSource {
+    Stored,
+    Transactions,
+    System(SystemTable),
+    Inspection(InspectionTable),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InspectionTable {
+    SourceLogMsgs,
+    ReplicaLogMsgs,
+}
+
+impl TableSource {
+    pub fn resolve(table: &TableRef) -> Self {
+        match (table.schema.as_str(), table.table.as_str()) {
+            ("xt", "txs") => Self::Transactions,
+            ("xt", "source_log_msgs") => Self::Inspection(InspectionTable::SourceLogMsgs),
+            ("xt", "replica_log_msgs") => Self::Inspection(InspectionTable::ReplicaLogMsgs),
+            (schema, table) => SystemTable::resolve(schema, table).map_or(Self::Stored, Self::System),
+        }
+    }
+
+    pub fn is_stored(self) -> bool {
+        matches!(self, Self::Stored | Self::Transactions)
+    }
+
+    pub fn catalog_name(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::System(table) => Some(table.name()),
+            Self::Inspection(InspectionTable::SourceLogMsgs) => Some(("xt", "source_log_msgs")),
+            Self::Inspection(InspectionTable::ReplicaLogMsgs) => Some(("xt", "replica_log_msgs")),
+            Self::Stored | Self::Transactions => None,
+        }
+    }
+}
+
+macro_rules! system_tables {
+    ($($kind:ident => ($schema:literal, $table:literal)),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum SystemTable { $($kind),+ }
+
+        impl SystemTable {
+            fn resolve(schema: &str, table: &str) -> Option<Self> {
+                match (schema, table) {
+                    $(($schema, $table) => Some(Self::$kind),)+
+                    _ => None,
+                }
+            }
+
+            pub fn name(self) -> (&'static str, &'static str) {
+                match self { $(Self::$kind => ($schema, $table)),+ }
+            }
+        }
+    };
+}
+
+system_tables! {
+    Tables => ("information_schema", "tables"),
+    Columns => ("information_schema", "columns"),
+    Schemata => ("information_schema", "schemata"),
+    TableConstraints => ("information_schema", "table_constraints"),
+    KeyColumnUsage => ("information_schema", "key_column_usage"),
+    ConstraintColumnUsage => ("information_schema", "constraint_column_usage"),
+    PgTables => ("pg_catalog", "pg_tables"),
+    PgType => ("pg_catalog", "pg_type"),
+    PgClass => ("pg_catalog", "pg_class"),
+    PgDescription => ("pg_catalog", "pg_description"),
+    PgViews => ("pg_catalog", "pg_views"),
+    PgMatviews => ("pg_catalog", "pg_matviews"),
+    PgAttribute => ("pg_catalog", "pg_attribute"),
+    PgNamespace => ("pg_catalog", "pg_namespace"),
+    PgProc => ("pg_catalog", "pg_proc"),
+    PgDatabase => ("pg_catalog", "pg_database"),
+    PgStatUserTables => ("pg_catalog", "pg_stat_user_tables"),
+    PgSettings => ("pg_catalog", "pg_settings"),
+    PgRange => ("pg_catalog", "pg_range"),
+    PgAm => ("pg_catalog", "pg_am"),
+    PgUser => ("pg_catalog", "pg_user"),
+    PgRoles => ("pg_catalog", "pg_roles"),
+    PgAuthMembers => ("pg_catalog", "pg_auth_members"),
+    PgDepend => ("pg_catalog", "pg_depend"),
+    PgEnum => ("pg_catalog", "pg_enum"),
+    PgConstraint => ("pg_catalog", "pg_constraint"),
+    PgExtension => ("pg_catalog", "pg_extension"),
+    PgAttrdef => ("pg_catalog", "pg_attrdef"),
+    PgSequence => ("pg_catalog", "pg_sequence"),
+    PgCollation => ("pg_catalog", "pg_collation"),
+    PgOpclass => ("pg_catalog", "pg_opclass"),
+    PgIndex => ("pg_catalog", "pg_index"),
+    TrieStats => ("xt", "trie_stats"),
+    LiveTrieArtefacts => ("xt", "live_trie_artefacts"),
+    LiveOrderedIndexStorage => ("xt", "live_ordered_index_storage"),
+    LiveTables => ("xt", "live_tables"),
+    LiveColumns => ("xt", "live_columns"),
+    MetricsTimers => ("xt", "metrics_timers"),
+    MetricsGauges => ("xt", "metrics_gauges"),
+    MetricsCounters => ("xt", "metrics_counters"),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "TableBindingData")]
 pub struct TableBinding {
     pub name: QualifiedTable,
     pub oid: Option<i32>,
     pub columns: StructFields<LogicalType>,
+    #[serde(skip)]
+    source: TableSource,
+}
+
+#[derive(Deserialize)]
+struct TableBindingData {
+    name: QualifiedTable,
+    oid: Option<i32>,
+    columns: StructFields<LogicalType>,
+}
+
+impl From<TableBindingData> for TableBinding {
+    fn from(binding: TableBindingData) -> Self {
+        Self::new(binding.name, binding.oid, binding.columns)
+    }
 }
 
 impl TableBinding {
+    pub fn new(name: QualifiedTable, oid: Option<i32>, columns: StructFields<LogicalType>) -> Self {
+        let source = TableSource::resolve(&name.table);
+        Self { name, oid, columns, source }
+    }
+
+    pub fn source(&self) -> TableSource { self.source }
+
+    pub fn catalog(database: &str, source: TableSource, columns: StructFields<LogicalType>) -> Option<Self> {
+        let (schema, table) = source.catalog_name()?;
+        let table = TableRef::new(schema, table);
+        let oid = Some(rtdb_types::pg_table_oid(None, &table));
+        Some(Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source })
+    }
+
     /// Resolves a scan column, including virtual bitemporal columns that are absent from document schemas.
     pub fn scan_column_type(&self, name: &str) -> LogicalType {
         let timestamp = || LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });

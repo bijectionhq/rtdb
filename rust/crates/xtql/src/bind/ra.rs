@@ -178,7 +178,7 @@ impl Importer<'_, '_, '_> {
         let name = QualifiedTable { database: database.clone(), table: crate::ast::table_ref(required(options, "table")?, true)? };
         let table = self.compiler.catalog.table(&name)?;
         let missing = table.is_none();
-        let table = table.unwrap_or(TableBinding { name, oid: None, columns: StructFields::new() });
+        let table = table.unwrap_or(TableBinding::new(name, None, StructFields::new()));
         let mut columns = Vec::new();
         let mut variables = BTreeMap::new();
         let mut predicates = Vec::new();

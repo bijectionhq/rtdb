@@ -71,7 +71,7 @@ pub enum ScanHistory {
 }
 
 pub fn projects_retained_metadata(scan: &Scan) -> bool {
-    scan.table.name.table == TableRef::new("xt", "txs")
+    scan.table.source() == rtdb_plan::TableSource::Transactions
         && scan.columns.iter().any(|field| field.name == "user_metadata")
 }
 

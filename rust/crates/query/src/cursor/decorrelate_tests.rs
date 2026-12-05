@@ -685,11 +685,7 @@ async fn joined_apply_reuses_completed_pages_with_each_outer_position() {
 async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
     let key = order_customer();
     let scan = rtdb_plan::Scan {
-        table: rtdb_plan::TableBinding {
-            name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "orders") },
-            oid: None,
-            columns: Default::default(),
-        },
+        table: rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "orders") }, None, Default::default()),
         columns: vec![key.clone()],
         valid_time: rtdb_plan::TemporalFilter::Default,
         system_time: rtdb_plan::TemporalFilter::Default,
@@ -1304,11 +1300,7 @@ async fn left_unnest_zero_width_fixed_size_lists_extend_each_parent_and_validate
 #[test]
 fn a_query_prepared_from_a_relation_is_optimised_as_a_prepared_statement_is() {
     let field = integer(0, "id");
-    let table = rtdb_plan::TableBinding {
-        name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") },
-        oid: None,
-        columns: [(field.name.clone(), field.data_type.clone())].into_iter().collect(),
-    };
+    let table = rtdb_plan::TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
     let relation = Relation::scan(rtdb_plan::Scan {
         table, columns: vec![field.clone()], valid_time: rtdb_plan::TemporalFilter::Default,
         system_time: rtdb_plan::TemporalFilter::Default, clamp_valid_time: false,

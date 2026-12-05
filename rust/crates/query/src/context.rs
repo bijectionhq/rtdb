@@ -356,7 +356,7 @@ impl CatalogSnapshot {
             .filter(|name| !TableRef::retired_owned_schema(&name.schema))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let system = rtdb_query_operators::system::DEFINITIONS.iter().filter(move |_| ordinary)
-            .map(|definition| -> (&'a str, &'a str) { (definition.schema, definition.name) });
+            .map(|definition| -> (&'a str, &'a str) { definition.name() });
         let owned = self.restricted_table.iter()
             .filter(move |(admitted, _)| {
                 admitted.database == database && (rtdb_query_operators::system::definition(&admitted.table).is_some()
@@ -434,7 +434,10 @@ impl CatalogSnapshot {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
         if !self.permits_table(&name) { return Ok(None); }
         let snapshots = &self.database(database)?.partitions;
-        if let Some(definition) = rtdb_query_operators::system::definition(table) { return Ok(Some(definition.binding(database))); }
+        let mut binding = TableBinding::new(name, None, Default::default());
+        if let Some(definition) = rtdb_query_operators::system::definition_for(binding.source()) {
+            return Ok(Some(definition.binding(database)));
+        }
         if !snapshots.iter().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
         let mut oid = None;
@@ -445,12 +448,14 @@ impl CatalogSnapshot {
             columns = Some(match columns { Some(previous) => rtdb_types::merge_column_types(&previous, &next), None => next });
         }
         let mut columns = columns.unwrap_or_default();
-        if self.admits_archive_history(&name) {
+        if self.admits_archive_history(&binding.name) {
             use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, ScalarType};
             columns.insert(ARCHIVE_TX_FROM.into(), LogicalType::Scalar(ScalarType::I64));
             columns.insert(ARCHIVE_TX_TO.into(), LogicalType::Scalar(ScalarType::I64).maybe());
         }
-        Ok(Some(TableBinding { name, oid, columns }))
+        binding.oid = oid;
+        binding.columns = columns;
+        Ok(Some(binding))
     }
 }
 

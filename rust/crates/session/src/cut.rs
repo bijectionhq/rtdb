@@ -102,7 +102,7 @@ struct Lookups<'a> {
 impl Lookups<'_> {
     fn binding(&self, name: QualifiedTable) -> TableBinding {
         let (oid, columns) = self.head.table_shape(&name.table);
-        TableBinding { name, oid, columns }
+        TableBinding::new(name, oid, columns)
     }
 }
 

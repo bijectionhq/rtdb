@@ -255,8 +255,7 @@ mod tests {
         Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type }
     }
     fn table(name: &str) -> TableBinding {
-        TableBinding { name: QualifiedTable { database: "db".into(), table: TableRef::new("public", name) }, oid: Some(99),
-            columns: StructFields::from([("x".into(), L::Scalar(S::I64)), ("_id".into(), L::Scalar(S::Uuid))]) }
+        TableBinding::new(QualifiedTable { database: "db".into(), table: TableRef::new("public", name) }, Some(99), StructFields::from([("x".into(), L::Scalar(S::I64)), ("_id".into(), L::Scalar(S::Uuid))]))
     }
     fn scan(name: &str, id: u32) -> Arc<Relation> {
         let mut binding = table(name);

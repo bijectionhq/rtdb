@@ -69,14 +69,11 @@ mod tests {
         fn default_database(&self) -> &str { "xtdb" }
         fn databases(&self) -> BTreeSet<String> { BTreeSet::from([self.default_database().to_owned()]) }
         fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-            Ok(Some(TableBinding {
-                name: name.clone(), oid: None,
-                columns: [
+            Ok(Some(TableBinding::new(name.clone(), None, [
                     ("_id".into(), LogicalType::Scalar(ScalarType::Utf8)),
                     ("index_name".into(), LogicalType::Scalar(ScalarType::Utf8)),
                     ("history".into(), LogicalType::Scalar(ScalarType::Bool).maybe()),
-                ].into_iter().collect(),
-            }))
+                ].into_iter().collect())))
         }
         fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
     }

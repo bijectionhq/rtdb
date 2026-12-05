@@ -10,7 +10,7 @@ use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::TrieKey;
 use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{CatalogUser, Scan, TableBinding};
+use rtdb_plan::{CatalogUser, Scan, SystemTable, TableBinding, TableSource};
 use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, pg_name_oid, pg_table_oid};
 
@@ -91,17 +91,16 @@ impl BatchCursor for SystemCursor {
     }
 }
 
-async fn runtime_rows(scan: &Scan, context: &QueryContext) -> Result<RuntimeRows> {
-    let table = &scan.table.name.table;
+async fn runtime_rows(kind: SystemTable, scan: &Scan, context: &QueryContext) -> Result<RuntimeRows> {
     let runtime = || context.catalog.runtime.as_ref().ok_or_else(|| {
         Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Runtime catalog provider was not supplied")
     });
-    Ok(match (table.schema.as_str(), table.table.as_str()) {
-        ("pg_catalog", "pg_user") => RuntimeRows::Users(runtime()?.users()?),
-        ("pg_catalog", "pg_roles") => RuntimeRows::Roles { users: runtime()?.users()?, memberships: runtime()?.memberships().await? },
-        ("pg_catalog", "pg_auth_members") => RuntimeRows::Memberships(runtime()?.memberships().await?),
-        ("xt", "metrics_timers" | "metrics_gauges" | "metrics_counters") => RuntimeRows::Metrics(runtime()?.sample().await?),
-        ("xt", "live_ordered_index_storage") => {
+    Ok(match kind {
+        SystemTable::PgUser => RuntimeRows::Users(runtime()?.users()?),
+        SystemTable::PgRoles => RuntimeRows::Roles { users: runtime()?.users()?, memberships: runtime()?.memberships().await? },
+        SystemTable::PgAuthMembers => RuntimeRows::Memberships(runtime()?.memberships().await?),
+        SystemTable::MetricsTimers | SystemTable::MetricsGauges | SystemTable::MetricsCounters => RuntimeRows::Metrics(runtime()?.sample().await?),
+        SystemTable::LiveOrderedIndexStorage => {
             let inventory = context.catalog.ordered_indexes.as_ref().ok_or_else(|| {
                 Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Ordered index inventory provider was not supplied")
             })?;
@@ -114,15 +113,17 @@ async fn runtime_rows(scan: &Scan, context: &QueryContext) -> Result<RuntimeRows
 fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream<Item = Result<ColumnBatch>> + Send {
     async_stream::try_stream! {
         let database = &scan.table.name.database;
-        let table = &scan.table.name.table;
-        let kind = (table.schema.as_str(), table.table.as_str());
-        let runtime = runtime_rows(&scan, &context).await?;
+        let TableSource::System(kind) = scan.table.source() else {
+            Err(Anomaly::fault("rtdb.query/catalog-table", "Declared system catalog has no row producer"))?;
+            unreachable!()
+        };
+        let runtime = runtime_rows(kind, &scan, &context).await?;
         context.check_cancelled()?;
 
         let names = match kind {
-            ("information_schema", "tables" | "columns")
-            | ("pg_catalog", "pg_tables" | "pg_class" | "pg_attribute" | "pg_stat_user_tables")
-            | ("xt", "live_tables" | "live_columns" | "trie_stats" | "live_trie_artefacts") => {
+            SystemTable::Tables | SystemTable::Columns
+            | SystemTable::PgTables | SystemTable::PgClass | SystemTable::PgAttribute | SystemTable::PgStatUserTables
+            | SystemTable::LiveTables | SystemTable::LiveColumns | SystemTable::TrieStats | SystemTable::LiveTrieArtefacts => {
                 let names = context.catalog.table_names_reserved(database, &context.memory)?;
                 for (index, table) in names.rows().iter().enumerate() {
                     context.check_cancelled_at(index)?;
@@ -139,18 +140,18 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
         let mut output = CatalogPages { context: &context, scan: &scan, page: None };
 
         match kind {
-            ("information_schema", "tables") => for table in tables() {
+            SystemTable::Tables => for table in tables() {
                 if let Some(page) = record!(output, [
                     ("table_catalog", Cell::Str(database)), ("table_schema", Cell::Str(&table.schema)), ("table_name", Cell::Str(&table.table)),
                     ("table_type", Cell::Str(if definition(table).is_some() { "VIEW" } else { "BASE TABLE" })),
                 ])? { yield page; }
             },
-            ("information_schema", "schemata") => for schema in namespaces() {
+            SystemTable::Schemata => for schema in namespaces() {
                 if let Some(page) = record!(output, [("catalog_name", Cell::Str(database)), ("schema_name", Cell::Str(schema)), ("schema_owner", Cell::Str("xtdb"))])? { yield page; }
             },
-            ("information_schema", "columns") | ("pg_catalog", "pg_attribute") => {
+            SystemTable::Columns | SystemTable::PgAttribute => {
                 let bindings = column_bindings(&context, database, tables())?;
-                let information_schema = table.schema == "information_schema";
+                let information_schema = kind == SystemTable::Columns;
                 let pg_projected = if information_schema {
                     ["data_type", "udt_name", "numeric_precision", "numeric_precision_radix", "numeric_scale"].into_iter().any(projected)
                 } else {
@@ -206,10 +207,10 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     }
                 }
             }
-            ("pg_catalog", "pg_tables") => for table in tables() {
+            SystemTable::PgTables => for table in tables() {
                 if let Some(page) = record!(output, [("schemaname", Cell::Str(&table.schema)), ("tablename", Cell::Str(&table.table)), ("tableowner", Cell::Str("xtdb")), ("tablespace", Cell::Null)])? { yield page; }
             },
-            ("pg_catalog", "pg_class") => for table in tables() {
+            SystemTable::PgClass => for table in tables() {
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(pg_table_oid(context.catalog.catalog_table_oid(database, table)?, table))), ("relname", Cell::Str(&table.table)), ("relnamespace", Cell::I32(pg_name_oid(&table.schema))),
                     ("relowner", Cell::I32(pg_name_oid("xtdb"))), ("relkind", Cell::Str("r")), ("relam", Cell::I32(2)), ("relchecks", Cell::I32(0)),
@@ -218,7 +219,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     ("relpersistence", Cell::Str("p")), ("relreplident", Cell::Str("d")), ("reltoastrelid", Cell::I32(0)),
                 ])? { yield page; }
             },
-            ("pg_catalog", "pg_type") => for ty in PgType::ALL {
+            SystemTable::PgType => for ty in PgType::ALL {
                 let descriptor = ty.descriptor();
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(descriptor.oid)), ("typname", Cell::Str(descriptor.name)), ("typnamespace", Cell::I32(pg_name_oid("pg_catalog"))), ("typowner", Cell::I32(pg_name_oid("xtdb"))),
@@ -227,28 +228,28 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     ("typsend", Cell::Str(descriptor.send)), ("typreceive", Cell::Str(descriptor.receive)), ("typinput", Cell::Str(descriptor.input.unwrap_or(""))), ("typoutput", Cell::Str(descriptor.output.unwrap_or(""))),
                 ])? { yield page; }
             },
-            ("pg_catalog", "pg_namespace") => for namespace in namespaces() {
+            SystemTable::PgNamespace => for namespace in namespaces() {
                 if let Some(page) = record!(output, [("oid", Cell::I32(pg_name_oid(namespace))), ("nspname", Cell::Str(namespace)), ("nspowner", Cell::I32(pg_name_oid("xtdb"))), ("nspacl", Cell::Null)])? { yield page; }
             },
-            ("pg_catalog", "pg_proc") => {
+            SystemTable::PgProc => {
                 if let Some(page) = record!(output, [("oid", Cell::I32(pg_name_oid("array_in"))), ("proname", Cell::Str("array_in")), ("pronamespace", Cell::I32(pg_name_oid("pg_catalog")))])? { yield page; }
             }
-            ("pg_catalog", "pg_database") => for database in context.catalog.database_names() {
+            SystemTable::PgDatabase => for database in context.catalog.database_names() {
                 if let Some(page) = record!(output, [("oid", Cell::I32(pg_name_oid(database))), ("datname", Cell::Str(database)), ("datallowconn", Cell::Bool(true)), ("datistemplate", Cell::Bool(false)), ("datcollate", Cell::Str("C"))])? { yield page; }
             },
-            ("pg_catalog", "pg_stat_user_tables") => for table in tables() {
+            SystemTable::PgStatUserTables => for table in tables() {
                 if let Some(page) = record!(output, [("relid", Cell::I32(pg_table_oid(context.catalog.catalog_table_oid(database, table)?, table))), ("schemaname", Cell::Str(&table.schema)), ("relname", Cell::Str(&table.table)), ("n_live_tup", Cell::I64(0))])? { yield page; }
             },
-            ("pg_catalog", "pg_settings") => {
+            SystemTable::PgSettings => {
                 if let Some(page) = record!(output, [("name", Cell::Str("max_index_keys")), ("setting", Cell::Str("32"))])? { yield page; }
             }
-            ("pg_catalog", "pg_range") => {
+            SystemTable::PgRange => {
                 if let Some(page) = record!(output, [("rngtypid", Cell::I32(3910)), ("rngsubtype", Cell::I32(1184)), ("rngmultitypid", Cell::I32(4534)), ("rngcollation", Cell::I32(0)), ("rngsubopc", Cell::I32(3127)), ("rngcanonical", Cell::Str("")), ("rngsubdiff", Cell::Str("tstzrange_subdiff"))])? { yield page; }
             }
-            ("pg_catalog", "pg_am") => for (oid, name, handler, ty) in [(2, "heap", "heap_tableam_handler", "t"), (403, "btree", "bthandler", "i"), (405, "hash", "hashhandler", "i")] {
+            SystemTable::PgAm => for (oid, name, handler, ty) in [(2, "heap", "heap_tableam_handler", "t"), (403, "btree", "bthandler", "i"), (405, "hash", "hashhandler", "i")] {
                 if let Some(page) = record!(output, [("oid", Cell::I32(oid)), ("amname", Cell::Str(name)), ("amhandler", Cell::Str(handler)), ("amtype", Cell::Str(ty))])? { yield page; }
             },
-            ("pg_catalog", "pg_user") => {
+            SystemTable::PgUser => {
                 let users = match &runtime {
                     RuntimeRows::Users(users) => users,
                     _ => Err(invalid("catalog-runtime", "User snapshot is absent"))?,
@@ -257,7 +258,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     if let Some(page) = record!(output, [("usename", Cell::Str(&user.name)), ("usesuper", Cell::Bool(user.superuser)), ("passwd", Cell::Null)])? { yield page; }
                 }
             }
-            ("pg_catalog", "pg_roles") => {
+            SystemTable::PgRoles => {
                 let (users, memberships) = match &runtime {
                     RuntimeRows::Roles { users, memberships } => (users, memberships),
                     _ => Err(invalid("catalog-runtime", "Role snapshot is absent"))?,
@@ -288,7 +289,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     if let Some(page) = record!(output, [("oid", Cell::I32(pg_name_oid(name))), ("rolname", Cell::Str(name)), ("rolsuper", Cell::Bool(superuser)), ("rolcanlogin", Cell::Bool(login))])? { yield page; }
                 }
             }
-            ("pg_catalog", "pg_auth_members") => {
+            SystemTable::PgAuthMembers => {
                 let memberships = match &runtime {
                     RuntimeRows::Memberships(memberships) => memberships,
                     _ => Err(invalid("catalog-runtime", "Membership snapshot is absent"))?,
@@ -297,17 +298,17 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     if let Some(page) = record!(output, [("roleid", Cell::I32(pg_name_oid(role))), ("member", Cell::I32(pg_name_oid(user))), ("grantor", Cell::Null), ("admin_option", Cell::Bool(false))])? { yield page; }
                 }
             }
-            ("xt", "metrics_timers" | "metrics_gauges" | "metrics_counters") => {
+            SystemTable::MetricsTimers | SystemTable::MetricsGauges | SystemTable::MetricsCounters => {
                 let metrics = match &runtime {
                     RuntimeRows::Metrics(metrics) => metrics,
                     _ => Err(invalid("catalog-runtime", "Telemetry snapshot is absent"))?,
                 };
                 for (index, metric) in metrics.rows().iter().enumerate() {
                     context.check_cancelled_at(index)?;
-                    if let Some(page) = metric_record(&mut output, &table.table, metric)? { yield page; }
+                    if let Some(page) = metric_record(&mut output, kind, metric)? { yield page; }
                 }
             }
-            ("xt", "live_trie_artefacts") => {
+            SystemTable::LiveTrieArtefacts => {
                 let snapshots = context.catalog.database(database)?.partitions();
                 let (files, _inventory) = artefact_inventory(&context, snapshots, tables())?;
                 for ((table, object), (historical, artefact)) in files {
@@ -322,7 +323,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     ])? { yield page; }
                 }
             }
-            ("xt", "live_ordered_index_storage") => {
+            SystemTable::LiveOrderedIndexStorage => {
                 let indexes = match &runtime {
                     RuntimeRows::OrderedIndexes(indexes) => indexes,
                     _ => Err(invalid("catalog-runtime", "Ordered index inventory is absent"))?,
@@ -335,7 +336,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     ])? { yield page; }
                 }
             }
-            ("xt", "live_tables") => for snapshot in context.catalog.database(database)?.partitions() {
+            SystemTable::LiveTables => for snapshot in context.catalog.database(database)?.partitions() {
                 for (index, table) in physical_tables().enumerate() {
                     context.check_cancelled_at(index)?;
                     let count: i64 = snapshot.iter_segments(table).map(|segment| i64::from(segment.row_count())).sum();
@@ -344,7 +345,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     }
                 }
             },
-            ("xt", "live_columns") => {
+            SystemTable::LiveColumns => {
                 let snapshots = context.catalog.database(database)?.partitions();
                 if projected("col_type") {
                     for snapshot in snapshots {
@@ -370,7 +371,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     }
                 }
             }
-            ("xt", "trie_stats") => {
+            SystemTable::TrieStats => {
                 let snapshots = context.catalog.database(database)?.partitions();
                 if projected("level") {
                     for snapshot in snapshots {
@@ -396,9 +397,8 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     }
                 }
             }
-            ("information_schema", "table_constraints" | "key_column_usage" | "constraint_column_usage")
-            | ("pg_catalog", "pg_description" | "pg_views" | "pg_matviews" | "pg_depend" | "pg_enum" | "pg_constraint" | "pg_extension" | "pg_attrdef" | "pg_sequence" | "pg_collation" | "pg_opclass" | "pg_index") => {}
-            _ => Err(Anomaly::fault("rtdb.query/catalog-table", "Declared system catalog has no row producer"))?,
+            SystemTable::TableConstraints | SystemTable::KeyColumnUsage | SystemTable::ConstraintColumnUsage
+            | SystemTable::PgDescription | SystemTable::PgViews | SystemTable::PgMatviews | SystemTable::PgDepend | SystemTable::PgEnum | SystemTable::PgConstraint | SystemTable::PgExtension | SystemTable::PgAttrdef | SystemTable::PgSequence | SystemTable::PgCollation | SystemTable::PgOpclass | SystemTable::PgIndex => {}
         }
 
         if let Some(page) = output.finish()? { yield page; }
@@ -408,7 +408,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
 fn namespaces() -> impl Iterator<Item = &'static str> { ["information_schema", "pg_catalog", "public", "xt"].into_iter() }
 
 fn visible_table(table: &TableRef) -> bool {
-    definition(table).is_none_or(|definition| definition.schema != "xt")
+    definition(table).is_none_or(|definition| definition.name().0 != "xt")
 }
 
 fn column_bindings<'a>(context: &QueryContext, database: &str, tables: impl Iterator<Item = &'a TableRef> + Clone) -> Result<CatalogRows<TableBinding>> {
@@ -476,7 +476,7 @@ fn ordered_columns<'a>(
     let mut fields = std::iter::from_fn(move || if order.is_some() { sorted.next() } else { explicit.next() }).peekable();
     let table = &binding.name.table;
     let has_defaults = !matches!(table.schema.as_str(), "xt" | "pg_catalog" | "information_schema")
-        || table.schema == "xt" && table.table == "txs";
+        || binding.source() == TableSource::Transactions;
     let mut defaults = defaults.iter().filter(move |(name, _)| has_defaults && !binding.columns.contains_key(*name))
         .map(|(name, ty)| (*name, ty)).peekable();
     std::iter::from_fn(move || match (fields.peek(), defaults.peek()) {
@@ -574,18 +574,18 @@ fn trie_record(output: &mut CatalogPages<'_>, table: &TableRef, trie: &CatalogTr
     ])
 }
 
-fn metric_record(output: &mut CatalogPages<'_>, table: &str, metric: &CatalogMetric) -> Result<Option<ColumnBatch>> {
+fn metric_record(output: &mut CatalogPages<'_>, table: SystemTable, metric: &CatalogMetric) -> Result<Option<ColumnBatch>> {
     let name = metric.name();
     let tags = metric.tags();
     match (table, metric) {
-        ("metrics_timers", CatalogMetric::Timer { count, mean_ns, max_ns, p75_ns, p95_ns, p99_ns, p999_ns, .. }) => {
+        (SystemTable::MetricsTimers, CatalogMetric::Timer { count, mean_ns, max_ns, p75_ns, p95_ns, p99_ns, p999_ns, .. }) => {
             let duration = |value: &Option<i64>| value.map_or(Cell::Null, Cell::Duration);
             record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)),
                 ("count", Cell::I64(*count)), ("mean_time", duration(mean_ns)), ("max_time", duration(max_ns)),
                 ("p75_time", duration(p75_ns)), ("p95_time", duration(p95_ns)), ("p99_time", duration(p99_ns)), ("p999_time", duration(p999_ns))])
         }
-        ("metrics_gauges", CatalogMetric::Gauge { value, .. }) => record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)), ("value", Cell::F64(*value))]),
-        ("metrics_counters", CatalogMetric::Counter { count, .. }) => record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)), ("count", Cell::F64(*count))]),
+        (SystemTable::MetricsGauges, CatalogMetric::Gauge { value, .. }) => record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)), ("value", Cell::F64(*value))]),
+        (SystemTable::MetricsCounters, CatalogMetric::Counter { count, .. }) => record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)), ("count", Cell::F64(*count))]),
         _ => Ok(None),
     }
 }
@@ -625,14 +625,10 @@ mod tests {
     fn column_ordinals_merge_temporal_defaults_with_borrowed_fields() {
         let i32_type = LogicalType::Scalar(ScalarType::I32);
         let defaults = temporal_defaults();
-        let mut binding = TableBinding {
-            name: rtdb_plan::QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "events") },
-            oid: None,
-            columns: [
+        let mut binding = TableBinding::new(rtdb_plan::QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "events") }, None, [
                 ("z".into(), i32_type.clone()), ("A".into(), i32_type.clone()),
                 ("_valid_to".into(), i32_type.clone()), ("_alpha".into(), i32_type.clone()),
-            ].into(),
-        };
+            ].into());
         let memory = MemoryBudget::new(1 << 16);
         let expected = ["_alpha", "_system_from", "_system_to", "_valid_from", "_valid_to", "A", "z"];
         let order = column_order(&binding, &memory).unwrap();

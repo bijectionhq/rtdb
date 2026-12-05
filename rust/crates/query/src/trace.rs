@@ -205,7 +205,7 @@ mod tests {
         let context = query_context().with_tracer(Some(tracer), Some(parent));
 
         assert!(!operator_evidence_enabled(&context));
-        assert!(operator_trace(&rtdb_query_operators::lower(Arc::new(Relation::unit())), &context).is_none());
+        assert!(operator_trace(&rtdb_plan::PhysicalNode::lower(Arc::new(Relation::unit())), &context).is_none());
         assert_eq!(context.memory.peak_bytes(), 0);
     }
 

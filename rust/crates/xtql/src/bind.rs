@@ -191,7 +191,7 @@ impl Compiler<'_, '_> {
         let database = from.database.clone().unwrap_or_else(|| self.catalog.default_database().into());
         if !self.catalog.databases().contains(&database) { return Err(error("xtdb/unknown-db", format!("Unknown database: {database}"))); }
         let name = QualifiedTable { database, table: from.table.clone() };
-        let table = self.catalog.table(&name)?.unwrap_or(TableBinding { name, oid: None, columns: StructFields::new() });
+        let table = self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new()));
         let star_names: BTreeSet<_> = table.columns.keys().cloned().collect();
         let mut names: BTreeSet<String> = from.bindings.iter().map(|binding| normal(&binding.name)).collect();
         if from.star { names.extend(table.columns.keys().cloned()); }

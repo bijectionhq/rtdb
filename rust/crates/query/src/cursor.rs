@@ -17,7 +17,7 @@ use rtdb_types::rtdb_v1::ClaimFootprint;
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
 use rtdb_query_columnar::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_query_functions::parameters::BoundParameters;
-use rtdb_query_operators::{CompiledQuery, Fact, lower, persisted_table};
+use rtdb_query_operators::{CompiledQuery, Fact};
 use crate::join_statistics::{JoinStatistics, RecordStatistics};
 use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types, declared_value_types};
 
@@ -70,9 +70,9 @@ impl PreparedQuery {
 
     pub fn with_settings(relation: Arc<Relation>, settings: rtdb_plan::QuerySettings) -> Result<Self> {
         relation.validate()?;
-        let relation = rtdb_plan::prepare(relation, decorrelates(), persisted_table)?;
+        let relation = rtdb_plan::prepare(relation, decorrelates())?;
         let required_parameter_count = relation.parameter_count().max(settings.parameter_count());
-        Ok(Self { physical: lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::kept_by(None)), join_statistics: None })
+        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::kept_by(None)), join_statistics: None })
     }
     /// Retains query metadata as well as the relation; SQL callers should use this constructor.
     pub fn from_prepared(prepared: rtdb_plan::PreparedStatement, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -94,11 +94,11 @@ impl PreparedQuery {
         let relation = match catalog {
             Some(catalog) => {
                 let reservation = Arc::get_mut(&mut plan_reservation).expect("Preparing the plan owns its reservation");
-                rtdb_plan::prepare_with_statistics(relation, decorrelates(), persisted_table, &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation })?
+                rtdb_plan::prepare_with_statistics(relation, decorrelates(), &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation })?
             }
-            None => rtdb_plan::prepare(relation, decorrelates(), persisted_table)?,
+            None => rtdb_plan::prepare(relation, decorrelates())?,
         };
-        let physical = lower(Arc::clone(&relation));
+        let physical = PhysicalNode::lower(Arc::clone(&relation));
         let output = match mode {
             None => QueryOutput::Rows,
             Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&physical, memory)?),
@@ -1153,8 +1153,7 @@ mod tests {
         let scan = |table: &str, column: u32| -> Result<Arc<Relation>> {
             let id = Field { id: ColumnId(column), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false,
                 data_type: LogicalType::Scalar(ScalarType::I64) };
-            let table = TableBinding { name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", table) },
-                oid: None, columns: Default::default() };
+            let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", table) }, None, Default::default());
             Ok(Arc::new(Relation::scan(Scan { table, columns: vec![id], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
                 clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), })?))
         };

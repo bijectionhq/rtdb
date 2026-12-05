@@ -9,9 +9,7 @@ impl Catalog for CatalogFixture {
     fn default_database(&self) -> &str { "xtdb" }
     fn databases(&self) -> BTreeSet<String> { BTreeSet::from(["xtdb".into()]) }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-        Ok((name.database == "xtdb" && name.table.schema == "public" && name.table.table == "docs").then(|| TableBinding {
-            name:name.clone(),oid:Some(16384),columns:StructFields::from([("_id".into(),LogicalType::Scalar(ScalarType::I64))]),
-        }))
+        Ok((name.database == "xtdb" && name.table.schema == "public" && name.table.table == "docs").then(|| TableBinding::new(name.clone(), Some(16384), StructFields::from([("_id".into(),LogicalType::Scalar(ScalarType::I64))]))))
     }
     fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
 }

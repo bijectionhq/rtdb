@@ -11,10 +11,10 @@ impl Catalog for Fixture {
     fn default_database(&self) -> &str { "xtdb" }
     fn databases(&self) -> BTreeSet<String> { BTreeSet::from(["xtdb".into()]) }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-        Ok((name.table.schema == "public").then(|| TableBinding { name: name.clone(), oid: Some(16384), columns: StructFields::from([
+        Ok((name.table.schema == "public").then(|| TableBinding::new(name.clone(), Some(16384), StructFields::from([
             ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
             ("a".into(), LogicalType::Scalar(ScalarType::I64)),
-        ]) }))
+        ]))))
     }
     fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
 }

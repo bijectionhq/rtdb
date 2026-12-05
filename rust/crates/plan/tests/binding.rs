@@ -9,9 +9,7 @@ impl Catalog for CatalogFixture {
     fn default_database(&self) -> &str { &self.database }
     fn databases(&self) -> BTreeSet<String> { BTreeSet::from([self.database.clone()]) }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-        Ok((name.database == self.database && name.table == TableRef::new("public", "prices")).then(|| TableBinding {
-            name: name.clone(), oid: Some(self.oid), columns: StructFields::from([("price".into(), self.ty.clone())]),
-        }))
+        Ok((name.database == self.database && name.table == TableRef::new("public", "prices")).then(|| TableBinding::new(name.clone(), Some(self.oid), StructFields::from([("price".into(), self.ty.clone())]))))
     }
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
         Ok(self.table(&QualifiedTable { database: database.into(), table: TableRef::new("public", "prices") })?.into_iter().collect())
@@ -39,7 +37,7 @@ fn two_part_names_consider_database_and_schema_and_reject_ambiguity() {
         fn default_database(&self) -> &str { "xtdb" }
         fn databases(&self) -> BTreeSet<String> { BTreeSet::from(["xtdb".into(), "public".into()]) }
         fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> {
-            Ok((name.table == TableRef::new("public", "prices")).then(|| TableBinding { name: name.clone(), oid: Some(1), columns: StructFields::new() }))
+            Ok((name.table == TableRef::new("public", "prices")).then(|| TableBinding::new(name.clone(), Some(1), StructFields::new())))
         }
         fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
     }
@@ -213,4 +211,26 @@ fn log_requires_two_arguments_matching_xtdb() {
     assert_eq!(function_type("log", &[LogicalType::Null]).unwrap_err().code, "xtdb/invalid-function-arity");
     assert_eq!(function_type("log", &[i64_ty.clone(), i64_ty.clone()]).unwrap(), LogicalType::Scalar(ScalarType::F64));
     assert_eq!(function_type("log", &[i64_ty, LogicalType::Null]).unwrap(), LogicalType::Null);
+}
+
+
+#[test]
+fn table_bindings_resolve_sources_by_qualified_name_on_construction_and_decode() {
+    use rtdb_plan::{InspectionTable, SystemTable, TableSource};
+
+    for (schema, table, source) in [
+        ("public", "pg_type", TableSource::Stored),
+        ("pg_catalog", "pg_type", TableSource::System(SystemTable::PgType)),
+        ("xt", "txs", TableSource::Transactions),
+        ("xt", "source_log_msgs", TableSource::Inspection(InspectionTable::SourceLogMsgs)),
+    ] {
+        let binding = TableBinding::new(QualifiedTable {
+            database: "xtdb".into(), table: TableRef::new(schema, table),
+        }, None, StructFields::new());
+        assert_eq!(binding.source(), source);
+        let encoded = serde_json::to_value(&binding).unwrap();
+        assert!(encoded.get("source").is_none());
+        let decoded: TableBinding = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded.source(), source);
+    }
 }

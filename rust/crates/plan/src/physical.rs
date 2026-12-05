@@ -3,21 +3,8 @@ use std::sync::Arc;
 
 use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinKind, LiteralArrowPages, MaterializedBinding, NamedExpr,
-    OrdinalityScope, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, WindowExpr,
+    OrdinalityScope, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
 };
-
-/// The route chosen during lowering. Stored routes are opened against the execution's captured read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScanRoute {
-    Stored,
-    Catalog(CatalogAccess),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CatalogAccess {
-    System,
-    Inspection,
-}
 
 /// A lowered operator tree with operator arguments and schemas backed by the bound relation.
 #[derive(Debug)]
@@ -28,7 +15,6 @@ pub struct PhysicalNode {
 
 #[derive(Debug)]
 enum Inputs {
-    Scan(ScanRoute),
     Leaf,
     Unary([Arc<PhysicalNode>; 1]),
     Binary([Arc<PhysicalNode>; 2]),
@@ -43,7 +29,7 @@ pub enum PhysicalOperator<'a> {
     List { expr: &'a Expr, element: &'a Field, page_rows: Option<NonZeroUsize> },
     ColumnTable { expr: &'a Expr, element: &'a Field },
     Ordinality { field: &'a Field, scope: OrdinalityScope },
-    Scan { scan: &'a Scan, route: ScanRoute, access: &'a crate::ScanAccess },
+    Scan { scan: &'a Scan, source: TableSource, access: &'a crate::ScanAccess },
     Project { expressions: &'a Vec<NamedExpr> },
     Extend { expressions: &'a Vec<NamedExpr> },
     Rename { prefix: &'a str, expressions: &'a Vec<NamedExpr> },
@@ -65,17 +51,14 @@ pub enum PhysicalOperator<'a> {
 }
 
 impl PhysicalNode {
-    pub fn lower(relation: Arc<Relation>, scan_access: &impl Fn(&Scan) -> ScanRoute) -> Arc<Self> {
+    pub fn lower(relation: Arc<Relation>) -> Arc<Self> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || {
-            let lower = |input: &Arc<Relation>| Self::lower(Arc::clone(input), scan_access);
-            let inputs = match relation.node() {
-                RelationNode::Scan(scan) => Inputs::Scan(scan_access(scan)),
-                _ => match relation.children().as_slice() {
-                    [] => Inputs::Leaf,
-                    [input] => Inputs::Unary([lower(input)]),
-                    [left, right] => Inputs::Binary([lower(left), lower(right)]),
-                    _ => unreachable!("a relation has at most two inputs"),
-                },
+            let lower = |input: &Arc<Relation>| Self::lower(Arc::clone(input));
+            let inputs = match relation.children().as_slice() {
+                [] => Inputs::Leaf,
+                [input] => Inputs::Unary([lower(input)]),
+                [left, right] => Inputs::Binary([lower(left), lower(right)]),
+                _ => unreachable!("a relation has at most two inputs"),
             };
             Arc::new(Self { relation, inputs })
         })
@@ -86,7 +69,7 @@ impl PhysicalNode {
 
     pub fn children(&self) -> &[Arc<Self>] {
         match &self.inputs {
-            Inputs::Scan(_) | Inputs::Leaf => &[],
+            Inputs::Leaf => &[],
             Inputs::Unary(children) => children,
             Inputs::Binary(children) => children,
         }
@@ -96,10 +79,7 @@ impl PhysicalNode {
         use PhysicalOperator as Op;
 
         match self.relation.node() {
-            RelationNode::Scan(scan) => {
-                let Inputs::Scan(access) = &self.inputs else { unreachable!("scan access is selected during lowering") };
-                Op::Scan { scan, route: *access, access: &scan.access }
-            }
+            RelationNode::Scan(scan) => Op::Scan { scan, source: scan.table.source(), access: &scan.access },
             RelationNode::Values { rows } => Op::Values { rows },
             RelationNode::LiteralPages { pages } => Op::LiteralPages { pages },
             RelationNode::ArrowLiteralPages { pages } => Op::ArrowLiteralPages { pages },

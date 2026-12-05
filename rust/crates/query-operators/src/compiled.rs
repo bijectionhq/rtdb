@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_query_keeps_one_compiled_plan_per_mode_and_parameter_types_charged_to_its_keeper() {
-        let physical = crate::lower(parameter_values(L::Scalar(ScalarType::I64)));
+        let physical = PhysicalNode::lower(parameter_values(L::Scalar(ScalarType::I64)));
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [L::Scalar(ScalarType::I64)];
@@ -431,7 +431,7 @@ mod tests {
         let (keeper, query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let [first, second, third, fourth, fifth] = scalars();
-        let emit = |ty: &L| compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(ty), &query, EmissionMode::Execution).unwrap();
+        let emit = |ty: &L| compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(ty), &query, EmissionMode::Execution).unwrap();
         let kept_first = emit(&first);
         let kept_second = emit(&second);
         for ty in [&third, &fourth] { emit(ty); }
@@ -451,14 +451,14 @@ mod tests {
         let query = MemoryBudget::new(1 << 24);
         let [integers, doubles, ..] = scalars();
         let measured = MemoryBudget::new(1 << 24);
-        drop(CompiledQuery::kept_by(Some(Arc::clone(&measured))).emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
+        drop(CompiledQuery::kept_by(Some(Arc::clone(&measured))).emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
         let keeper = MemoryBudget::new(measured.peak_bytes());
         let compiled = CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
-        drop(compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
+        drop(compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&integers), &query, EmissionMode::Execution).unwrap());
         assert_eq!(compiled.plans.len(), 1);
-        let kept = compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap();
+        let kept = compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap();
         assert_eq!(compiled.plans.len(), 1);
-        assert!(Arc::ptr_eq(&kept, &compiled.emit(&crate::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap()));
+        assert!(Arc::ptr_eq(&kept, &compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), std::slice::from_ref(&doubles), &query, EmissionMode::Execution).unwrap()));
         assert_eq!(query.used_bytes(), 0);
     }
 
@@ -467,7 +467,7 @@ mod tests {
         let relation = parameter_values(L::Scalar(ScalarType::I64));
         let (keeper, query) = (MemoryBudget::new(0), MemoryBudget::new(1 << 24));
         let compiled = CompiledQuery::kept_by(Some(keeper));
-        let unkept = compiled.emit(&crate::lower(Arc::clone(&relation)), &[L::Scalar(ScalarType::I64)], &query, EmissionMode::Execution).unwrap();
+        let unkept = compiled.emit(&PhysicalNode::lower(Arc::clone(&relation)), &[L::Scalar(ScalarType::I64)], &query, EmissionMode::Execution).unwrap();
         assert_eq!(compiled.plans.len(), 0);
         assert!(query.used_bytes() > 0);
         drop(unkept);

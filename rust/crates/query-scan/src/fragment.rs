@@ -181,8 +181,7 @@ mod tests {
     fn fragment(predicates: Vec<rtdb_plan::Expr>) -> ScanFragment {
         use rtdb_plan::{QualifiedTable, TableBinding};
         let scan = Scan {
-            table: TableBinding { name: QualifiedTable { database: "db".into(), table: TableRef::new("public", "docs") },
-                oid: None, columns: Default::default() },
+            table: TableBinding::new(QualifiedTable { database: "db".into(), table: TableRef::new("public", "docs") }, None, Default::default()),
             columns: Vec::new(), valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
             clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default(),
         };

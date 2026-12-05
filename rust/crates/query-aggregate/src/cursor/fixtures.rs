@@ -163,7 +163,7 @@ impl EmittedRelation {
         Self::emit(relation, parameters, memory, EmissionMode::Execution)
     }
     pub fn emit(relation: Arc<Relation>, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<Self>> {
-        let runtime = rtdb_query_operators::EmittedRelation::emit(rtdb_query_operators::lower(Arc::clone(&relation)), parameters, memory, mode)?;
+        let runtime = rtdb_query_operators::EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), parameters, memory, mode)?;
         let RelationNode::Aggregate { aggregates, groups, .. } = relation.node() else { unreachable!("the fixture emits an aggregate") };
         let types = runtime.aggregates()?.iter().zip(aggregates).map(|(ty, expression)|
             AggregateTypes::derive(expression, ty.input().clone(), groups.is_empty(), mode)).collect::<Result<_>>()?;

@@ -4,7 +4,7 @@ use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_observe::CursorPull;
-use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanRoute};
+use rtdb_plan::{PhysicalNode, PhysicalOperator};
 use rtdb_types::{HostClock, Keyword, Result, TimeUnit, Value};
 use crate::{QueryContext, invalid};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
@@ -44,7 +44,7 @@ impl AnalysisNode {
     }
     fn build(physical: &PhysicalNode, reservation: &Arc<MemoryReservation>) -> Result<Arc<Self>> {
         let attributes = match physical.operator() {
-            PhysicalOperator::Scan { scan, route: ScanRoute::Stored, .. } => Attributes::Scan { database: scan.table.name.database.clone(), source: format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table) },
+            PhysicalOperator::Scan { scan, source, .. } if source.is_stored() => Attributes::Scan { database: scan.table.name.database.clone(), source: format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table) },
             _ => Attributes::None,
         };
         let children = physical.children().iter().map(|child| Self::build(child, reservation)).collect::<Result<_>>()?;

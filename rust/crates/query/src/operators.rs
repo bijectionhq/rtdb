@@ -4,14 +4,14 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use async_trait::async_trait;
 use rtdb_expr::{is_true};
 use rtdb_types::numeric::integer;
-use rtdb_plan::{ApplyKind, CatalogAccess, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, ScanAccess, Schema, SetOperator, ScanRoute};
+use rtdb_plan::{ApplyKind, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, ScanAccess, Schema, SetOperator, TableSource};
 use rtdb_types::{LogicalType, Result, Value};
 
 use rtdb_query_operators::unnest::FilteredUnnestCounts;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};
-use rtdb_query_operators::{EmittedRelation, persisted_table, join_filters::Pushdowns};
+use rtdb_query_operators::{EmittedRelation, join_filters::Pushdowns};
 use rtdb_query_operators::batches::{BatchDistinct, BatchLimit, BatchSet, BatchUnion, BatchUnnest};
 use rtdb_query_operators::literals::{ArrowLiteralCursor, LiteralBatchCursor, materialize_columns};
 use rtdb_query_aggregate::window::{BatchWindow, InputOrder, RowNumberLimit, TopKWindow};
@@ -56,7 +56,7 @@ fn build_batch_input_with_state(
         let reservation = if reserve_state && !matches!(physical.operator(), Op::Let { .. }) {
             Some(state_reservation(&runtime, &execution)?)
         } else { None };
-        let metadata_scan = matches!(physical.operator(), Op::Scan { route: ScanRoute::Catalog(_), .. });
+        let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::System(_) | TableSource::Inspection(_), .. });
         let Some((mut input, projected)) = build_batches_at(runtime, execution, pushdowns, output, count_join_rows, row_number_limit).await? else { return Ok(None); };
         if let Some(reservation) = reservation { input = rtdb_query_operators::expressions::retain_batch_state(input, reservation); }
         let input = if !already_in_operator && !metadata_scan {
@@ -96,7 +96,7 @@ async fn build_batches_at(
         Op::LiteralPages { .. } => {
             Ok(Some((Box::new(LiteralBatchCursor::new(Arc::clone(&physical), runtime.schema().len(), execution.expressions())), false)))
         }
-        Op::Scan { scan, route: ScanRoute::Stored, .. } => {
+        Op::Scan { scan, source: TableSource::Stored | TableSource::Transactions, .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Scan { filter } = template.as_ref() else { return Err(template_mismatch()); };
             let labels = execution.context.label_filter(&scan.table.name).map(|(column, filter)| (column.to_owned(), Arc::clone(filter)));
@@ -121,8 +121,8 @@ async fn build_batches_at(
             };
             Ok(Some((batches,false)))
         }
-        Op::Scan { scan, route: ScanRoute::Catalog(access), .. } => {
-            let batches = open_catalog_scan(scan, access, &runtime, execution).await?;
+        Op::Scan { scan, source: source @ (TableSource::System(_) | TableSource::Inspection(_)), .. } => {
+            let batches = open_catalog_scan(scan, source, &runtime, execution).await?;
             Ok(Some((batches, false)))
         }
         Op::ColumnTable { expr, .. } => {
@@ -724,19 +724,20 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     })
 }
 
-async fn open_catalog_scan(scan: &rtdb_plan::Scan, access: CatalogAccess, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
+async fn open_catalog_scan(scan: &rtdb_plan::Scan, source: TableSource, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
     let execution = execution.in_operator();
     execution.context.check_cancelled()?;
     let reservation = state_reservation(runtime, &execution)?;
     let analysis = execution.analysis.clone();
     let context = Arc::clone(&execution.context);
-    let input: rtdb_query_columnar::BoxBatchCursor = match access {
-        CatalogAccess::Inspection => {
+    let input: rtdb_query_columnar::BoxBatchCursor = match source {
+        TableSource::Inspection(table) => {
             let mut constraints = crate::inspection::Constraints::default();
             for predicate in &scan.predicates { constraints.add(predicate); }
-            Box::new(crate::inspection::InspectionCursor::new(scan.clone(), execution.clone(), &constraints).await?)
+            Box::new(crate::inspection::InspectionCursor::new(scan.clone(), table, execution.clone(), &constraints).await?)
         }
-        CatalogAccess::System => Box::new(crate::system::SystemCursor::new(scan.clone(), execution.clone())),
+        TableSource::System(_) => Box::new(crate::system::SystemCursor::new(scan.clone(), execution.clone())),
+        TableSource::Stored | TableSource::Transactions => unreachable!("stored scans have their own cursor"),
     };
     let batches: rtdb_query_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
         Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())),
@@ -797,7 +798,7 @@ fn ordered_input(
     let mut build = Box::pin(async move {
         let execution = execution.in_operator();
         let input = match runtime.physical().operator() {
-            Op::Scan { scan, route: ScanRoute::Stored, access: ScanAccess::Ordered(_) } => {
+            Op::Scan { scan, source: TableSource::Stored | TableSource::Transactions, access: ScanAccess::Ordered(_) } => {
                 let Some(input) = crate::scan::ordered_input(scan, &execution, limit, offset, &projection).await? else { return Ok(None); };
                 input
             }
@@ -924,7 +925,7 @@ impl ApplyReuse {
         };
         loop {
             match dependent.node() {
-                RelationNode::Scan(scan) if persisted_table(&scan.table.name.table) && scan.access.is_plain()
+                RelationNode::Scan(scan) if scan.table.source().is_stored() && scan.access.is_plain()
                     && matches!(scan.valid_time, TemporalFilter::Default | TemporalFilter::All)
                     && matches!(scan.system_time, TemporalFilter::Default | TemporalFilter::All) =>
                     return match (parameter, scan.predicates.as_slice()) {
@@ -1300,8 +1301,8 @@ mod template_tests {
         let compiled = rtdb_query_operators::CompiledQuery::kept_by(Some(Arc::clone(&keeper)));
         let integers = [LogicalType::Scalar(ScalarType::I64)];
         let mode = rtdb_plan::EmissionMode::Execution;
-        let kept = nodes(&compiled.emit(&rtdb_query_operators::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
-        let fresh = nodes(&EmittedRelation::emit(rtdb_query_operators::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
+        let kept = nodes(&compiled.emit(&rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
+        let fresh = nodes(&EmittedRelation::emit(rtdb_plan::PhysicalNode::lower(Arc::clone(&relation)), &integers, &query, mode).unwrap());
         assert_eq!(kept.len(), fresh.len());
         assert!(fresh.iter().any(|node| matches!(operator_template(node).unwrap(),
             OperatorTemplate::Filter { stacked: Some(ref stacked), .. } if stacked.bounds.len() == 1)));

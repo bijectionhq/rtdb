@@ -8,7 +8,7 @@ use rtdb_plan::{
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
 fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
-    rtdb_plan::prepare(relation, true, |_| true)
+    rtdb_plan::prepare(relation, true)
 }
 
 fn integer(id: u32, name: &str) -> Field {
@@ -366,8 +366,7 @@ fn relations_without_estimates_keep_the_written_order() {
     let [a, b, c] = [0, 1, 2].map(|id| integer(id, &format!("c{id}")));
     let scan = |field: &Field| {
         use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
-        let table = TableBinding { name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") }, oid: None,
-            columns: [(field.name.clone(), field.data_type.clone())].into_iter().collect() };
+        let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
         Arc::new(Relation::scan(Scan { table, columns: vec![field.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), }).unwrap())
     };
