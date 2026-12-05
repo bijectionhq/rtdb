@@ -40,14 +40,14 @@ struct KeySettlement {
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Source {
+pub(super) enum Source {
     Source,
     External(String),
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum WireName {
+pub(super) enum WireName {
     Object(Digest, u64),
     Position(Position),
     Source(Source, i64, u64),

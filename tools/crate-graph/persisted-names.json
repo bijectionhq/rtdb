@@ -1,5 +1,5 @@
 {
- "format_version": 149,
+ "format_version": 150,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -641,6 +641,7 @@
    "rtdb.storage/reclaim-allocation-head",
    "rtdb.storage/reclaim-checkpoint-held",
    "rtdb.storage/reclaim-checkpoint-stale",
+   "rtdb.storage/reclaim-history",
    "rtdb.storage/reclaim-ledger",
    "rtdb.storage/reclaim-ledger-envelope",
    "rtdb.storage/reclaim-ledger-exists",

@@ -460,6 +460,10 @@ rule CollectUnreachableObjects {
         -- Only certified coverage establishes absence of a generation reference.
         -- An unknown range protects its scope from collection.
         -- The database reports physical bytes held solely by unknown coverage in collection status and the reclaim bytes gauge.
+        -- The authenticated reclaim ledger records range evidence and intake watermarks at the installed authority's CAS revision.
+        -- A range is known only when certified portions cover every requested coordinate.
+        -- Generation clipping, reclaim grants and replica and source trim grants read certified history from the same revision as their inputs.
+        -- An authenticated disposal plan and its final authorization require a complete source inventory and certified intake through each source's head at their respective cuts.
 }
 
 contract HostedMulti {

@@ -166,6 +166,9 @@ pub fn plan_disposal_in_ledger(
     ledger: &crate::State,
     edges: &dyn crate::Edges,
 ) -> Result<DisposalPlan, EraseProgressError> {
+    if !intake_complete(edges, ledger.head()) {
+        return Err(EraseProgressError::UnknownIntakeCoverage);
+    }
     let forks = live_fork_coverages(ledger, edges)?;
     let keys = key_generations(ledger).map(|(generation, _)| generation);
     Ok(disposal_inventory(ledger.head(), keys, |generation| {
@@ -175,6 +178,12 @@ pub fn plan_disposal_in_ledger(
             .filter(|(_, closure)| closure.contains(&key))
             .map(|(database_id, _)| *database_id)
             .collect()
+    }))
+}
+
+fn intake_complete(edges: &dyn crate::Edges, through: crate::Position) -> bool {
+    edges.source_heads().is_some_and(|heads| heads.iter().all(|(source, head)| {
+        edges.intake_at(source, through).is_some_and(|resolved| resolved >= *head)
     }))
 }
 
@@ -295,10 +304,14 @@ impl DisposalAuthorization<'_> {
 pub fn authorize_disposal<'a>(
     installed: crate::Installed<'a>,
     state: &ErasureState,
+    edges: &dyn crate::Edges,
     now_micros: i64,
 ) -> Option<DisposalAuthorization<'a>> {
     let ledger = installed.state;
     let (disposal, deadline) = due_disposal(state, ledger, now_micros)?;
+    if !intake_complete(edges, ledger.head()) {
+        return None;
+    }
     Some(DisposalAuthorization {
         ledger,
         terminal: disposal.terminal,

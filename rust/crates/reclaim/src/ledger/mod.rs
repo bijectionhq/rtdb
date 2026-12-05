@@ -6,6 +6,7 @@ mod authenticated;
 pub mod allocate;
 pub mod deletion;
 pub mod erasure;
+pub mod history;
 mod image;
 mod names;
 #[cfg(test)]

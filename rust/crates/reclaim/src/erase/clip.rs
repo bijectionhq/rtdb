@@ -73,6 +73,7 @@ pub enum EraseProgressError {
     ForkNeedsRetarget(crate::RootId),
     DirtyRetarget(crate::RootId),
     UnknownForkCoverage(crate::RootId),
+    UnknownIntakeCoverage,
     Reclaim(crate::Refusal),
 }
 

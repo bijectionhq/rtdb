@@ -19,6 +19,7 @@ use rtdb_keys::Cipher;
 use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
 use super::{
     ErasureKeyBirth, deletion::ConfirmedDeletion, erasure::encode_erasure_state,
+    history::{self, Certification, CertifiedHistory},
     image::{self, KeySettlements}, names::ObjectCoordinate,
     trace::{CasChange, CasObservation, SessionObservation, SessionTransition, observe_grant},
 };
@@ -37,6 +38,7 @@ pub struct ReclamationSnapshot {
     renewals: BTreeMap<DatabaseId, u64>,
     key_settlements: KeySettlements,
     erasure: Bytes,
+    history: CertifiedHistory,
     cipher: Arc<Cipher>,
 }
 
@@ -227,22 +229,15 @@ impl ReclamationLedger {
             .ok_or_else(|| invalid("The database's reclamation ledger is missing"))?;
         let revision = storage.revision();
         let binding = associated(self.database, revision);
-        let (state, renewals, key_settlements, erasure) = match self.cipher.open(&binding, sealed) {
-            Ok(plaintext) => decode(self.database, revision, plaintext)?,
-            Err(_) => {
-                let binding = associated_legacy(self.database, revision);
-                let plaintext = self.cipher.open(&binding, sealed).map_err(invalid)?;
-                let (state, key_settlements, erasure) =
-                    decode_legacy(self.database, revision, plaintext)?;
-                (state, BTreeMap::new(), key_settlements, erasure)
-            }
-        };
+        let plaintext = self.cipher.open(&binding, sealed).map_err(invalid)?;
+        let (state, renewals, key_settlements, erasure, history) = decode(self.database, revision, plaintext)?;
         Ok(ReclamationSnapshot {
             storage,
             state,
             renewals,
             key_settlements,
             erasure,
+            history,
             cipher: Arc::clone(&self.cipher),
         })
     }
@@ -275,6 +270,7 @@ impl ReclamationLedger {
             renewals: BTreeMap::new(),
             key_settlements: BTreeMap::new(),
             erasure,
+            history: CertifiedHistory::default(),
             cipher: Arc::clone(&self.cipher),
         };
         match snapshot.cas(installed, "install", &[]).await? {
@@ -346,6 +342,22 @@ impl ReclamationSnapshot {
         self.storage.revision()
     }
 
+    pub fn certified_edges(&self) -> impl Edges + Sync + '_ {
+        self.history.at(self.state.head())
+    }
+
+    /// Commits the installed authority's evidence against the same snapshot used for reclaim decisions.
+    pub async fn record_certification(mut self, epoch: Epoch, evidence: Certification) -> Result<CasOutcome> {
+        self.state.require_installed(epoch).map_err(refused)?;
+        self.history.record(self.state.head(), evidence)?;
+        let state = self.state.clone();
+        self.cas(state, "certify_history", &[]).await
+    }
+
+    pub fn plan_disposal(&self) -> std::result::Result<crate::erase::disposal::DisposalPlan, crate::erase::clip::EraseProgressError> {
+        crate::erase::disposal::plan_disposal_in_ledger(&self.state, &self.certified_edges())
+    }
+
     #[cfg(test)]
     /// Prepares the subrecord from this snapshot before submitting the CAS.
     /// A birth and its prepared image must name the same generation.
@@ -414,20 +426,19 @@ impl ReclamationSnapshot {
     }
 
     /// Derives and commits the clip and erasure subrecord from this snapshot.
-    /// The installed writer holds its publication lock and supplies its wall-clock sample
-    /// and edges from the applied history. Each fork target must be authenticated as the
+    /// The installed writer holds its publication lock and supplies its wall-clock sample.
+    /// Each fork target must be authenticated as the
     /// replacement representation of that fork's original prefix.
     pub async fn commit_erasure_clip(
         mut self,
         identity: ErasureIdentity,
         epoch: Epoch,
-        edges: &(dyn Edges + Sync),
         plan: EraseClip,
         forks: &BTreeMap<RootId, ForkRetarget>,
     ) -> Result<CasOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let erasure = self.erasure_state(identity)?;
-        let (clip, new_erasure) = clip_for_commit(installed, &erasure, edges, plan, forks)
+        let (clip, new_erasure) = clip_for_commit(installed, &erasure, &self.certified_edges(), plan, forks)
             .map_err(|error| {
                 Anomaly::new(
                     AnomalyCategory::Conflict,
@@ -787,12 +798,11 @@ impl ReclamationSnapshot {
             })
     }
 
-    /// The caller holds the writer publication lock and supplies edges at this snapshot's head.
+    /// The caller holds the writer publication lock.
     /// After an uncertain return, reopen the durable floor.
     pub async fn grant_replica_trim(
         self,
         epoch: Epoch,
-        edges: &(dyn Edges + Sync),
         through: Position,
     ) -> Result<ReplicaTrimOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
@@ -800,7 +810,7 @@ impl ReclamationSnapshot {
             return Ok(ReplicaTrimOutcome::Baseline);
         }
         let (state, grant) =
-            crate::grant_trim(installed, edges, through).map_err(refused)?;
+            crate::grant_trim(installed, &self.certified_edges(), through).map_err(refused)?;
         let Some(revision) = self
             .commit_trim(state, CasChange::TrimReplica(grant.through()))
             .await?
@@ -814,18 +824,17 @@ impl ReclamationSnapshot {
         }))
     }
 
-    /// The caller holds the writer publication lock and supplies edges at this snapshot's head.
+    /// The caller holds the writer publication lock.
     /// A comparison conflict returns `None`. After an uncertain return, reopen the durable floor.
     pub async fn grant_source_trim(
         self,
         epoch: Epoch,
-        edges: &(dyn Edges + Sync),
         source: Src,
         through: SourcePosition,
     ) -> Result<Option<CommittedSourceTrim>> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let (state, grant) =
-            crate::grant_trim_src(installed, edges, source, through).map_err(refused)?;
+            crate::grant_trim_src(installed, &self.certified_edges(), source, through).map_err(refused)?;
         Ok(self
             .commit_trim(
                 state,
@@ -853,16 +862,14 @@ impl ReclamationSnapshot {
         })
     }
 
-    /// Commits grants against the supplied applied head.
-    /// The writer holds its publication lock from the ledger and history reads through this CAS.
+    /// Commits grants against the history certified in the same revision as the allocations.
     pub async fn grant(
         self,
         epoch: Epoch,
-        edges: &(dyn Edges + Sync),
         candidates: &[Name],
     ) -> Result<GrantOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
-        let (state, grants) = crate::grant(installed, edges, candidates);
+        let (state, grants) = crate::grant(installed, &self.certified_edges(), candidates);
         if grants.is_empty() {
             return Ok(GrantOutcome::NoEligibleObjects);
         }
@@ -909,7 +916,7 @@ impl ReclamationSnapshot {
         let database = self.state.database();
         let revision = self.storage.next_revision()?;
         let binding = associated(database, revision);
-        let plaintext = encode(&state, &self.renewals, &self.key_settlements, &self.erasure)?;
+        let plaintext = encode(&state, &self.renewals, &self.key_settlements, &self.erasure, &self.history)?;
         let sealed = self.cipher.seal(&binding, &plaintext)?;
         let observation = rtdb_observe::diagnostic_trace::enabled().then(|| {
             let change = change.into();
@@ -952,33 +959,9 @@ fn session_cut_roots(
 
 fn associated(database: DatabaseId, revision: u64) -> String {
     format!(
-        "rtdb.reclaim/ledger-v2/session-policy/{}/{revision}",
+        "rtdb.reclaim/ledger-v3/{}/{revision}",
         rtdb_types::hex_bytes(&database.0)
     )
-}
-
-fn associated_legacy(database: DatabaseId, revision: u64) -> String {
-    format!(
-        "rtdb.reclaim/ledger-v2/{}/{revision}",
-        rtdb_types::hex_bytes(&database.0)
-    )
-}
-
-fn decode_legacy(
-    database: DatabaseId,
-    revision: u64,
-    plaintext: Bytes,
-) -> Result<(State, KeySettlements, Bytes)> {
-    let end = plaintext
-        .first_chunk::<8>()
-        .copied()
-        .map(u64::from_be_bytes)
-        .and_then(|length| usize::try_from(length).ok())
-        .and_then(|length| length.checked_add(8))
-        .filter(|&end| end <= plaintext.len())
-        .ok_or_else(|| invalid("The authenticated ledger has an invalid legacy state extent"))?;
-    let (state, key_settlements) = image::decode(database, revision, &plaintext[8..end])?;
-    Ok((state, key_settlements, plaintext.slice(end..)))
 }
 
 const SESSION_RECORD_BYTES: usize = 40;
@@ -988,25 +971,29 @@ fn encode(
     renewals: &BTreeMap<DatabaseId, u64>,
     key_settlements: &KeySettlements,
     erasure: &[u8],
+    history: &CertifiedHistory,
 ) -> Result<Bytes> {
+    let history = history::encode(state.database(), history)?;
     let state = image::encode(state, key_settlements)?;
     let mut buffer = BytesMut::new();
     buffer.put_u64(state.len() as u64);
     buffer.put_u64(renewals.len() as u64);
+    buffer.put_u64(history.len() as u64);
     buffer.put_slice(&state);
     for (session, revision) in renewals {
         buffer.put_slice(&session.0);
         buffer.put_u64(*revision);
     }
+    buffer.put_slice(&history);
     buffer.put_slice(erasure);
     Ok(buffer.freeze())
 }
 
-type DecodedLedger = (State, BTreeMap<DatabaseId, u64>, KeySettlements, Bytes);
+type DecodedLedger = (State, BTreeMap<DatabaseId, u64>, KeySettlements, Bytes, CertifiedHistory);
 
 fn decode(database: DatabaseId, revision: u64, plaintext: Bytes) -> Result<DecodedLedger> {
     let header = plaintext
-        .first_chunk::<16>()
+        .first_chunk::<24>()
         .ok_or_else(|| invalid("The authenticated ledger header is incomplete"))?;
     let read_size = |bytes: &[u8]| {
         usize::try_from(u64::from_be_bytes(
@@ -1018,12 +1005,17 @@ fn decode(database: DatabaseId, revision: u64, plaintext: Bytes) -> Result<Decod
         .and_then(|size| size.checked_add(header.len()))
         .filter(|&end| end <= plaintext.len())
         .ok_or_else(|| invalid("The authenticated ledger has an invalid state extent"))?;
-    let renewals_end = read_size(&header[8..])
+    let renewals_end = read_size(&header[8..16])
         .ok()
         .and_then(|count| count.checked_mul(SESSION_RECORD_BYTES))
         .and_then(|length| state_end.checked_add(length))
         .filter(|&end| end <= plaintext.len())
         .ok_or_else(|| invalid("The authenticated ledger has an invalid session renewal extent"))?;
+    let history_end = read_size(&header[16..])
+        .ok()
+        .and_then(|length| renewals_end.checked_add(length))
+        .filter(|&end| end <= plaintext.len())
+        .ok_or_else(|| invalid("The authenticated ledger has an invalid certified history extent"))?;
     let mut renewals = BTreeMap::new();
     for record in plaintext[state_end..renewals_end].chunks_exact(SESSION_RECORD_BYTES) {
         let (identity, coordinate) = record.split_at(32);
@@ -1037,11 +1029,13 @@ fn decode(database: DatabaseId, revision: u64, plaintext: Bytes) -> Result<Decod
     }
     let (state, key_settlements) =
         image::decode(database, revision, &plaintext[header.len()..state_end])?;
+    let history = history::decode(database, state.head(), &plaintext[renewals_end..history_end])?;
     Ok((
         state,
         renewals,
         key_settlements,
-        plaintext.slice(renewals_end..),
+        plaintext.slice(history_end..),
+        history,
     ))
 }
 
@@ -1067,6 +1061,7 @@ mod tests {
     use crate::ledger::{
         allocate::{AllocationWriter, CompletedFile},
         deletion::ReclamationDeleter,
+        history::{EdgeRange, IntakeWatermark, SourceInventory},
         roots::{CoverageUpdate, SessionRegistration, SessionRoots},
     };
 
@@ -1103,6 +1098,73 @@ mod tests {
             static EMPTY_HEADS: BTreeMap<Src, SourcePosition> = BTreeMap::new();
             Some(&EMPTY_HEADS)
         }
+    }
+
+    impl ReclamationSnapshot {
+        fn with_fixture_history(mut self, edges: &dyn Edges) -> Self {
+            let head = self.state.head();
+            let mut history = CertifiedHistory::default();
+            for at in 0..=head {
+                if let EdgeSet::Known(rows) = edges.catalog(at..=at) {
+                    let range = EdgeRange::checked(at, at, [1; 32], [(at, rows)].into()).unwrap();
+                    history.record(head, Certification::Catalog(range)).unwrap();
+                }
+                if at > 0 && let EdgeSet::Known(rows) = edges.replica(at..=at) {
+                    let range = EdgeRange::checked(at, at, [2; 32], [(at, rows)].into()).unwrap();
+                    history.record(head, Certification::Replica(range)).unwrap();
+                }
+            }
+            if let Some(heads) = edges.source_heads() {
+                history.record(head, Certification::SourceInventory(SourceInventory {
+                    through: head, evidence: [3; 32], heads: heads.clone(),
+                })).unwrap();
+                for (source, &last) in heads {
+                    let first = SourcePosition::FIRST;
+                    if let EdgeSet::Known(rows) = edges.source(source, first..=last) {
+                        let range = EdgeRange::checked(first, last, [4; 32], [(last, rows)].into()).unwrap();
+                        history.record(head, Certification::Source(source.clone(), range)).unwrap();
+                    }
+                    for through in 0..=head {
+                        if let Some(resolved) = edges.intake_at(source, through) {
+                            history.record(head, Certification::Intake(IntakeWatermark {
+                                through, source: source.clone(), resolved, evidence: [5; 32],
+                            })).unwrap();
+                        }
+                    }
+                }
+            }
+            self.history = history;
+            self
+        }
+    }
+
+    #[tokio::test]
+    async fn disposal_requires_intake_certified_at_the_current_cut() {
+        let database = DatabaseId([10; 32]);
+        let ledger = ReclamationLedger::new(Ledger::memory(), database, Arc::new(Cipher::new(&[2; 32]).unwrap()));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let source = Src::External("orders".into());
+        let resolved = SourcePosition::from_parts(4, 10);
+        let snapshot = ledger.read().await.unwrap();
+        let unknown = crate::erase::clip::EraseProgressError::UnknownIntakeCoverage;
+        assert_eq!(snapshot.plan_disposal(), Err(unknown.clone()));
+        snapshot.record_certification(1, Certification::SourceInventory(SourceInventory {
+            through: 0, evidence: [1; 32], heads: [(source.clone(), resolved)].into(),
+        })).await.unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        assert_eq!(snapshot.plan_disposal(), Err(unknown.clone()));
+        let previous = ledger.read().await.unwrap();
+        ledger.install(2).await.unwrap();
+        let mark = IntakeWatermark { through: 0, source: source.clone(), resolved, evidence: [2; 32] };
+        assert_eq!(previous.record_certification(1, Certification::Intake(mark.clone())).await.unwrap(), CasOutcome::Conflict);
+        ledger.read().await.unwrap().record_certification(2, Certification::Intake(mark)).await.unwrap();
+
+        let snapshot = ledger.read().await.unwrap();
+        assert_eq!(snapshot.certified_edges().intake_at(&source, 0), Some(resolved));
+        assert_eq!(snapshot.certified_edges().intake_at(&source, 1), None);
+        assert_eq!(snapshot.plan_disposal().unwrap().through, 0);
+        snapshot.advance_head(2, 1, &EmptyEdges).await.unwrap();
+        assert_eq!(ledger.read().await.unwrap().plan_disposal(), Err(unknown));
     }
 
     async fn acknowledged_session() -> (Arc<ReclamationLedger>, Arc<SessionRoots>) {
@@ -1755,7 +1817,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, &[retired.name(), survivor.name()])
+            .with_fixture_history(&EmptyEdges).grant(1, &[retired.name(), survivor.name()])
             .await
             .unwrap()
         else {
@@ -1802,7 +1864,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ledger_reopens_an_authenticated_revision_with_no_session_subrecord() {
+    async fn the_ledger_refuses_old_revisions_without_certified_history() {
         let storage = Ledger::memory();
         let database = DatabaseId([10; 32]);
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
@@ -1814,20 +1876,18 @@ mod tests {
         let erasure = Bytes::from_static(b"erasure subrecord");
         let mut body = BytesMut::new();
         body.put_u64(state.len() as u64);
+        body.put_u64(0);
         body.put_slice(&state);
         body.put_slice(&erasure);
-        let sealed = cipher.seal(&associated_legacy(database, 1), &body).unwrap();
+        let legacy = format!("rtdb.reclaim/ledger-v2/session-policy/{}/1", rtdb_types::hex_bytes(&database.0));
+        let sealed = cipher.seal(&legacy, &body).unwrap();
         assert_eq!(
             storage.read().await.unwrap().cas(sealed).await.unwrap(),
             CasOutcome::Committed { revision: 1 }
         );
 
         let ledger = ReclamationLedger::new(storage, database, cipher);
-        let reopened = ledger.read().await.unwrap();
-        assert_eq!(reopened.erasure(), &erasure);
-        assert_eq!(reopened.session_renewals().count(), 0);
-        assert_eq!(ledger.install(2).await.unwrap().revision(), 2);
-        assert_eq!(ledger.read().await.unwrap().erasure(), &erasure);
+        assert_eq!(ledger.read().await.err().unwrap().code, "rtdb.storage/reclaim-ledger-envelope");
     }
 
     #[tokio::test]
@@ -1863,7 +1923,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, std::slice::from_ref(&name))
+            .with_fixture_history(&EmptyEdges).grant(1, std::slice::from_ref(&name))
             .await
             .unwrap()
         else {
@@ -1965,7 +2025,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, std::slice::from_ref(&name))
+            .with_fixture_history(&EmptyEdges).grant(1, std::slice::from_ref(&name))
             .await
             .unwrap()
         else {
@@ -2106,7 +2166,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, &[retired.name()])
+            .with_fixture_history(&EmptyEdges).grant(1, &[retired.name()])
             .await
             .unwrap()
         else {
@@ -2265,7 +2325,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, &[name])
+            .with_fixture_history(&EmptyEdges).grant(1, &[name])
             .await
             .unwrap()
         else {
@@ -2452,7 +2512,7 @@ mod tests {
         let installed = ledger.install(2).await.unwrap();
         assert_eq!(
             stale
-                .commit_erasure_clip(database, 1, &EmptyEdges, plan.clone(), &BTreeMap::new())
+                .with_fixture_history(&EmptyEdges).commit_erasure_clip(database, 1, plan.clone(), &BTreeMap::new())
                 .await
                 .unwrap(),
             CasOutcome::Conflict,
@@ -2462,7 +2522,7 @@ mod tests {
         assert_eq!(current.erasure(), &before);
         assert_eq!(
             current
-                .commit_erasure_clip(database, 2, &EmptyEdges, plan, &BTreeMap::new())
+                .with_fixture_history(&EmptyEdges).commit_erasure_clip(database, 2, plan, &BTreeMap::new())
                 .await
                 .unwrap(),
             CasOutcome::Committed {
@@ -2548,7 +2608,7 @@ mod tests {
                 .any(|(root, value)| { root == RootId(7) && value.owner == Owner::Hold(id) })
         );
         assert!(matches!(
-            held.grant(1, &EmptyEdges, std::slice::from_ref(&name))
+            held.with_fixture_history(&EmptyEdges).grant(1, std::slice::from_ref(&name))
                 .await
                 .unwrap(),
             GrantOutcome::NoEligibleObjects,
@@ -2558,7 +2618,7 @@ mod tests {
                 .read()
                 .await
                 .unwrap()
-                .grant_replica_trim(1, &EmptyEdges, 1)
+                .with_fixture_history(&EmptyEdges).grant_replica_trim(1, 1)
                 .await
                 .is_err()
         );
@@ -2582,7 +2642,7 @@ mod tests {
                 .any(|(_, root)| root.owner == Owner::Hold(id))
         );
         assert!(matches!(
-            released.grant(1, &EmptyEdges, &[name]).await.unwrap(),
+            released.with_fixture_history(&EmptyEdges).grant(1, &[name]).await.unwrap(),
             GrantOutcome::Committed { .. },
         ));
     }
@@ -2627,7 +2687,7 @@ mod tests {
                 .read()
                 .await
                 .unwrap()
-                .grant_replica_trim(1, &edges, 0)
+                .with_fixture_history(&edges).grant_replica_trim(1, 0)
                 .await
                 .unwrap(),
             ReplicaTrimOutcome::Baseline,
@@ -2637,7 +2697,7 @@ mod tests {
                 .read()
                 .await
                 .unwrap()
-                .grant_replica_trim(1, &edges, 1)
+                .with_fixture_history(&edges).grant_replica_trim(1, 1)
                 .await
                 .is_err()
         );
@@ -2679,7 +2739,7 @@ mod tests {
         let stale = ledger.read().await.unwrap();
         ledger.install(2).await.unwrap();
         assert_eq!(
-            stale.grant_replica_trim(1, &edges, 2).await.unwrap(),
+            stale.with_fixture_history(&edges).grant_replica_trim(1, 2).await.unwrap(),
             ReplicaTrimOutcome::Conflict,
         );
         assert!(
@@ -2687,7 +2747,7 @@ mod tests {
                 .read()
                 .await
                 .unwrap()
-                .grant_replica_trim(2, &edges, 3)
+                .with_fixture_history(&edges).grant_replica_trim(2, 3)
                 .await
                 .is_err()
         );
@@ -2695,7 +2755,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant_replica_trim(2, &edges, 2)
+            .with_fixture_history(&edges).grant_replica_trim(2, 2)
             .await
             .unwrap()
         else {
@@ -2706,7 +2766,7 @@ mod tests {
         assert_eq!(current.committed_replica_trim(), Some(replica));
         assert!(current.committed_source_trim(&source).is_none());
         let source_floor = current
-            .grant_source_trim(2, &edges, source.clone(), intake)
+            .with_fixture_history(&edges).grant_source_trim(2, source.clone(), intake)
             .await
             .unwrap()
             .unwrap();
@@ -2727,7 +2787,7 @@ mod tests {
         assert!(current.committed_source_trim(&Src::Source).is_none());
         assert_eq!(
             current
-                .grant_source_trim(2, &edges, source.clone(), intake)
+                .with_fixture_history(&edges).grant_source_trim(2, source.clone(), intake)
                 .await
                 .unwrap(),
             Some(source_floor.clone()),
@@ -2802,7 +2862,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, &[object.clone()])
+            .with_fixture_history(&EmptyEdges).grant(1, &[object.clone()])
             .await
             .unwrap()
         else {

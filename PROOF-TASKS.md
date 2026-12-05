@@ -1076,3 +1076,14 @@ No prover runs until the final pass: a written task names its checker command in
   Prove the identity-preserving projection and bind `CollectionEvidence::permits_removal` before each retirement, orphan, root and disposal sweep removal.
   Mutation control: change the unknown coverage branch to authorize removal and require `collection_reports_each_object_retained_by_unknown_coverage_once` to reject it.
 - mutation-controls: Bypass the birth catalog sharing test, skip the last fresh reach check, swap the tombstone and retirement effects, or acknowledge `EraseRecorded` at a different receipt position.
+
+## Authenticated reclaim range certification
+- status: todo
+- answered: Bind the authenticated reclaim ledger's coverage input to `ReclamationSnapshot::certified_edges`, decoded at the same CAS revision as its allocations and erasure state.
+  Bind `grant`, `grant_replica_trim`, `grant_source_trim` and `commit_erasure_clip` to that snapshot's coverage.
+  Replace source readiness in the authenticated disposal plan and authorization with `intake_complete` at the decision's exact cut.
+  Prove the range lookup composes adjacent certified ranges, preserves every in-range edge and yields unknown across a gap, and that an intake certificate at a different cut cannot authorize disposal.
+- mutation-controls: Skip the missing-range test in `covered` or read the nearest earlier watermark in `AtCut::intake_at`.
+- open: Bind the placed writers' replica readback and upstream intake authorities to `record_certification`, using the actual frame key allocations and a complete source inventory.
+  Bind the installed placed ledger and its coverage to the physical collection and disposal effects.
+  Bind `EraseRecorded` to the authenticated generation arm and the placed rotation and clipping effects.

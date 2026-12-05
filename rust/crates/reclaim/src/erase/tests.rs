@@ -717,7 +717,29 @@ fn erase_disposal_arms_from_terminal_readback_and_preserves_fork_roots() {
         Some(vec![ClipOp::EndDisposed(1)])
     );
 
-    use crate::{AllocationStatus, State, install};
+    use crate::{AllocationStatus, EdgeSet, Edges, SourcePosition, SourceWatermarks, Src, State, install};
+    use std::{collections::BTreeMap, ops::RangeInclusive};
+
+    struct Intake {
+        through: u64,
+        heads: BTreeMap<Src, SourcePosition>,
+    }
+
+    impl SourceWatermarks for Intake {
+        fn intake_at(&self, source: &Src, through: u64) -> Option<SourcePosition> {
+            (through == self.through).then(|| self.heads.get(source).copied()).flatten()
+        }
+    }
+
+    impl Edges for Intake {
+        fn catalog(&self, _: RangeInclusive<u64>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn replica(&self, _: RangeInclusive<u64>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet { EdgeSet::Known(Vec::new()) }
+        fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> { Some(&self.heads) }
+    }
+
+    let heads = [(Src::Source, SourcePosition::from_parts(3, 5))].into();
+    let intake = Intake { through: end.final_database_position, heads };
 
     let writer = HistoryDatabaseId([31; 32]);
     let mut ledger = install(&State::new(IDENTITY), 1).unwrap();
@@ -734,20 +756,24 @@ fn erase_disposal_arms_from_terminal_readback_and_preserves_fork_roots() {
     }
     assert!(disposal_completion(&confirmed, &ledger, 130_000_000, |_| Some(7)).is_none());
     assert!(
-        authorize_disposal(ledger.require_installed(1).unwrap(), &next, 130_000_000)
+        authorize_disposal(ledger.require_installed(1).unwrap(), &next, &intake, 130_000_000)
             .is_none()
     );
     assert!(
         authorize_disposal(
             ledger.require_installed(1).unwrap(),
             &confirmed,
+            &intake,
             129_999_999
         )
         .is_none()
     );
+    let earlier = Intake { through: intake.through - 1, heads: intake.heads.clone() };
+    assert!(authorize_disposal(ledger.require_installed(1).unwrap(), &confirmed, &earlier, 130_000_000).is_none());
     let authority = authorize_disposal(
         ledger.require_installed(1).unwrap(),
         &confirmed,
+        &intake,
         130_000_000,
     )
     .unwrap();
