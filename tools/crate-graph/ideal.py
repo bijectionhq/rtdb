@@ -16,13 +16,13 @@ ALLOW = HERE / 'inversions.allow'
 TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
-    'Foundation': 'columnar format java-date observe text types',
+    'Foundation': 'columnar format java-date observe pg-codec text types',
     'Storage and log': 'azure gcs identity keys log s3 store store-fs tls',
     'Index': 'fold',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
                     'query-operators query-scan resolve search spatial sql vector xtql',
-    'Ingestion': 'kafka kafka-connect pg-codec pg-source',
+    'Ingestion': 'kafka kafka-connect pg-source',
     'Control plane': 'cell edge',
     'Data plane': 'session',
     'Protocols': 'adapter-server flight-sql native-api pgwire store-api',
@@ -69,7 +69,7 @@ USES = {
     'store-fs': 'keys store',
     'kafka': 'tls',
     'kafka-connect': 'tx',
-    'pg-source': 'pg-codec tx',
+    'pg-source': 'tx',
     'writer': 'maintenance tx',
     'erasure': 'maintenance reclaim tx writer',
     'sql': 'expr plan xtql',
@@ -83,7 +83,6 @@ USES = {
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'session': 'cell',
-    'pgwire': 'pg-codec',
     'store-api': 'native-api plan',
     'native-api': 'plan',
     'conformance': 'host',

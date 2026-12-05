@@ -50,15 +50,20 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-kafka-connect', 'rtdb-kafka', 'normal'))
         self.assertFalse(ideal.permits('rtdb-reclaim', 'rtdb-store-fs', 'dev'))
 
-    def test_ingestion_uses_lower_ports_and_shared_postgresql_values(self):
+    def test_postgresql_value_codec_is_foundation(self):
+        self.assertEqual(ideal.MAP['rtdb-pg-codec'], 'Foundation')
+        self.assertTrue(ideal.permits('rtdb-pg-codec', 'rtdb-format', 'normal'))
+        self.assertFalse(ideal.permits('rtdb-pg-codec', 'rtdb-expr', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-pg-source', 'rtdb-pg-codec', 'normal'))
+        self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
+
+    def test_ingestion_uses_lower_ports(self):
         for src in ('rtdb-kafka-connect', 'rtdb-pg-source'):
             self.assertTrue(ideal.permits(src, 'rtdb-tx', 'normal'))
             self.assertTrue(ideal.permits(src, 'rtdb-keys', 'normal'))
             self.assertTrue(ideal.permits(src, 'rtdb-tls', 'normal'))
             self.assertFalse(ideal.permits(src, 'rtdb-writer', 'normal'))
             self.assertFalse(ideal.permits(src, 'rtdb-expr', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-pg-source', 'rtdb-pg-codec', 'normal'))
-        self.assertTrue(ideal.permits('rtdb-pgwire', 'rtdb-pg-codec', 'normal'))
         self.assertFalse(ideal.permits('rtdb-kafka', 'rtdb-log', 'normal'))
         self.assertFalse(ideal.permits('rtdb-session', 'rtdb-pg-source', 'dev'))
 

@@ -1786,3 +1786,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(flight-sql): delete the classic changes encoder` (w1-dead W1a). Built: no. Run `cargo test --locked -p rtdb-flight-sql --lib applied_image_singletons_keep_the_wire_bytes_and_the_image_reservation` and `cargo test --locked -p rtdb-flight-sql --test flight rtdb_v1_changes`.
 - `refactor(reclaim): split the erasure model by decision` (w1-reclaim). Built: no. Run `cargo test --locked -p rtdb-reclaim --lib erase::tests`, `cargo test --locked -p rtdb-reclaim --test kernel`, `cargo test --locked -p rtdb-session --lib custody_scan` and `cargo test --locked -p rtdb-flight-sql --test flight v1_contract`.
+- `dev(architecture): classify the PostgreSQL value codec as Foundation` (w5f-tidy). Built: no. Run `python3 -I -B tools/crate-graph/tools/test_ideal.py`.

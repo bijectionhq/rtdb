@@ -9,11 +9,12 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 ## 1. Foundation
 
-**Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-text`, `rtdb-types`.
+**Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-types`.
 
 **Owns.** Shared identities, values, time values, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
 `rtdb-format` owns the trie encoding and layout.
 `rtdb-observe` defines observation traits and the values they carry.
+`rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
 
 **Forbidden knowledge.** Database operation, provider clients, scheduling, I/O and ambient clocks belong outside Foundation.
 Observation recorders and exporters belong at the roots.
@@ -115,23 +116,20 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 
 ## 6. Ingestion
 
-**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-codec`, `rtdb-pg-source`.
+**Crates.** `rtdb-kafka`, `rtdb-kafka-connect`, `rtdb-pg-source`.
 
 **Owns.** `rtdb-kafka-connect` and `rtdb-pg-source` turn upstream events into ingest requests.
 `rtdb-kafka` provides the Kafka source client transport.
-`rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
-The codec moves to Foundation once it drops its `rtdb-expr` dependency.
 
 **Forbidden knowledge.** Keep transaction application and query execution behind their owning ports.
 Only Roots name the Kafka transport and the Kafka Connect and PostgreSQL source adapter leaves, including in tests.
 
-**Allowed dependencies.** Foundation for all four crates.
+**Allowed dependencies.** Foundation for all three crates.
 The source adapters may use non-leaf Storage and log crates for storage admission, credentials and transport support, and `rtdb-tx` for the ingest port.
 The ingest port uses the external source binding, position and cursor values from `rtdb-types`.
 Roots supply the concrete source transports.
 The host supplies Kafka consumer and producer configuration, configuration-provider reads and Schema Registry HTTP to Kafka Connect through its transport port.
 `rtdb-kafka` may use `rtdb-tls` for broker TLS material.
-`rtdb-pg-source` may use `rtdb-pg-codec` for PostgreSQL values.
 
 ## 7. Control plane
 
