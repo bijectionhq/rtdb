@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-operators): own Cartesian batch joins` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib cross.
+
 - `build(log): pin Logkeeper with host-owned head annexes` (restorable-floor). Built: no. Run `cargo check --locked -p rtdb-log -p rtdb-testkit -p rtdb-cell -p rtdb-adapter-server --all-targets`.
 
 - `fix(rtdb): finish the host consumer cutover` (roots-thin). Built: no. cargo check --locked -p rtdb-multi -p rtdb-e2e --tests.

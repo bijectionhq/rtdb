@@ -2,7 +2,12 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget,MemoryReservation};
 use rtdb_types::Result;
-use crate::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, invalid, poll_nested_batch};
+use rtdb_query_columnar::{
+    BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, RowExpansion, expanded_column,
+    pack_evaluated_column, poll_nested_batch, size_error as column_size_error,
+};
+
+use crate::invalid;
 
 struct LeftPages { pages: Vec<ColumnBatch>,capacity: usize,_reservation: Arc<MemoryReservation> }
 impl LeftPages {
@@ -57,10 +62,32 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
             *next_left = 0;
         }
         let (Some(left),Some(right)) = (left.pages.get(*next_left),current.as_ref()) else { self.state = State::Done;return Ok(None); };
-        let output = ColumnBatch::cross(left, right, product(left.len, right.len)?, &self.work)?;
+        let output = cross_batch(left, right, product(left.len, right.len)?, &self.work)?;
         *next_left += 1;
         Ok(Some(output))
     }
+}
+
+pub(crate) fn cross_batch(left: &ColumnBatch, right: &ColumnBatch, rows: usize, context: &dyn BatchWork) -> Result<ColumnBatch> {
+    let memory = context.memory();
+    let width = left.columns.len().checked_add(right.columns.len()).ok_or_else(column_size_error)?;
+    if rows == 0 { return ColumnBatch::empty_with_width(width, memory); }
+    let mut output = ColumnBatch::with_column_capacity(rows, width, memory)?;
+    for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
+        for position in 0..batch.columns.len() {
+            context.check_cancelled()?;
+            let (column, custody) = match &batch.columns[position] {
+                Column::Values(values) => {
+                    let (packed, owner) = pack_evaluated_column(values, memory)?;
+                    expanded_column(&packed, &owner, &expansion, rows, memory)?
+                }
+                column => expanded_column(column, batch.column_reservation(position), &expansion, rows, memory)?,
+            };
+            output.append_column(column, custody, memory)?;
+        }
+    }
+    context.check_cancelled()?;
+    Ok(output)
 }
 
 fn product(left: usize, right: usize) -> Result<usize> {
@@ -74,8 +101,6 @@ mod tests {
     use super::*;
     use rtdb_plan::{OwnedRow, PageBuilder};
     use std::{collections::VecDeque, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
-    use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{Anomaly, Value};
 
     struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,closed: Arc<AtomicBool>,memory: Arc<MemoryBudget>,fail_at: Option<usize> }
@@ -136,7 +161,6 @@ mod tests {
     async fn cross_join_materializes_arrow_columns_in_left_major_order() {
         use arrow_array::{Int64Array, RecordBatch};
         use arrow_schema::{DataType, Field, Schema};
-        use crate::Column;
 
         struct Batches(VecDeque<ColumnBatch>);
         #[async_trait]
@@ -158,7 +182,7 @@ mod tests {
             for (column, expected) in batch.columns.iter().zip(expected) {
                 assert!(matches!(column, Column::Selected(_)));
                 let (_, field, logical, _) = column.arrow_cell(0).unwrap().unwrap();
-                let (array, _charge) = crate::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
+                let (array, _charge) = rtdb_query_columnar::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
                 assert_eq!(array.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), expected.as_slice());
             }
         }
@@ -183,7 +207,7 @@ mod tests {
         let left = input(Arc::clone(&left_source));
         let right = input(Arc::clone(&right_source));
         let before = context.memory.used_bytes();
-        let result = ColumnBatch::cross(&left, &right, product(left.len, right.len).unwrap(), &context).unwrap();
+        let result = cross_batch(&left, &right, product(left.len, right.len).unwrap(), &context).unwrap();
         assert!(context.memory.used_bytes() - before < 16 * 1024);
         drop((left, right));
 
@@ -216,7 +240,6 @@ mod tests {
         use arrow_array::{BinaryArray, Int64Array, RecordBatch};
         use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
         use arrow_schema::{DataType, Field, Schema};
-        use crate::Column;
 
         let context = context();
         let hidden = 1 << 20;
@@ -226,7 +249,7 @@ mod tests {
         let right = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("number", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![0; 8]))]).unwrap();
         let left = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(left, &context.memory).unwrap()).unwrap();
         let right = ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(right, &context.memory).unwrap()).unwrap();
-        let result = ColumnBatch::cross(&left, &right, 8, &context).unwrap();
+        let result = cross_batch(&left, &right, 8, &context).unwrap();
         let Column::Selected(_) = &result.columns[0] else { panic!("Expected selected null cells"); };
         drop(left);
         for row in 0..result.len {
@@ -234,7 +257,7 @@ mod tests {
         }
         let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary).maybe();
         let field = rtdb_columnar::to_field("bytes", &ty).unwrap();
-        let (array, _reservation) = crate::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
+        let (array, _reservation) = rtdb_query_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
         assert!(array.as_any().downcast_ref::<BinaryArray>().unwrap().value_data().is_empty());
     }
 

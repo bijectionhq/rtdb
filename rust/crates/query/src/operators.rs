@@ -457,7 +457,7 @@ async fn build_batches_at(
         RelationNode::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
             let Some((left, left_projected)) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns.clone(), output).await? else { return Ok(None); };
             let Some((right, right_projected)) = build_batch_input(runtime.child(1)?, execution.child(1), pushdowns, output).await? else { return Ok(None); };
-            let join = rtdb_query_columnar::CrossBatchJoin::new(left, right, execution.context);
+            let join = rtdb_query_operators::cross::CrossBatchJoin::new(left, right, execution.context);
             Ok(Some((Box::new(join), left_projected || right_projected)))
         }
         RelationNode::Join { left, right, kind, condition } => {

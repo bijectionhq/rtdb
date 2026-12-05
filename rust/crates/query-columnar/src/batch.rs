@@ -752,29 +752,7 @@ impl ColumnBatch {
         Ok(Some(batch))
     }
 
-    pub fn cross(left: &Self, right: &Self, rows: usize, context: &dyn BatchWork) -> Result<Self> {
-        let memory = context.memory();
-        let width = left.columns.len().checked_add(right.columns.len()).ok_or_else(size_error)?;
-        if rows == 0 { return Self::empty_with_width(width, memory); }
-        let mut output = Self::expansion_batch(rows, width, memory)?;
-        for (batch, expansion) in [(left, RowExpansion::RepeatEach(right.len)), (right, RowExpansion::RepeatPage(right.len))] {
-            for position in 0..batch.columns.len() {
-                context.check_cancelled()?;
-                let (column, custody) = match &batch.columns[position] {
-                    Column::Values(values) => {
-                        let (packed, owner) = pack_evaluated_column(values, memory)?;
-                        expanded_column(&packed, &owner, &expansion, rows, memory)?
-                    }
-                    column => expanded_column(column, batch.column_reservation(position), &expansion, rows, memory)?,
-                };
-                output.append_column(column, custody, memory)?;
-            }
-        }
-        context.check_cancelled()?;
-        Ok(output)
-    }
-
-    pub fn expansion_batch(len: usize, width: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn with_column_capacity(len: usize, width: usize, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bytes = width.checked_mul(size_of::<Column>() + size_of::<Arc<MemoryReservation>>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let reservation = memory.reserve(bytes)?;
@@ -966,7 +944,7 @@ impl ColumnBatch {
         let memory = context.memory();
         let rows = runs.len();
         let width = self.columns.len().checked_add(dependent_width).ok_or_else(size_error)?;
-        let mut output = Self::expansion_batch(rows, width, memory)?;
+        let mut output = Self::with_column_capacity(rows, width, memory)?;
         let parents = RowExpansion::UnnestParents(Arc::clone(runs));
         for (position, column) in self.columns.iter().enumerate() {
             context.check_cancelled()?;
@@ -2035,7 +2013,7 @@ pub(crate) fn expansion_source(array: &ArrayRef, field: &Arc<ArrowField>, logica
     (!absent).then(|| (Arc::clone(array), Arc::clone(field), logical.clone(), Some(Arc::clone(owner))))
 }
 
-pub(crate) fn expanded_column(column: &Column, owner: &Arc<MemoryReservation>, expansion: &RowExpansion, rows: usize, memory: &Arc<MemoryBudget>)
+pub fn expanded_column(column: &Column, owner: &Arc<MemoryReservation>, expansion: &RowExpansion, rows: usize, memory: &Arc<MemoryBudget>)
     -> Result<(Column, Arc<MemoryReservation>)> {
     let (sources, input, charge) = match column {
         Column::Arrow { array, field, logical } => {

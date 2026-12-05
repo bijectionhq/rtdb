@@ -78,7 +78,7 @@ async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
         ).unwrap();
         ColumnBatch::from_owned(rtdb_columnar::OwnedBatch::new(record, memory).unwrap()).unwrap()
     };
-    let batch = ColumnBatch::cross(&page(&names), &page(&labels), names.len() * labels.len(), &execution.context).unwrap();
+    let batch = crate::cross::cross_batch(&page(&names), &page(&labels), names.len() * labels.len(), &execution.context).unwrap();
     let pressure = memory.reserve(memory.available_bytes() - (64 << 10)).unwrap();
     let expression = Expr::binary(BinaryOp::Concat, left.expression(), right.expression());
     let input = single_batch(Some(batch), Arc::clone(&execution.context));

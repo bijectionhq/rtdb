@@ -20,6 +20,7 @@ pub mod join_filters;
 
 pub mod batch_join;
 pub mod batches;
+pub mod cross;
 pub mod literals;
 pub mod join_key;
 pub mod join_spill;
