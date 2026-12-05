@@ -6,9 +6,10 @@ use std::time::Duration;
 use parking_lot::RwLock;
 use rtdb_identity::Clock as _;
 use rtdb_keys::storage::peer_cache::NodeId as CacheId;
-use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool, Registers};
-use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MembershipSnapshot, SnapshotRead, records_format_gate};
-use rtdb_store::directory::registers::ring_position;
+use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool};
+use crate::registers::Registers;
+use crate::registers::member::{MemberKey, MemberRecord, MembershipSnapshot, SnapshotRead, records_format_gate};
+use crate::registers::ring_position;
 use rtdb_store::Tag;
 use rtdb_types::{HostClock, Result};
 use tokio_util::sync::CancellationToken;
@@ -193,7 +194,7 @@ impl Membership {
 #[cfg(test)]
 mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::directory::registers::member::MemberRole;
+    use crate::registers::member::MemberRole;
 
     use super::*;
 

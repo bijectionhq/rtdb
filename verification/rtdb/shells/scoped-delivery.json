@@ -51,7 +51,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "head scope validation uses a fresh suspension register read": "let admission = registers\\.suspensions\\(\\)\\.admission\\(cell, db\\)\\.await\\?;\\s*admission\\.require_scope\\(&pool\\.database\\(db\\.0\\)\\.db, observed\\.writer_epoch, asked_epoch\\)"
+        "head scope validation uses a fresh suspension register read": "let admission = registers\\.shared\\(\\)\\.suspensions\\(\\)\\.admission\\(cell, db\\)\\.await\\?;\\s*admission\\.require_scope\\(&pool\\.database\\(db\\.0\\)\\.db, observed\\.writer_epoch, asked_epoch\\)"
       }
     }
   ]

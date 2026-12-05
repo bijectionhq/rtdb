@@ -22,5 +22,5 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_a_register() {
         lifecycle.seal_terminal("orders", decision, false).await.unwrap(),
         (Outcome::Done, Some(TerminalAnswer::Gone)),
     );
-    assert!(registers.terminals().terminal(lifecycle.cell(), db).await.unwrap().is_none());
+    assert!(registers.shared().terminals().terminal(lifecycle.cell(), db).await.unwrap().is_none());
 }

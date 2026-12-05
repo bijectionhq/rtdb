@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::due::DueKind;
+use crate::registers::due::DueKind;
 use logkeeper_contract::{Refusal, WriteError};
 use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -140,7 +140,7 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let provisioned_name = if name.is_none() {
-            self.registers.named_records().binding(self.cell(), db).await?
+            self.registers.shared().named_records().binding(self.cell(), db).await?
                 .filter(|named| named.provisioned.as_ref().is_some_and(|provisioned| {
                     matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Granted { .. })
                 }))

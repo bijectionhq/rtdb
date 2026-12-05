@@ -307,7 +307,7 @@ A writer appends only to the segment of the head it observed its own CAS install
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
 Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `RootPublish` that names it, and `newest_root(store, db)` finds the newest by one listing.
 A fork child's `ForkRoot` is its object at position zero, so `newest_cold` finds every root a head ever held, which a genesis names by digest alone.
-`due` kinds are `rtdb_store::directory::registers::due::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
+`due` kinds are `rtdb_cell::registers::due::DueKind`: a parked database owes `Erasure`, `Sweep` and `Collect`; `Dispose` is armed by a drop.
 A writer trims its log at least once an epoch from its periodic `flush`, with no timer.
 
 ## 7. One position space
@@ -460,7 +460,7 @@ The one deletion of something a current root names is an erase's condemned copy,
 ### 11.4 The format gate (L8)
 
 A member advertises `reads_up_to`, the highest record and page format its build reads, in place of a configured list; the `--formats` flag is gone.
-`rtdb_store::directory::registers::member::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
+`rtdb_cell::registers::member::records_format_gate(members, now)` is the lowest `reads_up_to` over a pool's unexpired members, whatever their role or state.
 `rtdb_writer::FormatGate::pool_reads()` is the port a writer asks, `rtdb_cell::format_gate::PoolFormatGate` reads the pool consistently, and `DomainStorage::with_format_gate` installs it on every node database.
 A writer raises its log's floor only once the gate admits the build's format, and otherwise refuses the writer epoch `rtdb.fold/format-gate-closed` (Busy).
 Every on-disk encoding change raises `rtdb_format::FORMAT_VERSION`, and with no backward compatibility the lowest format a build reads is the one it writes.

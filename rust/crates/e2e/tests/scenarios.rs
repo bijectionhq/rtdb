@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use rtdb_cell::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 mod support;
 
@@ -441,7 +441,7 @@ async fn a_loss_successor_rewinds_to_its_reported_basis_after_writes() {
     };
     let (Outcome::Created { db: successor }, Some(surviving)) = node.lifecycle().declare_lost_surviving("orders", &evidence).await.unwrap()
         else { panic!("the declaration makes a successor"); };
-    let names = node.lifecycle().registers().named_records();
+    let names = node.lifecycle().registers().shared().named_records();
     let location = node.lifecycle().cell();
     let prior = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("orders") };
     match names.named(location, lost).await.unwrap() {
@@ -1974,7 +1974,8 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 #[tokio::test(flavor = "multi_thread")]
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
-    use rtdb_store::directory::registers::{route::Tier, terminal::TerminalCut};
+    use rtdb_store::directory::registers::{terminal::TerminalCut};
+    use rtdb_cell::registers::{route::Tier};
     use rtdb_types::{applied_cut::RestoreCutProof, lineage::ForkFilter, sealed_frame::SealedBirth};
 
     let cell = Cell::new();

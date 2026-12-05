@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): own routing, membership and timer registers` (w2-cas). Built: no. Run `cargo test --locked -p rtdb-cell registers::`, `cargo test --locked -p rtdb-testkit a_route_without_a_tier_reads_as_standard`, and `cargo check --locked -p rtdb-host -p rtdb-multi -p rtdb-e2e --all-targets`.
+
 - `docs(query): describe operator and batch key ownership` (eg-s8/w4e-columnar). Built: no. Documentation only.
 
 - `refactor(query-columnar): own document assembly in Apply` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib apply_contract and cargo test --locked -p rtdb-query --lib apply_argument_tests.
@@ -1108,7 +1110,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(index): TopTables owns top-page table entries` (codex-bcat): built: no. Run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index a_tables_custody_index_joins_its_live_files_and_survives_install`, `cargo test --locked -p rtdb-index catalog_delta_life_edges` and `cargo test --locked -p rtdb-index removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal`.
 - `refactor(directory): separate shared register I/O from the register holder` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory --tests` and `cargo test --locked -p rtdb-directory --lib registers::`.
 - `refactor(directory): split out terminal registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-db --tests`, `cargo test --locked -p rtdb-directory --lib registers::terminal` and `cargo test --locked -p rtdb-db --lib a_terminally_sealed_database_is_disposed`.
-- `refactor(directory): split out route registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` `cargo test --locked -p rtdb-directory --lib registers::route` and `cargo test --locked -p rtdb-cell --lib an_old_route_reads_as_standard`.
+- `refactor(directory): split out route registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` `cargo test --locked -p rtdb-directory --lib registers::route` and `cargo test --locked -p rtdb-cell --lib a_route_without_a_tier_reads_as_standard`.
 - `refactor(directory): split out name registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` and `cargo test --locked -p rtdb-directory --lib registers::name::tests`.
 - `refactor(directory): split out pool domain registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-multi --tests` and `cargo test --locked -p rtdb-directory --lib registers::pool_domain::tests`.
 - `refactor(directory): split out member registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-multi -p rtdb-edge --tests` and `cargo test --locked -p rtdb-directory --lib registers::member::tests`.

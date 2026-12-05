@@ -10,8 +10,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_store::directory::{Db, Pool};
-use rtdb_store::directory::registers::due::DueKind;
-use rtdb_store::directory::registers::route::Tier;
+use crate::registers::due::DueKind;
+use crate::registers::route::Tier;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use logkeeper_contract::{
     Checkpoint, DbId, Digest32, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,

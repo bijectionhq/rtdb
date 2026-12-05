@@ -3,7 +3,7 @@ use std::time::Duration;
 use logkeeper_contract::{Head, HeadVersion, Refusal, SegmentRef};
 use rtdb_store::directory::{Db};
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::registers::due::DueKind;
+use crate::registers::due::DueKind;
 use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -74,7 +74,7 @@ impl CellLifecycle {
                 // A retry can find the Cold head its own drop parked before sealing End.
                 if error.code == rtdb_types::GONE
                     || !matches!(&current.value, Head::Cold { .. } | Head::End { .. })
-                    || !self.registers.drops().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
+                    || !self.registers.shared().drops().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
                 {
                     return Err(error);
                 }
@@ -84,7 +84,7 @@ impl CellLifecycle {
         let before = self.timer(DueKind::Dispose, db, Duration::ZERO);
         self.arm(&before, None).await?;
         // Step 2: End first.
-        let quarantined = self.registers.quarantines().quarantine(&self.options.cell, db).await?
+        let quarantined = self.registers.shared().quarantines().quarantine(&self.options.cell, db).await?
             .is_some_and(|record| record.active());
         if quarantined && !drop_quarantine {
             return Err(rtdb_store::directory::registers::quarantine::quarantined(db));
@@ -125,7 +125,7 @@ impl CellLifecycle {
             Place::Ended { moved: None } if matches!(&current.value, Head::End { cause: logkeeper_contract::EndCause::Terminal { memo, .. }, .. } if !memo.is_empty())
                 || matches!(&current.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) =>
             {
-                let terminals = self.registers.terminals();
+                let terminals = self.registers.shared().terminals();
                 if terminals.terminal_dropped(&self.options.cell, db).await?.is_none() {
                     self.record_drop_with_origin(db, origin).await?;
                     terminals.drop_terminal(&self.options.cell, db).await?
@@ -169,7 +169,7 @@ impl CellLifecycle {
     }
 
     async fn record_drop_with_origin(&self, db: Db, origin: &DropOrigin) -> Result<DropRecord> {
-        if let Some(recorded) = self.registers.drops().dropped(&self.options.pool, db).await? { return Ok(recorded); }
+        if let Some(recorded) = self.registers.shared().drops().dropped(&self.options.pool, db).await? { return Ok(recorded); }
         let nonce = fresh_nonce();
         let witnessed = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
         let time = witnessed.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
@@ -178,6 +178,6 @@ impl CellLifecycle {
         })?;
         let bound = i64::try_from(rtdb_fold::meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         let record = DropRecord { unreadable_by_micros: time.lo.saturating_add(bound), origin: origin.clone() };
-        self.registers.drops().record_drop(&self.options.pool, db, &record).await
+        self.registers.shared().drops().record_drop(&self.options.pool, db, &record).await
     }
 }

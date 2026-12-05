@@ -3,8 +3,10 @@
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
 use rtdb_fold::placed_roots::ColdRoot;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
-use rtdb_store::directory::{Cell, Db, Registers};
-use rtdb_store::directory::registers::{name::NameRecord, named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
+use rtdb_store::directory::{Cell, Db};
+use crate::registers::Registers;
+use rtdb_store::directory::registers::{named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
+use crate::registers::{name::NameRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
 
 use crate::seal_history::SealHistory;
@@ -48,7 +50,7 @@ async fn restorable_floor(
         };
         return Ok(FloorEvidence::Exact { floor, witness });
     }
-    if let Some((floor, proof)) = rtdb_writer::declared_loss_floor(log, registers).await? {
+    if let Some((floor, proof)) = rtdb_writer::declared_loss_floor(log, registers.shared()).await? {
         return Ok(FloorEvidence::DeclaredLoss { floor, proof });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
@@ -115,7 +117,7 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 pub async fn require_scope(
     registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64,
 ) -> Result<()> {
-    let admission = registers.suspensions().admission(cell, db).await?;
+    let admission = registers.shared().suspensions().admission(cell, db).await?;
     admission.require_scope(&pool.database(db.0).db, observed.writer_epoch, asked_epoch)
 }
 
@@ -128,7 +130,7 @@ pub async fn parked(
     if !checkpoint.db.same_database(&log.db) { return Ok(None); }
     let header = checkpoint.genesis();
     if *through >= header.base && observed.cut.frame_digest.is_some()
-        && let Some(ParkedSeal::Exact { sealed, .. }) = registers.parked_seals().parked_seal(cell, db).await?
+        && let Some(ParkedSeal::Exact { sealed, .. }) = registers.shared().parked_seals().parked_seal(cell, db).await?
         && let Some(kept) = WriterSeal::decode(&sealed)
         && &kept.genesis.header() == header && kept.seal.is_some_and(|seal| {
             seal.holds(*through) && seal.last == *through && seal.chain == *chain
@@ -198,7 +200,7 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
 pub async fn binding(
     registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-    let Some(named) = registers.named_records().binding(cell, db).await? else {
+    let Some(named) = registers.shared().named_records().binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
     if let Some(provisioned) = &named.provisioned {

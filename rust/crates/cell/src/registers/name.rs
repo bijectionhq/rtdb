@@ -4,9 +4,9 @@ use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
-use crate::directory::Pool;
-use crate::directory::RegisterObjects;
-use crate::{PutOutcome};
+use rtdb_store::directory::Pool;
+use rtdb_store::directory::RegisterObjects;
+use rtdb_store::PutOutcome;
 
 
 /// `name/<pool>/v2/<hh>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
@@ -110,9 +110,19 @@ mod tests {
         assert_eq!(first, vec![expected[0]]);
         assert_eq!(names.page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
         let old_key = NameRegisters::name_key(&pool, "old").unwrap();
-        names.store.put_if(&old_key, super::super::encode(&NameRecord::bound(db(2))).unwrap(),
-            crate::Condition::Absent).await.unwrap();
+        names.store.put_if(&old_key, super::super::encode_at(rtdb_store::directory::registers::FORMAT, &NameRecord::bound(db(2))).unwrap(),
+            rtdb_store::Condition::Absent).await.unwrap();
         assert_eq!(names.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn a_register_component_can_use_the_key_home_name() {
+        let registers = registers();
+        let names = registers.names();
+        let pool = Pool::new("keys");
+        let record = NameRecord::bound(db(3));
+        assert!(names.put_name(&pool, "keys", None, &record).await.unwrap().applied().is_some());
+        assert_eq!(names.name(&pool, "keys").await.unwrap().unwrap().value, record);
     }
 
     #[tokio::test]

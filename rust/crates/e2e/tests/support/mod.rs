@@ -22,9 +22,10 @@ use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects, Registers};
+use rtdb_store::directory::{Db, Millis, Pool, RegisterObjects};
+use rtdb_cell::registers::Registers;
 use rtdb_store::{ObjectStore, Condition as RegisterCondition, PutOutcome};
-use rtdb_store::directory::registers::due::DueKind;
+use rtdb_cell::registers::due::DueKind;
 use rtdb_testkit::identity::FakeAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
@@ -264,8 +265,8 @@ impl Cell {
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
             .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
-            .with_masking_marks(self.registers.clone())
-            .with_directory_registers(self.registers.clone())
+            .with_masking_marks(self.registers.shared().clone())
+            .with_directory_registers(self.registers.shared().clone())
             .with_format_gate(gate)
             .with_parent_roots(parent_roots);
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();

@@ -57,7 +57,7 @@ impl CellLifecycle {
     pub async fn seal_handoff(&self, db: Db, handed: HeadVersion, last_writer: KeyDigest) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        self.registers.quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
         let admission = self.admission(db).await?;
         admission.require_unsuspended(&self.db_log(db).db)?;

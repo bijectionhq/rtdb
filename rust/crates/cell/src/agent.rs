@@ -34,16 +34,17 @@ use rtdb_fold::persisted::history::ForkFrom;
 use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, RecordedRestore, Roll};
 use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
-use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
+use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool};
+use crate::registers::Registers;
 use rtdb_identity::Clock as _;
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_store::directory::registers::member::{MemberKey, MemberRecord};
+use crate::registers::member::{MemberKey, MemberRecord};
 use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
-use rtdb_store::directory::registers::ring_position;
+use crate::registers::ring_position;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
@@ -589,9 +590,9 @@ impl Agent {
     }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_types::tenant_access::TenantAccess>> {
-        use rtdb_store::directory::registers::name::NameRecord;
+        use crate::registers::name::NameRecord;
         use rtdb_types::tenant_access::TenantAccess;
-        let Some(named) = self.registers.named_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
+        let Some(named) = self.registers.shared().named_records().binding(self.cell.cell(), db).await? else { return Ok(None); };
         let Some(provisioned) = named.provisioned else { return Ok(None); };
         let bound = self.registers.names().name(&self.pool, &named.name).await?
             .and_then(|name| NameRecord::serving(&name.value)) == Some(db);
@@ -614,7 +615,7 @@ impl Agent {
     async fn wake_with(&self, db_id: LineageDbId, takeover: bool) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         let db = Db(db_id.0);
-        self.registers.quarantines().require_clear(self.cell.cell(), db).await?;
+        self.registers.shared().quarantines().require_clear(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
         let failover = takeover || self.writer_silent(db).await?;
         let admitted = match self.admit(if failover { Activation::Failover } else { Activation::Wake }, db).await {
@@ -632,9 +633,9 @@ impl Agent {
     pub async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         let db = Db(db_id.0);
-        self.registers.quarantines().require_clear(self.cell.cell(), db).await?;
+        self.registers.shared().quarantines().require_clear(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await {
-            self.cell.registers().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended(&self.log.database(db.0).db)?;
+            self.cell.registers().shared().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended(&self.log.database(db.0).db)?;
             return verdict;
         }
         let admitted = match self.admit(Activation::Failover, db).await {
@@ -703,7 +704,7 @@ impl Agent {
     /// The member advertising writer key `writer`, as a redirect names it.
     async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
         let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
-        (record.role == rtdb_store::directory::registers::member::MemberRole::Node && record.expires_at > self.clock.unix_millis())
+        (record.role == crate::registers::member::MemberRole::Node && record.expires_at > self.clock.unix_millis())
             .then(|| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }
 
@@ -1015,7 +1016,7 @@ impl Agent {
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     pub async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
         let db = Db(ended.db());
-        if self.registers.quarantines().quarantine(self.cell.cell(), db).await?.is_some_and(|record| record.active())
+        if self.registers.shared().quarantines().quarantine(self.cell.cell(), db).await?.is_some_and(|record| record.active())
             && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
         {
             self.page_unfinished_drop(db.0).await;
@@ -1038,7 +1039,7 @@ impl Agent {
     /// that record cannot be read.
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
         let collector = Collector::over(&self.databases.storage());
-        match self.registers.drops().dropped(&self.pool, Db(db)).await {
+        match self.registers.shared().drops().dropped(&self.pool, Db(db)).await {
             Ok(Some(record)) => {
                 collector.page_unfinished_drop(db, Some(Timestamp(record.unreadable_by_micros))).await;
             }
@@ -1075,7 +1076,7 @@ impl Agent {
     pub(crate) fn member_record(&self) -> MemberRecord {
         let held = self.holdings.lock().len();
         MemberRecord {
-            role: rtdb_store::directory::registers::member::MemberRole::Node,
+            role: crate::registers::member::MemberRole::Node,
             zone: self.options.zone.clone(),
             addr: self.addr.clone(),
             key_digest: writer_digest(self.writer_key),
@@ -1097,7 +1098,7 @@ pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
 async fn collect_drop_record(
     registers: &Registers, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
 ) -> Result<Option<Millis>> {
-    let drops = registers.drops();
+    let drops = registers.shared().drops();
     let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
     let retain_through = drop_deadline_retained_through(record);
     let next = retain_through.div_euclid(1_000) + 1;
@@ -1117,7 +1118,7 @@ fn drop_deadline_retained_through(record: DropRecord) -> i64 {
 async fn restore_drop_timer_page(
     registers: &Registers, pool: &Pool, node: &str, after: Option<Db>, limit: usize,
 ) -> Result<Option<Db>> {
-    let drops = registers.drops();
+    let drops = registers.shared().drops();
     let ids = drops.drop_ids(pool, after, limit).await?;
     for &db in &ids {
         let Some(record) = drops.dropped(pool, db).await? else { continue };

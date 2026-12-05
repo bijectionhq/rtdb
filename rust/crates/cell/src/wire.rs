@@ -9,7 +9,7 @@ use std::time::Duration;
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension};
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_store::directory::{Cell, Db, Millis, Pool};
-use rtdb_store::directory::registers::route::Tier;
+use crate::registers::route::Tier;
 use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, Result};

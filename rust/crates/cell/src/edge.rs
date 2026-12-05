@@ -10,11 +10,12 @@
 use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
-use rtdb_store::directory::{Cell, Db, FormatVersion, Millis, Pool, Registers, Tagged};
-use rtdb_store::{PutOutcome};
+use rtdb_store::directory::{Cell, Db, FormatVersion, Millis, Pool, Tagged};
+use crate::registers::Registers;
+use rtdb_store::PutOutcome;
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::registers::route::{RouteRecord, Tier};
+use crate::registers::name::NameRecord;
+use crate::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, lru::Lru};
 

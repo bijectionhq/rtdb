@@ -1,0 +1,107 @@
+//! Cell routing, names, membership and timer queues over the byte store.
+//!
+//! | Key | Value | Only writer | Write |
+//! | --- | --- | --- | --- |
+//! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
+//! | `headfeed-state/<pool>/<range>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
+//! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | nodes create-only, operators CAS or delete |
+//! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
+//! | `membership/<pool>/snapshot` | One versioned view of pool members | a node of that pool | CAS |
+//! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |
+//! | `alias/<pool>/<kind>/<id>` | `MemberAlias`, a pointer to a node's member key | that node | CAS and delete on drain |
+//! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
+//! | `due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>` | An invitation to fire a timer | a node of that pool | create only; delete once done |
+//! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS |
+//! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
+//! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
+//! | `deadline/<pool>/slots/<db>` | Named deadline slots and pending changes | a node of that pool | CAS |
+//! | `deadline-receipt/<cell>/<db>/<operation>` | An immutable deadline edit receipt | the cell's nodes | create only |
+//! | `source-watch/<pool>/streams/<source>` | A pool's upstream binding | a node of that pool | create only |
+//! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |
+//! | `source-watch/<pool>/waiting/<source>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
+//! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
+//! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | nodes create-only, operators CAS or delete |
+//! | `fork-attachment/<pool>/<db>` | [`ForkAttachment`](named::ForkAttachment): a reserved fork's attached name and tenant grants | that pool's nodes | create-only |
+//! | `retry/<pool>/v3/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | that pool's nodes | create-only, then CAS; retain an expired fork key |
+//! | `due/<pool>/retry-v3/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | that pool's nodes | create only, before the record; delete once done |
+//! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): evidence of the newest parked end | the node that parks it | CAS, before it drops the segment |
+//! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
+//! | `quarantine/<cell>/<db>` | [`QuarantineRecord`](quarantine::QuarantineRecord): writer equivocation, its seals and its resolution | the cell's nodes | create-only, then CAS |
+//! | `terminal/<cell>/<db>` | [`TerminalRecord`](terminal::TerminalRecord): a terminal seal decision and its later drop | the node serving the lifecycle operation | CAS |
+//! | `terminal-seal/<cell>/<db>` | [`TerminalEvidence`](terminal::TerminalEvidence): evidence of the terminal decision's cut | the node sealing the database | create-only |
+//! | `masking-mark/<domain>/<db>` | [`MaskingMark`](masking_mark::MaskingMark): the acknowledged positions of the erase and revocation ledgers | the database's writer | CAS |
+//!
+//! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
+//! prefix so IAM confines a pool's nodes to `name/<pool>/`, `member/<pool>/` and `due/<pool>/` (§5.2).
+//!
+//! Who writes a database is decided by `head/<pool>/<db>` alone, through Logkeeper's seal
+//! (`logkeeper_contract::Heads::seal`); nothing here does. Routes, members and timers are inert (T9): every
+//! theorem holds with their values replaced arbitrarily. A stale route or member costs a redirect; a stale, early or
+//! duplicate timer wakes a database that then owes nothing.
+//!
+//! Every record carries a format number (L8). A reader refuses a format it does not know.
+
+use std::sync::Arc;
+
+use rtdb_store::{ObjectStore, directory::{Db, Registers as SharedRegisters, Tagged}};
+use rtdb_store::directory::registers::{cas, cas_at, component, decode_at, encode_at, list_all, read, read_at};
+use sha2::{Digest, Sha256};
+
+pub mod due;
+pub mod member;
+pub mod name;
+pub mod retry;
+pub mod route;
+
+const ROUTING_FORMAT: u32 = 2;
+
+fn routing_hash(name: &str) -> u8 { Sha256::digest(name.as_bytes())[0] }
+
+/// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
+/// position of their rank id, a database at the position of its id, a timer prefix at its own.
+pub fn ring_position(key: &str) -> String {
+    let digest = Sha256::digest(key.as_bytes());
+    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The cell's typed register ports over its register objects.
+#[derive(Clone)]
+pub struct Registers {
+    shared: SharedRegisters,
+}
+
+impl Registers {
+    pub fn new(store: Arc<dyn ObjectStore>) -> Self { Self { shared: SharedRegisters::new(store) } }
+
+    pub fn shared(&self) -> &SharedRegisters { &self.shared }
+
+    pub fn retries(&self) -> retry::RetryRegisters<'_> {
+        retry::RetryRegisters { store: self.shared.objects() }
+    }
+
+    pub fn timers(&self) -> due::DueRegisters<'_> {
+        due::DueRegisters { store: self.shared.objects() }
+    }
+
+    pub fn members(&self) -> member::MemberRegisters<'_> {
+        member::MemberRegisters { store: self.shared.objects() }
+    }
+
+    pub fn names(&self) -> name::NameRegisters<'_> {
+        name::NameRegisters { store: self.shared.objects() }
+    }
+
+    pub fn routes(&self) -> route::RouteRegisters<'_> {
+        route::RouteRegisters { store: self.shared.objects() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_testkit::memory_store::MemoryStore;
+
+    pub(super) fn registers() -> Registers { Registers::new(Arc::new(MemoryStore::default())) }
+
+    pub(super) fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+}

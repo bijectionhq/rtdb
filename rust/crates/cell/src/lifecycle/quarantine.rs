@@ -19,7 +19,7 @@ impl CellLifecycle {
         }
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let quarantines = self.registers.quarantines();
+        let quarantines = self.registers.shared().quarantines();
         let current = quarantines.observe(&self.options.cell, db).await?.ok_or_else(|| {
             Anomaly::incorrect("rtdb.multi/no-quarantine", format!("{db} has no writer quarantine"))
         })?;

@@ -31,11 +31,12 @@ use std::time::Duration;
 
 use futures::{StreamExt, stream};
 
-use rtdb_store::directory::{Cell, Db, Domain, Pool, Registers};
-use rtdb_store::{PutOutcome};
+use rtdb_store::directory::{Cell, Db, Domain, Pool};
+use crate::registers::Registers;
+use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord};
-use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::registers::route::Tier;
+use crate::registers::name::NameRecord;
+use crate::registers::route::Tier;
 use rtdb_identity::{Certified, Clock as _};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -128,7 +129,7 @@ impl ControlPlane {
             Request::Drop { name } => {
                 let pool = self.edge.route(&name).await?;
                 if let Some(db) = self.bound(&pool, &name).await?
-                    && self.registers().quarantines().quarantine(&self.control.cell, db).await?.is_some_and(|record| record.active())
+                    && self.registers().shared().quarantines().quarantine(&self.control.cell, db).await?.is_some_and(|record| record.active())
                 {
                     let acted = self.act(&pool, Some(db), &Act::DropQuarantined { name, db }).await?;
                     return match acted.outcome.outcome()? {
@@ -238,7 +239,7 @@ impl ControlPlane {
             Request::ReadQuarantine { name } => {
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let incident = self.registers().quarantines().quarantine(&self.control.cell, db).await?;
+                let incident = self.registers().shared().quarantines().quarantine(&self.control.cell, db).await?;
                 Ok(Reply::Quarantine { db, incident })
             }
             Request::AcceptQuarantine { name, db, seal } => {
@@ -481,7 +482,7 @@ pub async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: 
         tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
         return Ok(());
     }
-    let records = registers.named_records();
+    let records = registers.shared().named_records();
     let mut existing = records.binding(cell, db).await?;
     if existing.is_none() {
         if let PutOutcome::Applied(_) = records.create_named(cell, db, &NamedRecord::new(name)).await? { return Ok(()); }
@@ -523,8 +524,8 @@ pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, p
         let acted = acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?;
         return Ok((acted.outcome.outcome()?, acted.scope));
     };
-    if let Some(lost) = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.succeeds)
-        && registers.named_records().named(cell, lost).await?.and_then(|observed| observed.value.loss)
+    if let Some(lost) = registers.shared().named_records().named(cell, db).await?.and_then(|observed| observed.value.succeeds)
+        && registers.shared().named_records().named(cell, lost).await?.and_then(|observed| observed.value.loss)
             .is_some_and(|loss| loss.successor == db && loss.stage == LossStage::Pending)
     {
         let acted = acts.act(pool, Some(db), &Act::ReadServingScope { name: name.to_owned(), db }).await?;
@@ -532,7 +533,7 @@ pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, p
         decide_loss(registers, cell, lost, name).await?;
         return Ok((Outcome::Created { db }, Some(scope)));
     }
-    let pending = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
+    let pending = registers.shared().named_records().named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
     let successor = pending.map_or_else(|| Db(uuid::Uuid::new_v4()), |loss| loss.successor);
     let prepared = acts.act(pool, Some(db), &act(successor, LossStep::Prepare)).await?;
     match prepared.outcome.outcome()? {
@@ -543,7 +544,7 @@ pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, p
         .ok_or_else(|| Anomaly::fault("rtdb.multi/loss-prefix", "A prepared loss answered no surviving prefix"))?;
     let loss = LossRecord { successor, surviving, stage: LossStage::Pending };
     update_named(registers, cell, db, name, |record| record.loss = Some(loss)).await?;
-    let access = registers.named_records().binding(cell, db).await?.and_then(|named| named.provisioned)
+    let access = registers.shared().named_records().binding(cell, db).await?.and_then(|named| named.provisioned)
         .map(|mut provisioned| {
             provisioned.is_fork = false;
             provisioned
@@ -560,7 +561,7 @@ pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, p
         // The node ended `D′` and armed its disposal; nothing names it once its record goes.
         Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
             update_named(registers, cell, db, name, |record| record.loss = None).await?;
-            registers.named_records().forget_named(cell, successor).await?;
+            registers.shared().named_records().forget_named(cell, successor).await?;
             return Err(error);
         }
         Err(error) => return Err(error),
@@ -571,7 +572,7 @@ pub async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn Acts, p
 
 /// Step 4 of [`declare_loss`]: the loss is `Decided`.
 async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -> Result<()> {
-    let Some(record) = registers.named_records().named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
+    let Some(record) = registers.shared().named_records().named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
     let Some(loss) = record.loss else { return Ok(()) };
     update_named(registers, cell, lost, name, |record| record.loss = Some(LossRecord { stage: LossStage::Decided, ..loss })).await
 }
@@ -579,11 +580,11 @@ async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -
 /// Applies `change` to `db`'s `named/` record, created for `name` when absent, by compare-and-set.
 async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, change: impl Fn(&mut NamedRecord)) -> Result<()> {
     for _ in 0..4 {
-        let observed = registers.named_records().named(cell, db).await?;
+        let observed = registers.shared().named_records().named(cell, db).await?;
         let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
         change(&mut record);
         if observed.as_ref().is_some_and(|observed| observed.value == record) { return Ok(()); }
-        let records = registers.named_records();
+        let records = registers.shared().named_records();
         let written = match observed {
             Some(observed) => records.replace_named(cell, db, &observed.tag, &record).await?,
             None => records.create_named(cell, db, &record).await?,
@@ -605,7 +606,7 @@ async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()
 }
 
 async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
-    registers.pool_domains().pool_domain(pool).await?.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown",
+    registers.shared().pool_domains().pool_domain(pool).await?.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown",
         format!("Pool {pool} has not bound a storage domain: none of its nodes has started")))
 }
 
@@ -629,9 +630,9 @@ mod tests {
         use rtdb_testkit::memory_store::MemoryStore;
         let registers = Registers::new(Arc::new(MemoryStore::default()));
         let (blue, also_blue, green, unstarted) = (Pool::new("blue"), Pool::new("blue2"), Pool::new("green"), Pool::new("idle"));
-        registers.pool_domains().bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
-        registers.pool_domains().bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
-        registers.pool_domains().bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
+        registers.shared().pool_domains().bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
+        registers.shared().pool_domains().bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
+        registers.shared().pool_domains().bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
         same_domain(&registers, &blue, &also_blue).await.unwrap();
         assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code, "rtdb.multi/move-domain");
         let unknown = same_domain(&registers, &blue, &unstarted).await.unwrap_err();

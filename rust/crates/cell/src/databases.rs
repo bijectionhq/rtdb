@@ -11,7 +11,8 @@ use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_fold::placed_roots::{ColdImage};
 use rtdb_writer::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
-use rtdb_store::directory::{Domain, Pool, Registers};
+use rtdb_store::directory::{Domain, Pool};
+use crate::registers::Registers;
 use rtdb_identity::Clock as _;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, admit_pool};
@@ -72,8 +73,8 @@ pub fn writer_databases(
     let gate = crate::format_gate::PoolFormatGate::new(pool.clone(), node, Arc::clone(&workers));
     let storage = storage
         .with_obligation_sink(obligation_sink)
-        .with_masking_marks(registers.clone())
-        .with_directory_registers(registers.clone())
+        .with_masking_marks(registers.shared().clone())
+        .with_directory_registers(registers.shared().clone())
         .with_format_gate(gate)
         .with_collection_witnesses(witnesses);
     let storage = match parent_roots {

@@ -1,7 +1,7 @@
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::directory::{Db, Pool};
-use rtdb_store::directory::registers::due::{DueKind, DueMarker};
-use rtdb_store::directory::registers::name::NameRecord;
+use crate::registers::due::{DueKind, DueMarker};
+use crate::registers::name::NameRecord;
 use rtdb_log::{log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
 use rtdb_types::log_address;
 use rtdb_types::{Anomaly, Result};

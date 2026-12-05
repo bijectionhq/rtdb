@@ -11,9 +11,11 @@ use crate::protocol::seal_evidence::decode;
 use rtdb_types::writer_seal::VerifiedSeal;
 use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_types::MemoryBudget;
-use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};
+use rtdb_store::directory::registers::{named::NamedRecord};
+use rtdb_cell::registers::{name::NameRecord, route::{RouteRecord, Tier}};
 use rtdb_cell::Logs;
-use rtdb_store::directory::{Cell, Db, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Pool};
+use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
 use crate::AdapterHeadsRoute;
 use rtdb_log::{PoolLog, SeatWriter, scoped_head::{CutCodec, FrameTime, RecordedCut, ScopedHeadRegisters}};
@@ -170,14 +172,14 @@ impl Fixture {
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
-        let source = rtdb_cell::grant_roots::GrantSource::new(registers.clone(), Pool::new("pool"), due_keys);
+        let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Pool::new("pool"), due_keys);
         heads.attach_pool_watch("pool".into(), &rtdb_testkit::TestHostClock, source);
         Self { memory, keepers, head_registers, logs, log, changing, registers, heads, roots }
     }
 
     async fn bind(&self, name: &str, n: u128) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
-        self.registers.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+        self.registers.shared().named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         self.registers.routes().put_route(&cell, name, None, &RouteRecord::new(pool.clone(), Tier::default())).await.unwrap();
         self.registers.names().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         db
@@ -906,7 +908,7 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
     log.sibling(successor.0).adopt_fork(Bytes::from_static(b"successor catalog"),
         RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: Lsn(1) }).await.unwrap();
 
-    let names = fixture.registers.named_records();
+    let names = fixture.registers.shared().named_records();
     let observed = names.named(&cell, lost).await.unwrap().unwrap();
     let surviving = SurvivingCut { position: 1, time_micros: Some(5) };
     let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..observed.value };
@@ -959,7 +961,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let basis = RootBasis::Checkpoint(Box::new(checkpoint.clone()));
     fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address.clone(), through: Lsn(1), chain: end.chain, basis: basis.clone() });
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
-    fixture.registers.parked_seals().keep_parked_seal(&Cell::new("cell"), db,
+    fixture.registers.shared().parked_seals().keep_parked_seal(&Cell::new("cell"), db,
         &rtdb_store::directory::registers::parked_seal::ParkedSeal::Exact {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();

@@ -70,9 +70,9 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use rtdb_store::directory::{Registers};
+    use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::directory::registers::member::MemberRecord;
+    use crate::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
 
@@ -106,7 +106,7 @@ mod tests {
 
     async fn advertise(registers: &Registers, identity: &NodeIdentity, addr: String) {
         let record = MemberRecord {
-            role: rtdb_store::directory::registers::member::MemberRole::Node, zone: "a".into(), addr,
+            role: crate::registers::member::MemberRole::Node, zone: "a".into(), addr,
             key_digest: writer_digest(identity.key().digest()), peer_cache: None, cache: None,
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: rtdb_identity::SystemClock.unix_millis() + 3_600_000,
         };

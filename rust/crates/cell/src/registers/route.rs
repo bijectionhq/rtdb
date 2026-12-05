@@ -7,9 +7,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
-use crate::directory::{Cell, Pool};
-use crate::directory::RegisterObjects;
-use crate::{PutOutcome, Tag};
+use rtdb_store::directory::{Cell, Pool};
+use rtdb_store::directory::RegisterObjects;
+use rtdb_store::{PutOutcome, Tag};
 
 
 /// `route/<cell>/v2/<hh>/<name>`: the pool a name lives in, and its tier. Written by pool lifecycle acts and the operator API.

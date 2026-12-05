@@ -23,9 +23,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_store::directory::{Db, Millis, Pool, Registers};
-use rtdb_store::directory::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
-use rtdb_store::directory::registers::member::MemberKey;
+use rtdb_store::directory::{Db, Millis, Pool};
+use crate::registers::Registers;
+use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
+use crate::registers::member::MemberKey;
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{PoolLog, log_error, write_error};
 use rtdb_types::Result;
@@ -396,7 +397,7 @@ impl Runner {
                 // marker.
                 match self.head(db).await? {
                     Some(head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. }) => {
-                        let ended = rtdb_store::directory::log_ended::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
+                        let ended = rtdb_store::directory::log_ended::LogEnded::read(self.registers.shared(), &self.cell(), db.0, &head).await?;
                         if let Some(at) = self.requests.dispose(ended).await? {
                             self.registers.timers().arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }
@@ -488,7 +489,7 @@ impl Runner {
     /// ([`super::seam::DISPOSED_UNKNOWN`]), it arms nothing and the marker that fired settles.
     async fn backstop_disposal(&self, db: Db, head: Option<&Head>) -> Result<()> {
         let Some(head @ Head::End { cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. }) = head else { return Ok(()) };
-        match rtdb_store::directory::log_ended::LogEnded::read(&self.registers, &self.cell(), db.0, head).await {
+        match rtdb_store::directory::log_ended::LogEnded::read(self.registers.shared(), &self.cell(), db.0, head).await {
             Ok(_) => {}
             Err(error) if error.code == rtdb_store::directory::log_ended::NOT_ENDED => return Ok(()),
             Err(error) => return Err(error),

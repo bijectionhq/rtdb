@@ -141,7 +141,8 @@ mod grant_rotation_tests {
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
     use rtdb_keys::storage::crypt::due_signing::DueSigningKeys;
     use rtdb_session::auth::grant_follower::RootFollower;
-    use rtdb_store::directory::{Pool, Registers};
+    use rtdb_store::directory::Pool;
+    use rtdb_cell::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::{Timestamp, capability::{DueSigner, Target}};
 
@@ -164,7 +165,7 @@ mod grant_rotation_tests {
         let pool = Pool::new("pool");
         GrantRoots::new(store.clone()).replace_due(&pool, root).await.unwrap();
         let registers = Registers::new(store);
-        let node = || RootFollower::new(clock, GrantSource::new(registers.clone(), pool.clone(), home()));
+        let node = || RootFollower::new(clock, GrantSource::new(registers.shared().clone(), pool.clone(), home()));
         let (db, cert, now) = ([1; 16], [2; 32], Timestamp(1));
         let target = Target::Database(db, &[0]);
         let old_tls = pool_tls_key().serialize_der();

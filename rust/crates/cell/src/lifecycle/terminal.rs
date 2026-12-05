@@ -3,7 +3,7 @@ mod order;
 use logkeeper_contract::{EndCause, Head};
 use order::{TerminalMode, TerminalReply};
 use rtdb_store::directory::Db;
-use rtdb_store::directory::registers::name::NameRecord;
+use crate::registers::name::NameRecord;
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -88,7 +88,7 @@ impl CellLifecycle {
             TerminalCause::Split { children } => {
                 for (child, filter_digest) in children {
                     let refused = |cause| Some(TerminalAnswer::SplitChildRejected { child: *child, cause });
-                    let named = self.registers.named_records().binding(self.cell(), *child).await?;
+                    let named = self.registers.shared().named_records().binding(self.cell(), *child).await?;
                     let Some(reservation) = named.and_then(|named| named.provisioned).filter(|reserved| reserved.is_fork) else {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     };

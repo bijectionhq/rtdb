@@ -1,11 +1,6 @@
 use rtdb_log::{DatabaseLog, head_feed::{DeadlineDue, HeadFeed}};
-use rtdb_store::directory::{
-    Cell, Db, Pool, Registers,
-    registers::{
-        deadline::{DeadlineCommand, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineState},
-        due::{DueKind, DueMarker},
-    },
-};
+use rtdb_store::directory::{Cell, Db, Pool, registers::{deadline::{DeadlineCommand, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineState}}};
+use crate::registers::{Registers, due::{DueKind, DueMarker}};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -35,7 +30,7 @@ impl Deadlines<'_> {
                     let marker = timer(self.pool, db, receipt.command.token, at, DueKind::Deadline);
                     self.registers.timers().arm(&marker, "deadline").await?;
                 }
-                self.registers.deadlines().record_receipt(self.cell, db, receipt).await
+                self.registers.shared().deadlines().record_receipt(self.cell, db, receipt).await
             }
             DeadlinePending::Due { slot, schedule } => {
                 let feed = self.feed.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
@@ -47,7 +42,7 @@ impl Deadlines<'_> {
     }
 
     async fn drive(&self, db: Db, command: Option<&DeadlineCommand>, token: Uuid) -> Result<Option<DeadlineReceipt>> {
-        let records = self.registers.deadlines();
+        let records = self.registers.shared().deadlines();
         loop {
             let observed = records.state(self.pool, db).await?;
             let (mut value, tag) = observed.map_or_else(|| (Default::default(), None), |state| (state.value, Some(state.tag)));
@@ -95,7 +90,7 @@ impl CellLifecycle {
         }
         let deadlines = self.deadlines(db);
         let marker = timer(deadlines.pool, db, command.token, 0, DueKind::DeadlineEdit);
-        let receipt = if let Some(receipt) = deadlines.registers.deadlines().receipt(deadlines.cell, db, command.token).await? {
+        let receipt = if let Some(receipt) = deadlines.registers.shared().deadlines().receipt(deadlines.cell, db, command.token).await? {
             receipt
         } else {
             let json = serde_json::to_string(&command).map_err(codec)?;
@@ -119,7 +114,7 @@ impl CellLifecycle {
 
     pub(super) async fn move_deadlines_out(&self, db: Db, to: &Pool) -> Result<()> {
         let deadlines = self.deadlines(db);
-        let records = self.registers().deadlines();
+        let records = self.registers().shared().deadlines();
         loop {
             let observed = records.state(self.pool(), db).await?;
             let (mut value, tag) = observed.map_or_else(|| (DeadlineState::default(), None), |state| (state.value, Some(state.tag)));
@@ -135,7 +130,7 @@ impl CellLifecycle {
     }
 
     pub(super) async fn adopt_deadlines(&self, db: Db, from: &Pool) -> Result<()> {
-        let records = self.registers().deadlines();
+        let records = self.registers().shared().deadlines();
         let Some(old) = records.state(from, db).await? else { return Ok(()) };
         if old.value.moved_to.as_ref() != Some(self.pool()) || old.value.slots.is_empty() { return Ok(()); }
         let mut next = old.value;

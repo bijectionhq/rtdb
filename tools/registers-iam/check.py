@@ -286,12 +286,17 @@ def check(table, builders, policy, allowlist):
 def main():
     here = Path(__file__).resolve().parent
     root = here.parents[1]
-    table = root / "rust/crates/store/src/directory/registers.rs"
+    table = root / "rust/crates/cell/src/registers.rs"
+    builders = [
+        table.with_suffix(""),
+        root / "rust/crates/store/src/directory/registers",
+    ]
     policy = root / "aws/terraform/rtdb-cluster/multi_registers.tf"
     try:
         problems = check(
             table.read_text(encoding="utf-8"),
-            {path.relative_to(root): path.read_text(encoding="utf-8") for path in sorted(table.with_suffix("").rglob("*.rs"))},
+            {path.relative_to(root): path.read_text(encoding="utf-8")
+             for directory in builders for path in sorted(directory.rglob("*.rs"))},
             policy.read_text(encoding="utf-8"),
             (here / "allow.txt").read_text(encoding="utf-8"),
         )

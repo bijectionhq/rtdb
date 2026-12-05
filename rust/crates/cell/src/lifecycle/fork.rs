@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_store::directory::{Db, Millis};
-use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use rtdb_types::lineage::ForkFilter;
@@ -36,7 +36,7 @@ impl CellLifecycle {
 
     pub(crate) async fn fork_routed_as(
         &self, parent: &str, child: &str, from: ForkAt, window: ChildWindow, planned: Option<Db>,
-        tier: Option<rtdb_store::directory::registers::route::Tier>,
+        tier: Option<crate::registers::route::Tier>,
     ) -> Result<Outcome> {
         rtdb_types::lineage::validate_deployment_name(child)?;
         // The depth limit is storage's: `fork_cold` refuses `rtdb/fork-depth` when the child would exceed it.
@@ -225,7 +225,7 @@ impl CellLifecycle {
         rtdb_types::sealed_frame::SealedBirth::from_batch(batch)?.encode().map(Some)
     }
 
-    pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: rtdb_store::directory::registers::route::Tier) -> Result<Outcome> {
+    pub(crate) async fn attach_fork(&self, name: &str, db: Db, tier: crate::registers::route::Tier) -> Result<Outcome> {
         let _turn = self.hold_turn(db).await;
         let current = self.head(db).await?.ok_or_else(|| unknown(name))?;
         let current = unended(name, current)?;

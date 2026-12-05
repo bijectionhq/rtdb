@@ -18,7 +18,7 @@ use rtdb_types::lineage::ForkFilter;
 use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis};
-use rtdb_store::directory::registers::due::DueKind;
+use crate::registers::due::DueKind;
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_store::directory::registers::terminal::TerminalCut;

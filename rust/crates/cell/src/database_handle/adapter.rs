@@ -31,7 +31,7 @@ impl CellLifecycle {
         self: &Arc<Self>, databases: &dyn WriterDatabases, db_id: rtdb_types::lineage::LineageDbId,
     ) -> Result<DatabaseHandle> {
         let db = Db(db_id.0);
-        self.registers().quarantines().require_clear(self.cell(), db).await?;
+        self.registers().shared().quarantines().require_clear(self.cell(), db).await?;
         let log = self.db_log(db);
         let head = log.head().await.map_err(log_error)?;
         let storage = databases.storage();
@@ -53,8 +53,8 @@ impl CellLifecycle {
         if matches!(head.value, Head::End { .. }) {
             return Err(Anomaly::gone("The database has ended"));
         }
-        self.registers().quarantines().require_clear(self.cell(), db).await?;
-        self.registers().suspensions().admission(self.cell(), db).await?.require_scope(&log.db, epoch, writer_epoch)
+        self.registers().shared().quarantines().require_clear(self.cell(), db).await?;
+        self.registers().shared().suspensions().admission(self.cell(), db).await?.require_scope(&log.db, epoch, writer_epoch)
     }
 }
 

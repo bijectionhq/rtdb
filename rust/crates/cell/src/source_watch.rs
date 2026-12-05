@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::{Cell, Db, Pool, Registers, registers::{member::MemberKey, due::{DueKind, DueMarker}}};
+use rtdb_store::directory::{Cell, Db, Pool};
+use crate::registers::{Registers, member::MemberKey, due::{DueKind, DueMarker}};
 use rtdb_tx::external_source::{SourceFactories, SourceWatch, unknown_source_kind};
 use rtdb_types::{Anomaly, HostClock, Result, source::{SourceBinding, SourceCursor}};
 use sha2::{Digest, Sha256};
@@ -26,7 +27,7 @@ pub async fn subscribe(
     }
     let stream = hex_digest(&digest.finalize());
     let cursor = kind.watch_cursor(cursor)?;
-    registers.source_watches().subscribe(pool, &stream, binding, db, epoch, cursor).await
+    registers.shared().source_watches().subscribe(pool, &stream, binding, db, epoch, cursor).await
 }
 
 fn hex_digest(bytes: &[u8]) -> String { bytes.iter().take(20).map(|byte| format!("{byte:02x}")).collect() }
@@ -39,7 +40,7 @@ pub async fn run(
     loop {
         let ownership = async {
             let Some(snapshot) = membership.pool(&pool) else { return Ok(std::collections::BTreeSet::new()); };
-            let streams = registers.source_watches().streams(&pool).await?;
+            let streams = registers.shared().source_watches().streams(&pool).await?;
             Ok::<_, Anomaly>(streams.into_iter().filter(|stream| {
                 snapshot.ranks_first(&member.node, &format!("source-watch/{pool}/{stream}"), clock.unix_millis())
             }).collect::<std::collections::BTreeSet<_>>())
@@ -81,7 +82,7 @@ async fn run_stream(registers: Registers, cell: Cell, pool: Pool, stream: String
     let mut watcher: Option<Box<dyn SourceWatch>> = None;
     loop {
         let sample = async {
-            let watches = registers.source_watches();
+            let watches = registers.shared().source_watches();
             if watcher.is_none() {
                 let binding = watches.binding(&pool, &stream).await?.ok_or_else(|| {
                     Anomaly::fault("rtdb/source-watch", "The upstream subscription was removed")
@@ -113,7 +114,7 @@ async fn run_stream(registers: Registers, cell: Cell, pool: Pool, stream: String
 
 pub async fn queue_ready(registers: &Registers, pool: &Pool, stream: &str, observed: u64) -> Result<()> {
     if observed == 0 { return Ok(()); }
-    let watches = registers.source_watches();
+    let watches = registers.shared().source_watches();
     for wait in watches.ready(pool, stream, observed, WAKE_BATCH).await? {
         let at = i64::try_from(wait.epoch).map_err(|_| Anomaly::fault("rtdb/source-watch", "The parked epoch exceeds timer range"))?;
         let marker = DueMarker::of_db(pool.clone(), at, DueKind::Source, wait.db);

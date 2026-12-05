@@ -30,7 +30,7 @@ impl Agent {
             // A draining node's record is written by the drain and then withdrawn; refreshing it would resurrect it.
             if self.exit.is_cancelled() || self.is_draining() { return; }
             if !bound {
-                match self.registers.pool_domains().bind_pool_domain(&self.pool, &domain).await {
+                match self.registers.shared().pool_domains().bind_pool_domain(&self.pool, &domain).await {
                     Ok(()) => bound = true,
                     Err(error) if error.category == AnomalyCategory::Incorrect => {
                         tracing::error!(code = %error.code, message = ?error.message, "This node serves another storage domain than its pool; exiting");

@@ -9,18 +9,19 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool};
+use rtdb_cell::registers::Registers;
 use crate::memory_store::MemoryStore;
 #[cfg(test)]
 use rtdb_identity::{Clock as _, SystemClock};
-use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use rtdb_cell::registers::due::{DueKind, DueMarker};
 #[cfg(test)]
-use rtdb_store::directory::registers::member::MemberRecord;
+use rtdb_cell::registers::member::MemberRecord;
 use rtdb_store::directory::registers::named::SurvivingCut;
 #[cfg(test)]
-use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_cell::registers::name::NameRecord;
 #[cfg(test)]
-use rtdb_store::directory::registers::route::Tier;
+use rtdb_cell::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
@@ -1173,7 +1174,7 @@ async fn created(node: &Node, name: &str) -> Db {
 #[cfg(test)]
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let record = MemberRecord {
-        role: rtdb_store::directory::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
+        role: rtdb_cell::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
         reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 3_600_000,
     };
     registers.members().advertise_member(pool, &NodeId::new(name), &record).await.expect("advertise");

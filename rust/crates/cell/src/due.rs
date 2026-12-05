@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use rtdb_store::directory::obligations::{ObligationReason, Owing};
-use rtdb_store::directory::registers::due::DueKind;
+use crate::registers::due::DueKind;
 use rtdb_types::Timestamp;
 
 /// The cadence of the sampled erasure-verification sweep.

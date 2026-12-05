@@ -29,7 +29,8 @@ mod drop_record_tests {
     use std::sync::Arc;
 
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store::directory::{Db, Pool, Registers, registers::{dropped::DropRecord, due::DueKind}};
+    use rtdb_store::directory::{Db, Pool, registers::{dropped::DropRecord}};
+    use crate::registers::{Registers, due::DueKind};
     use rtdb_log::{SignedTime, WitnessSource};
     use rtdb_types::{Anomaly, Result, Timestamp};
 
@@ -52,7 +53,7 @@ mod drop_record_tests {
         let pool = Pool::new("p");
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
-        let drops = registers.drops();
+        let drops = registers.shared().drops();
         drops.record_drop(&pool, db, &record).await.unwrap();
 
         let retain_through = record.unreadable_by_micros + i64::try_from(RETRY_FOR.as_micros()).unwrap();
@@ -76,7 +77,7 @@ mod drop_record_tests {
         let [first, second, other] = [1, 2, 3].map(|id| Db(uuid::Uuid::from_u128(id)));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
         for (pool, db) in [(&pool, first), (&pool, second), (&other_pool, other)] {
-            registers.drops().record_drop(pool, db, &record).await.unwrap();
+            registers.shared().drops().record_drop(pool, db, &record).await.unwrap();
         }
         let next = restore_drop_timer_page(&registers, &pool, "node", None, 1).await.unwrap();
         assert_eq!(next, Some(first));
@@ -300,8 +301,9 @@ mod tests {
     use crate::timers::{Requests, Runner, TimerSink};
     use rtdb_store::directory::log_ended::LogEnded;
     use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
-    use rtdb_store::directory::registers::due::{DueKind, DueMarker};
-    use rtdb_store::directory::{Millis, Pool, Registers};
+    use crate::registers::due::{DueKind, DueMarker};
+    use rtdb_store::directory::{Millis, Pool};
+    use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;

@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime};
 use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
 use rtdb_log::keeper::{Scale, Zones};
 use rtdb_cell::zone_peers;
-use rtdb_store::directory::{Registers};
-use rtdb_store::{ObjectStore};
+use rtdb_cell::registers::Registers;
+use rtdb_store::ObjectStore;
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::{LogId, LogLimits};
 use crate::config::NodeConfiguration;
@@ -112,8 +112,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| logs.renew(renewed)));
     }
     let lifecycle_tier = match arguments.optional("lifecycle-tier") {
-        None | Some("standard") => rtdb_store::directory::registers::route::Tier::Standard,
-        Some("free") => rtdb_store::directory::registers::route::Tier::Free,
+        None | Some("standard") => rtdb_cell::registers::route::Tier::Standard,
+        Some("free") => rtdb_cell::registers::route::Tier::Free,
         Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
     };
     let heads = rtdb_adapter_server::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
@@ -180,10 +180,10 @@ pub async fn due_signing_key(arguments: &Arguments, clock: &'static dyn rtdb_typ
         .ok_or_else(|| usage("A due signing key is kept in the key home of the configuration's domain storage".into()))?;
     let store = register_store(arguments.required("registers")?, clock).await?;
     let registers = Registers::new(store.clone());
-    if registers.pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
+    if registers.shared().pool_domains().pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != domain.domain.as_str()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
-    let current = registers.grant_roots().current(&pool).await?.map(|held| held.value).unwrap_or_default();
+    let current = registers.shared().grant_roots().current(&pool).await?.map(|held| held.value).unwrap_or_default();
     if current.roots.get(DUE_ROOT_ID).is_some_and(|root| root.version == version) {
         return Ok(());
     }

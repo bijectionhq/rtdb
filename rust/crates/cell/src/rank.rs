@@ -2,9 +2,9 @@
 //! rendezvous score among those `k`. The ring is the pool's nodes only: workers advertise under `member/<pool>/` too,
 //! but they never take a candidate slot. The pool membership snapshot supplies the ring.
 
-use rtdb_store::directory::registers::ring_position;
+use crate::registers::ring_position;
 use rtdb_store::directory::{FormatVersion, Millis, NodeId};
-use rtdb_store::directory::registers::member::{MemberKey, MemberRecord};
+use crate::registers::member::{MemberKey, MemberRecord};
 
 /// About eight: enough candidates to skip a few draining or expired members without a second listing.
 pub const K: usize = 8;
@@ -28,7 +28,7 @@ pub fn uncached(node: &str) -> MemberKey { MemberKey { ring: ring_position(node)
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::directory::registers::member::MemberRole;
+    use crate::registers::member::MemberRole;
 
     use super::*;
 

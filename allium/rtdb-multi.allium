@@ -1514,7 +1514,7 @@ rule RankReadsBoundedRecords {
     -- A racing runner conditionally deletes an ordinary receipt or compares and replaces an expired fork receipt before removing the timer.
     -- A reserved split confirms each hidden child against the receipt in its reservation pool.
     -- The elected node publishes membership by compare-and-set, and a live node can replace a snapshot that missed its refresh deadline.
-    -- See: cell/src/membership.rs, store/src/directory/registers/member.rs, cell/src/format_gate.rs
+    -- See: cell/src/membership.rs, cell/src/registers/member.rs, cell/src/format_gate.rs
     when: MemberLookup(node, pool)
 
     ensures: ReadsAtMostBoundedRecords(node, pool)

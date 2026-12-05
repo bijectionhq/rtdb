@@ -6,10 +6,11 @@ use std::time::Duration;
 use rtdb_cell::edge::Edge;
 use rtdb_edge::ingress::{Ingress, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_identity::{Clock as _, SystemClock};
-use rtdb_store::directory::{Cell, Db, NodeId, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, NodeId, Pool};
+use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store::directory::registers::member::{MemberRecord, MemberRole};
-use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_cell::registers::member::{MemberRecord, MemberRole};
+use rtdb_cell::registers::name::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -32,7 +33,7 @@ impl Cluster {
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 600_000,
         };
         let key = self.registers.members().advertise_member(&pool, &NodeId::new(&node), &record).await.unwrap();
-        self.registers.members().put_snapshot(&pool, None, &rtdb_store::directory::registers::member::MembershipSnapshot {
+        self.registers.members().put_snapshot(&pool, None, &rtdb_cell::registers::member::MembershipSnapshot {
             refresh_by: record.expires_at, members: vec![(key, record)],
         }).await.unwrap();
     }

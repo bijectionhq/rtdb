@@ -2,7 +2,7 @@ use logkeeper::{Condition, RegisterError, Tag};
 use logkeeper_contract::Refusal;
 use rtdb_log::{head_feed::ChangeKind, log_error};
 use rtdb_store::directory::{Db, Tagged};
-use rtdb_store::{PutOutcome};
+use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -35,7 +35,7 @@ impl CellLifecycle {
         &self, db: Db, before: &Tagged<SuspensionRecord>, record: &SuspensionRecord, kind: ChangeKind,
     ) -> Result<PutOutcome> {
         let Some(feed) = self.logs.pool_head_feed(self.pool()) else {
-            return self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&before.tag), record).await;
+            return self.registers.shared().suspensions().put_suspension(&self.options.cell, db, Some(&before.tag), record).await;
         };
         let log = self.db_log(db);
         let key = SuspensionRegisters::suspension_key(&self.options.cell, db)?;
@@ -67,7 +67,7 @@ impl CellLifecycle {
         let writer_epoch = scope.writer_epoch;
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let current = self.registers.suspensions().suspension(&self.options.cell, db).await?;
+        let current = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?;
         let deciding = match SuspensionRecord::suspend_step(current.as_ref().map(|record| &record.value), scope, &retry_key) {
             SuspendStep::Answer(suspension) => return Ok((Outcome::Done, Some(SuspensionAnswer::Suspended { suspension }))),
             SuspendStep::Suspended { scope, fence } => return refused(SuspensionRefusal::Suspended { scope, fence }),
@@ -97,7 +97,7 @@ impl CellLifecycle {
         }
         if let Some(retired_through) = deciding {
             let suspending = SuspensionRecord::Suspending { scope, retry_key: retry_key.clone(), retired_through };
-            match self.registers.suspensions().put_suspension(&self.options.cell, db, current.as_ref().map(|record| &record.tag), &suspending).await? {
+            match self.registers.shared().suspensions().put_suspension(&self.options.cell, db, current.as_ref().map(|record| &record.tag), &suspending).await? {
                 PutOutcome::Applied(_) => {}
                 PutOutcome::Conflict => return Err(busy()),
             }
@@ -112,7 +112,7 @@ impl CellLifecycle {
             return Err(unsealed());
         }
         let suspension = Suspension { scope, retry_key, fence, frame_digest: parked.frame, sealed };
-        let suspending = self.registers.suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
+        let suspending = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
         let suspended = suspending.value.suspended(suspension.clone()).ok_or_else(busy)?;
         match self.finish_suspension(db, &suspending, &suspended, ChangeKind::Suspended).await? {
             PutOutcome::Applied(_) => Ok((Outcome::Done, Some(SuspensionAnswer::Suspended { suspension }))),
@@ -138,7 +138,7 @@ impl CellLifecycle {
         if scope.database_id != db { return Ok((Outcome::Gone, None)); }
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let current = self.registers.suspensions().suspension(&self.options.cell, db).await?;
+        let current = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?;
         let resuming = match SuspensionRecord::resume_step(current.as_ref().map(|record| &record.value), scope, &retry_key) {
             ResumeStep::Answer { resume, successor_epoch } => {
                 return Ok((Outcome::Done, Some(SuspensionAnswer::Resumed { resume, successor_epoch })));
@@ -156,7 +156,7 @@ impl CellLifecycle {
                 };
                 let resumed = self.settled_cut(db, &parked).await?;
                 let sealed = parked.sealed.and_then(|seal| seal.bytes());
-                let observed = self.registers.suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
+                let observed = self.registers.shared().suspensions().suspension(&self.options.cell, db).await?.ok_or_else(busy)?;
                 let has_sealed = sealed.is_some();
                 let read = match (&observed.value, parked.verified_from) {
                     (SuspensionRecord::Suspended { non_erase_at: Some(position), .. }, _) => return Err(non_erase(name, *position)),
@@ -172,7 +172,7 @@ impl CellLifecycle {
                 }
                 let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;
                 let next = read.resuming(resume, retired_through).ok_or_else(busy)?;
-                match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
+                match self.registers.shared().suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
                     PutOutcome::Applied(tag) => Tagged { value: next, tag },
                     PutOutcome::Conflict => return Err(busy()),
                 }

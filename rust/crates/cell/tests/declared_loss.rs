@@ -6,9 +6,9 @@ use rtdb_cell::Logs;
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
 use rtdb_log::PoolLog;
-use rtdb_store::directory::registers::name::NameRecord;
+use crate::registers::name::NameRecord;
 use rtdb_store::directory::{Cell, Db, NodeId, Pool};
-use rtdb_store::{PutOutcome};
+use rtdb_store::PutOutcome;
 use rtdb_testkit::cell::{FakeStorage, SharedLog, evidence, key, registers};
 
 const QUIET_MS: u64 = 100;

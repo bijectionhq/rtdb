@@ -186,7 +186,7 @@ A restore now happens in place, on the same database id, log, keys and name (SPE
 - **`keep_undone`.** Storage first forks the pre-restore head into a new database id and reports it as `kept`, which the answer carries so the caller can find it. Binding it to a name of the caller's choice (`keep_as`) is not done yet (see the gaps).
 - **Salvage still moves the name.** A declared-loss salvage builds a new database id from the archive because the old log has lost its majority and cannot take an append. It keeps its own minimal state, `Salvaging{from, to, cut, lost}`, and its existing steps: wait for `to`'s log, `End{from}` (best effort), then `Finish::Salvaged` (`Salvaging → Live(to)`). `End{successor}` otherwise remains only for drop and pool moves.
 - **Deleted.** `NameState::Restoring` and its `admits` rules, `NameItem::{restoring, restored, reverted}`, `rtdb_lineage::{restore_nonce, Step::Successor, Finish::{Restored, Reverted}}`, the `Successor` step, the revert path and the rule that a restore keeps the fork depth.
-- **Name states** (`rtdb_store::directory::names`): `Creating{db_id, basis?}`, `Live{db_id}`, `Dropping{db_id}`, `Salvaging{from, to, cut, lost}`, `Moving{db_id, from_pool, to_pool}` and `Dropped`. A restore is not among them.
+- **Name states** (`rtdb_cell::registers::name`): `Creating{db_id, basis?}`, `Live{db_id}`, `Dropping{db_id}`, `Salvaging{from, to, cut, lost}`, `Moving{db_id, from_pool, to_pool}` and `Dropped`. A restore is not among them.
 
 ### Certificates name no role
 
@@ -348,7 +348,7 @@ Authority is the head register's alone (IDEAL draft 4, SPEC r4 §3). Every lifec
 `rtdb_log::keeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
 writes no seal of its own.
 
-**Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/v2/<hh>/<name>`, `name/<pool>/v2/<hh>/<name>`
+**Registers** (`cell/src/registers.rs`). `route/<cell>/v2/<hh>/<name>`, `name/<pool>/v2/<hh>/<name>`
 (`Bound{db} | Dropped{db} | Moved{pool}`, no intent states, no fork depth), `member/<pool>/<ring>/<node>` and
 `due/<pool>/<hh>/<at>/<kind>/<id>` use the byte store's `put_if` and `get_tagged` operations.
 The registers use the filesystem for development and S3 conditional writes in production.
@@ -454,8 +454,7 @@ are back as acts.
 
 **The tier (O7), on the route.** Owner decision: a name's tier lives on its route record, which only the control
 process writes.
-- `route/<cell>/v2/<hh>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_store::directory::registers::route::Tier`, `free` or `standard`), register
-  format 1. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
+- `route/<cell>/v2/<hh>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_cell::registers::route::Tier`, `free` or `standard`), register format 2. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
 - Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold::meta::MAX_HISTORY_WINDOW`) for
   `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_fold::meta::DEFAULT_HISTORY_WINDOW`).
@@ -610,7 +609,7 @@ Ingress has membership snapshot discovery and exact snapshot reads.
 | --- | --- | --- |
 | `rtdb-identity` | P6: node key, certificate, trust, renewal standing, issuance | none |
 | `rtdb-identity-issuer` | P6: the issuance function's Lambda runtime (`bootstrap`) | `rtdb-identity` (`aws`) |
-| `rtdb-directory` | The registers (`route/`, `name/`, `member/`, `due/`) over conditional object puts and tagged reads | none |
+| `rtdb-cell::registers` | Routes, names, membership and due timers over conditional object puts and tagged reads | byte store |
 | the writer-session crate (since removed) | The writer session Kafka replication's writer driver runs | none |
 | `rtdb-logkeeper` | P1 adapter: the `log::Log` mirror and its pass-through to Logkeeper's r4 log | `rtdb-identity`, Logkeeper `main` |
 | `rtdb_types::lineage` | `LineageDbId`, `Digest`, `validate_deployment_name` | none |

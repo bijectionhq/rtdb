@@ -18,14 +18,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use rtdb_store::directory::registers::member::MemberRole;
-use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Registers, Tagged};
-use rtdb_store::{PutOutcome};
-use rtdb_store::directory::registers::due::{DueKind, DueMarker};
+use crate::registers::member::MemberRole;
+use crate::registers::name::NameRecord;
+use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Tagged};
+use crate::registers::Registers;
+use rtdb_store::PutOutcome;
+use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::parked_seal::ParkedSeal;
-use rtdb_store::directory::registers::route::Tier;
+use crate::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::{ScopeRef, SuspensionRecord, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
@@ -138,7 +139,7 @@ impl CellLifecycle {
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &PoolLog { &self.own }
 
-    pub(crate) async fn reserve_route(&self, name: &str, tier: rtdb_store::directory::registers::route::Tier) -> Result<()> {
+    pub(crate) async fn reserve_route(&self, name: &str, tier: crate::registers::route::Tier) -> Result<()> {
         self.registers.routes().claim_route(self.cell(), name, self.pool(), tier).await
     }
 
@@ -378,7 +379,7 @@ impl CellLifecycle {
     /// zeroizes its keys without fencing the segment. The writer admits what `admission`, the suspension register read
     /// before the seal, lets it.
     async fn install(&self, db: Db, sealed: Sealed, previous: Head, admission: WriterAdmission) -> Result<Outcome> {
-        self.registers.quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
         let Sealed::Hot { head: won, writer } = sealed else {
             return Err(Anomaly::fault("rtdb.multi/wake", "A wake installed a head that is not Hot"));
         };
@@ -390,7 +391,7 @@ impl CellLifecycle {
     /// What a writer of `db` sealed now admits: read before every seal to `Hot{me}`, so a database suspended before the
     /// seal is installed with a writer that commits nothing but an erase, however its writer changed since.
     async fn admission(&self, db: Db) -> Result<WriterAdmission> {
-        self.registers.suspensions().admission(&self.options.cell, db).await
+        self.registers.shared().suspensions().admission(&self.options.cell, db).await
     }
 
     /// Re-arms every obligation `writer`'s fold holds, then records it as this node's writer of `db` at `version`. A
@@ -446,7 +447,7 @@ impl CellLifecycle {
     /// before the park drops the segments it rolled, and once more for what the park itself appended, recording each
     /// reading on the register ([`Self::record_reading`]). A failed reading stops the park before it drops anything.
     async fn park_settled(&self, db: Db) -> Result<ParkedAt> {
-        self.registers.quarantines().require_clear(&self.options.cell, db).await?;
+        self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };
@@ -568,7 +569,7 @@ impl CellLifecycle {
     async fn record_reading(&self, db: Db, reading: &SegmentReading) -> Result<Reading> {
         let moved = || Anomaly::new(AnomalyCategory::Unavailable, SUSPENSION_UNREAD,
             format!("{db}: its suspension register moved under a reading; retry"));
-        let suspensions = self.registers.suspensions();
+        let suspensions = self.registers.shared().suspensions();
         let current = suspensions.suspension(&self.options.cell, db).await?.ok_or_else(moved)?;
         let SuspensionRecord::Suspended { verified_through, non_erase_at, .. } = &current.value else {
             return Err(moved());
@@ -609,7 +610,7 @@ impl CellLifecycle {
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
-        if let Some(ParkedSeal::Exact { sealed, .. }) = self.registers.parked_seals().parked_seal(&self.options.cell, db).await? {
+        if let Some(ParkedSeal::Exact { sealed, .. }) = self.registers.shared().parked_seals().parked_seal(&self.options.cell, db).await? {
             let kept = rtdb_types::writer_seal::WriterSeal::decode(&sealed)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
             if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
@@ -1015,7 +1016,7 @@ async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog
 }
 
 async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
-    match registers.parked_seals().keep_parked_seal(cell, db, kept).await? {
+    match registers.shared().parked_seals().keep_parked_seal(cell, db, kept).await? {
         PutOutcome::Applied(_) => Ok(()),
         PutOutcome::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
     }

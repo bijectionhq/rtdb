@@ -2,7 +2,7 @@
 //! operator writes them and the peer protocol carries them.
 
 use rtdb_store::directory::{Db, Pool};
-use rtdb_store::directory::registers::route::Tier;
+use crate::registers::route::Tier;
 use serde::{Deserialize, Serialize};
 
 use crate::seam::RestorePoints;

@@ -600,7 +600,7 @@ mod tests {
 
     use logkeeper_contract::KeyDigest;
     use rtdb_identity::Clock as _;
-    use rtdb_store::directory::Registers;
+    use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
 
     use super::*;
@@ -680,7 +680,7 @@ mod tests {
     async fn pool_members_partition_retry_prefixes_and_limited_passes_leave_other_keys() {
         use crate::membership::Membership;
         use rtdb_store::directory::NodeId;
-        use rtdb_store::directory::registers::member::{MemberRecord, MemberRole};
+        use crate::registers::member::{MemberRecord, MemberRole};
 
         let registers = registers();
         let cell = lifecycle(registers.clone());
@@ -705,7 +705,7 @@ mod tests {
 
         let retries = registers.retries();
         let second = (0..=u8::MAX).map(|key| RetryId::new("alice", &[key])).find(|id| b.contains(&id.prefix())).unwrap();
-        let timer = rtdb_store::directory::registers::retry::RetryTimer { pool: pool.clone(), at: now, id: second.clone() };
+        let timer = crate::registers::retry::RetryTimer { pool: pool.clone(), at: now, id: second.clone() };
         retries.arm_retry(&timer, "two").await.unwrap();
         assert_eq!(cell.expire_retries(a, now).await.unwrap(), 0);
         assert_eq!(retries.due_retries(pool, second.prefix(), now, 10).await.unwrap(), vec![timer]);

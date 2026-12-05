@@ -147,6 +147,8 @@ The host supplies Kafka consumer and producer configuration, configuration-provi
 **Crates.** `rtdb-cell`, `rtdb-edge`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
+The cell owns the route, name, membership and due register records and the lifecycle retry records that arm due timers.
+These registers use the byte-store CAS and tagged-read operations through the same register envelope used by the writer and fold.
 The cell confirms database heads and owns the pool change feed’s source positions, scheduling and continuity checks.
 `rtdb-cell` is the only crate that hands out database handles.
 Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold` and `rtdb-keys` only through those handles.

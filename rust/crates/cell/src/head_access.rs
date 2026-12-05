@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use logkeeper_contract::{DbRef, Head, Lsn, Refusal, Scope};
 use rtdb_log::{DatabaseLog, head_feed::HeadFeed};
-use rtdb_store::directory::{Cell, Db, Pool, Registers};
+use rtdb_store::directory::{Cell, Db, Pool};
+use crate::registers::Registers;
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_types::{Anomaly, Result, sealed_frame::SealedFrames};
 use rtdb_types::frame_header::ForkFilterOpening;
@@ -75,7 +76,7 @@ impl HeadAccess {
     ) -> Result<Option<ForkFilterOpening>> {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
         let db = Db(database);
-        self.registers.quarantines().require_clear(&self.cell, db).await?;
+        self.registers.shared().quarantines().require_clear(&self.cell, db).await?;
         let pool = self.logs.of(&reader.pool)?;
         let opening = reader.storage.open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
@@ -127,7 +128,7 @@ impl HeadAccess {
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
-        let named = self.registers.named_records().named(&self.cell, Db(database)).await?;
+        let named = self.registers.shared().named_records().named(&self.cell, Db(database)).await?;
         Ok(named.map(|record| rtdb_types::feed_key::at_birth(&record.value.feed_key, database)))
     }
 

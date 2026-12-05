@@ -2,10 +2,11 @@ use std::{sync::Arc, time::Duration};
 
 use futures::{StreamExt, stream};
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::{Db, Millis, NodeId, Pool, Registers, Tagged};
-use rtdb_store::{PutOutcome};
-use rtdb_store::directory::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
-use rtdb_store::directory::registers::route::Tier;
+use rtdb_store::directory::{Db, Millis, NodeId, Pool, Tagged};
+use crate::registers::Registers;
+use rtdb_store::PutOutcome;
+use crate::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
+use crate::registers::route::Tier;
 use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result};
 use tokio_util::sync::CancellationToken;
 

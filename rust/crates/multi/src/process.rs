@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use rtdb_types::MemoryBudget;
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_store::directory::Registers;
+use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
 use rtdb_keys::storage::{IoRegion, ObjectStore};
@@ -139,7 +139,7 @@ pub struct NodeSettings {
     pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
-    pub registers: rtdb_store::directory::Registers,
+    pub registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     pub logs: Arc<dyn rtdb_cell::Logs>,
     pub heads: Arc<rtdb_adapter_server::heads::route::NodeHeads>,
@@ -169,7 +169,7 @@ pub struct NodeSettings {
     /// The source kinds the node's writers ingest from, by binding kind.
     pub sources: SourceFactories,
     pub agent: AgentOptions,
-    pub lifecycle_tier: rtdb_store::directory::registers::route::Tier,
+    pub lifecycle_tier: rtdb_cell::registers::route::Tier,
 }
 
 /// A running node. Dropping it does not stop it; call `shutdown` (drain, then stop) or `kill`.
@@ -278,7 +278,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         let due_keys = crate::resources::domain_due_signing_keys(
             domain, settings.identity.scope().cell.as_str(), pool.as_str(),
         ).await?;
-        let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.clone(), pool.clone(), due_keys);
+        let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), pool.clone(), due_keys);
         settings.heads.attach_pool_watch(pool.to_string(), settings.runtime_clock, grants);
         settings.heads.attach_seal_history(rtdb_cell::seal_history::SealHistory::new(storage.buffers().object_store().clone(), storage.domain_name().into()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), storage.clone()));
@@ -379,7 +379,7 @@ pub struct IngressSettings {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub cell: rtdb_store::directory::Cell,
     /// The edge ranks pool nodes through the member registers.
-    pub registers: rtdb_store::directory::Registers,
+    pub registers: rtdb_cell::registers::Registers,
     /// The client listeners: pgwire, and Flight SQL when the cell serves it. The edge treats them alike.
     pub listeners: Vec<TcpListener>,
     pub options: IngressOptions,

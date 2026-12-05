@@ -9,8 +9,9 @@
 use rtdb_cell::peer::{Verdict, catalog_name};
 use rtdb_cell::wire::ServingScope;
 use rtdb_types::lineage::LineageDbId;
-use rtdb_store::directory::{Pool, Registers};
-use rtdb_store::directory::registers::name::NameRecord;
+use rtdb_store::directory::Pool;
+use rtdb_cell::registers::Registers;
+use rtdb_cell::registers::name::NameRecord;
 use rtdb_native_api::deployment::DeploymentLifecycle;
 use rtdb_native_api::admin::v1 as admin;
 use crate::ServerHandle;

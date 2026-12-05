@@ -53,10 +53,17 @@ impl RegisterObjects {
     }
 }
 
-pub fn register_key(key: &str) -> Result<ObjectKey> {
-    if !key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b'/')) {
-        return Err(invalid_key(key));
-    }
+fn valid_component(component: &str) -> bool {
+    !matches!(component, "" | "." | "..")
+        && component.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+pub(super) fn check_component(component: &str) -> Result<()> {
+    if valid_component(component) { Ok(()) } else { Err(invalid_key(component)) }
+}
+
+fn register_key(key: &str) -> Result<ObjectKey> {
+    if !key.split('/').all(valid_component) { return Err(invalid_key(key)); }
     ObjectKey::new(key).map_err(|_| invalid_key(key))
 }
 

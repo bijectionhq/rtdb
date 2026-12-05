@@ -8,11 +8,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{Db, cas_at, component, encode_at, list_all, read_at};
-use crate::directory::{Millis, Pool};
-use crate::directory::RegisterObjects;
-use crate::{Condition, PutOutcome};
-
-
+use rtdb_store::directory::{Millis, Pool};
+use rtdb_store::directory::RegisterObjects;
+use rtdb_store::{Condition, PutOutcome};
 
 const DUE_FORMAT: u32 = 2;
 const ROOT_BITS: usize = 4;
@@ -515,8 +513,9 @@ mod tests {
 
     use super::*;
     use super::super::tests::db;
-    use crate::directory::{Registers, test_store::MemoryStore};
-    use crate::{ObjectRead, ObjectStore, StoredObject, Tag};
+    use crate::registers::Registers;
+    use rtdb_testkit::memory_store::MemoryStore;
+    use rtdb_store::{ObjectRead, ObjectStore, StoredObject, Tag};
     use rtdb_types::store::{ObjectKey, Result as StoreResult};
     use bytes::Bytes;
 

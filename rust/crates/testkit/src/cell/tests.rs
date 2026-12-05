@@ -65,7 +65,7 @@ async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
         genesis: before.value.segment().unwrap().genesis.bytes(), held: None, sent: vec![],
         status: QuarantineStatus::Pending,
     };
-    registers.quarantines().record(x.lifecycle.cell(), db, &incident).await.unwrap();
+    registers.shared().quarantines().record(x.lifecycle.cell(), db, &incident).await.unwrap();
 
     let refused = y.lifecycle.wake(db, true).await.unwrap_err();
     assert_eq!(refused.code, rtdb_types::WRITER_QUARANTINED);
@@ -97,7 +97,7 @@ async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_cha
             genesis: segment.genesis.bytes(), held: Some(seal.clone()), sent: Vec::new(),
             status: QuarantineStatus::Pending,
         };
-        let quarantines = registers.quarantines();
+        let quarantines = registers.shared().quarantines();
         quarantines.record(x.lifecycle.cell(), db, &record).await.unwrap();
 
         let accepted = x.lifecycle.accept_quarantine(name, db, &seal).await;
@@ -667,7 +667,7 @@ async fn a_shared_upstream_wakes_only_the_parked_database_whose_offset_advanced(
     let runner = runner_of(&registers, &storage, &p, &x, "x");
     let behind = created(&x, "behind").await;
     let current = created(&x, "current").await;
-    let watches = registers.source_watches();
+    let watches = registers.shared().source_watches();
     for (db, cursor) in [(behind, 10), (current, 20)] {
         assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
         assert_eq!(x.lifecycle.park(db).await.unwrap(), Outcome::Done);
@@ -1194,16 +1194,16 @@ async fn a_downgrade_narrows_the_window_and_an_upgrade_allows_35_days() {
     assert_eq!(*storage.window.lock(), rtdb_fold::meta::MAX_HISTORY_WINDOW);
 }
 
-/// A route written before the tier existed reads as `standard`, and a repair or move keeps the tier it has.
+/// A route written without a tier reads as `standard`, and a repair or move keeps the tier it has.
 #[tokio::test]
-async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
+async fn a_route_without_a_tier_reads_as_standard_and_route_writes_keep_the_tier() {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let registers = Registers::new(Arc::clone(&store));
     let storage = Arc::new(FakeStorage::default());
     let p = pool("p");
     let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
-    let old = rtdb_store::directory::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
-    rtdb_store::directory::RegisterObjects::new(store).put_if(&old, br#"{"format":1,"value":{"pool":"p"}}"#.as_slice(), rtdb_store::Condition::Absent).await.expect("old route");
+    let untiered = rtdb_cell::registers::route::RouteRegisters::route_key(&Cell::new("c"), "old").expect("key");
+    rtdb_store::directory::RegisterObjects::new(store).put_if(&untiered, br#"{"format":2,"value":{"pool":"p"}}"#.as_slice(), rtdb_store::Condition::Absent).await.expect("untiered route");
     assert_eq!(x.lifecycle.tier("old").await.expect("tier"), Tier::Standard);
     let control = Control { registers: registers.clone(), cell: Cell::new("c") };
     assert_eq!(control.route_record("old").await.expect("route").value.tier, Tier::Standard);
@@ -1715,7 +1715,7 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     registers.timers().clear(&early).await.expect("clear");
 
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop"), Outcome::Done);
-    assert!(registers.terminals().terminal_dropped(&Cell::new("c"), db).await.expect("register").is_some(), "the drop moved the register");
+    assert!(registers.shared().terminals().terminal_dropped(&Cell::new("c"), db).await.expect("register").is_some(), "the drop moved the register");
     fire_disposals(&registers, &runner, &p, db).await;
     assert_eq!(*storage.disposed.lock(), vec![db], "disposed after its drop");
 }
@@ -1995,7 +1995,7 @@ mod suspension {
         let epoch = x.lifecycle.version(db).expect("x writes it").0;
         let (_, fenced) = x.lifecycle.suspend("n", ScopeRef { database_id: db, writer_epoch: epoch + 1 }, vec![9; 16]).await.expect("suspend");
         assert_eq!(fenced, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Fenced { epoch: Some(epoch) } }));
-        assert_eq!(registers.suspensions().suspension(x.lifecycle.cell(), db).await.unwrap(), None, "nothing was recorded");
+        assert_eq!(registers.shared().suspensions().suspension(x.lifecycle.cell(), db).await.unwrap(), None, "nothing was recorded");
         assert_eq!(x.lifecycle.writing(), vec![db], "nor parked");
     }
 
@@ -2087,7 +2087,7 @@ mod suspension {
 
     fn verified(registers: &Registers, x: &Node, db: Db) -> impl std::future::Future<Output = SuspensionRecord> {
         let (registers, cell) = (registers.clone(), x.lifecycle.cell().clone());
-        async move { registers.suspensions().suspension(&cell, db).await.unwrap().expect("recorded").value }
+        async move { registers.shared().suspensions().suspension(&cell, db).await.unwrap().expect("recorded").value }
     }
 
     fn read_through(storage: &FakeStorage, db: Db) -> u64 { storage.suspended.read_through.lock().get(&db).copied().unwrap_or(0) }
