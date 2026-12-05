@@ -1720,8 +1720,11 @@ rule NamedDeadlineFires {
 
 rule UpstreamAdvanceWakesParkedSource {
     -- Before parking, the writer registers the folded cursor against the new head version.
-    -- One ring-ranked observer per upstream advances the pool's durable offset from Kafka or PostgreSQL.
+    -- Each shard of the versioned stream index has a ring-ranked owner that observes its upstreams while they have waiters.
+    -- The observer advances the durable offset from Kafka or PostgreSQL and drains all eligible waits with bounded concurrency.
     -- Databases waiting below the observed offset get a durable wake request for the registered head version.
+    -- When the last wait leaves, the pool retires the stream generation and removes its binding and index entry.
+    -- A later subscription uses a new generation and resumes observation from the durable offset.
     -- The writer ingests from its own folded cursor once awake.
     when: UpstreamOffsetAdvances(source)
     ensures: QueueWakesForParkedCursorsBelow(source, observed_offset)

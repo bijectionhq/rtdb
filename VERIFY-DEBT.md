@@ -1963,3 +1963,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): merge empty timer shard leaves` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib registers::due`, `cargo test --locked -p rtdb-cell --lib agent::timer_host`, and `cargo test --locked -p rtdb-format --lib format_floor`.
 
 - `fix(writer): discover inherited custody revocations on demand` (eg-s8/s12). Built: no. Run `cargo test --locked -p rtdb-writer --lib a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_its_rows` and `cargo test --locked -p rtdb-writer --lib an_idle_childs_obligations_list_no_revocation_record_until_it_refreshes_its_ledgers`.
+
+- `fix(cell): retire and drain indexed source watches` (eg-s8/s8). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store --lib source_watch`, `cargo test --locked -p rtdb-cell --lib source_watch`, and `cargo test --locked -p rtdb-format --lib format_floor`.

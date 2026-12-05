@@ -21,9 +21,9 @@
 //! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
 //! | `deadline/<pool>/slots/<db>` | Armed deadline roles and a pending change | a node of that pool | CAS |
 //! | `deadline-receipt/<cell>/<db>/<operation>` | A deadline edit receipt with its retry expiry | the cell's nodes | create only; delete by tag at expiry |
-//! | `source-watch/<pool>/streams/<source>` | A pool's upstream binding | a node of that pool | create only |
-//! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |
-//! | `source-watch/<pool>/waiting/<source>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
+//! | `source-watch/<pool>/index/<shard>` | Open upstream registrations by generation | a node of that pool | CAS |
+//! | `source-watch/<pool>/observed/<source>` | Durable upstream offset and the current binding while open | a node of that pool | CAS |
+//! | `source-watch/<pool>/waiting/<source>/<generation>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | nodes create-only, operators CAS or delete |
 //! | `fork-attachment/<pool>/<db>` | [`ForkAttachment`](named::ForkAttachment): a reserved fork's attached name and tenant grants | that pool's nodes | create-only |

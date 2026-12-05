@@ -68,7 +68,7 @@ impl TimerHost {
             self.run_audit(cancellation.clone()),
             crate::source_watch::run(
                 self.runner.registers.clone(), self.residency.cell().cell().clone(), self.runner.pool.clone(), self.runner.me.clone(),
-                self.sources.clone(), self.clock, self.presence.membership(), cancellation,
+                self.sources.clone(), self.clock, &self.runner.log, self.presence.membership(), cancellation,
             ),
         );
     }
