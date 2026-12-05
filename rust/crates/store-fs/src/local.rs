@@ -735,31 +735,10 @@ impl rtdb_store::ObjectStore for LocalStore {
 
 #[async_trait]
 impl ObjectStore for LocalStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 
-    /// A local object is never rewritten under its key, and an open file outlives a delete, so the file is the object for as long as it is held.
-    async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
-        let segments = Arc::clone(&self.segments);
-        self.io.read(self.root.clone(), key.clone(), move |root, key| {
-            check_key(key)?;
-            if let Some(member) = segments.open(key)? {
-                // SAFETY: segment members are windows of an immutable publication.
-                return Ok(Some(unsafe { LocalFile::from_immutable(member.file, member.window) }));
-            }
-            open_local_file(&root.join(key.as_str()), key).map(Some)
-        }).await
-    }
 
-    async fn forget(&self, key: &ObjectKey) -> Result<()> {
-        check_key(key)?;
-        if self.segments.holds(key)? { return Ok(()); }
-        let evicted = self.mapped.lock().evict(&self.path(key));
-        drop(evicted);
-        Ok(())
-    }
 }
 
 #[async_trait::async_trait]
@@ -794,6 +773,26 @@ impl rtdb_keys::storage::catalog_authority::CatalogAuthority for LocalStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for LocalStore {
+    /// A local object is never rewritten under its key, and an open file outlives a delete, so the file is the object for as long as it is held.
+    async fn local_file(&self, key: &ObjectKey) -> Result<Option<LocalFile>> {
+        let segments = Arc::clone(&self.segments);
+        self.io.read(self.root.clone(), key.clone(), move |root, key| {
+            check_key(key)?;
+            if let Some(member) = segments.open(key)? {
+                // SAFETY: segment members are windows of an immutable publication.
+                return Ok(Some(unsafe { LocalFile::from_immutable(member.file, member.window) }));
+            }
+            open_local_file(&root.join(key.as_str()), key).map(Some)
+        }).await
+    }
+
+    async fn forget(&self, key: &ObjectKey) -> Result<()> {
+        check_key(key)?;
+        if self.segments.holds(key)? { return Ok(()); }
+        let evicted = self.mapped.lock().evict(&self.path(key));
+        drop(evicted);
+        Ok(())
+    }
     // An opened immutable inode survives unlink. An unopened one retries the new replay base.
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
@@ -1003,7 +1002,7 @@ mod mapping_tests {
         assert!(store.read_object(&data, ObjectRead::FreshExact(9)).await.is_err());
         assert_eq!(store.read_object(&data, ObjectRead::Range(2..5)).await.unwrap().as_ref(), b"234");
         assert!(matches!(store.read_object(&data, ObjectRead::Range(8..11)).await, Err(Error::InvalidRange { .. })));
-        let scanned = store.reserved_reads().get_reserved_scan_range(&data, 7..10, ReadReservation::new(3, ())).await.unwrap();
+        let scanned = store.get_reserved_scan_range(&data, 7..10, ReadReservation::new(3, ())).await.unwrap();
         assert_eq!(scanned.as_slice(), b"789");
         let mut tail = Vec::new();
         let mut reader = store.local_file(&data).await.unwrap().unwrap().into_reader();
@@ -1063,7 +1062,7 @@ mod mapping_tests {
         {
             let store = LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap();
             store.install_segment(members(&[(data.as_str(), b"data-bytes"), (root.as_str(), b"erased-root-bytes")])).await.unwrap();
-            drop(store.reserved_reads().get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
+            drop(store.get_reserved_scan_range(&data, 0..4, ReadReservation::new(4, ())).await.unwrap());
             store.delete(&root).await.unwrap();
             assert!(matches!(store.read_object(&root, ObjectRead::Whole).await, Err(Error::MissingObject(_))));
             assert_eq!(store.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data-bytes");

@@ -7,14 +7,19 @@ use async_trait::async_trait;
 
 use crate::storage::object_store::{ObjectReadAllocation, ReadPriority, ReadReservation, RetainedBytes, ScanFetch, ScanRange, ScanRead, ScanSink};
 use rtdb_types::store::{Error, ObjectKey, Result};
-use crate::storage::ObjectStore;
+use crate::storage::LocalFile;
+use rtdb_store::{ExpectedObject, ObjectStore};
 
-/// A store's reads into memory the buffer pool has already charged: whether their bytes may be shared and read in
-/// ranges, what a read must admit before it starts, and the reads that keep that charge with the bytes they return.
-/// A store hands it out from [`ObjectStore::reserved_reads`]; one that overrides nothing reads through its own
-/// [`ObjectRead::Range`].
 #[async_trait]
 pub trait ReservedReads: ObjectStore {
+    /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
+    /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
+    /// such tiers does nothing.
+    async fn prefetch_sealed(&self, _key: &ObjectKey, _expected: &ExpectedObject) -> Result<()> { Ok(()) }
+    /// Drops any copy of the object held on this node, leaving the remote object untouched.
+    async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
+    /// The object as a file on this node's disk, for a reader that maps it rather than holding its bytes; `None` where the store keeps no local file.
+    async fn local_file(&self, _key: &ObjectKey) -> Result<Option<LocalFile>> { Ok(None) }
     /// Whether returned bytes may be reused across reads without returning to this owner.
     fn permits_shared_read_cache(&self) -> bool { false }
     /// Whether a scan can read a slice without repeatedly loading the whole object.

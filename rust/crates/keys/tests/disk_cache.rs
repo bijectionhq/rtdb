@@ -97,8 +97,6 @@ impl rtdb_store::ObjectStore for ObservedStore {
 
 #[async_trait]
 impl ObjectStore for ObservedStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 }
@@ -316,7 +314,7 @@ async fn observed(objects: &[(&ObjectKey, &[u8])]) -> Arc<ObservedStore> {
 
 async fn scan(store: &Arc<dyn ObjectStore>, key: &ObjectKey, range: Range<u64>) -> Vec<u8> {
     let length = (range.end - range.start) as usize;
-    store.reserved_reads().get_reserved_scan_range(key, range, ReadReservation::new(length, ())).await.unwrap().as_slice().to_vec()
+    store.get_reserved_scan_range(key, range, ReadReservation::new(length, ())).await.unwrap().as_slice().to_vec()
 }
 
 #[tokio::test]
@@ -401,8 +399,8 @@ async fn published_length_reads_only_needed_blocks_and_joins_adjacent_extents() 
     let remote = observed(&[(&key, &bytes)]).await;
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
 
-    let point = store.reserved_reads().get_reserved_scan_range_with_length(&key, bytes.len() as u64, 10..20, ReadReservation::new(10, ())).await.unwrap();
-    let scan = store.reserved_reads().get_reserved_scan_range_with_length(&key, bytes.len() as u64, 1024..4096, ReadReservation::new(3072, ())).await.unwrap();
+    let point = store.get_reserved_scan_range_with_length(&key, bytes.len() as u64, 10..20, ReadReservation::new(10, ())).await.unwrap();
+    let scan = store.get_reserved_scan_range_with_length(&key, bytes.len() as u64, 1024..4096, ReadReservation::new(3072, ())).await.unwrap();
     assert_eq!(point.as_slice(), &bytes[10..20]);
     assert_eq!(scan.as_slice(), &bytes[1024..4096]);
     assert_eq!(remote.requested(), [0..256, 1024..4096]);
@@ -417,10 +415,10 @@ async fn a_published_fetch_survives_cancellation_of_its_first_reader() {
     let remote = Arc::new(ObservedStore::new(true));
     remote.put(&key, bytes.clone().into()).await.unwrap();
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    let mut first = Box::pin(store.reserved_reads().get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ())));
+    let mut first = Box::pin(store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ())));
     assert_pending(first.as_mut()).await;
     remote.entered.acquire().await.unwrap().forget();
-    let mut waiting = Box::pin(store.reserved_reads().get_reserved_scan_range_with_length(&key, 4000, 20..30, ReadReservation::new(10, ())));
+    let mut waiting = Box::pin(store.get_reserved_scan_range_with_length(&key, 4000, 20..30, ReadReservation::new(10, ())));
     assert_pending(waiting.as_mut()).await;
     drop(first);
     remote.release.add_permits(1);
@@ -438,7 +436,7 @@ async fn a_point_read_can_join_a_fast_fetch_while_the_same_scan_has_a_stalled_fe
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     let read = |range: Range<u64>| {
         let len = (range.end - range.start) as usize;
-        store.reserved_reads().get_reserved_scan_range_with_length(&key, 4000, range, ReadReservation::new(len, ()))
+        store.get_reserved_scan_range_with_length(&key, 4000, range, ReadReservation::new(len, ()))
     };
     read(256..768).await.unwrap();
     cache.wait_for_writes().await;
@@ -574,7 +572,7 @@ async fn a_late_published_fetch_cannot_replace_the_fetch_that_followed_invalidat
     let remote = Arc::new(ObservedStore { hold_all: true, ..ObservedStore::new(false) });
     remote.put(&key, bytes.clone().into()).await.unwrap();
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    let read = || store.reserved_reads().get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ()));
+    let read = || store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ()));
     let mut first = Box::pin(read());
     assert_pending(first.as_mut()).await;
     remote.entered.acquire().await.unwrap().forget();
@@ -602,7 +600,7 @@ async fn a_late_published_fetch_cannot_replace_the_fetch_that_followed_invalidat
 
     let cache = open(directory.path(), 8 << 20, &memory);
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    assert_eq!(store.reserved_reads().get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ()))
+    assert_eq!(store.get_reserved_scan_range_with_length(&key, 4000, 10..20, ReadReservation::new(10, ()))
         .await.unwrap().as_slice(), &replacement[10..20]);
     assert_eq!(remote.requests(), 2);
 }
@@ -616,7 +614,7 @@ async fn a_full_retained_index_still_shares_active_coverage() {
     let remote = Arc::new(ObservedStore { hold_range: Some(512..768), ..ObservedStore::new(false) });
     remote.put(&key, bytes.clone().into()).await.unwrap();
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
-    let read = |range| store.reserved_reads().get_reserved_scan_range_with_length(&key, 4000, range, ReadReservation::new(10, ()));
+    let read = |range| store.get_reserved_scan_range_with_length(&key, 4000, range, ReadReservation::new(10, ()));
     read(0..10).await.unwrap();
     read(256..266).await.unwrap();
     cache.wait_for_writes().await;
@@ -646,12 +644,12 @@ async fn a_published_fetch_dropped_while_queued_never_reaches_the_provider() {
         let store = store.clone();
         let start = block * 256;
         tokio::spawn(async move {
-            store.reserved_reads().get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
+            store.get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
         })
     }).collect();
     remote.entered.acquire_many(16).await.unwrap().forget();
 
-    let mut withdrawn = Box::pin(store.reserved_reads().get_reserved_scan_range_with_length(&key, 8192, 4096..4097, ReadReservation::new(1, ())));
+    let mut withdrawn = Box::pin(store.get_reserved_scan_range_with_length(&key, 8192, 4096..4097, ReadReservation::new(1, ())));
     assert_pending(withdrawn.as_mut()).await;
     tokio::task::yield_now().await;
     drop(withdrawn);
@@ -678,7 +676,7 @@ async fn published_reads_use_the_scheduler_selected_at_assembly() {
             let store = store.clone();
             let start = block * 256;
             tokio::spawn(async move {
-                store.reserved_reads().get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
+                store.get_reserved_scan_range_with_length(&key, 8192, start..start + 1, ReadReservation::new(1, ())).await.unwrap()
             })
         }).collect();
 
@@ -708,7 +706,7 @@ async fn versioned_ranges_survive_restart_and_invalidation_excludes_all_versions
     let read = |store: Arc<dyn ObjectStore>, version: rtdb_types::PhysicalObjectVersion| {
         let key = key.clone();
         async move {
-            store.reserved_reads().get_reserved_versioned_scan_range(&key, &version, 4000, 10..20, ReadReservation::new(10, ())).await
+            store.get_reserved_versioned_scan_range(&key, &version, 4000, 10..20, ReadReservation::new(10, ())).await
         }
     };
 
@@ -783,7 +781,7 @@ async fn deleting_or_forgetting_an_object_drops_its_blocks_and_only_its_own_and_
         assert_eq!(remote.requests(), requests + 2, "a forgotten object's size and blocks are fetched again");
         store.forget(&key).await.unwrap();
         store.delete(&deleted).await.unwrap();
-        assert!(matches!(store.reserved_reads().get_reserved_scan_range(&deleted, 0..10, ReadReservation::new(10, ())).await, Err(Error::MissingObject(_))));
+        assert!(matches!(store.get_reserved_scan_range(&deleted, 0..10, ReadReservation::new(10, ())).await, Err(Error::MissingObject(_))));
         cache.close_and_wait().await;
     }
     let cache = open(directory.path(), 8 << 20, &memory);
@@ -793,7 +791,7 @@ async fn deleting_or_forgetting_an_object_drops_its_blocks_and_only_its_own_and_
     assert_eq!(remote.requests(), requests, "another object keeps its blocks");
     scan(&store, &key, 0..10).await;
     assert_eq!(remote.requests(), requests + 2, "a tombstone keeps a forgotten object's blocks from being recovered");
-    assert!(matches!(store.reserved_reads().get_reserved_scan_range(&deleted, 0..10, ReadReservation::new(10, ())).await, Err(Error::MissingObject(_))),
+    assert!(matches!(store.get_reserved_scan_range(&deleted, 0..10, ReadReservation::new(10, ())).await, Err(Error::MissingObject(_))),
         "nor a deleted one's");
 }
 
@@ -1028,7 +1026,7 @@ async fn database_scopes_keep_equal_remote_keys_separate_and_return_charged_rang
     drop(cloned);
     assert!(memory.used_bytes() <= retained - 3, "the read's charge, and that of any extent it was cut from, is released");
     assert!(matches!(a.read_object(&key, ObjectRead::Range(0..6)).await, Err(Error::InvalidRange { .. })));
-    assert!(a.reserved_reads().get_reserved_range(&key, 0..4, ReadReservation::new(3, ())).await.is_err());
+    assert!(a.get_reserved_range(&key, 0..4, ReadReservation::new(3, ())).await.is_err());
 }
 
 #[tokio::test]
@@ -1093,7 +1091,7 @@ async fn close_cancels_a_read_waiting_on_the_provider_and_releases_its_memory() 
 
 async fn scan_result(store: &Arc<dyn ObjectStore>, key: &ObjectKey, range: Range<u64>) -> Result<Vec<u8>> {
     let length = (range.end - range.start) as usize;
-    Ok(store.reserved_reads().get_reserved_scan_range(key, range, ReadReservation::new(length, ())).await?.as_slice().to_vec())
+    Ok(store.get_reserved_scan_range(key, range, ReadReservation::new(length, ())).await?.as_slice().to_vec())
 }
 
 #[tokio::test]
@@ -1164,7 +1162,7 @@ async fn a_region_cut_or_damaged_anywhere_reopens_to_correct_reads() {
 
 async fn charged_scan(store: &Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>, key: &ObjectKey, range: Range<u64>) -> rtdb_keys::storage::RetainedBytes {
     let length = (range.end - range.start) as usize;
-    store.reserved_reads().get_reserved_scan_range(key, range, ReadReservation::new(length, memory.reserve(length).unwrap())).await.unwrap()
+    store.get_reserved_scan_range(key, range, ReadReservation::new(length, memory.reserve(length).unwrap())).await.unwrap()
 }
 
 #[tokio::test]

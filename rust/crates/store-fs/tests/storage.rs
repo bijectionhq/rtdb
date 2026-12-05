@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_store_fs::LocalStore;
-use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::{ObjectStore, ReservedReads};
 use rtdb_keys::storage::cache::{BufferPool, CacheBudget};
 use std::sync::Arc;
 
@@ -244,7 +244,7 @@ fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
         let retained = Arc::new(AtomicBool::new(true));
         let (released, release) = oneshot::channel();
         let reservation = ReadReservation::new(8, Charge { retained: retained.clone(), released: Some(released) });
-        let mut read = Box::pin(store.reserved_reads().get_reserved_range(&key, 0..8, reservation));
+        let mut read = Box::pin(store.get_reserved_range(&key, 0..8, reservation));
         poll_fn(|context| {
             assert!(read.as_mut().poll(context).is_pending());
             Poll::Ready(())
@@ -355,7 +355,7 @@ async fn reserved_reads_reject_a_different_range_length() {
     let store = MemoryStore::default();
     let key = ObjectKey::new("object").unwrap();
     store.put(&key, Bytes::from_static(b"abc")).await.unwrap();
-    assert!(store.reserved_reads().get_reserved_range(&key, 0..3, ReadReservation::new(2, ())).await.is_err());
+    assert!(store.get_reserved_range(&key, 0..3, ReadReservation::new(2, ())).await.is_err());
 }
 
 #[tokio::test]

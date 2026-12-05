@@ -4,7 +4,6 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_columnar::page_layout::ObjectForm;
 use crate::UnitName;
-use rtdb_store::ExpectedObject;
 use rtdb_types::store::{Error, ObjectKey, Result};
 
 use crate::storage::ReservedReads;
@@ -200,22 +199,11 @@ impl RetainedBytes {
 }
 
 #[async_trait]
-pub trait ObjectStore: rtdb_store::ObjectStore {
-    /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
-    /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
-    /// such tiers does nothing.
-    async fn prefetch_sealed(&self, _key: &ObjectKey, _expected: &ExpectedObject) -> Result<()> { Ok(()) }
-    /// This store's reads into memory the caller has already charged.
-    fn reserved_reads(&self) -> &dyn ReservedReads;
-    fn into_reserved_reads(self: Arc<Self>) -> Arc<dyn ReservedReads>;
+pub trait ObjectStore: ReservedReads {
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares.
     /// A sealing store seals it first; a leaf stores the bytes as given, through [`crate::storage::raw_unit`].
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
     async fn put_unit_file(&self, name: &UnitName, form: ObjectForm, source: &Path) -> Result<StoredUnit>;
-    /// Drops any copy of the object held on this node, leaving the remote object untouched.
-    async fn forget(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
-    /// The object as a file on this node's disk, for a reader that maps it rather than holding its bytes; `None` where the store keeps no local file.
-    async fn local_file(&self, _key: &ObjectKey) -> Result<Option<LocalFile>> { Ok(None) }
 }
 
 #[async_trait]

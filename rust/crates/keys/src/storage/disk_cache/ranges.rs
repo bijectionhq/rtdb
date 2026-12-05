@@ -326,13 +326,13 @@ impl DiskCache {
             let end_ns = self.clock.wall_now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
             trace.provider_queue(object.remote_key.as_str(), length, elapsed_ns, end_ns);
         }
-        let allowance = object.remote.store.reserved_reads().scan_range_allocation(&object.remote_key, length)?;
+        let allowance = object.remote.store.scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::storage::object_store::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
         let started = self.clock.steady_now();
         let request = ScanFetch {
             key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
         };
-        let work = object.remote.store.reserved_reads().get_reserved_scan_chunks(request, Box::new(move |range, bytes| verifier.receive(range, bytes)));
+        let work = object.remote.store.get_reserved_scan_chunks(request, Box::new(move |range, bytes| verifier.receive(range, bytes)));
         let work = IoRegion::cancelling_reads(fetch.idle.clone(), work);
         match permit {
             Some(permit) => self.cancelled(IoRegion::retaining(Arc::new(permit), work)).await?,

@@ -192,7 +192,7 @@ async fn open_metadata(
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let store = shared.as_ref();
-    let ranges = store.reserved_reads().supports_scan_ranges(key);
+    let ranges = store.supports_scan_ranges(key);
     let (file, inspected) = if let Ok(count) = usize::try_from(size)
         && count > 0 && count <= retained_memory.limit_bytes()
         && let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained_memory, memory)?
@@ -216,7 +216,7 @@ async fn open_metadata(
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         (spill_bytes(spill, bytes.as_slice())?, inspected)
-    } else if store.reserved_reads().keeps_scan_ranges(key) {
+    } else if store.keeps_scan_ranges(key) {
         let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation)?;
         if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
             return open_run_metadata(ranged, memory, publication);
@@ -322,7 +322,7 @@ impl RangedInput {
         retention: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         let window = usize::try_from(size.min(INPUT_WINDOW_BYTES)).map_err(crate::invalid)?;
-        let allocation = store.reserved_reads().scan_range_allocation(key, window)?;
+        let allocation = store.scan_range_allocation(key, window)?;
         let reusable = memory.reserve(allocation.retained_bytes.max(window))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
         Ok(Self { store: Arc::clone(store), key: key.clone(), size, position: 0, window: None, reusable,
@@ -344,7 +344,7 @@ impl RangedInput {
             let retained_bytes = if count as u64 == self.size.min(INPUT_WINDOW_BYTES) {
                 self.reusable.bytes()
             } else {
-                self.store.reserved_reads().scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
+                self.store.scan_range_allocation(&self.key, count)?.retained_bytes.max(count)
             };
             let reservation = ReadReservation::funded(count, Arc::clone(&self.reusable), self.scratch.clone());
             let bytes = futures::executor::block_on(read_input_bytes(self.store.as_ref(), &self.key, start, true, reservation, None, &self.cancellation))?;
@@ -429,7 +429,7 @@ impl PrimaryData {
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        if store.reserved_reads().keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
+        if store.keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
         Ok(Self::Spilled(download_spill(store.as_ref(), memory, key, spill, size, cancellation).await?))
     }
 
@@ -441,7 +441,7 @@ impl PrimaryData {
         if let Ok(count) = usize::try_from(size)
             && count > 0 && count <= retained.limit_bytes()
         {
-            let ranges = store.reserved_reads().supports_scan_ranges(key);
+            let ranges = store.supports_scan_ranges(key);
             if let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained, memory)? {
                 let bytes = read_input_bytes(store, key, 0, ranges, reservation, sealed, cancellation).await?;
                 return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone() }));
@@ -1185,8 +1185,6 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for WholeInput {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
         async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }
@@ -1414,7 +1412,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), &rtdb_testkit::TestHostClock).unwrap();
         let store = cache.scope(ObjectKey::new("db")?, remote).unwrap();
-        assert!(store.reserved_reads().keeps_scan_ranges(&key));
+        assert!(store.keeps_scan_ranges(&key));
         let memory = MemoryBudget::new(64 << 20);
         let retained = primary_data_budget(&memory);
         let cancellation = CancellationToken::new();

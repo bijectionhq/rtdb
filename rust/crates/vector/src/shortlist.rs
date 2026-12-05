@@ -215,7 +215,7 @@ fn read_width(cut: Cut<'_>, read: &GenerationRead, clusters: &[Cluster]) -> usiz
     for cluster in clusters.iter().take(MAX_CLUSTER_READS) {
         let needed = match read {
             GenerationRead::Ranges(key) => {
-                let Ok(read) = cut.storage.object_store().reserved_reads().scan_range_allocation(key, cluster.read_len()) else { break };
+                let Ok(read) = cut.storage.object_store().scan_range_allocation(key, cluster.read_len()) else { break };
                 read.retained_bytes.saturating_add(read.scratch_bytes.max(cluster.decode_bound()))
             }
             GenerationRead::Verified(_) => cluster.decode_bound(),
@@ -379,7 +379,7 @@ impl FrontierRanker<'_> {
             if cut.cancellation.is_cancelled() { return Err(crate::kmeans::cancelled()); }
             Ok(())
         };
-        if cut.storage.object_store().reserved_reads().supports_scan_ranges(data) {
+        if cut.storage.object_store().supports_scan_ranges(data) {
             let visit = visit_projected_data_events(cut.storage, data, cut.memory, columns, check_cancelled,
                 |events| self.rank_batch(events, cut.memory));
             return cut.cancellation.run_until_cancelled(visit).await.ok_or_else(crate::kmeans::cancelled)?;

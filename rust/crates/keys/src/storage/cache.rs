@@ -302,7 +302,7 @@ impl BufferPool {
     fn open(store: Arc<dyn ObjectStore>, budget: Arc<CacheBudget>, metadata: Option<Arc<MemoryBudget>>) -> Self {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
-        let shares_reads = store.reserved_reads().permits_shared_read_cache();
+        let shares_reads = store.permits_shared_read_cache();
         Self { store, publication: None, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
     }
 
@@ -407,10 +407,10 @@ impl BufferPool {
     async fn fetch(&self, key: &ObjectKey, range: Range<u64>, reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<CacheLease> {
         let length = range.end.checked_sub(range.start).and_then(|length| usize::try_from(length).ok())
             .ok_or_else(|| Error::Task("Object range is inverted or exceeds addressable memory".into()))?;
-        let allocation = self.store.reserved_reads().scan_range_allocation(key, length)?;
+        let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
-        let allocation = Arc::new(self.store.reserved_reads().get_reserved_range(key, range, reservation).await?);
+        let allocation = Arc::new(self.store.get_reserved_range(key, range, reservation).await?);
         Ok(CacheLease { allocation, range: 0..length })
     }
 
@@ -501,13 +501,13 @@ impl BufferPool {
             }
             let bytes = usize::try_from(range.end - range.start)
                 .map_err(|_| Error::Task("scan range exceeds addressable memory".into()))?;
-            let allocation = self.store.reserved_reads().scan_range_allocation(key, bytes)?;
+            let allocation = self.store.scan_range_allocation(key, bytes)?;
             let reservation = reserve_read(bytes, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))?;
             Ok(ScanRange { range, reservation, digest })
         }).collect::<Result<Vec<_>>>()?;
         let read = ScanRead { priority, key: key.clone(), length, version: version.cloned(), ranges, query_memory: Some(Arc::clone(fallback)) };
         let budget = Arc::clone(&self.budget);
-        Ok(Arc::clone(&self.store).into_reserved_reads().get_reserved_scan_ranges(read).map(move |result| {
+        Ok(Arc::clone(&self.store).get_reserved_scan_ranges(read).map(move |result| {
             budget.missed();
             result.map(|bytes| CacheLease { range: 0..bytes.len(), allocation: Arc::new(bytes) })
         }).boxed())
@@ -523,11 +523,11 @@ impl BufferPool {
         if let Some(lease) = self.held_range(key, &range) { return Ok(lease); }
         let length = range.end.checked_sub(range.start).and_then(|length| usize::try_from(length).ok())
             .ok_or_else(|| Error::Task("Scan range is inverted or exceeds addressable memory".into()))?;
-        let allocation = self.store.reserved_reads().scan_range_allocation(key, length)?;
+        let allocation = self.store.scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
         let started = self.budget.clock.steady_now();
-        let allocation = self.store.reserved_reads().get_reserved_scan_range(key, range, reservation).await?;
+        let allocation = self.store.get_reserved_scan_range(key, range, reservation).await?;
         self.scan_timing.observe(length, self.budget.clock.steady_now().saturating_duration_since(started));
         Ok(CacheLease { allocation: Arc::new(allocation), range: 0..length })
     }
@@ -565,7 +565,7 @@ impl BufferPool {
     }
 
     fn reserve_exact_read(&self, key: &ObjectKey, length: usize, fallback: &Arc<MemoryBudget>) -> Result<ReadReservation> {
-        let allocation = self.store.reserved_reads().exact_object_allocation(key, length)?;
+        let allocation = self.store.exact_object_allocation(key, length)?;
         reserve_read(length, allocation, |bytes| self.reserve(bytes).or_else(|_| reserve_from(fallback, bytes)))
     }
 
@@ -583,7 +583,7 @@ impl BufferPool {
                     return Ok(CacheLease { allocation: allocation.clone(), range: 0..length });
                 }
                 None => {
-                    let allocation = self.store.reserved_reads().exact_object_allocation(key, length)?;
+                    let allocation = self.store.exact_object_allocation(key, length)?;
                     if let Ok(reservation) = reserve_read(length, allocation, |bytes| self.reserve(bytes)) {
                         self.budget.missed();
                         let bytes = reservation.retaining_io(self.store.read_object(key, ObjectRead::FreshExact(length))).await?;
@@ -600,10 +600,10 @@ impl BufferPool {
     }
 
     async fn fetch_whole(&self, key: &ObjectKey, length: usize, reserve: impl Fn(usize) -> Result<Arc<MemoryReservation>>) -> Result<Arc<RetainedBytes>> {
-        let allocation = self.store.reserved_reads().whole_object_allocation(key, length)?;
+        let allocation = self.store.whole_object_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
-        Ok(Arc::new(self.store.reserved_reads().get_reserved_object(key, reservation).await?))
+        Ok(Arc::new(self.store.get_reserved_object(key, reservation).await?))
     }
 
     /// As `get`, except that an object the pool cannot admit is read whole under `fallback`, and not kept.

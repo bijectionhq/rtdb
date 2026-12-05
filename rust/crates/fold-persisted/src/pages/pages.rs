@@ -1965,8 +1965,6 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for Sealing {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
             let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());

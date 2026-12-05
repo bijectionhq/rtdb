@@ -55,7 +55,7 @@ impl CachedStore {
     fn scan_ranges(self: Arc<Self>, read: crate::storage::object_store::ScanRead)
         -> Result<futures::stream::BoxStream<'static, Result<RetainedBytes>>> {
         use futures::StreamExt;
-        if self.cache.keeping.is_none() || !self.remote.store.reserved_reads().supports_scan_ranges(&read.key) {
+        if self.cache.keeping.is_none() || !self.remote.store.supports_scan_ranges(&read.key) {
             return Ok(futures::stream::iter(read.ranges).then(move |ScanRange { range, reservation, .. }| {
                 let store = Arc::clone(&self);
                 let key = read.key.clone();
@@ -196,18 +196,16 @@ impl rtdb_store::ObjectStore for CachedStore {
 
 #[async_trait]
 impl ObjectStore for CachedStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
-    async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
 }
 
 #[async_trait::async_trait]
 impl ReservedReads for CachedStore {
-    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.store.reserved_reads().supports_scan_ranges(key) }
-    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.store.reserved_reads().supports_scan_ranges(key) }
-    fn permits_shared_read_cache(&self) -> bool { self.remote.store.reserved_reads().permits_shared_read_cache() }
+    async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
+    fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { self.remote.store.supports_scan_ranges(key) }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { self.cache.keeping.is_some() && self.remote.store.supports_scan_ranges(key) }
+    fn permits_shared_read_cache(&self) -> bool { self.remote.store.permits_shared_read_cache() }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
         self.read(key, None, range, reservation, None, None).await
     }

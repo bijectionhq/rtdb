@@ -174,7 +174,7 @@ impl PageReader {
 
     pub async fn open(&mut self, memory: &Arc<MemoryBudget>) -> Result<&OpenedLayout> {
         if self.opened.is_none() {
-            let whole = if self.storage.object_store().reserved_reads().supports_scan_ranges(&self.key) {
+            let whole = if self.storage.object_store().supports_scan_ranges(&self.key) {
                 None
             } else {
                 Some(match (&self.publication, self.published_size) {
@@ -191,7 +191,7 @@ impl PageReader {
 
     pub fn open_cached_layout(&mut self, memory: &Arc<MemoryBudget>) -> bool {
         if self.opened.is_some() { return true; }
-        if !self.storage.object_store().reserved_reads().supports_scan_ranges(&self.key) { return false; }
+        if !self.storage.object_store().supports_scan_ranges(&self.key) { return false; }
         let Some(layout) = self.storage.view::<CachedLayout>(self.view_key(), View::Layout) else { return false; };
         let Some(opening) = memory.try_reserve(layout._reservation.bytes()) else { return false; };
         self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
@@ -316,7 +316,7 @@ impl PageReader {
     }
 
     pub fn projectable_alignment(&self, page: usize) -> Option<u64> {
-        let alignment = self.storage.object_store().reserved_reads().authenticated_scan_alignment(&self.key)?;
+        let alignment = self.storage.object_store().authenticated_scan_alignment(&self.key)?;
         let range = self.opened.as_ref()?.layout.decoder.page_range(page).ok()?;
         (range.end - range.start >= 4 * alignment).then_some(alignment)
     }
@@ -522,7 +522,7 @@ pub async fn read_point_directory(
         let charge = memory.reserve(cached.0.reservation().bytes())?;
         return Ok(Some((Arc::clone(&cached.0), charge)));
     }
-    if publication.is_none() && !storage.object_store().reserved_reads().supports_scan_ranges(key) { return Ok(None); }
+    if publication.is_none() && !storage.object_store().supports_scan_ranges(key) { return Ok(None); }
     let bound = PointDirectory::allocation_bound(index.prefix_length as usize)?;
     let charge = memory.reserve(bound)?;
     let bytes = storage.scan_known_range(key, length, publication.as_ref().map(|file| &file.version), 0..u64::from(index.prefix_length),
@@ -549,7 +549,7 @@ pub async fn read_metadata(storage: &Arc<BufferPool>, key: ObjectKey, trie: Opti
             _reservation: memory.reserve(cached.bound)?, key: view_key.clone(), view });
     }
     let (lease, cache_owned) = match (length, &publication, index) {
-        (Some(length), version, _) if version.is_some() || storage.object_store().reserved_reads().supports_scan_ranges(&key) => (
+        (Some(length), version, _) if version.is_some() || storage.object_store().supports_scan_ranges(&key) => (
             storage.scan_known_range(&key, length, version.as_ref().map(|file| &file.version), 0..length, priority, memory).await?, false),
         (Some(length), _, Some(_)) => (
             storage.get_exact_or(&key, usize::try_from(length).map_err(|error| invalid("file-size", error))?, memory).await?, false),

@@ -327,7 +327,7 @@ impl DiskCache {
         if namespace.as_str().split('/').next() == Some(VERSIONED_KEYS) {
             return Err(Error::InvalidKey(namespace.to_string()));
         }
-        if !remote.reserved_reads().permits_shared_read_cache() {
+        if !remote.permits_shared_read_cache() {
             return Err(Error::Closed("The object owner requires a fresh read for each use".into()));
         }
         Ok(Arc::new(store::CachedStore::new(Arc::clone(self), namespace, ReadProvider { store: remote, admission }, io)))
@@ -454,7 +454,7 @@ impl DiskCache {
             return Ok(self.transfer(remote, 0, remote.store.head(remote_key)).await?.size);
         };
         if let Some(size) = keeping.shared.index.lock().known_size(key) { return Ok(size); }
-        if !remote.store.reserved_reads().supports_scan_ranges(remote_key) {
+        if !remote.store.supports_scan_ranges(remote_key) {
             let size = self.transfer(remote, 0, remote.store.head(remote_key)).await?.size;
             keeping.shared.index.lock().note_size(key, size);
             return Ok(size);
@@ -511,7 +511,7 @@ impl DiskCache {
         if range.is_empty() { return reservation.finish(Bytes::new()); }
         let Some(keeping) = &self.keeping else { return self.read_through(remote, remote_key, size, range, reservation, version).await };
         let geometry = keeping.shared.geometry;
-        let ranged = remote.store.reserved_reads().supports_scan_ranges(remote_key);
+        let ranged = remote.store.supports_scan_ranges(remote_key);
         if known_length && ranged {
             let object = Arc::new(ranges::ScanObject {
                 priority, key: key.clone(), remote_key: remote_key.clone(), length: size, version: version.cloned(), remote: remote.clone(),
@@ -663,10 +663,10 @@ impl DiskCache {
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
-            let reservation = crate::storage::object_store::reserve_read(length, remote.store.reserved_reads().whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let reservation = crate::storage::object_store::reserve_read(length, remote.store.whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             let object = match version {
-                Some(version) => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
-                None => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_object(remote_key, reservation)).await?,
+                Some(version) => self.transfer(remote, length, remote.store.get_reserved_versioned_scan_range(remote_key, version, size, 0..size, reservation)).await?,
+                None => self.transfer(remote, length, remote.store.get_reserved_object(remote_key, reservation)).await?,
             };
             self.fetched(size);
             return Ok(fetch.iter().map(|range| object.slice(range.start as usize..range.end as usize)).collect());
@@ -675,7 +675,7 @@ impl DiskCache {
         for range in fetch {
             let range = range.clone();
             let length = (range.end - range.start) as usize;
-            let reservation = crate::storage::object_store::reserve_read(length, remote.store.reserved_reads().scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
+            let reservation = crate::storage::object_store::reserve_read(length, remote.store.scan_range_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
             responses.push(self.fetch_range(remote, remote_key, size, range, reservation, version).await?);
             self.fetched(length as u64);
         }
@@ -686,18 +686,18 @@ impl DiskCache {
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length();
         match version {
-            Some(version) => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
-            None => self.transfer(remote, length, remote.store.reserved_reads().get_reserved_scan_range_with_length(key, size, range, reservation)).await,
+            Some(version) => self.transfer(remote, length, remote.store.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
+            None => self.transfer(remote, length, remote.store.get_reserved_scan_range_with_length(key, size, range, reservation)).await,
         }
     }
 
     async fn read_through(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
         version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length() as u64;
-        let bytes = if version.is_some() || remote.store.reserved_reads().supports_scan_ranges(remote_key) {
+        let bytes = if version.is_some() || remote.store.supports_scan_ranges(remote_key) {
             self.fetch_range(remote, remote_key, size, range, reservation, version).await?
         } else {
-            self.transfer(remote, reservation.length(), remote.store.reserved_reads().get_reserved_range(remote_key, range, reservation)).await?
+            self.transfer(remote, reservation.length(), remote.store.get_reserved_range(remote_key, range, reservation)).await?
         };
         self.fetched(length);
         self.unkept(length);

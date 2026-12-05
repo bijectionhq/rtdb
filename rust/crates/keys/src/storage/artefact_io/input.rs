@@ -36,7 +36,7 @@ fn reserve_input_read(
     store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<ReadReservation> {
-    let allocation = if ranges { store.reserved_reads().scan_range_allocation(key, count)? } else { store.reserved_reads().whole_object_allocation(key, count)? };
+    let allocation = if ranges { store.scan_range_allocation(key, count)? } else { store.whole_object_allocation(key, count)? };
     let retained = retained_memory.reserve(allocation.retained_bytes.max(count))?;
     let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
     Ok(ReadReservation::funded(count, retained, scratch))
@@ -47,7 +47,7 @@ pub fn try_reserve_input_read(
     store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ReadReservation>> {
-    let allocation = if ranges { store.reserved_reads().scan_range_allocation(key, count)? } else { store.reserved_reads().whole_object_allocation(key, count)? };
+    let allocation = if ranges { store.scan_range_allocation(key, count)? } else { store.whole_object_allocation(key, count)? };
     let Some(retained) = retained_memory.try_reserve(allocation.retained_bytes.max(count)) else { return Ok(None) };
     let scratch = match allocation.scratch_bytes {
         0 => None,
@@ -66,9 +66,9 @@ pub async fn read_input_bytes(
     let bytes = if let Some(expected) = sealed.filter(|_| position == 0) {
         reservation.finish(store.read_object(key, ObjectRead::Sealed(expected)).await?)?
     } else if ranges {
-        store.reserved_reads().get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
+        store.get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
     } else {
-        store.reserved_reads().get_reserved_object(key, reservation).await?
+        store.get_reserved_object(key, reservation).await?
     };
     if cancellation.is_cancelled() { return Err(closed()); }
     Ok(bytes)
@@ -79,7 +79,7 @@ pub async fn download_to(
     size: u64, cancellation: &CancellationToken,
 ) -> Result<()> {
     if cancellation.is_cancelled() { return Err(closed()); }
-    let ranges = store.reserved_reads().supports_scan_ranges(key);
+    let ranges = store.supports_scan_ranges(key);
     let mut position = 0;
     while position < size {
         if cancellation.is_cancelled() { return Err(closed()); }

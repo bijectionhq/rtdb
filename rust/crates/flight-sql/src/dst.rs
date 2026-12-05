@@ -487,12 +487,7 @@ impl rtdb_store::ObjectStore for ScheduledObjects {
 
 #[async_trait]
 impl ObjectStore for ScheduledObjects {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_types::store::Result<()> {
-        self.store.prefetch_sealed(key, expected).await
-    }
     async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
         self.complete("object.put", Some(name.key())).await?;
         let stored = self.store.put_unit(name, form, bytes).await?;
@@ -505,8 +500,12 @@ impl ObjectStore for ScheduledObjects {
 
 }
 
+#[async_trait::async_trait]
 impl ReservedReads for ScheduledObjects {
-    fn permits_shared_read_cache(&self) -> bool { self.store.reserved_reads().permits_shared_read_cache() }
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_types::store::Result<()> {
+        self.store.prefetch_sealed(key, expected).await
+    }
+    fn permits_shared_read_cache(&self) -> bool { self.store.permits_shared_read_cache() }
 }
 
 /// Schedule Flight exchanges at request and response delivery. HTTP/2 control

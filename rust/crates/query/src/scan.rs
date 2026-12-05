@@ -1964,15 +1964,13 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[async_trait]
     impl ObjectStore for ScanStore {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
         async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {
         fn supports_scan_ranges(&self, key: &ObjectKey) -> bool { key != &self.data || self.ranged }
-        fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.reserved_reads().permits_shared_read_cache() }
+        fn permits_shared_read_cache(&self) -> bool { self.shares_plaintext && self.inner.permits_shared_read_cache() }
     }
 
     #[tokio::test]

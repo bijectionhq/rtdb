@@ -426,8 +426,8 @@ impl EncryptingStore {
         let read = |extent: Range<u64>| async {
             let size = usize::try_from(extent.end - extent.start)
                 .map_err(|_| Error::Task("Encrypted range exceeds addressable memory".into()))?;
-            let source = reservation.scratch_read(size, self.inner.reserved_reads().scan_range_allocation(key, size)?)?;
-            let sealed = reservation.retaining_io(self.inner.reserved_reads().get_reserved_exact_scan_range(
+            let source = reservation.scratch_read(size, self.inner.scan_range_allocation(key, size)?)?;
+            let sealed = reservation.retaining_io(self.inner.get_reserved_exact_scan_range(
                 key, sealed_length, version, extent, source, priority,
             )).await?;
             Ok::<_, Error>(Bytes::from_owner(sealed))
@@ -728,25 +728,23 @@ impl rtdb_store::ObjectStore for EncryptingStore {
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
-    async fn forget(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {
-        self.inner.forget(key).await
-    }
 }
 
 #[async_trait::async_trait]
 impl ReservedReads for EncryptingStore {
+    async fn forget(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {
+        self.inner.forget(key).await
+    }
     fn supports_scan_ranges(&self, key: &ObjectKey) -> bool {
-        object::framed(key) && self.inner.reserved_reads().supports_scan_ranges(key)
+        object::framed(key) && self.inner.supports_scan_ranges(key)
     }
     fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> {
         self.supports_scan_ranges(key).then_some(object::FRAME_BYTES as u64)
     }
     fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool {
-        self.coalesces_scan_ranges(key) && self.inner.reserved_reads().keeps_scan_ranges(key)
+        self.coalesces_scan_ranges(key) && self.inner.keeps_scan_ranges(key)
     }
     fn whole_object_allocation(
         &self,
@@ -754,7 +752,7 @@ impl ReservedReads for EncryptingStore {
         length: usize,
     ) -> rtdb_types::store::Result<ObjectReadAllocation> {
         let sealed = self.sealed_size(key, length)?;
-        let source = self.inner.reserved_reads().whole_object_allocation(key, sealed)?;
+        let source = self.inner.whole_object_allocation(key, sealed)?;
         let scratch_bytes = source
             .retained_bytes
             .checked_add(source.scratch_bytes)
@@ -778,10 +776,10 @@ impl ReservedReads for EncryptingStore {
             ));
         }
         let sealed_length = self.sealed_size(key, reservation.length())?;
-        let allocation = self.inner.reserved_reads().whole_object_allocation(key, sealed_length)?;
+        let allocation = self.inner.whole_object_allocation(key, sealed_length)?;
         let source = reservation.take_scratch_read(sealed_length, allocation)?;
         let sealed = reservation
-            .retaining_io(self.inner.reserved_reads().get_reserved_object(key, source))
+            .retaining_io(self.inner.get_reserved_object(key, source))
             .await?;
         let plaintext = reservation
             .retaining_io(self.open_retained(key, sealed))
@@ -1017,15 +1015,14 @@ mod tests {
 
     #[async_trait]
     impl ObjectStore for MeasuredStore {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_types::store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
         async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
         async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     }
 
+    #[async_trait::async_trait]
     impl ReservedReads for MeasuredStore {
-        fn permits_shared_read_cache(&self) -> bool { self.inner.reserved_reads().permits_shared_read_cache() }
+        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_types::store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
+        fn permits_shared_read_cache(&self) -> bool { self.inner.permits_shared_read_cache() }
     }
 
     struct MeasuredCipher {
@@ -1118,7 +1115,7 @@ mod tests {
             raw.ranges.lock().unwrap().clear();
             let requests = ranges.iter().map(|range| {
                 let bytes = (range.end - range.start) as usize;
-                let allocation = store.reserved_reads().scan_range_allocation(&key, bytes)?;
+                let allocation = store.scan_range_allocation(&key, bytes)?;
                 let reservation = reserve_read(bytes, allocation, |bytes| memory.reserve(bytes)
                     .map_err(|error| Error::Task(error.to_string())))?;
                 Ok(ScanRange { range: range.clone(), reservation, digest: None })
@@ -1155,7 +1152,7 @@ mod tests {
         let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let mut ranges = Vec::new();
         for index in 1..3 {
-            let allocation = store.reserved_reads().scan_range_allocation(&key, frame)?;
+            let allocation = store.scan_range_allocation(&key, frame)?;
             let reservation = reserve_read(frame, allocation, |bytes| memory.reserve(bytes)
                 .map_err(|error| Error::Task(error.to_string())))?;
             ranges.push(ScanRange { range: (index * frame) as u64..((index + 1) * frame) as u64,
@@ -1181,13 +1178,13 @@ mod tests {
         let length = body.len() as u64;
         let heads_before_read = raw.heads.load(Ordering::Relaxed);
         let read = |bytes: usize| -> Result<ReadReservation> {
-            let allocation = store.reserved_reads().scan_range_allocation(&key, bytes)?;
+            let allocation = store.scan_range_allocation(&key, bytes)?;
             Ok(ReadReservation::funded(bytes, memory.reserve(allocation.retained_bytes)?, Some(memory.reserve(allocation.scratch_bytes)?)))
         };
 
         for end in [1024, object::FRAME_BYTES + 1, body.len()] {
             raw.ranges.lock().unwrap().clear();
-            let value = store.reserved_reads().get_reserved_scan_range_with_length(&key, length, 0..end as u64, read(end)?).await?;
+            let value = store.get_reserved_scan_range_with_length(&key, length, 0..end as u64, read(end)?).await?;
             let expected_end = object::sealed_prefix_end(&key, body.len(), end)? as u64;
             assert_eq!(raw.ranges.lock().unwrap().as_slice(), [0..expected_end]);
             assert_eq!(value.as_slice(), &body[..end]);
@@ -1196,7 +1193,7 @@ mod tests {
             assert_eq!(memory.used_bytes(), 0);
         }
         assert_eq!(raw.heads.load(Ordering::Relaxed), heads_before_read);
-        let mismatched = store.reserved_reads().get_reserved_scan_range_with_length(&key, length + 1, 0..1024, read(1024)?).await;
+        let mismatched = store.get_reserved_scan_range_with_length(&key, length + 1, 0..1024, read(1024)?).await;
         assert!(matches!(mismatched, Err(Error::ConflictingObject(_))));
         assert_eq!(memory.used_bytes(), 0);
         Ok(())
@@ -1214,11 +1211,11 @@ mod tests {
         let body = Bytes::from(vec![37; 3 * object::FRAME_BYTES]);
         store.put(&key, body.clone()).await?;
         let prefix = 1536;
-        let allocation = store.reserved_reads().scan_range_allocation(&key, prefix)?;
+        let allocation = store.scan_range_allocation(&key, prefix)?;
         for _ in 0..2 {
             let reservation = ReadReservation::funded(prefix, memory.reserve(allocation.retained_bytes)?,
                 Some(memory.reserve(allocation.scratch_bytes)?));
-            let opened = store.reserved_reads().get_reserved_scan_range_with_length(&key, body.len() as u64, 0..prefix as u64, reservation).await?;
+            let opened = store.get_reserved_scan_range_with_length(&key, body.len() as u64, 0..prefix as u64, reservation).await?;
             assert_eq!(opened.as_slice(), &body[..prefix]);
         }
         let sealed_end = object::sealed_prefix_end(&key, body.len(), prefix)? as u64;
@@ -1241,11 +1238,11 @@ mod tests {
         store.put(&key, body.clone()).await?;
         let before = raw.heads.load(Ordering::Relaxed);
         let extent = frame_bytes + 19..frame_bytes + 79;
-        let allocation = store.reserved_reads().scan_range_allocation(&key, extent.len())?;
+        let allocation = store.scan_range_allocation(&key, extent.len())?;
         for _ in 0..2 {
             let reservation = ReadReservation::funded(extent.len(), memory.reserve(allocation.retained_bytes)?,
                 Some(memory.reserve(allocation.scratch_bytes)?));
-            let opened = store.reserved_reads().get_reserved_scan_range_with_length(
+            let opened = store.get_reserved_scan_range_with_length(
                 &key, body.len() as u64, extent.start as u64..extent.end as u64, reservation,
             ).await?;
             assert_eq!(opened.as_slice(), &body[extent.clone()]);
@@ -1272,11 +1269,11 @@ mod tests {
         let memory = rtdb_types::MemoryBudget::new(4 << 20);
 
         for (range, exact) in [(FRAME..2 * FRAME, true), (2 * FRAME..body.len(), true), (FRAME - 1..FRAME + 1, false)] {
-            let allocation = store.reserved_reads().scan_range_allocation(&key, range.len())?;
+            let allocation = store.scan_range_allocation(&key, range.len())?;
             let retained = memory.reserve(allocation.retained_bytes)?;
             let scratch = memory.reserve(allocation.scratch_bytes)?;
             let reservation = ReadReservation::funded(range.len(), retained, Some(scratch));
-            let opened = store.reserved_reads().get_reserved_scan_range(&key, range.start as u64..range.end as u64, reservation).await?;
+            let opened = store.get_reserved_scan_range(&key, range.start as u64..range.end as u64, reservation).await?;
             assert_eq!(opened.as_slice(), &body[range.clone()]);
             assert_eq!(opened.as_slice().as_ptr() as usize == cipher.last_frames.load(Ordering::Relaxed), exact);
             assert_eq!(memory.used_bytes(), range.len());

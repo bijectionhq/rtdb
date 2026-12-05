@@ -371,9 +371,6 @@ impl rtdb_store::ObjectStore for FaultStore {
 
 #[async_trait]
 impl ObjectStore for FaultStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
     async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_keys::storage::StoredUnit> {
         self.owner.around(Operation::Put, Some(name.key()), self.inner.put_unit(name, form, bytes)).await
     }
@@ -384,7 +381,8 @@ impl ObjectStore for FaultStore {
 
 #[async_trait::async_trait]
 impl ReservedReads for FaultStore {
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
     async fn get_reserved_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.owner.around(Operation::GetRange, Some(key), self.inner.reserved_reads().get_reserved_range(key, range, reservation)).await
+        self.owner.around(Operation::GetRange, Some(key), self.inner.get_reserved_range(key, range, reservation)).await
     }
 }

@@ -19,7 +19,7 @@ impl RangeFile for PrimaryRangeFile {
     fn record_cached_read(&self) { self.0.storage().record_batch_requested(); }
     fn can_read_projected(&self, page: usize) -> bool { self.0.projectable_alignment(page).is_some() }
     fn can_group_reads(&self) -> bool {
-        self.0.storage().object_store().reserved_reads().supports_scan_ranges(self.0.key())
+        self.0.storage().object_store().supports_scan_ranges(self.0.key())
     }
 
     async fn read_grouped(
@@ -64,7 +64,7 @@ impl RangeFile for PrimaryRangeFile {
         if self.0.prefers_projected_ranges(first, columns) { return Ok(None); }
         let Some(opened) = self.0.opened() else { return Ok(None); };
         let Some(directory) = &opened.layout.directory else { return Ok(None); };
-        if !self.0.storage().object_store().reserved_reads().keeps_scan_ranges(self.0.key()) { return Ok(None); }
+        if !self.0.storage().object_store().keeps_scan_ranges(self.0.key()) { return Ok(None); }
         let Some(first_page) = pages.next() else { return Ok(None); };
         let headroom = memory.limit_bytes().saturating_sub(memory.used_bytes()) / 8;
         let maximum_bytes = MAX_SCAN_BATCH_BYTES.min(headroom as u64);
@@ -93,7 +93,7 @@ impl RangeFile for PrimaryRangeFile {
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<DecodedRangePage> {
         let RangePageRead { page, columns, filter, wire, memory } = read;
         if let Some(filter) = filter.filter(|_| wire.is_none())
-            && self.0.storage().object_store().reserved_reads().authenticated_scan_alignment(self.0.key()).is_some()
+            && self.0.storage().object_store().authenticated_scan_alignment(self.0.key()).is_some()
         {
             let inputs = filter.fields().iter().map(|field| field.name.clone()).collect::<Vec<_>>();
             if columns.iter().any(|column| !inputs.contains(column)) {

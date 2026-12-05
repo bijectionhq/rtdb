@@ -43,20 +43,18 @@ impl rtdb_store::ObjectStore for CountingStore {
 
 #[async_trait]
 impl ObjectStore for CountingStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
     async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]
 impl ReservedReads for CountingStore {
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.inner.prefetch_sealed(key, expected).await }
     fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     fn permits_shared_read_cache(&self) -> bool { true }
     async fn get_reserved_scan_chunks(&self, fetch: ScanFetch, publish: ScanSink) -> Result<()> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.reserved_reads().get_reserved_scan_chunks(fetch, publish).await
+        self.inner.get_reserved_scan_chunks(fetch, publish).await
     }
 }
 

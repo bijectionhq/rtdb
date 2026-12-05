@@ -401,7 +401,7 @@ impl ReplayRangeReader<'_> {
             .and_then(|length| usize::try_from(length).ok())
             .ok_or_else(|| format_error("An ordered source range exceeds its adopted file"))?;
         let key = &self.source.object;
-        let allocation = self.store.reserved_reads().scan_range_allocation(key, length).map_err(source_read_error)?;
+        let allocation = self.store.scan_range_allocation(key, length).map_err(source_read_error)?;
         let retained = self.memory.reserve(allocation.retained_bytes.max(length))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| self.memory.reserve(allocation.scratch_bytes)).transpose()?;
         let reservation = ReadReservation::funded(length, Arc::clone(&retained), scratch);
@@ -550,7 +550,7 @@ async fn erase_cuts(
         }
         // A retained page will also supply the later ordered-key replay.
         let columns = if inputs.decoded.is_some() { retained_columns } else { &[] };
-        if source.after.is_some() && retained > budget && storage.object_store().reserved_reads().supports_scan_ranges(&source.object) {
+        if source.after.is_some() && retained > budget && storage.object_store().supports_scan_ranges(&source.object) {
             let store = storage.object_store().as_ref();
             if read_replay_ranges(store, memory, source, columns, cancellation,
                 |batch| inputs.cuts.record(source, &batch, memory, cancellation)).await?.is_some()
@@ -623,7 +623,7 @@ async fn read_source_changes(
         Ok(())
     };
     let store = tree.storage.object_store().as_ref();
-    if cuts.is_some() && store.reserved_reads().supports_scan_ranges(&source.object)
+    if cuts.is_some() && store.supports_scan_ranges(&source.object)
         && read_replay_ranges(store, &tree.memory, source, columns, cancellation, &mut visit).await?.is_some()
     {
         return Ok(rows);
@@ -641,7 +641,7 @@ async fn flushed_changes(
     masks: Option<&Snapshot>,
 ) -> Result<(i64, Changes)> {
     let store = tree.storage.object_store().as_ref();
-    if cuts.is_some() && store.reserved_reads().supports_scan_ranges(&source.object) {
+    if cuts.is_some() && store.supports_scan_ranges(&source.object) {
         let mut changes = Changes::default();
         let mut rows = 0i64;
         match read_replay_ranges(store, &tree.memory, source, &definition.columns, cancellation, |batch| {
@@ -1124,8 +1124,6 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for ReplayStore {
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
         async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }

@@ -136,8 +136,6 @@ impl rtdb_store::ObjectStore for PinnedReads {
 
 #[async_trait::async_trait]
 impl ObjectStore for PinnedReads {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { Err(read_only()) }
     async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { Err(read_only()) }
 }

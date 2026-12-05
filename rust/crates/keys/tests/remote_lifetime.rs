@@ -9,7 +9,7 @@ use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult, UploadPart, memory::InMemory, path::Path};
 use rtdb_types::{MemoryBudget, S3ObjectNamespace};
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_keys::storage::{IoRegion, ObjectStore, ReadReservation, publication_log::PublicationLog};
+use rtdb_keys::storage::{IoRegion, ReadReservation, ReservedReads, publication_log::PublicationLog};
 use rtdb_keys::storage::remote::{CellPublication, CellWrites, ClassicUploadInventory, ProviderVersioning, PublicationMode, PublicationResult, PublicationUploads, RemoteStore};
 use tokio::sync::Semaphore;
 
@@ -670,7 +670,7 @@ async fn closed_regions_reject_all_requests_without_touching_the_provider() {
     assert!(matches!(store.delete(&key).await, Err(Error::Closed(_))));
     let memory = MemoryBudget::new(8);
     let reservation = ReadReservation::new(1, memory.reserve(1).unwrap());
-    assert!(matches!(store.reserved_reads().get_reserved_range(&key, 0..1, reservation).await, Err(Error::Closed(_))));
+    assert!(matches!(store.get_reserved_range(&key, 0..1, reservation).await, Err(Error::Closed(_))));
     assert_eq!(memory.used_bytes(), 0);
     let open_io = IoRegion::new();
     let open = RemoteStore::new_in(provider.clone(), None, Arc::clone(&open_io));
@@ -689,7 +689,7 @@ async fn cancelled_reserved_range_keeps_its_charge_until_the_provider_finishes()
     let store = RemoteStore::new(provider, None);
     let key = ObjectKey::new("data.arrow").unwrap(); let memory = MemoryBudget::new(8);
     let reservation = ReadReservation::new(4, memory.reserve(4).unwrap());
-    let mut request = Box::pin(store.reserved_reads().get_reserved_range(&key, 2..6, reservation));
+    let mut request = Box::pin(store.get_reserved_range(&key, 2..6, reservation));
     assert_pending(request.as_mut()).await; gate.arrived().await; drop(request);
     assert_eq!(memory.used_bytes(), 4);
     let mut close = Box::pin(store.close_and_wait());
@@ -731,7 +731,7 @@ async fn successful_reserved_range_retains_the_charge_after_the_region_drains() 
     let store = RemoteStore::new(provider, None);
     let key = ObjectKey::new("data.arrow").unwrap(); let memory = MemoryBudget::new(8);
     let reservation = ReadReservation::new(4, memory.reserve(4).unwrap());
-    let mut request = Box::pin(store.reserved_reads().get_reserved_range(&key, 2..6, reservation));
+    let mut request = Box::pin(store.get_reserved_range(&key, 2..6, reservation));
     assert_pending(request.as_mut()).await; gate.arrived().await;
     assert_eq!(memory.used_bytes(), 4);
     gate.release(); let result = bounded(request).await.unwrap();

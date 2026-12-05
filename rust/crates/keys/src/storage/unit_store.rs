@@ -663,22 +663,6 @@ impl rtdb_store::ObjectStore for UnitStore {
 
 #[async_trait]
 impl ObjectStore for UnitStore {
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-
-    /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
-    /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
-    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
-        if PageView::parse(key)?.is_some() { return Ok(()) }
-        let (Some(tiers), Some(_)) = (self.tiers(key), expected.length) else { return Ok(()) };
-        if tiers.holds(key) { return Ok(()) }
-        // A unit's stored length follows from its fixed header; the fill checks the whole copy against `expected`.
-        let Some(fixed) = tiers.peer_prefix(key, FIXED_BYTES as u64).await else { return Ok(()) };
-        let Ok(stored) = unit::stored_length(key, &fixed) else { return Ok(()) };
-        tiers.fill_from_peer(key, stored, &expected.sha256).await;
-        Ok(())
-    }
-
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
         let unit = self.sealer(name).await?.seal(name.clone(), form, &bytes).await?;
         match self.store(unit).await? {
@@ -699,7 +683,21 @@ impl ObjectStore for UnitStore {
     }
 }
 
-impl ReservedReads for UnitStore {}
+#[async_trait::async_trait]
+impl ReservedReads for UnitStore {
+    /// Fills this node's cache with a unit from the zone peer its rank prefers, in ranges, where the cache holds
+    /// none of it and `expected` records its length; the copy is kept only once its stored bytes match.
+    async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> {
+        if PageView::parse(key)?.is_some() { return Ok(()) }
+        let (Some(tiers), Some(_)) = (self.tiers(key), expected.length) else { return Ok(()) };
+        if tiers.holds(key) { return Ok(()) }
+        // A unit's stored length follows from its fixed header; the fill checks the whole copy against `expected`.
+        let Some(fixed) = tiers.peer_prefix(key, FIXED_BYTES as u64).await else { return Ok(()) };
+        let Ok(stored) = unit::stored_length(key, &fixed) else { return Ok(()) };
+        tiers.fill_from_peer(key, stored, &expected.sha256).await;
+        Ok(())
+    }
+}
 
 /// The page of `header` that holds byte `offset` of its plaintext.
 fn page_at(header: &UnitHeader, key: &ObjectKey, offset: u64) -> Result<u32> {

@@ -21,7 +21,7 @@ pub struct HistoryObject<'a> {
 impl<'a> HistoryObject<'a> {
     pub async fn open(request: &ScanRequest<'a>, key: ObjectKey, size: i64) -> Result<Self> {
         let storage = request.storage.as_ref();
-        let full = if storage.object_store().reserved_reads().supports_scan_ranges(&key) {
+        let full = if storage.object_store().supports_scan_ranges(&key) {
             None
         } else {
             let size = usize::try_from(size).map_err(|error| Anomaly::fault("rtdb.query/history-length", error.to_string()))?;
