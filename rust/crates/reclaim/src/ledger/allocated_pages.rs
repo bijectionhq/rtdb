@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_format::cow_tree::{PageAddress, PageDigest, PageStore, RootRef, page_children};
+use rtdb_fold::cow_tree::{AllocatedPageStore, PageReader};
+use rtdb_format::cow_page::{PageAddress, RootRef, page_children};
 use rtdb_types::object_keys::PhysicalObjectName;
 use crate::{Edges, Position};
 use rtdb_types::kernel::Edge;
@@ -13,7 +14,7 @@ use super::{
 
 /// Writes directory pages for one build and keeps their allocation receipts through publication.
 pub struct AllocatedPages<'a> {
-    reader: &'a dyn PageStore,
+    reader: &'a dyn PageReader,
     writer: &'a AllocationWriter,
     head: Position,
     history: &'a (dyn Edges + Sync),
@@ -22,7 +23,7 @@ pub struct AllocatedPages<'a> {
 
 impl<'a> AllocatedPages<'a> {
     pub fn new(
-        reader: &'a dyn PageStore,
+        reader: &'a dyn PageReader,
         writer: &'a AllocationWriter,
         head: Position,
         history: &'a (dyn Edges + Sync),
@@ -43,22 +44,14 @@ impl<'a> AllocatedPages<'a> {
 }
 
 #[async_trait::async_trait]
-impl PageStore for AllocatedPages<'_> {
-    async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-        self.reader.get(digest, length).await
-    }
-
+impl PageReader for AllocatedPages<'_> {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
         self.reader.get_page(page).await
     }
+}
 
-    async fn put(&self, _: PageDigest, _: Bytes) -> Result<()> {
-        Err(Anomaly::unsupported(
-            "rtdb.storage/allocated-pages",
-            "The build requires a fresh allocation address for its page",
-        ))
-    }
-
+#[async_trait::async_trait]
+impl AllocatedPageStore for AllocatedPages<'_> {
     async fn put_allocated(&self, reference: &RootRef, bytes: Bytes) -> Result<PhysicalObjectName> {
         let edges = page_children(bytes.clone(), reference)?
             .into_iter()
@@ -103,7 +96,8 @@ mod tests {
     use rtdb_types::store::ObjectKey;
     use rtdb_keys::storage::{ObjectStore, ledger::Ledger};
     use rtdb_keys::Cipher;
-    use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
+    use rtdb_fold::cow_tree::{self, DigestPageStore, Edit, NoSummary};
+    use rtdb_format::cow_page::{MAX_LEAF_ROWS, PageDigest, Row, page_key};
     use super::super::ReclamationLedger;
     use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};
     use rtdb_types::MemoryBudget;
@@ -114,17 +108,14 @@ mod tests {
     }
 
     #[async_trait::async_trait]
-    impl PageStore for StoredPages {
-        async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-            let bytes = self.store.read_object(&ObjectKey::new(page_key(&self.prefix, digest))?, ObjectRead::Whole).await?;
-            assert_eq!(bytes.len() as u64, length);
-            Ok(bytes)
-        }
-
+    impl PageReader for StoredPages {
         async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
             Ok(self.store.read_object(&ObjectKey::new(page.object_key(&self.prefix))?, ObjectRead::Whole).await?)
         }
+    }
 
+    #[async_trait::async_trait]
+    impl DigestPageStore for StoredPages {
         async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
             Ok(self.store.put(&ObjectKey::new(page_key(&self.prefix, digest))?, bytes).await?)
         }
@@ -225,7 +216,7 @@ mod tests {
         let (legacy, _) = cow_tree::apply(
             &pages,
             None,
-            (0..=cow_tree::MAX_LEAF_ROWS)
+            (0..=MAX_LEAF_ROWS)
                 .map(|index| Edit::Put(row(index)))
                 .collect(),
             &NoSummary,

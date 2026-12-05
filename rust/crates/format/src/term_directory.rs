@@ -1,7 +1,7 @@
 use prost::Message;
 use sha2::{Digest, Sha256};
 
-use crate::{cow_tree::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, TermDirectoryRoot}};
+use crate::{cow_page::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, TermDirectoryRoot}};
 use rtdb_types::object_keys::TableSlug;
 use rtdb_types::{Anomaly, Result};
 

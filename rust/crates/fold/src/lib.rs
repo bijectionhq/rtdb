@@ -98,4 +98,6 @@ pub mod ledger;
 
 pub mod io;
 
+pub mod cow_tree;
+
 pub mod artefact_contracts;

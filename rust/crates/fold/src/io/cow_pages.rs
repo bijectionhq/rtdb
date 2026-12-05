@@ -1,12 +1,14 @@
-use rtdb_store::ObjectRead;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use rtdb_format::cow_tree::{PageDigest, PageStore, RootRef, page_key};
-use rtdb_types::store::ObjectKey;
+use rtdb_format::cow_page::{PageDigest, RootRef, page_key};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::cache::BufferPool;
+use rtdb_store::ObjectRead;
+use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result};
+
+use crate::cow_tree::{DigestPageStore, PageReader};
 
 pub struct ObjectPageStore {
     pub store: Arc<dyn ObjectStore>,
@@ -32,17 +34,15 @@ impl ObjectPageStore {
 }
 
 #[async_trait::async_trait]
-impl PageStore for ObjectPageStore {
-    async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-        self.read_page(ObjectKey::new(page_key(&self.prefix, digest))?, length)
-            .await
-    }
-
+impl PageReader for ObjectPageStore {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
         self.read_page(ObjectKey::new(page.object_key(&self.prefix))?, page.length)
             .await
     }
+}
 
+#[async_trait::async_trait]
+impl DigestPageStore for ObjectPageStore {
     async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
         let key = ObjectKey::new(page_key(&self.prefix, digest))?;
         // A store that frames objects compares encodings, and two encodings of one content-addressed page differ.
@@ -69,29 +69,18 @@ impl FreshPages<'_> {
 }
 
 #[async_trait::async_trait]
-impl PageStore for FreshPages<'_> {
-    async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
-        self.read_page(ObjectKey::new(page_key(self.prefix, digest))?, length)
-            .await
-    }
-
+impl PageReader for FreshPages<'_> {
     async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
         self.read_page(ObjectKey::new(page.object_key(self.prefix))?, page.length)
             .await
-    }
-
-    async fn put(&self, _: PageDigest, _: Bytes) -> Result<()> {
-        Err(Anomaly::unsupported(
-            "rtdb.storage/read-only-pages",
-            "The page store is read only",
-        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::cow_tree::{self, Edit, NoSummary, Row};
+    use crate::cow_tree::{self, Edit, NoSummary};
+    use rtdb_format::cow_page::Row;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::MemoryBudget;
 
@@ -122,7 +111,7 @@ mod tests {
             store: pooled.store.as_ref(),
             prefix: &pooled.prefix,
         };
-        for pages in [&pooled as &dyn PageStore, &fresh] {
+        for pages in [&pooled as &dyn PageReader, &fresh] {
             assert_eq!(
                 cow_tree::scan(pages, &root, vec![0]..vec![1], &memory)
                     .await

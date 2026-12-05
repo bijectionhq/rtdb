@@ -2,7 +2,8 @@ use std::{collections::{BTreeMap, btree_map::Entry}, ops::Range, sync::Arc};
 
 use arrow_array::{Array, StructArray, cast::AsArray, types::UInt32Type};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_format::cow_tree::{self, Edit, PageStore, RootRef, Row, Summary};
+use rtdb_fold::cow_tree::{self, DigestPageStore, Edit, PageReader, Summary};
+use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_text::{Query, RankScorer};
 use rtdb_types::{Anomaly, Result};
 
@@ -142,7 +143,7 @@ impl TermEdits {
         Ok(())
     }
 
-    pub async fn apply(self, store: &dyn PageStore, base: Option<&RootRef>) -> Result<Option<RootRef>> {
+    pub async fn apply(self, store: &dyn DigestPageStore, base: Option<&RootRef>) -> Result<Option<RootRef>> {
         let Self { edits, mut charge, .. } = self;
         let lease = Arc::get_mut(&mut charge).expect("unpublished term edits own their reservation");
         let vector = edits.len().saturating_mul(size_of::<Edit>());
@@ -173,7 +174,7 @@ impl TermRoutes {
     }
 }
 
-pub(crate) async fn read_routes(store: &dyn PageStore, root: Option<&RootRef>, field: u32, matching: &Query,
+pub(crate) async fn read_routes(store: &dyn PageReader, root: Option<&RootRef>, field: u32, matching: &Query,
     scoring: &RankScorer, runs: &BTreeMap<RunId, usize>, memory: &Arc<MemoryBudget>) -> Result<TermRoutes> {
     let mut routes = TermRoutes { scores: BTreeMap::new(), _charge: memory.reserve(0)? };
     let Some(root) = root else { return Ok(routes); };
@@ -217,7 +218,7 @@ struct TermRows {
     _charge: Arc<MemoryReservation>,
 }
 
-async fn read_term(store: &dyn PageStore, root: &RootRef, field: u32, term: &str, runs: &BTreeMap<RunId, usize>,
+async fn read_term(store: &dyn PageReader, root: &RootRef, field: u32, term: &str, runs: &BTreeMap<RunId, usize>,
     memory: &Arc<MemoryBudget>) -> Result<TermRows> {
     let range = term_range(field, term);
     let start = range.start.clone();
@@ -256,18 +257,24 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use bytes::Bytes;
-    use rtdb_format::cow_tree::PageDigest;
+    use rtdb_format::cow_page::{PageAddress, PageDigest};
     use rtdb_text::{Corpus, Scorer, unit_term_score};
 
     #[derive(Default)]
     struct Pages(std::sync::Mutex<BTreeMap<PageDigest, Bytes>>);
 
     #[async_trait::async_trait]
-    impl PageStore for Pages {
-        async fn get(&self, digest: PageDigest, _length: u64) -> Result<Bytes> {
-            self.0.lock().unwrap().get(&digest).cloned().ok_or_else(|| invalid("Missing test page"))
+    impl PageReader for Pages {
+        async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+            if page.address != PageAddress::Digest {
+                return Err(invalid("Expected a digest-addressed test page"));
+            }
+            self.0.lock().unwrap().get(&page.digest).cloned().ok_or_else(|| invalid("Missing test page"))
         }
+    }
 
+    #[async_trait::async_trait]
+    impl DigestPageStore for Pages {
         async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
             self.0.lock().unwrap().insert(digest, bytes);
             Ok(())

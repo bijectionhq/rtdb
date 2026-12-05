@@ -12,7 +12,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 **Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-types`.
 
 **Owns.** Shared identities, values, time values, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
-`rtdb-format` owns the trie encoding and layout.
+`rtdb-format` owns the trie encoding and layout, including the immutable copy-on-write page codec.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.
 
@@ -53,6 +53,7 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 **Owns.** The live index, catalog and lineage folds, persisted index access and the snapshot and visibility contracts shared by readers and writers.
 The fold calculates state and visibility from supplied inputs.
+`rtdb-fold` owns copy-on-write tree traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
 Persisted access runs through the lower-layer ports.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.

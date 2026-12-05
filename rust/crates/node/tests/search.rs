@@ -1400,7 +1400,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     assert_eq!(ids(rows(session.query_sql(point, vec![]).await.unwrap()).await), [1]);
     assert_eq!(runtime.logical_run_reads(), reads);
     let slug = placed.head("xtdb").await.snapshot.table_entry(&table).unwrap().slug.clone();
-    let page = rtdb_types::store::ObjectKey::new(rtdb_format::cow_tree::page_key(
+    let page = rtdb_types::store::ObjectKey::new(rtdb_format::cow_page::page_key(
         &rtdb_format::term_directory::page_prefix(&slug), root.digest)).unwrap();
     placed.cell.buffers.invalidate(&page).await.unwrap();
     placed.cell.buffers.object_store().delete(&page).await.unwrap();

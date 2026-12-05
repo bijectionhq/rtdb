@@ -29,6 +29,7 @@ rtdb-testkit.workspace = true
 async-trait.workspace = true
 object_store.workspace = true
 rtdb-format.workspace = true
+rtdb-fold.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -66,7 +66,8 @@ rust/crates/fold/**	r-w2-fold
 rust/crates/format/src/trie/**	r-w5-compaction
 rust/crates/format/tests/trie_*	r-w5-compaction
 rust/crates/format/**	r-w2-replication
-rust/crates/format/src/cow_tree.rs	r-w3-storage
+rust/crates/format/src/cow_page.rs	r-w3-storage
+rust/crates/fold/src/cow_tree.rs	r-w3-storage
 rust/crates/format/src/data.rs	r-w5-compaction
 rust/crates/types/src/store/**	r-w3-storage
 rust/crates/types/src/object_keys.rs	r-w3-storage
