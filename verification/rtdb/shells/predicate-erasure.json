@@ -32,7 +32,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "disposal resolves predicates before the tombstone": "async\\s+fn\\s+resolve_predicates\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\s+\\}"
+        "disposal resolves predicates before the tombstone": "async\\s+fn\\s+resolve_predicates\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Dropped\\s*\\|\\s*EndKind::UnsealedFork\\s*=>\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await,\\s*EndKind::Unborn\\s*=>\\s*Ok\\(\\(\\)\\),\\s*\\}\\s*\\}"
       }
     },
     {

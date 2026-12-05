@@ -1101,6 +1101,14 @@ No prover runs until the final pass: a written task names its checker command in
   Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
 - status (proof rebindings and mutation runs): todo
 
+## Fork discard retirement fence
+
+- status: todo
+- files: `rust/crates/cell/src/lifecycle/fork_discard.rs`, `rust/crates/store/src/directory/log_ended.rs`, and the Logkeeper head slot CAS.
+- obligation: Logkeeper's unborn retirement and birth for the same reservation cannot both succeed.
+  Bind the unsigned retirement receipt in the fork disposition to the matching `RetireUnbornOutcome::RetiredUnborn` reply of `retire_unborn`.
+  Reclaim checks the stored receipt against the child, reservation and decision before constructing `LogEnded::retired_unborn`.
+
 ## Bound the placed reclaim certification register
 
 - status: todo

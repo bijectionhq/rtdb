@@ -1798,6 +1798,45 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
 }
 
 #[tokio::test]
+async fn an_unsealed_fork_waits_for_predicate_resolution_before_disposal() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.apply_transaction(&erasable(1)).await.unwrap();
+    parent.apply_transaction(&put_ids(2, &[EntityId::String("z".into())])).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.end(CHILD).await;
+    let head = cell.logs.head(CHILD).await.unwrap();
+    let ended = rtdb_store::directory::log_ended::LogEnded::unsealed_fork(CHILD, &head.value, logkeeper_contract::Lsn(at)).unwrap();
+
+    cell.at(3_000);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let position = erased.basis.position();
+    assert!(erased.scope.contains(&CHILD));
+    assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
+
+    let prefix = rtdb_store::key::ObjectKey::new(format!("data/test/erase-ledger/predicates/{}", DATABASE.simple())).unwrap();
+    let objects = cell.store.list(Some(&prefix)).await.unwrap();
+    let [predicate] = objects.as_slice() else { panic!("expected one sealed predicate, got {objects:?}"); };
+    let saved = cell.store.read_object(&predicate.key, ObjectRead::Whole).await.unwrap();
+    cell.store.delete(&predicate.key).await.unwrap();
+
+    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let collector = Collector::over(&cell.storage);
+    let refused = collector.dispose(ended).await.unwrap_err();
+    assert_eq!(refused.code, crate::passes::erasure::DISPOSAL_AWAITS_RESOLUTION);
+    assert!(!cell.storage.disposed(CHILD).await.unwrap());
+
+    cell.store.put(&predicate.key, saved).await.unwrap();
+    collector.dispose(ended).await.unwrap();
+    assert!(resolved(&cell, position, CHILD, erased.system_time).await);
+    assert!(cell.storage.disposed(CHILD).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_database_keeps_its_roots() {
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);

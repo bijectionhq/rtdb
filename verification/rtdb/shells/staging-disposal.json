@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/fork_discard.rs"
+      ],
+      "require": {
+        "the unborn fence is built from the matching Logkeeper CAS reply": "let\\s+result\\s*=\\s*log\\.heads\\.retire_unborn\\(retirement\\.clone\\(\\)\\)\\.await\\.map_err\\(write_error\\)\\?;\\s*let\\s+fence\\s*=\\s*match\\s+result\\s*\\{\\s*RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\s+if\\s+receipt\\s*==\\s*retirement\\.receipt\\(\\)\\s*=>\\s*ForkDiscardFence::Unborn\\(receipt\\.bytes\\(\\)\\),\\s*RetireUnbornOutcome::RetiredUnborn\\(_\\)\\s*=>\\s*return\\s+Err\\(fork_conflict\\(\\)\\),",
+        "reclaim checks the stored receipt against the reserved child and discard order": "ForkDiscardFence::Unborn\\(bytes\\)\\s*=>\\s*\\{\\s*let\\s+receipt\\s*=\\s*UnbornFenceReceipt::decode\\(bytes\\)\\.ok_or_else\\(fork_conflict\\)\\?;\\s*if\\s+receipt\\.child\\s*!=\\s*log\\.db\\s*\\|\\|\\s*receipt\\.reservation\\s*!=\\s*order\\.reservation\\s*\\|\\|\\s*receipt\\.decision\\s*!=\\s*order\\.decision\\s*\\{\\s*return\\s+Err\\(fork_conflict\\(\\)\\);\\s*\\}\\s*LogEnded::retired_unborn\\(&receipt\\)\\s*\\}",
+        "the unsealed fork witness takes the inherited source cut": "DiscardedBirth::EndedBeforeSeal\\s*=>\\s*LogEnded::unsealed_fork\\(child\\.0,\\s*&head\\.value,\\s*logkeeper_contract::Lsn\\(source\\.cut\\.position\\)\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/directory/log_ended.rs"
+      ],
+      "require": {
+        "the unborn witness takes the receipt child and an empty log": "pub\\s+fn\\s+retired_unborn\\(fence:\\s*&logkeeper_contract::UnbornFenceReceipt\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*db:\\s*rtdb_log::log_address::database\\(&fence\\.child\\),\\s*end:\\s*Lsn\\(0\\),\\s*kind:\\s*EndKind::Unborn\\s*\\}\\s*\\}",
+        "the unsealed fork witness requires a checked drop at the inherited cut": "pub\\s+fn\\s+unsealed_fork\\(db:\\s*Uuid,\\s*head:\\s*&Head,\\s*inherited:\\s*Lsn\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+ended\\s*=\\s*Self::checked\\(db,\\s*EndWitness::Drop\\(head\\)\\)\\?;\\s*if\\s+ended\\.end\\s*!=\\s*inherited\\s*\\{\\s*return\\s+Err\\(not_ended\\(db\\)\\);\\s*\\}\\s*Ok\\(Self\\s*\\{\\s*kind:\\s*EndKind::UnsealedFork,\\s*\\.\\.ended\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collector.rs"
+      ],
+      "require": {
+        "an unsealed fork resolves predicates and only an unborn child skips them": "async\\s+fn\\s+resolve_predicates\\(&self,\\s*ended:\\s*LogEnded\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Dropped\\s*\\|\\s*EndKind::UnsealedFork\\s*=>\\s*ErasePlan::over\\(&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await,\\s*EndKind::Unborn\\s*=>\\s*Ok\\(\\(\\)\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection/disposal.rs"
+      ],
+      "require": {
+        "predicate resolution must succeed before recording retirement and writing the tombstone": "let\\s+database\\s+=\\s+authorized\\.ended\\.db\\(\\);\\s+if\\s+let\\s+Work::RecordAndCollect\\s+=\\s+authorized\\.work\\s+\\{\\s+effects\\.resolve_predicates\\(authorized\\.ended\\)\\.await\\?;\\s+let\\s+parent\\s+=\\s+effects\\.parent\\(database\\)\\.await\\?;\\s+effects\\.record_retirement\\(database\\)\\.await\\?;\\s+effects\\.mark_disposed\\(database,\\s+parent\\)\\.await\\?;\\s+\\}\\s+effects\\.collect\\(database\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim/src/collection/placed.rs"
+      ],
+      "require": {
+        "armed acknowledgements beyond the cut block every end kind": "let\\s+cut\\s*=\\s*match\\s+ended\\s*\\{\\s*Ended::Dropped\\(drop\\)\\s*=>\\s*drop\\.end\\(\\)\\.0,\\s*Ended::Lost\\(loss\\)\\s*=>\\s*loss\\.end\\(\\),\\s*\\};\\s*if\\s+ended\\.db\\(\\)\\s*!=\\s*self\\.database\\s*\\{\\s*return\\s+Err\\(inconsistent\\(\\)\\);\\s*\\}\\s*if\\s+old\\.is_some_and\\(\\|history\\|\\s*history\\.armed\\.values\\(\\)\\.any\\(\\|arm\\|\\s*arm\\.acknowledgement\\s*>\\s*cut\\)\\)\\s*\\{\\s*return\\s+Err\\(uncertified\\(\\)\\);\\s*\\}",
+        "only staging ends may authorize a positive cut with empty history": "let\\s+certified_history\\s*=\\s*\\|\\|\\s*\\{\\s*let\\s+next\\s*=\\s*match\\s+old\\s*\\{\\s*Some\\(old\\)\\s*=>\\s*old\\.clone\\(\\),\\s*None\\s+if\\s+cut\\s*==\\s*0\\s*=>\\s*PlacedHistory::new\\(self\\.database,\\s*0\\),\\s*None\\s*=>\\s*return\\s+Err\\(uncertified\\(\\)\\),\\s*\\};\\s*let\\s+covered\\s*=\\s*checkpoint\\.map_or_else\\(\\s*\\|\\|\\s*cut\\s*==\\s*0\\s*\\|\\|\\s*\\(next\\.source_at\\(cut\\)\\.is_some\\(\\)\\s*&&\\s*next\\.covers_replica\\(0,\\s*cut\\)\\),\\s*\\|checkpoint\\|\\s*next\\.collection\\(checkpoint,\\s*cut\\)\\s*==\\s*Coverage::Known,\\s*\\);\\s*covered\\.then_some\\(next\\)\\.ok_or_else\\(uncertified\\)\\s*\\};\\s*let\\s+mut\\s+next\\s*=\\s*match\\s+ended\\s*\\{\\s*Ended::Dropped\\(drop\\)\\s*=>\\s*match\\s+drop\\.kind\\(\\)\\s*\\{\\s*EndKind::Dropped\\s*=>\\s*certified_history\\(\\)\\?,\\s*EndKind::Unborn\\s*\\|\\s*EndKind::UnsealedFork\\s*=>\\s*old\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*PlacedHistory::new\\(self\\.database,\\s*0\\)\\),\\s*\\},\\s*Ended::Lost\\(_loss\\)\\s*=>\\s*certified_history\\(\\)\\?,\\s*\\};\\s*next\\.disposal\\s*=\\s*Some\\(DisposalCut\\s*\\{\\s*through:\\s*cut,\\s*checkpoint\\s*\\}\\);"
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use rtdb_store::directory::log_ended::LogEnded;
+use rtdb_store::directory::log_ended::{EndKind, LogEnded};
 use rtdb_value::error::Result;
 use uuid::Uuid;
 
@@ -31,7 +31,10 @@ enum Work {
 
 pub fn authorize_disposal(ended: LogEnded, disposal: Disposal) -> Option<AuthorizedDisposal> {
     let work = match disposal {
-        Disposal::Absent => return None,
+        Disposal::Absent => match ended.kind() {
+            EndKind::Dropped => return None,
+            EndKind::Unborn | EndKind::UnsealedFork => Work::RecordAndCollect,
+        },
         Disposal::Undisposed => Work::RecordAndCollect,
         Disposal::Disposing => Work::ResumeCollection,
     };

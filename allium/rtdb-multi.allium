@@ -300,9 +300,10 @@ contract DomainCollection {
         -- Once every database of the scope, rooted, rootless or disposed, has a complete resolution recorded, and the job has covered every one with a root, the job destroys the predicate key, so the sealed predicate no longer opens and no record of the ledger holds a value the predicate named; a destroy is repeated by the next pass until it lands.
         -- A disposed database counts only through its recorded resolution, never because it is disposed.
         -- No root or checkpoint a fork can still be cut from needs the predicate once the key is destroyed: what any of them holds at or below t_e is among the versions a complete resolution of its database read, so the recorded keyed iids mask it.
-        -- A database of the scope is disposed only once it has a complete resolution of every predicate erase whose scope names it, so disposal never outruns resolution.
+        -- A database of the scope with a checked drop end, including a fork that ended before sealing its birth, is disposed only once it has a complete resolution of every predicate erase whose scope names it.
         -- Its disposal records that resolution first, from the root its ended head is held at, which holds every version it will ever hold, or as nothing where it has no root, so a disposal it defers can always make progress without waking anything.
         -- A disposal takes the witness of its database's drop from a checked `End` and, for an ordered terminal decision, the matching `Dropped` register.
+        -- An unborn child is disposed without resolving predicates once its discard records the matching Logkeeper retirement CAS reply for its child, reservation and decision.
         -- A pool move's `End` and a declared loss's witness no drop.
         -- A declared loss's database is never disposed: once its checked `End` names a successor that has registered a root of its own, collection releases its roots after settling what it owes as a disposal would, and reachability alone then takes what no live root reaches (gc.allium: ReleaseLostRoots).
         -- A drop that itself seals the head uses `Terminal` with an empty memo.
@@ -475,6 +476,8 @@ rule CollectUnreachableObjects {
         -- The database reports physical bytes held solely by unknown coverage in collection status and the reclaim bytes gauge.
         -- The placed reclaim register authenticates range evidence, arm and clip decisions and the terminal disposal cut against one revision.
         -- Terminal disposal consumes the decision at the checked terminal cut before retiring roots or sweeping physical bytes.
+        -- An unborn retirement or an unsealed fork whose checked end equals its inherited cut can authorize disposal with empty history.
+        -- An armed acknowledgement beyond the disposal cut blocks authorization for every end kind.
 }
 
 contract HostedMulti {

@@ -256,6 +256,28 @@ class ShellTests(unittest.TestCase):
             steps, ("\n        ".join(reversed(steps.splitlines())),),
         )
 
+    def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
+        shell = "staging-disposal"
+        self.check_rejected_replacements(
+            shell, "the unborn fence is built from the matching Logkeeper CAS reply",
+            "ForkDiscardFence::Unborn(receipt.bytes()),",
+            ("ForkDiscardFence::Unborn(UnbornFenceReceipt::decode(&retirement.receipt().bytes()).unwrap().bytes()),",),
+        )
+        self.check_rejected_replacements(
+            shell, "the unsealed fork witness requires a checked drop at the inherited cut",
+            "if ended.end != inherited { return Err(not_ended(db)); }", ("",),
+        )
+        resolution = "EndKind::Dropped | EndKind::UnsealedFork => ErasePlan::over"
+        self.check_rejected_replacements(
+            shell, "an unsealed fork resolves predicates and only an unborn child skips them",
+            resolution, ("EndKind::UnsealedFork => Ok(()),\n            EndKind::Dropped => ErasePlan::over",),
+        )
+        guard = "if old.is_some_and(|history| history.armed.values().any(|arm| arm.acknowledgement > cut)) {"
+        self.check_rejected_replacements(
+            shell, "armed acknowledgements beyond the cut block every end kind",
+            guard, (guard.replace("if ", "if !matches!(ended, Ended::Dropped(drop) if drop.kind() == EndKind::UnsealedFork) && ", 1),),
+        )
+
     def test_placed_timed_append_requires_its_own_witness_and_a_strict_cutoff(self):
         upper = "let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));"
         self.check_rejected_replacements(
@@ -283,7 +305,7 @@ class ShellTests(unittest.TestCase):
             ("the child retains the tombstone's parent through unlink and collection",
              "let parent = tombstone.parent();", "let parent = lineage.parent();"),
             ("the child retains the tombstone's parent through unlink and collection",
-             "deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;", ""),
+             "deleted += Box::pin(self.collect_after_head(parent, true, None, None)).await?.deleted;", ""),
             ("the child retains the tombstone's parent through unlink and collection",
              "return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));", ""),
             ("a child tombstone stays while the parent names or pins the child",
@@ -299,7 +321,7 @@ class ShellTests(unittest.TestCase):
             ("only the observed immutable tombstone version is deleted",
              "versioned::delete_missing_ok(store, &self.key).await", "Ok(())"),
             ("a still marked disposal leaves its timer armed",
-             "if self.databases.storage().disposed(ended.db()).await? {", "if false {"),
+             "if storage.disposed(ended.db()).await? {", "if false {"),
         ):
             self.check_rejected_replacements("disposal-tombstone", law, original, (replacement,))
 

@@ -39,7 +39,7 @@
         "rust/crates/store/src/directory/log_ended.rs"
       ],
       "require": {
-        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => Ok\\(Self \\{ db, end: \\*end \\}\\),\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
+        "disposal checks a terminal end and requires the recorded drop for a nonempty memo": "pub fn checked\\(db: Uuid, witness: EndWitness<'_>\\) -> Result<Self> \\{\\s*match witness \\{\\s*EndWitness::Drop\\(Head::End \\{ end, cause: EndCause::Terminal \\{ memo, \\.\\. \\}, \\.\\. \\}\\) if memo\\.is_empty\\(\\) => \\{\\s*Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped \\}\\)\\s*\\}\\s*EndWitness::Terminal \\{ head: head @ Head::End \\{ end, \\.\\. \\}, dropped \\}\\s*if dropped\\.decision\\(\\)\\.matches_head\\(head\\) => Ok\\(Self \\{ db, end: \\*end, kind: EndKind::Dropped \\}\\),\\s*_ => Err\\(not_ended\\(db\\)\\),\\s*\\}\\s*\\}",
         "the witness comes from the same database's dropped register": "let dropped = registers\\.terminals\\(\\)\\.terminal_dropped\\(cell, Db\\(db\\)\\)\\.await\\?\\.ok_or_else\\(\\|\\| not_ended\\(db\\)\\)\\?;\\s*Self::checked\\(db, EndWitness::Terminal \\{ head, dropped: &dropped \\}\\)"
       }
     }

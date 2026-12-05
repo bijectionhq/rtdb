@@ -20,8 +20,7 @@ pub enum EndWitness<'a> {
     Terminal { head: &'a Head, dropped: &'a TerminalDropped },
 }
 
-/// Passive: `db`'s log ended at `end` in a drop, as a checked head read it. Only [`LogEnded::checked`] builds one, so
-/// no caller can dispose a database whose log has not ended.
+/// Passive: a checked drop end, an unborn retirement fence, or a fork ended at its inherited cut before sealing birth.
 ///
 /// ```compile_fail
 /// let ended = crate::directory::log_ended::LogEnded { db: uuid::Uuid::nil(), end: logkeeper_contract::Lsn(0) };
@@ -34,7 +33,11 @@ pub struct LogEnded {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EndKind { Dropped, Unborn, UnsealedFork }
+pub enum EndKind {
+    Dropped,
+    Unborn,
+    UnsealedFork,
+}
 
 impl LogEnded {
     /// The witness of `db`'s drop, from `witness`. Refuses [`NOT_ENDED`] for any head other than a drop's or a dropped
@@ -75,7 +78,7 @@ impl LogEnded {
         Ok(Self { kind: EndKind::UnsealedFork, ..ended })
     }
 
-    pub fn staging_only(self) -> bool { matches!(self.kind, EndKind::Unborn | EndKind::UnsealedFork) }
+    pub fn kind(self) -> EndKind { self.kind }
 
     pub fn end(self) -> Lsn { self.end }
 }
