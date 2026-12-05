@@ -241,6 +241,7 @@ async fn operator(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClo
         Answer::Acted(acted) => print(&acted),
         Answer::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
         Answer::Verdict(verdict) => Err(Anomaly::fault("rtdb.multi/operator", format!("Unexpected answer {verdict:?}"))),
+        Answer::AdapterReady => Err(Anomaly::fault("rtdb.multi/operator", "Unexpected adapter relay reply")),
     }
 }
 
