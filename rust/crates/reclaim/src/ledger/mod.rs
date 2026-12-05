@@ -18,7 +18,7 @@ pub mod trie_allocation;
 pub use authenticated::{
     AppliedHoldChange, AppliedHoldChanges, CommittedGrant, CommittedReplicaTrim, CommittedSourceTrim,
     GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot, RecoveryCheckpoint,
-    ReplicaTrimOutcome, SessionRenewal,
+    RecordedArm, ReplicaTrimOutcome, SessionRenewal,
 };
 
 struct ErasureKeyBirth {

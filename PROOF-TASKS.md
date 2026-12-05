@@ -1086,4 +1086,8 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: Skip the missing-range test in `covered` or read the nearest earlier watermark in `AtCut::intake_at`.
 - open: Bind the placed writers' replica readback and upstream intake authorities to `record_certification`, using the actual frame key allocations and a complete source inventory.
   Bind the installed placed ledger and its coverage to the physical collection and disposal effects.
-  Bind `EraseRecorded` to the authenticated generation arm and the placed rotation and clipping effects.
+- answered: In the authenticated arm binding, pass the checked `RecordedErase` from `admit_erase_recorded` to `arm_in_ledger` and compare its database and ledger position with the installed ledger and committed erase.
+  Bind the generation allocation and arm proposal to the same CAS in `arm_recorded_erase`.
+  Bind the confirmation to that attempt and each rotation to the matching certified checkpoint before clipping via `commit_erasure_clip`.
+  Mutation controls: Admit a mark below the entry, use an acknowledgement from a different database, or arm the wrong ledger entry of a timed receipt.
+- open: Invoke the authenticated arm and confirmed rotation from the placed writer's `EraseRecorded` and rewrite paths and drive physical generation clipping there.

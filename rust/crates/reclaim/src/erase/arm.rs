@@ -360,6 +360,7 @@ impl ArmAttempt {
 pub enum LedgerArmRefusal {
     Erasure(ArmRefusal),
     Ledger(crate::Refusal),
+    WrongLedgerEntry,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -372,37 +373,29 @@ pub enum LedgerArm {
     },
 }
 
-pub fn plan_committed_arm(
-    installed: crate::Installed<'_>,
-    state: &ErasureState,
-    erase: Erase,
-    readback: CommittedErase,
-    sample: ArmSample,
-    policy: ArmPolicy,
-) -> Result<Arm, LedgerArmRefusal> {
-    let ledger = installed.state;
-    if state.identity != ledger.database() {
-        return Err(LedgerArmRefusal::Ledger(crate::Refusal::WrongKeyDomain));
-    }
-    if readback.position > ledger.head() {
-        return Err(LedgerArmRefusal::Ledger(crate::Refusal::BeyondHead {
-            head: ledger.head(),
-        }));
-    }
-    arm(state, erase, readback, sample, policy).map_err(LedgerArmRefusal::Erasure)
-}
-
 pub fn arm_in_ledger(
     installed: crate::Installed<'_>,
     state: &ErasureState,
     producer: crate::DatabaseId,
+    recorded: RecordedErase,
     erase: Erase,
     readback: CommittedErase,
     sample: ArmSample,
     policy: ArmPolicy,
 ) -> Result<LedgerArm, LedgerArmRefusal> {
     let ledger = installed.state;
-    match plan_committed_arm(installed, state, erase, readback, sample, policy)? {
+    if state.identity != ledger.database() || recorded.database != ledger.database() {
+        return Err(LedgerArmRefusal::Ledger(crate::Refusal::WrongKeyDomain));
+    }
+    if recorded.ledger_at != readback.position {
+        return Err(LedgerArmRefusal::WrongLedgerEntry);
+    }
+    if recorded.at.max(recorded.masked_through) > ledger.head() {
+        return Err(LedgerArmRefusal::Ledger(crate::Refusal::BeyondHead {
+            head: ledger.head(),
+        }));
+    }
+    match arm(state, erase, readback, sample, policy).map_err(LedgerArmRefusal::Erasure)? {
         Arm::Acknowledged(due) => Ok(LedgerArm::Acknowledged(due)),
         Arm::Propose {
             next,
@@ -454,12 +447,21 @@ pub enum RecordEraseRefusal {
     Unmasked,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RecordedErase {
+    database: HistoryDatabaseId,
+    at: u64,
+    ledger_at: u64,
+    masked_through: u64,
+}
+
 pub fn admit_erase_recorded(
+    database: HistoryDatabaseId,
     at: u64,
     ledger_at: u64,
     masked_through: u64,
     pending: Option<(u64, Option<rtdb_types::transaction_api::settlement::Erasure>)>,
-) -> Result<(), RecordEraseRefusal> {
+) -> Result<RecordedErase, RecordEraseRefusal> {
     use rtdb_types::transaction_api::settlement::Erasure;
 
     match pending {
@@ -467,7 +469,7 @@ pub fn admit_erase_recorded(
             if !receipt_positions(at).contains(&ledger_at) || masked_through < ledger_at {
                 return Err(RecordEraseRefusal::Unmasked);
             }
-            Ok(())
+            Ok(RecordedErase { database, at, ledger_at, masked_through })
         }
         Some((position, _)) if position == at => Err(RecordEraseRefusal::InvalidReceipt),
         _ => Err(RecordEraseRefusal::WrongPosition),

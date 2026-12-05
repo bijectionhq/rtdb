@@ -6,8 +6,10 @@ use crate::{
     Digest, Edges, Epoch, Grant, DatabaseId, Name, Owner, Position, Reason, RecoveryEdges,
     Refusal, RootId, SourcePosition, Src, State, Target,
     erase::{
+        arm::{ArmAttempt, ArmPolicy, ArmSample, CommittedErase, LedgerArm, RecordedErase, arm_in_ledger, confirm_arm},
         clip::{EraseClip, ForkRetarget, clip_for_commit},
-        state::ErasureIdentity,
+        rotation::{ManifestEntry, RotationPlan, RotationReadback, record_applied_rotation},
+        state::{Erase, ErasureIdentity, ErasureState},
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
@@ -208,6 +210,13 @@ pub enum GrantOutcome {
     Conflict,
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub enum RecordedArm {
+    Proposed(ArmAttempt),
+    Acknowledged { generation: u64, due: i64 },
+    Conflict,
+}
+
 impl ReclamationLedger {
     /// Uses the database id's stable ledger cipher across writer turnover and data key erasure.
     pub fn new(storage: Ledger, database: DatabaseId, cipher: Arc<Cipher>) -> Self {
@@ -245,6 +254,12 @@ impl ReclamationLedger {
     /// Creates the ledger at the first installed epoch of a new database id.
     pub async fn initialize(&self, epoch: Epoch, erasure: Bytes) -> Result<InstalledEpoch> {
         self.initialize_with_erasure(epoch, None, erasure).await
+    }
+
+    pub async fn initialize_erasure(&self, epoch: Epoch, profile: rtdb_types::kernel::ErasureProfile) -> Result<InstalledEpoch> {
+        let state = ErasureState::new(self.database, 0, profile);
+        let birth = ErasureKeyBirth { producer: self.database, generation: state.current() };
+        self.initialize_with_erasure(epoch, Some(birth), encode_erasure_state(&state)?).await
     }
 
     /// The caller encodes the generation from `birth` in the initial erasure image.
@@ -358,6 +373,51 @@ impl ReclamationSnapshot {
         crate::erase::disposal::plan_disposal_in_ledger(&self.state, &self.certified_edges())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub async fn arm_recorded_erase(
+        mut self, epoch: Epoch, producer: DatabaseId, recorded: RecordedErase, erase: Erase,
+        readback: CommittedErase, sample: ArmSample, policy: ArmPolicy,
+    ) -> Result<RecordedArm> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        let current = self.erasure_state(self.state.database())?;
+        let arm = arm_in_ledger(installed, &current, producer, recorded, erase, readback, sample, policy)
+            .map_err(erasure_transition)?;
+        match arm {
+            LedgerArm::Acknowledged(due) => Ok(RecordedArm::Acknowledged {
+                generation: current.armed()[&readback.position].to, due,
+            }),
+            LedgerArm::Propose { ledger, erase, attempt } => {
+                self.erasure = encode_erasure_state(&erase)?;
+                match self.cas(*ledger, "arm_recorded_erase", &[]).await? {
+                    CasOutcome::Committed { .. } => Ok(RecordedArm::Proposed(attempt)),
+                    CasOutcome::Conflict => Ok(RecordedArm::Conflict),
+                }
+            }
+        }
+    }
+
+    pub async fn confirm_erase_arm(mut self, epoch: Epoch, attempt: ArmAttempt, monotonic_end_ns: u64) -> Result<CasOutcome> {
+        self.state.require_installed(epoch).map_err(refused)?;
+        let before = self.erasure_state(self.state.database())?;
+        let after = confirm_arm(&before, attempt, monotonic_end_ns).map_err(erasure_transition)?;
+        self.erasure = encode_erasure_state(&after)?;
+        let state = self.state.clone();
+        self.cas(state, "confirm_erase_arm", &[]).await
+    }
+
+    pub async fn commit_erase_rotation(
+        mut self, epoch: Epoch, readback: RotationReadback, manifest: &BTreeMap<Name, ManifestEntry<'_>>,
+        plan: &RotationPlan<Name>, replacements: &BTreeMap<Name, std::collections::BTreeSet<Name>>,
+    ) -> Result<CasOutcome> {
+        self.state.require_installed(epoch).map_err(refused)?;
+        let before = self.erasure_state(self.state.database())?;
+        let after = record_applied_rotation(&before, &self.state, &self.certified_edges(), readback, manifest, plan, replacements)
+            .map_err(erasure_transition)?;
+        self.erasure = encode_erasure_state(&after)?;
+        let state = self.state.clone();
+        self.cas(state, "apply_erase_rotation", &[]).await
+    }
+
     #[cfg(test)]
     /// Prepares the subrecord from this snapshot before submitting the CAS.
     /// A birth and its prepared image must name the same generation.
@@ -439,13 +499,7 @@ impl ReclamationSnapshot {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let erasure = self.erasure_state(identity)?;
         let (clip, new_erasure) = clip_for_commit(installed, &erasure, &self.certified_edges(), plan, forks)
-            .map_err(|error| {
-                Anomaly::new(
-                    AnomalyCategory::Conflict,
-                    "rtdb.storage/erasure-transition",
-                    format!("The ledger refused the erasure clip: {error:?}"),
-                )
-            })?;
+            .map_err(erasure_transition)?;
         let state = clip.for_snapshot(&self.state).ok_or_else(|| {
             invalid("The erasure clip belongs to a different reclamation snapshot")
         })?;
@@ -1043,6 +1097,13 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.storage/reclaim-ledger-envelope", error.to_string())
 }
 
+fn erasure_transition(refusal: impl std::fmt::Debug) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict, "rtdb.storage/erasure-transition",
+        format!("The ledger refused the erasure transition: {refusal:?}"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
@@ -1142,7 +1203,7 @@ mod tests {
     async fn disposal_requires_intake_certified_at_the_current_cut() {
         let database = DatabaseId([10; 32]);
         let ledger = ReclamationLedger::new(Ledger::memory(), database, Arc::new(Cipher::new(&[2; 32]).unwrap()));
-        ledger.initialize(1, Bytes::new()).await.unwrap();
+        ledger.initialize_erasure(1, rtdb_types::kernel::ErasureProfile::Qualified).await.unwrap();
         let source = Src::External("orders".into());
         let resolved = SourcePosition::from_parts(4, 10);
         let snapshot = ledger.read().await.unwrap();
@@ -2372,12 +2433,12 @@ mod tests {
     #[tokio::test]
     async fn ledger_erasure_clip_commits_the_cut_and_erasure_state_together() {
         use crate::erase::{
-            arm::{Arm, ArmPolicy, ArmSample, CommittedErase, arm, confirm_arm},
-            state::{Erase, ErasureState, Scope},
-            rotation::{RotationReadback, plan_rotation, record_applied_rotation},
+            arm::admit_erase_recorded,
+            state::Scope,
+            rotation::plan_rotation,
             clip::clipped_key_candidates,
         };
-        use rtdb_types::{Iid, TableRef};
+        use rtdb_types::{Iid, TableRef, transaction_api::settlement::Erasure};
 
         let database = DatabaseId([4; 32]);
         let producer = DatabaseId([5; 32]);
@@ -2405,35 +2466,39 @@ mod tests {
             .advance_head(1, head, &EmptyEdges)
             .await
             .unwrap();
-        let Arm::Propose { next, attempt, .. } = arm(
-            &initial,
-            Erase {
-                at: erase_at,
-                bound: erase_at,
-                scope: Scope::from_entities([(TableRef::new("public", "people"), Iid([1; 16]))]),
-            },
-            CommittedErase {
-                database_id: database,
-                position: erase_at,
-                digest: [3; 32],
-            },
-            ArmSample {
-                wall_micros: 0,
-                monotonic_ns: 0,
-            },
-            ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap(),
-        )
-        .unwrap() else {
-            panic!("a new erasure needs an arm proposal");
+        let pending = Some((erase_at + 1, Some(Erasure::Pending)));
+        let record = admit_erase_recorded(database, erase_at + 1, erase_at, erase_at, pending).unwrap();
+        assert!(admit_erase_recorded(database, erase_at + 1, erase_at, erase_at - 1, pending).is_err());
+        let wrong_record = admit_erase_recorded(database, erase_at + 1, erase_at + 1, erase_at + 1, pending).unwrap();
+        let foreign_record = admit_erase_recorded(DatabaseId([8; 32]), erase_at + 1, erase_at, erase_at, pending).unwrap();
+        let erase = Erase {
+            at: erase_at,
+            bound: erase_at,
+            scope: Scope::from_entities([(TableRef::new("public", "people"), Iid([1; 16]))]),
         };
-        let armed = confirm_arm(&next, attempt, 1).unwrap();
-        ledger
-            .read()
-            .await
-            .unwrap()
-            .commit_erasure(1, Some(birth(2)), |_, _| encode_erasure_state(&armed))
-            .await
-            .unwrap();
+        let readback = CommittedErase { database_id: database, position: erase_at, digest: [3; 32] };
+        let sample = ArmSample { wall_micros: 0, monotonic_ns: 0 };
+        let policy = ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        assert!(snapshot.arm_recorded_erase(1, producer, foreign_record, erase.clone(), readback, sample, policy).await.is_err());
+        let snapshot = ledger.read().await.unwrap();
+        assert!(snapshot.arm_recorded_erase(1, producer, wrong_record, erase.clone(), readback, sample, policy).await.is_err());
+        let snapshot = ledger.read().await.unwrap();
+        assert_eq!(snapshot.erasure_state(database).unwrap().current(), 1);
+        let RecordedArm::Proposed(attempt) = snapshot.arm_recorded_erase(
+            1, producer, record, erase.clone(), readback, sample, policy,
+        ).await.unwrap() else { panic!("the recorded erase must allocate a generation") };
+        let proposed = ledger.read().await.unwrap();
+        assert_eq!(proposed.erasure_state(database).unwrap().current(), 2);
+        assert!(proposed.erasure_state(database).unwrap().armed()[&erase_at].deadline.acknowledged_at().is_none());
+        proposed.confirm_erase_arm(1, attempt, 1).await.unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        let armed = snapshot.erasure_state(database).unwrap();
+        let due = armed.armed()[&erase_at].deadline.acknowledged_at().unwrap();
+        let revision = snapshot.revision();
+        assert_eq!(snapshot.arm_recorded_erase(1, producer, record, erase, readback, sample, policy).await.unwrap(),
+            RecordedArm::Acknowledged { generation: 2, due });
+        assert_eq!(ledger.read().await.unwrap().revision(), revision);
 
         let key = |generation| {
             Name::Key(KeyName {
@@ -2480,29 +2545,18 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .commit_erasure(1, None, |state, _| {
-                let rotated = record_applied_rotation(
-                    &armed,
-                    state,
-                    &EmptyEdges,
-                    RotationReadback {
-                        database_id: database,
-                        through: rotation_cut,
-                        generation: 2,
-                        manifest: manifest_name,
-                        manifest_digest: manifest.digest,
-                    },
-                    &BTreeMap::new(),
-                    &plan_rotation(&armed, &BTreeMap::new()).unwrap(),
-                    &BTreeMap::new(),
-                )
-                .unwrap();
-                encode_erasure_state(&rotated)
-            })
+            .with_fixture_history(&EmptyEdges)
+            .commit_erase_rotation(
+                1,
+                RotationReadback {
+                    database_id: database, through: rotation_cut, generation: 2,
+                    manifest: manifest_name, manifest_digest: manifest.digest,
+                },
+                &BTreeMap::new(), &plan_rotation(&armed, &BTreeMap::new()).unwrap(), &BTreeMap::new(),
+            )
             .await
             .unwrap();
 
-        let due = armed.armed()[&erase_at].deadline.acknowledged_at().unwrap();
         let plan = EraseClip {
             at: erase_at,
             now_micros: due,

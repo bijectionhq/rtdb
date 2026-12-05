@@ -241,6 +241,9 @@ contract DomainCollection {
         -- The writer publishes the entry's keys before advancing its masking mark by conditional put.
         -- Recovery of a pending erase completes key publication under the entry's original keyrings and advances the mark monotonically.
         -- The acknowledgement records the ledger entry position and the observed mark covering it.
+        -- An authenticated generation arm admits the acknowledgement for the same database and the exact ledger entry named by the committed erase.
+        -- The arm proposal and its generation allocation share one reclaim ledger comparison.
+        -- Generation clipping follows confirmation of the arm and evidence for the applied rotation checkpoint.
         -- A writer opening the database also advances the revocation mark over its revocation records.
         -- A re-read reads the database's own mark afresh and each ancestor's as the node read it within `L_KEY` on its lease clock, the clock its keyrings are leased on, so a steady read costs one mark read per ancestor per `L_KEY`.
         -- It lists a ledger only where the mark is past the entry or record it last read, so a steady read lists nothing; the first read of a ledger lists it whatever its mark.

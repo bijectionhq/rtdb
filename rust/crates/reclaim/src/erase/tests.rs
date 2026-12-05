@@ -3,7 +3,7 @@ use rtdb_types::{Iid, TableRef};
 use rtdb_types::kernel::{Edge, ErasureProfile, Op, Pos, Receipt, Settled};
 use super::inherited_bound;
 use super::state::{Erase, EraseRestoreError, ErasureIdentity, ErasureState, Scope, key_name};
-use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, LedgerArm, LedgerArmRefusal, arm, arm_in_ledger, committed_batch_erase, confirm_arm};
+use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, LedgerArm, LedgerArmRefusal, admit_erase_recorded, arm, arm_in_ledger, committed_batch_erase, confirm_arm};
 use super::rotation::{ManifestEntry, PublishRefusal, RotationReadback, Summary, TableCoverage, admit_publish, plan_rotation, record_applied_rotation, record_rotation};
 use super::clip::{ClipOp, ClipRoot, EraseClip, EraseProgressError, ForkRetarget, backup_erased, clip_cut, clip_for_commit, clip_in_ledger, clip_plan, clipped_key_candidates, key_generations, record_clip};
 use super::receipt::{CommittedReceipt, ErasePhase, EraseStatus, erasure_progress, receipt, record_receipt, settlement_versions, status};
@@ -100,12 +100,17 @@ fn erase_arm_reserves_the_next_key_in_the_same_ledger_proposal() {
         bound: ERASE.position,
     };
     let policy = ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap();
+    use rtdb_types::transaction_api::settlement::Erasure;
+    let recorded = admit_erase_recorded(
+        IDENTITY, ERASE.position, ERASE.position, ERASE.position, Some((ERASE.position, Some(Erasure::Pending))),
+    ).unwrap();
     let installed = ledger.require_installed(3).unwrap();
     assert!(matches!(
         arm_in_ledger(
             installed,
             &state,
             producer,
+            recorded,
             erase.clone(),
             ERASE,
             sample(0, 0),
@@ -125,6 +130,7 @@ fn erase_arm_reserves_the_next_key_in_the_same_ledger_proposal() {
             installed,
             &state,
             producer,
+            recorded,
             erase.clone(),
             other_history,
             sample(0, 0),
@@ -140,6 +146,7 @@ fn erase_arm_reserves_the_next_key_in_the_same_ledger_proposal() {
         installed,
         &state,
         producer,
+        recorded,
         erase,
         ERASE,
         sample(0, 0),
@@ -1138,11 +1145,11 @@ fn placed_arm_accepts_only_the_pending_receipts_record() {
     use rtdb_types::transaction_api::settlement::Erasure;
 
     let pending = Some((9, Some(Erasure::Pending)));
-    assert_eq!(admit_erase_recorded(8, 8, 8, pending), Err(RecordEraseRefusal::WrongPosition));
-    assert_eq!(admit_erase_recorded(9, 8, 8, Some((9, None))), Err(RecordEraseRefusal::InvalidReceipt));
-    assert_eq!(admit_erase_recorded(9, 8, 7, pending), Err(RecordEraseRefusal::Unmasked));
-    assert_eq!(admit_erase_recorded(9, 7, 9, pending), Err(RecordEraseRefusal::Unmasked));
-    assert_eq!(admit_erase_recorded(9, 8, 8, pending), Ok(()));
+    assert_eq!(admit_erase_recorded(IDENTITY, 8, 8, 8, pending), Err(RecordEraseRefusal::WrongPosition));
+    assert_eq!(admit_erase_recorded(IDENTITY, 9, 8, 8, Some((9, None))), Err(RecordEraseRefusal::InvalidReceipt));
+    assert_eq!(admit_erase_recorded(IDENTITY, 9, 8, 7, pending), Err(RecordEraseRefusal::Unmasked));
+    assert_eq!(admit_erase_recorded(IDENTITY, 9, 7, 9, pending), Err(RecordEraseRefusal::Unmasked));
+    assert!(admit_erase_recorded(IDENTITY, 9, 8, 8, pending).is_ok());
 
     assert_eq!(ledger_entry(9, &[8], None), LedgerEntry::Recorded(8));
     assert_eq!(ledger_entry(9, &[7], Some(8)), LedgerEntry::Write(8));

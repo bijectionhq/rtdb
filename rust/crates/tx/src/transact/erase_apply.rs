@@ -28,7 +28,8 @@ impl TransactState {
             let receipt = &pending.receipt.receipt;
             (receipt.basis.position(), receipt.erasure)
         });
-        admit_erase_recorded(at, ledger_at, masked_through, pending).map_err(|refusal| match refusal {
+        let database = rtdb_types::adapter::log_database_id(self.cut().basis.database_id());
+        admit_erase_recorded(database, at, ledger_at, masked_through, pending).map_err(|refusal| match refusal {
             RecordEraseRefusal::WrongPosition => crate::replay::invalid("An erase is recorded where no erase receipt is pending"),
             RecordEraseRefusal::InvalidReceipt => invalid_record(),
             RecordEraseRefusal::Unmasked => crate::replay::invalid("An erase acknowledgement requires a masking mark covering its ledger entry"),
