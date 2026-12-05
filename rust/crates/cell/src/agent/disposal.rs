@@ -106,6 +106,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     shared.parked_seals().forget(cell, db).await?;
     shared.masking_marks().forget(domain.as_str(), db).await?;
     shared.deadlines().forget(cell, pool, db).await?;
+    shared.source_watches().forget(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge) {

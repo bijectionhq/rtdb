@@ -7,7 +7,7 @@ use super::{Db, Tagged, cas_at, component, decode_at, read_at};
 use crate::directory::{Pool, RegisterObjects};
 use crate::{PutOutcome, TaggedRead};
 
-const SOURCE_WATCH_FORMAT: u32 = 2;
+const SOURCE_WATCH_FORMAT: u32 = 3;
 pub const SOURCE_WATCH_SHARDS: u8 = 32;
 
 pub struct SourceWatchRegisters<'a> {
@@ -60,6 +60,7 @@ pub struct SourceWait {
     pub epoch: u64,
     pub cursor: u64,
     key: String,
+    by_db: String,
 }
 
 impl SourceWait {
@@ -74,6 +75,12 @@ fn checkpoint(pool: &Pool, name: &str) -> String { format!("source-watch/{pool}/
 
 fn waiting(pool: &Pool, stream: &SourceStream) -> String {
     format!("source-watch/{pool}/waiting/{}/{:020}/", stream.name, stream.generation)
+}
+
+fn database_waits(pool: &Pool, db: Db) -> String { format!("source-watch/{pool}/by-db/{db}/") }
+
+fn database_wait(pool: &Pool, stream: &SourceStream, db: Db, epoch: u64, cursor: u64) -> String {
+    format!("{}{}/{:020}/{cursor:020}/{epoch:020}", database_waits(pool, db), stream.name, stream.generation)
 }
 
 impl SourceWatchRegisters<'_> {
@@ -93,12 +100,18 @@ impl SourceWatchRegisters<'_> {
                 continue;
             }
             let stream = SourceStream { name: name.into(), generation: value.generation };
-            let wait = format!("{}{cursor:020}/{db}/{epoch:020}", waiting(pool, &stream));
-            cas_at(self.store, &wait, None, &(), SOURCE_WATCH_FORMAT).await?;
+            let wait = SourceWait {
+                db, epoch, cursor,
+                key: format!("{}{cursor:020}/{db}/{epoch:020}", waiting(pool, &stream)),
+                by_db: database_wait(pool, &stream, db, epoch, cursor),
+            };
+            // A crash before publishing the stream entry still leaves disposal a key to resume from.
+            cas_at(self.store, &wait.by_db, None, &(), SOURCE_WATCH_FORMAT).await?;
+            cas_at(self.store, &wait.key, None, &(), SOURCE_WATCH_FORMAT).await?;
             loop {
                 let (current, _) = self.read_checkpoint(&key).await?;
                 if current.generation != stream.generation || matches!(current.demand, Demand::Vacant) {
-                    self.store.delete(&wait).await?;
+                    self.clear(wait).await?;
                     break;
                 }
                 if matches!(current.demand, Demand::Open(_)) { return Ok(()); }
@@ -204,12 +217,34 @@ impl SourceWatchRegisters<'_> {
             if observed.is_some_and(|observed| cursor >= observed) { break; }
             let db = Db(uuid::Uuid::try_parse(db).map_err(|_| invalid())?);
             let epoch = epoch.parse().map_err(|_| invalid())?;
-            ready.push(SourceWait { db, epoch, cursor, key });
+            let by_db = database_wait(pool, stream, db, epoch, cursor);
+            ready.push(SourceWait { db, epoch, cursor, key, by_db });
         }
         Ok(ready)
     }
 
-    pub async fn clear(&self, wait: SourceWait) -> Result<()> { self.store.delete(&wait.key).await }
+    pub async fn clear(&self, wait: SourceWait) -> Result<()> {
+        self.store.delete(&wait.key).await?;
+        self.store.delete(&wait.by_db).await
+    }
+
+    pub async fn forget(&self, pool: &Pool, db: Db) -> Result<()> {
+        let prefix = database_waits(pool, db);
+        let mut after = None;
+        loop {
+            let page = self.store.list(&prefix, after.as_deref(), 256).await?;
+            if page.is_empty() { return Ok(()); }
+            for key in &page {
+                let parts: Vec<_> = key[prefix.len()..].split('/').collect();
+                let [stream, generation, cursor, epoch] = parts.as_slice() else {
+                    return Err(Anomaly::incorrect("rtdb.directory/source-wait", format!("Invalid database subscription key: {key}")));
+                };
+                self.store.delete(&format!("source-watch/{pool}/waiting/{stream}/{generation}/{cursor}/{db}/{epoch}")).await?;
+                self.store.delete(key).await?;
+            }
+            after = page.into_iter().last();
+        }
+    }
 }
 
 fn next(version: u64) -> Result<u64> {
@@ -237,13 +272,34 @@ mod tests {
         let pool = Pool::new("p");
         let source = "example";
         let db = Db(uuid::Uuid::from_u128(1));
-        store.put_if(&checkpoint(&pool, source), encode_at(1, &10_u64).unwrap(), Condition::Absent).await.unwrap();
+        store.put_if(&checkpoint(&pool, source), encode_at(2, &Checkpoint::default()).unwrap(), Condition::Absent).await.unwrap();
         let error = watches.subscribe(&pool, source, &binding(db), db, 1, 0).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
 
         store.put_if(&index_key(&pool, shard(source)), encode_at(SOURCE_WATCH_FORMAT + 1, &()).unwrap(), Condition::Absent).await.unwrap();
         let error = watches.refresh_index(&pool, shard(source), &mut None).await.unwrap_err();
         assert_eq!(error.code, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn disposal_removes_only_the_databases_waits_and_resumes_an_incomplete_publication() {
+        let registers = super::super::tests::registers();
+        let watches = registers.source_watches();
+        let pool = Pool::new("p");
+        let db = Db(uuid::Uuid::from_u128(1));
+        let other = Db(uuid::Uuid::from_u128(2));
+        watches.subscribe(&pool, "shared", &binding(db), db, 1, 0).await.unwrap();
+        watches.subscribe(&pool, "shared", &binding(other), other, 1, 2).await.unwrap();
+        let stream = SourceStream { name: "shared".into(), generation: 1 };
+        let orphan = database_wait(&pool, &stream, db, 3, 5);
+        cas_at(watches.store, &orphan, None, &(), SOURCE_WATCH_FORMAT).await.unwrap();
+
+        watches.forget(&pool, db).await.unwrap();
+        watches.forget(&pool, db).await.unwrap();
+
+        assert!(watches.store.list(&database_waits(&pool, db), None, 1).await.unwrap().is_empty());
+        assert_eq!(watches.ready(&pool, &stream, None, None, 5).await.unwrap()
+            .into_iter().map(|wait| wait.db).collect::<Vec<_>>(), vec![other]);
     }
 
     #[tokio::test]

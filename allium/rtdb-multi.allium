@@ -1733,6 +1733,8 @@ rule NamedDeadlineFires {
 rule UpstreamAdvanceWakesParkedSource {
     -- Before parking, the writer registers the folded cursor against the new head version.
     -- Each shard of the versioned stream index has a ring-ranked owner that observes its upstreams while they have waiters.
+    -- A parked database's upstream wait is registered first by database id, then by stream generation and cursor.
+    -- Disposal removes both entries by database id once its storage readers have released their holds.
     -- The observer advances the durable offset from Kafka or PostgreSQL and drains all eligible waits with bounded concurrency.
     -- Databases waiting below the observed offset get a durable wake request for the registered head version.
     -- When the last wait leaves, the pool retires the stream generation and removes its binding and index entry.

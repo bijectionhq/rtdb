@@ -24,6 +24,7 @@
 //! | `source-watch/<pool>/index/<shard>` | Open upstream registrations by generation | a node of that pool | CAS |
 //! | `source-watch/<pool>/observed/<source>` | Durable upstream offset and the current binding while open | a node of that pool | CAS |
 //! | `source-watch/<pool>/waiting/<source>/<generation>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
+//! | `source-watch/<pool>/by-db/<db>/<source>/<generation>/<cursor>/<epoch>` | Disposal index for a parked database's subscription | a node of that pool | create only, then delete |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | pool nodes and operators | nodes create-only, operators CAS or delete |
 //! | `fork-attachment/<pool>/<db>` | [`ForkAttachment`](named::ForkAttachment): a reserved fork's attached name and tenant grants | that pool's nodes | create-only |
