@@ -1,0 +1,183 @@
+use std::{collections::VecDeque, future::Future, time::Duration};
+
+use bytes::Bytes;
+use logkeeper_contract::DbRef;
+use rtdb_types::feed_key::FeedInterval;
+use tokio::sync::Notify;
+
+use super::{HeadChange, HeadFeedPage, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchPage};
+
+const PAGE_LIMIT: usize = 32;
+const MAX_WAIT_MILLIS: u32 = 30_000;
+const REMOTE_RECHECK: Duration = Duration::from_millis(250);
+
+pub enum Entry {
+    Head(HeadChange),
+    Seal(KeeperWatchEntry),
+}
+
+impl Entry {
+    pub fn address(&self) -> &DbRef {
+        match self { Self::Head(change) => &change.db, Self::Seal(change) => &change.genesis.db }
+    }
+
+    pub fn key(&self) -> &Bytes {
+        match self { Self::Head(change) => &change.feed_key, Self::Seal(change) => &change.feed_key }
+    }
+
+    fn sequence(&self) -> u64 {
+        match self { Self::Head(change) => change.sequence, Self::Seal(change) => change.sequence }
+    }
+}
+
+pub enum Position {
+    Head { shard: String, sequence: u64, through: u64 },
+    Keeper { keeper: u128, range: FeedInterval, cursor: KeeperWatchCursor },
+}
+
+enum SourcePosition {
+    Head { shard: String, sequence: u64, through: u64 },
+    Keeper { keeper: u128, range: FeedInterval, held: Option<KeeperWatchCursor>, complete: KeeperWatchCursor },
+}
+
+pub struct PageSource {
+    position: SourcePosition,
+    entries: VecDeque<Entry>,
+}
+
+impl PageSource {
+    pub fn head(page: HeadFeedPage) -> Self {
+        Self {
+            position: SourcePosition::Head { shard: page.shard, sequence: page.after, through: page.through },
+            entries: page.entries.into_iter().map(Entry::Head).collect(),
+        }
+    }
+
+    pub fn keeper(keeper: u128, range: FeedInterval, held: Option<KeeperWatchCursor>, page: KeeperWatchPage) -> Self {
+        Self {
+            position: SourcePosition::Keeper { keeper, range, held, complete: page.next },
+            entries: page.entries.into_iter().map(Entry::Seal).collect(),
+        }
+    }
+
+    fn advance(&mut self, sequence: u64) {
+        self.entries.pop_front();
+        match &mut self.position {
+            SourcePosition::Head { sequence: cursor, .. } => *cursor = sequence,
+            SourcePosition::Keeper { held, complete, .. } => {
+                *held = Some(if self.entries.is_empty() { *complete } else { KeeperWatchCursor { sequence, ..*complete } });
+            }
+        }
+    }
+
+    pub fn position(self) -> Option<Position> {
+        match self.position {
+            SourcePosition::Head { shard, sequence, through } => Some(Position::Head { shard, sequence, through }),
+            SourcePosition::Keeper { keeper, range, held, complete } => {
+                let cursor = if self.entries.is_empty() { Some(complete) } else { held };
+                cursor.map(|cursor| Position::Keeper { keeper, range, cursor })
+            }
+        }
+    }
+}
+
+/// A rejected front stays in its source until a predecessor arrives through another source.
+pub async fn drain<E>(
+    sources: &mut [PageSource], start: u32, mut apply: impl AsyncFnMut(&Entry) -> Result<bool, E>,
+) -> Result<Option<u32>, E> {
+    let mut traversed = 0;
+    let mut offset = (start as usize).checked_rem(sources.len()).unwrap_or_default();
+    loop {
+        let mut progressed = false;
+        for step in 0..sources.len() {
+            let index = (offset + step) % sources.len();
+            let source = &mut sources[index];
+            let Some(entry) = source.entries.front() else { continue };
+            if apply(entry).await? {
+                let sequence = entry.sequence();
+                source.advance(sequence);
+                progressed = true;
+                traversed += 1;
+                if traversed == PAGE_LIMIT {
+                    offset = (index + 1) % sources.len();
+                    break;
+                }
+            }
+        }
+        if !progressed || traversed == PAGE_LIMIT { break; }
+    }
+    Ok((traversed != 0 || sources.iter().all(|source| source.entries.is_empty())).then_some(offset as u32))
+}
+
+pub async fn wait_for_change<P, R, E, Fut>(
+    signal: &Notify, wait_millis: u32, mut position: Option<P>, mut read: impl FnMut(Option<P>) -> Fut,
+    changed: impl Fn(&R) -> bool, next_position: impl Fn(&R) -> Option<P>,
+) -> Result<Option<R>, E>
+where
+    Fut: Future<Output = Result<R, E>>,
+{
+    let cap = tokio::time::sleep(Duration::from_millis(u64::from(wait_millis.min(MAX_WAIT_MILLIS))));
+    tokio::pin!(cap);
+    let mut latest = None;
+    loop {
+        let notified = signal.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let page = tokio::select! {
+            biased;
+            _ = &mut cap => return Ok(latest),
+            page = read(position.take()) => page?,
+        };
+        if changed(&page) {
+            return Ok(Some(page));
+        }
+        position = next_position(&page);
+        latest = Some(page);
+        tokio::select! {
+            biased;
+            _ = &mut cap => return Ok(latest),
+            _ = &mut notified => {}
+            _ = tokio::time::sleep(REMOTE_RECHECK) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, future::ready};
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_pool_watch_returns_on_a_due_signal_and_keeps_its_progress() {
+        let signal = Notify::new();
+        let due = Cell::new(false);
+        let cursor = Some(12);
+        let request = wait_for_change(&signal, MAX_WAIT_MILLIS, None, |prior| {
+            if due.get() {
+                assert_eq!(prior, cursor);
+            }
+            ready(Ok::<_, ()>((due.get(), cursor)))
+        }, |page| page.0, |page| page.1);
+        tokio::pin!(request);
+        assert!(futures::poll!(&mut request).is_pending());
+        due.set(true);
+        signal.notify_waiters();
+        assert_eq!(futures::poll!(&mut request), std::task::Poll::Ready(Ok(Some((true, cursor)))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_pool_watch_returns_its_empty_position_at_the_thirty_second_cap() {
+        let signal = Notify::new();
+        let cursor = Some(14);
+        let request = wait_for_change(&signal, u32::MAX, None, |_| {
+            ready(Ok::<_, ()>((false, cursor)))
+        }, |page| page.0, |page| page.1);
+        tokio::pin!(request);
+        assert!(futures::poll!(&mut request).is_pending());
+        tokio::time::advance(Duration::from_millis(29_999)).await;
+        assert!(futures::poll!(&mut request).is_pending());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert_eq!(request.await, Ok(Some((false, cursor))));
+    }
+}

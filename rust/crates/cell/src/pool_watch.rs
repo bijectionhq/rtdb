@@ -274,3 +274,5 @@ mod tests {
         assert_eq!((cursor.generation, cursor.sequence), (23, 900));
     }
 }
+
+pub mod page;

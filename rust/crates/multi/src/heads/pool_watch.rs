@@ -1,6 +1,4 @@
-use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, time::Duration};
-
-use tokio::sync::Notify;
+use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
@@ -11,6 +9,7 @@ use rtdb_log::scoped_head::HeadObservation;
 use rtdb_cell::pool_watch::{
     ChangeKind, DeadlineDue, HeadChange, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, WatchTime,
+    page::{self, Entry, PageSource, Position},
 };
 use rtdb_session::auth::{Clock, VerifiedWorkloadGrant};
 use rtdb_store::directory::registers::suspension::{SuspensionRecord, SuspensionRegisters};
@@ -22,9 +21,6 @@ use rtdb_types::writer_seal::WriterSeal;
 use super::*;
 
 const PER_SOURCE: usize = 8;
-const PAGE_LIMIT: usize = 32;
-const MAX_WAIT_MILLIS: u32 = 30_000;
-const REMOTE_RECHECK: Duration = Duration::from_millis(250);
 
 pub(super) struct PoolWatch {
     pub(super) pool: Pool,
@@ -39,67 +35,6 @@ impl NodeHeads {
     ) {
         let roots = grant_roots::RootFollower::new(clock, due_keys);
         let _ = self.pool_watch.set(PoolWatch { pool, clock, roots });
-    }
-}
-
-enum Entry {
-    Head(HeadChange),
-    Seal(KeeperWatchEntry),
-}
-
-impl Entry {
-    fn address(&self) -> &DbRef {
-        match self { Self::Head(change) => &change.db, Self::Seal(change) => &change.genesis.db }
-    }
-
-    fn key(&self) -> &Bytes {
-        match self { Self::Head(change) => &change.feed_key, Self::Seal(change) => &change.feed_key }
-    }
-
-    fn sequence(&self) -> u64 {
-        match self { Self::Head(change) => change.sequence, Self::Seal(change) => change.sequence }
-    }
-}
-
-enum Position {
-    Head(proto::HeadFeedCursor),
-    Keeper {
-        held: Option<proto::KeeperFeedCursor>,
-        complete: proto::KeeperFeedCursor,
-    },
-}
-
-struct Source {
-    position: Position,
-    entries: VecDeque<Entry>,
-}
-
-impl Source {
-    fn advance(&mut self, sequence: u64) {
-        self.entries.pop_front();
-        match &mut self.position {
-            Position::Head(cursor) => cursor.sequence = sequence,
-            Position::Keeper { held, complete } => {
-                *held = Some(if self.entries.is_empty() {
-                    complete.clone()
-                } else {
-                    proto::KeeperFeedCursor { sequence, ..complete.clone() }
-                });
-            }
-        }
-    }
-
-    fn append_position(self, output: &mut proto::PoolWatchPosition) {
-        match self.position {
-            Position::Head(cursor) => output.head_shards.push(cursor),
-            Position::Keeper { held, complete } => {
-                if self.entries.is_empty() {
-                    output.keeper_streams.push(complete);
-                } else {
-                    output.keeper_streams.extend(held);
-                }
-            }
-        }
     }
 }
 
@@ -161,10 +96,15 @@ impl PoolWatch {
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
         let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
         let feed = node.logs.pool_head_feed(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
-        let page = wait_for_page(feed.change_signal(), request.wait_millis, request.position.clone(), |position| {
-            let request = proto::PoolWatchRequest { position, ..request.clone() };
-            self.poll_interval(node, principal, request, None)
-        }).await?;
+        let page = page::wait_for_change(
+            feed.change_signal(), request.wait_millis, request.position.clone(),
+            |position| {
+                let request = proto::PoolWatchRequest { position, ..request.clone() };
+                self.poll_interval(node, principal, request, None)
+            },
+            |page| !page.changes.is_empty() || !page.pool_lifecycle.is_empty(),
+            |page| page.position.clone(),
+        ).await?.ok_or(Reason::Unavailable(Empty {}))?;
         let now = (&self.clock).now();
         grant.admit_feed(node.cell.as_str(), self.pool.as_str(), &ranges, now).map_err(|error| refusal(&error))?;
         capability.check(now).map_err(|error| refusal(&error))?;
@@ -198,39 +138,28 @@ impl PoolWatch {
         });
         let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
         let mut changes = BTreeMap::new();
-        let mut traversed = 0;
-        let mut offset = (prior.next_source as usize).checked_rem(sources.len()).unwrap_or_default();
-        loop {
-            let mut progressed = false;
-            for step in 0..sources.len() {
-                let index = (offset + step) % sources.len();
-                let source = &mut sources[index];
-                let Some(entry) = source.entries.front() else { continue };
-                let result = if database.is_some_and(|db| db.0 != rtdb_types::log_address::database(entry.address())) {
-                    true
-                } else {
-                    self.apply(node, &log, grant, &capability, &ranges, entry, &mut states, &mut changes).await?
-                };
-                if result {
-                    source.advance(entry.sequence());
-                    progressed = true;
-                    traversed += 1;
-                    if traversed == PAGE_LIMIT {
-                        offset = (index + 1) % sources.len();
-                        break;
-                    }
-                }
+        let offset = page::drain(&mut sources, prior.next_source, async |entry| {
+            if database.is_some_and(|db| db.0 != rtdb_types::log_address::database(entry.address())) {
+                Ok(true)
+            } else {
+                self.apply(node, &log, grant, &capability, &ranges, entry, &mut states, &mut changes).await
             }
-            if !progressed || traversed == PAGE_LIMIT { break; }
-        }
-        if traversed == 0 && sources.iter().any(|source| !source.entries.is_empty()) {
-            return Err(Reason::IncompleteHistory(Empty {}));
-        }
+        }).await?.ok_or_else(incomplete)?;
         let mut position = proto::PoolWatchPosition {
             cell: node.cell.as_str().into(), pool: self.pool.as_str().into(),
-            intervals: request.intervals, next_source: offset as u32, ..Default::default()
+            intervals: request.intervals, next_source: offset, ..Default::default()
         };
-        for source in sources { source.append_position(&mut position); }
+        for source in sources {
+            match source.position() {
+                Some(Position::Head { shard, sequence, through }) => {
+                    position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+                }
+                Some(Position::Keeper { keeper, range, cursor }) => {
+                    position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
+                }
+                None => {}
+            }
+        }
         capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
         let version = self.roots.version();
         let pool_lifecycle = (database.is_none() && version > prior.root_set_version).then(|| proto::PoolWatchLifecycle {
@@ -246,7 +175,7 @@ impl PoolWatch {
     async fn sources(
         &self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition,
         selection: Option<(Db, Option<&proto::PoolWatchDatabaseCursor>)>,
-    ) -> Reply<Vec<Source>> {
+    ) -> Reply<Vec<PageSource>> {
         let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
         let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(head_feed_refusal)?;
         let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
@@ -269,10 +198,7 @@ impl PoolWatch {
             }
             keepers
         };
-        let mut sources: Vec<_> = heads.into_iter().map(|page| Source {
-            position: Position::Head(proto::HeadFeedCursor { shard: page.shard, sequence: page.after, through: page.through }),
-            entries: page.entries.into_iter().map(Entry::Head).collect(),
-        }).collect();
+        let mut sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
 
         let pages = stream::iter(keepers)
             .map(|keeper| async move {
@@ -294,14 +220,9 @@ impl PoolWatch {
                     })?;
                 if pages.len() != intervals.len() { return Err(incomplete()); }
                 Ok(pages.into_iter().zip(intervals).map(|(page, interval)| {
-                    let held = interval.cursor.as_ref().map(|(_, cursor)| keeper_cursor(&id, &interval.range, cursor));
-                    let complete = keeper_cursor(&id, &interval.range, &page.next);
-                    Source {
-                        position: Position::Keeper { held, complete },
-                        entries: page.entries.into_iter().map(Entry::Seal).collect(),
-                    }
+                    PageSource::keeper(keeper, interval.range, interval.cursor.map(|(_, cursor)| cursor), page)
                 }).collect::<Vec<_>>())
-            }).buffered(IN_FLIGHT).collect::<Vec<Reply<Vec<Source>>>>().await;
+            }).buffered(IN_FLIGHT).collect::<Vec<Reply<Vec<PageSource>>>>().await;
         for page in pages { sources.extend(page?); }
         Ok(sources)
     }
@@ -458,39 +379,6 @@ impl PoolWatch {
         };
         let event = proto::PoolWatchLifecycle { kind: change.kind as i32, head: head.clone(), detail };
         Ok((event, head))
-    }
-}
-
-async fn wait_for_page<Fut>(
-    signal: &Notify, wait_millis: u32, mut position: Option<proto::PoolWatchPosition>,
-    mut read: impl FnMut(Option<proto::PoolWatchPosition>) -> Fut,
-) -> Reply<proto::PoolWatchPage>
-where
-    Fut: Future<Output = Reply<proto::PoolWatchPage>>,
-{
-    let cap = tokio::time::sleep(Duration::from_millis(u64::from(wait_millis.min(MAX_WAIT_MILLIS))));
-    tokio::pin!(cap);
-    let mut latest = None;
-    loop {
-        let notified = signal.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        let page = tokio::select! {
-            biased;
-            _ = &mut cap => return latest.ok_or(Reason::Unavailable(Empty {})),
-            page = read(position.take()) => page?,
-        };
-        if !page.changes.is_empty() || !page.pool_lifecycle.is_empty() {
-            return Ok(page);
-        }
-        position = page.position.clone();
-        latest = Some(page);
-        tokio::select! {
-            biased;
-            _ = &mut cap => return latest.ok_or(Reason::Unavailable(Empty {})),
-            _ = &mut notified => {}
-            _ = tokio::time::sleep(REMOTE_RECHECK) => {}
-        }
     }
 }
 
@@ -753,58 +641,3 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
 mod subscription;
-
-#[cfg(test)]
-mod wait_tests {
-    use std::{cell::Cell, future::ready};
-
-    use super::*;
-
-    #[tokio::test(start_paused = true)]
-    async fn a_held_pool_watch_returns_on_a_due_signal_and_keeps_its_progress() {
-        let signal = Notify::new();
-        let due = Cell::new(false);
-        let cursor = proto::PoolWatchPosition { root_set_version: 12, ..Default::default() };
-        let request = wait_for_page(&signal, MAX_WAIT_MILLIS, None, |prior| {
-            let changes = if due.get() {
-                assert_eq!(prior.as_ref(), Some(&cursor));
-                vec![proto::PoolWatchChange {
-                    lifecycle: vec![proto::PoolWatchLifecycle {
-                        kind: ChangeKind::Due as i32,
-                        detail: Some(proto::pool_watch_lifecycle::Detail::Due(proto::Due::default())),
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                }]
-            } else {
-                Vec::new()
-            };
-            ready(Ok(proto::PoolWatchPage { changes, position: Some(cursor.clone()), pool_lifecycle: Vec::new() }))
-        });
-        tokio::pin!(request);
-        assert!(futures::poll!(&mut request).is_pending());
-        due.set(true);
-        signal.notify_waiters();
-        let page = match futures::poll!(&mut request) {
-            std::task::Poll::Ready(page) => page.unwrap(),
-            std::task::Poll::Pending => panic!("a due signal wakes the watch without waiting for the remote recheck"),
-        };
-        assert_eq!(page.changes[0].lifecycle[0].kind, ChangeKind::Due as i32);
-        assert_eq!(page.position, Some(cursor));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_held_pool_watch_returns_its_empty_position_at_the_thirty_second_cap() {
-        let signal = Notify::new();
-        let expected = proto::PoolWatchPosition { root_set_version: 14, ..Default::default() };
-        let request = wait_for_page(&signal, u32::MAX, None, |_| {
-            ready(Ok(proto::PoolWatchPage { position: Some(expected.clone()), ..Default::default() }))
-        });
-        tokio::pin!(request);
-        assert!(futures::poll!(&mut request).is_pending());
-        tokio::time::advance(Duration::from_millis(29_999)).await;
-        assert!(futures::poll!(&mut request).is_pending());
-        tokio::time::advance(Duration::from_millis(1)).await;
-        assert_eq!(request.await.unwrap().position, Some(expected));
-    }
-}
