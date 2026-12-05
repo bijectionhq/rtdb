@@ -273,7 +273,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let expiry_member = rtdb_store::directory::NodeId::new(settings.identity.node().to_string());
     let expiry_cancel = cancellation.clone();
     tasks.spawn(async move {
-        expiry.run_expiry(&membership, &expiry_member, expiry_cancel).await;
+        expiry.retries.run_expiry(&membership, &expiry_member, expiry_cancel).await;
         Ok(())
     });
     tasks.spawn(driver.run());

@@ -55,6 +55,8 @@ const ROOT_NOTIFY_TIMEOUT: Duration = Duration::from_secs(1);
 /// How long the control process caches routes and rings.
 const EDGE_TTL: Duration = Duration::from_secs(5);
 /// How long one act may take on a node: a fork or a move flushes first.
+pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
+
 pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 
 pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);

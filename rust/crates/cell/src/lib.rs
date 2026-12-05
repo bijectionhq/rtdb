@@ -65,6 +65,7 @@ pub mod store_writer;
 pub mod store_reads;
 pub mod transaction;
 pub mod lifecycle;
+pub mod lifecycle_retries;
 pub use lifecycle::AdapterLifecycle;
 mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};

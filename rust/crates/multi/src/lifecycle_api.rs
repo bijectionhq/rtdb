@@ -75,9 +75,8 @@ use prost::Message;
 use rtdb_adapter_server::protocol::proto::{self, Empty};
 use rtdb_adapter_server::protocol::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter_server::protocol::{LifecycleBackend, Outcome as Reply, SuspensionRead, anomaly_refusal, gone};
-use rtdb_store::directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
-use rtdb_identity::Clock as _;
-use rtdb_store::directory::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
+use rtdb_store::directory::{Cell, Db, Pool, Put, Registers};
+use rtdb_store::directory::registers::retry::{RetryId, RetryRecord};
 use rtdb_store::directory::registers::named::{ForkAttachment, LossStage, NamedRecord, Provisioned};
 use rtdb_types::tenant_access::TenantAccess;
 use rtdb_store::directory::registers::name::NameRecord;
@@ -86,24 +85,16 @@ use logkeeper_contract::KeyDigest;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
+use rtdb_cell::lifecycle_retries::{Begun, LifecycleRetries};
 
-use futures::{StreamExt, stream};
-use rtdb_cell::membership::{Membership, PoolSnapshot};
 use rtdb_cell::decide::{CLAIMED_ID_TAKEN, Outcome, PLANNED_ENDED, check_window};
-use rtdb_cell::lifecycle::{Planned, millis};
+use rtdb_cell::lifecycle::Planned;
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
-use rtdb_cell::control::{Acts, RETRY_FOR, name_database};
-
-/// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
-pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
-
-/// How often pool nodes fire their retry prefixes.
-pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);
+use rtdb_cell::control::{Acts, RETRY_FOR, RETRY_KEY_REUSED, name_database};
 
 /// The principal every `rtdb.admin.v1` create and delete keeps its retry record under, whoever sent it. No
 /// authenticated principal's id holds a NUL.
@@ -160,10 +151,9 @@ impl Caller {
 
 /// The lifecycle API, with retry records in its pool.
 pub struct LifecycleApi {
-    clock: &'static dyn rtdb_types::HostClock,
     registers: Registers,
     cell: Cell,
-    retry_pool: Pool,
+    pub(crate) retries: LifecycleRetries,
     acts: Arc<dyn Acts>,
     options: LifecycleOptions,
 }
@@ -545,15 +535,6 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
     })
 }
 
-/// A retry record as `begin` found or made it.
-enum Begun {
-    /// The request finished before: its outcome, encoded.
-    Recorded(String),
-    Expired,
-    /// Drive the request; `again` when an earlier attempt may have acted.
-    Drive { record: Tagged<RetryRecord>, again: bool },
-}
-
 /// The database `name` binds, resolved from an adapter database id.
 struct Resolved {
     db: Db,
@@ -566,7 +547,8 @@ struct Resolved {
 impl LifecycleApi {
     pub fn new(registers: Registers, cell: Cell, acts: Arc<dyn Acts>, options: LifecycleOptions, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
         let retry_pool = options.pool.clone().unwrap_or_else(|| Pool::new("control"));
-        Arc::new(Self { registers, cell, retry_pool, acts, options, clock })
+        let retries = LifecycleRetries::new(registers.clone(), retry_pool, Arc::clone(&acts), options.retry_for, options.armed_by.clone(), clock);
+        Arc::new(Self { registers, cell, retries, acts, options })
     }
 
     /// The backend one exchange is served with, for the principal its router authenticated, acting for every pool.
@@ -654,7 +636,7 @@ impl LifecycleApi {
         }
         let id = RetryId::new(&caller.principal(principal), request.retry_key());
         if let Request::Suspend(suspend) = &request {
-            self.begin(&id, &request.digest(), None, None).await.map_err(|error| refusal(&error))?;
+            self.retries.begin(&id, &request.digest(), None, None).await.map_err(|error| refusal(&error))?;
             return self.suspend(caller, suspend).await.unwrap_or_else(|error| Err(refusal(&error)));
         }
         if let Request::Attach(attach) = &request {
@@ -682,7 +664,7 @@ impl LifecycleApi {
                 return Err(Reason::Forbidden(Empty {}));
             }
             let replay = request.replays()?;
-            let recorded = self.fork_retry(id).await.map_err(|error| refusal(&error))?;
+            let recorded = self.retries.fork_retry(id).await.map_err(|error| refusal(&error))?;
             match recorded {
                 Some(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
                 None if replay => return Err(Reason::NoDecision(Empty {})),
@@ -694,7 +676,7 @@ impl LifecycleApi {
         } else {
             None
         };
-        let (mut record, again) = match self.begin(id, &request.digest(), planning.map(Planning::db), fork_pool).await {
+        let (mut record, again) = match self.retries.begin(id, &request.digest(), planning.map(Planning::db), fork_pool).await {
             Ok(Begun::Recorded(outcome)) => {
                 return request.recorded_reply(&outcome);
             }
@@ -712,7 +694,7 @@ impl LifecycleApi {
         if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
             driven = match planning {
                 Some(Planning::Chosen(_)) => Ok(Err(gone(GoneCause::Dropped))),
-                _ => match self.replan(id, &record).await {
+                _ => match self.retries.replan(id, &record).await {
                     Ok(replanned) => {
                         record = replanned;
                         self.drive(caller, id, request, record.value.planned.map(Planned::Recorded), &record.value, false).await
@@ -723,8 +705,7 @@ impl LifecycleApi {
         }
         let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
         if decided(&reply) {
-            let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), ..record.value.clone() };
-            let saved = self.registers().retries().put_retry(&self.retry_pool, id, Some(&record.tag), &value).await;
+            let saved = self.retries.record_outcome(id, &record, hex(&encode_reply(verb, &reply))).await;
             if matches!(&reply, Ok(Done::Dropped(_))) || verb == Verb::Fork {
                 match saved {
                     Ok(Put::Applied(_)) => {}
@@ -741,9 +722,9 @@ impl LifecycleApi {
     /// The decision `id` holds for `request` after applying any witnessed expiry.
     async fn replay(&self, id: &RetryId, request: &Request) -> Reply<Done> {
         let observed = if request.verb() == Verb::Fork {
-            self.fork_retry(id).await
+            self.retries.fork_retry(id).await
         } else {
-            self.registers().retries().retry(&self.retry_pool, id).await
+            self.retries.recorded(id).await
         };
         let record = match observed {
             Ok(Some(record)) => record.value,
@@ -754,54 +735,6 @@ impl LifecycleApi {
         if record.fork.as_ref().is_some_and(|fork| fork.expired) { return Err(fork_never_admitted()); }
         let outcome = record.outcome.ok_or_else(unavailable)?;
         request.recorded_reply(&outcome)
-    }
-
-    /// The retry record of `id`: the recorded outcome, an unfinished record to re-drive, or a new one, stored
-    /// create-only after its expiry timer. Another request under the key refuses [`RETRY_KEY_REUSED`].
-    async fn begin(&self, id: &RetryId, request: &str, planned: Option<Db>, fork_pool: Option<(Pool, Tier)>) -> Result<Begun> {
-        for _ in 0..4 {
-            match self.registers().retries().retry(&self.retry_pool, id).await? {
-                Some(record) if record.value.request != request => {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED,
-                        "This retry key was used for another request by the same principal"));
-                }
-                Some(record) if record.value.fork.as_ref().is_some_and(|fork| fork.expired) => return Ok(Begun::Expired),
-                Some(record) => return Ok(match record.value.outcome.clone() {
-                    Some(outcome) => Begun::Recorded(outcome),
-                    None => Begun::Drive { record, again: true },
-                }),
-                None => {
-                    let now = match &fork_pool {
-                        Some((pool, _)) => self.fork_time(pool).await?.1.saturating_add(999).div_euclid(1_000),
-                        None => self.clock.unix_millis(),
-                    };
-                    let expires_at = now.saturating_add(millis(self.options.retry_for));
-                    // Timer before decision: a record never outlives its timer.
-                    let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };
-                    self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
-                    let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier, expired: false });
-                    let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, fork };
-                    match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
-                        Put::Applied(tag) => {
-                            self.registers().retries().arm_retry(&timer, &self.options.armed_by).await?;
-                            return Ok(Begun::Drive { record: Tagged { value, tag }, again: false });
-                        }
-                        // A concurrent first attempt stored it: read it as a retry does.
-                        Put::Conflict => continue,
-                    }
-                }
-            }
-        }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record kept changing; retry"))
-    }
-
-    /// A new planned database for a record whose earlier attempt made nothing.
-    async fn replan(&self, id: &RetryId, record: &Tagged<RetryRecord>) -> Result<Tagged<RetryRecord>> {
-        let value = RetryRecord { planned: Some(fresh()), ..record.value.clone() };
-        match self.registers().retries().put_retry(&self.retry_pool, id, Some(&record.tag), &value).await? {
-            Put::Applied(tag) => Ok(Tagged { value, tag }),
-            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The retry record changed; retry")),
-        }
     }
 
     /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
@@ -1000,7 +933,7 @@ impl LifecycleApi {
             Some(existing) if existing != attachment => return Ok(Err(Reason::KeyConflict(Empty {}))),
             Some(_) => {}
             None => {
-                let admitted = self.fork_retry(id).await?
+                let admitted = self.retries.fork_retry(id).await?
                     .filter(|record| record.value.fork.as_ref().is_some_and(|fork| !fork.expired))
                     .and_then(|record| record.value.outcome)
                     .and_then(|outcome| decode_reply(Verb::Fork, &unhex(&outcome)?));
@@ -1367,86 +1300,6 @@ impl LifecycleApi {
         })
     }
 
-    async fn fork_time(&self, pool: &Pool) -> Result<(i64, i64)> {
-        let acted = self.acts.act(pool, None, &Act::ReadForkTime).await?;
-        acted.fork_time_micros.ok_or_else(unplanned)
-    }
-
-    async fn fork_retry(&self, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
-        for _ in 0..4 {
-            let observed = self.registers().retries().retry(&self.retry_pool, id).await?;
-            let Some(record) = &observed else { return Ok(None); };
-            let Some(fork) = &record.value.fork else { return Ok(observed); };
-            if fork.expired || self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < record.value.expires_at {
-                return Ok(observed);
-            }
-            let timer = RetryTimer { pool: self.retry_pool.clone(), at: record.value.expires_at, id: id.clone() };
-            self.registers().retries().expire_retry(&timer, observed).await?;
-        }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The fork decision kept changing"))
-    }
-
-    async fn replay_fork(&self, timer: &RetryTimer, observed: Option<Tagged<RetryRecord>>) -> Result<bool> {
-        if let Some(record) = observed.as_ref()
-            && record.value.expires_at == timer.at
-            && let Some(fork) = record.value.fork.as_ref()
-            && !fork.expired
-            && self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < timer.at
-        {
-            return Ok(false);
-        }
-        self.registers().retries().expire_retry(timer, observed).await
-    }
-
-    async fn expire_prefix(&self, prefix: u8, now: Millis) -> Result<usize> {
-        let retries = self.registers().retries();
-        let mut expired = 0;
-        for timer in retries.due_retries(&self.retry_pool, prefix, now, 1_000).await? {
-            let observed = retries.retry(&self.retry_pool, &timer.id).await?;
-            expired += usize::from(self.replay_fork(&timer, observed).await?);
-        }
-        Ok(expired)
-    }
-
-    async fn expire_due(&self, prefixes: impl IntoIterator<Item = u8>, now: Millis) -> Result<usize> {
-        let pending = stream::iter(prefixes).map(|prefix| self.expire_prefix(prefix, now)).buffer_unordered(8);
-        tokio::pin!(pending);
-        let mut expired = 0;
-        let mut failure = None;
-        while let Some(result) = pending.next().await {
-            match result {
-                Ok(count) => expired += count,
-                Err(error) => { failure.get_or_insert(error); }
-            }
-        }
-        failure.map_or(Ok(expired), Err)
-    }
-
-    pub(crate) async fn run_expiry(
-        &self, membership: &Membership, node: &rtdb_store::directory::NodeId, cancellation: CancellationToken,
-    ) {
-        loop {
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                () = tokio::time::sleep(EXPIRE_EVERY) => {}
-            }
-            let now = self.clock.unix_millis();
-            let Some(snapshot) = membership.pool(&self.retry_pool) else { continue; };
-            let prefixes = retry_prefixes(&self.retry_pool, &snapshot, node, now);
-            let result = tokio::select! {
-                () = cancellation.cancelled() => return,
-                result = self.expire_due(prefixes, now) => result,
-            };
-            if let Err(error) = result {
-                tracing::warn!(target: "rtdb_multi::lifecycle", code = %error.code, "Retry expiry did not finish; the next pass tries again");
-            }
-        }
-    }
-
-}
-
-fn retry_prefixes(pool: &Pool, snapshot: &PoolSnapshot, node: &rtdb_store::directory::NodeId, now: Millis) -> Vec<u8> {
-    (0..=u8::MAX).filter(|prefix| snapshot.ranks_first(node, &format!("due/{pool}/retry-v3/{prefix:02x}"), now)).collect()
 }
 
 #[async_trait::async_trait]
