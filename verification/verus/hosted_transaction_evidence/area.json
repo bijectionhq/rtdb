@@ -7,14 +7,14 @@
       "defect": "A matching source offset authenticates a row with a different history revision.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/native/transaction_evidence.rs",
+          "file": "rust/crates/session/src/connection/native/transaction_evidence.rs",
           "find": "        && revision == Some(requested_revision)\n}",
           "replace": "\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/native/transaction_evidence.rs",
+          "file": "rust/crates/session/src/connection/native/transaction_evidence.rs",
           "function": "exact_transaction_row",
           "category": "postcondition not satisfied"
         }

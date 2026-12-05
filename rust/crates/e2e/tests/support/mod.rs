@@ -53,7 +53,7 @@ use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_session::cut::{QuerySource, Reads};
-use rtdb_session::{AdapterAttachment, AdapterReadEvidence};
+use rtdb_session::{AdapterAttachment, feeds::AdapterReadEvidence};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::{At, RANKED_INDEX_DECLARATIONS}};
 use logkeeper::PortError;
 use logkeeper_contract::Clock as _;

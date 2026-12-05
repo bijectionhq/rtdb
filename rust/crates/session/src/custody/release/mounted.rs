@@ -28,7 +28,7 @@ use rtdb_cell::custody_reads::CustodyReadKeys;
 
 mod inherited;
 
-use crate::{CustodyContributors, cut::QuerySource};
+use crate::{feeds::CustodyContributors, cut::QuerySource};
 
 #[derive(Clone)]
 pub struct CustodyProviderInstallation {

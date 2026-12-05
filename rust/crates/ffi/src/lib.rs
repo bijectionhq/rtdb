@@ -199,7 +199,7 @@ pub unsafe extern "C" fn rtdb_v1_session_action(handle: u64, operation: u64, act
                     0 => state.state_mut().set_auto_commit(false).await?, 1 => state.state_mut().set_auto_commit(true).await?,
                     2 => state.state_mut().begin()?,
                     3 => { state.state_mut().commit().await?; }, 4 => state.state_mut().rollback()?,
-                    5 | 6 => { let result = state.state_mut().commit_tx(Some(if action == 5 { rtdb_session::CommitMode::Sync } else { rtdb_session::CommitMode::Async })).await?; if let rtdb_session::CommitResult::Executed(result) = result { if let Some(error) = result.error() { return Err(error.clone()); } } },
+                    5 | 6 => { let result = state.state_mut().commit_tx(Some(if action == 5 { rtdb_session::connection::CommitMode::Sync } else { rtdb_session::connection::CommitMode::Async })).await?; if let rtdb_session::connection::CommitResult::Executed(result) = result { if let Some(error) = result.error() { return Err(error.clone()); } } },
                     7 => state.state_mut().rollback_tx()?, _ => return Err(invalid("Unknown session action")),
                 } Ok(())
             }).await.ok_or_else(cancelled)?
@@ -217,9 +217,9 @@ pub struct RtdbCommitResult {
     pub reserved: u32,
 }
 
-impl From<rtdb_session::CommitResult> for RtdbCommitResult {
-    fn from(result: rtdb_session::CommitResult) -> Self {
-        use rtdb_session::CommitResult;
+impl From<rtdb_session::connection::CommitResult> for RtdbCommitResult {
+    fn from(result: rtdb_session::connection::CommitResult) -> Self {
+        use rtdb_session::connection::CommitResult;
 
         match result {
             CommitResult::NoTransaction => Self::default(),
@@ -242,7 +242,7 @@ impl From<rtdb_session::CommitResult> for RtdbCommitResult {
 pub unsafe extern "C" fn rtdb_v1_session_commit_result(
     handle: u64, operation: u64, asynchronous: u32, out: *mut RtdbCommitResult, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::CommitMode;
+    use rtdb_session::connection::CommitMode;
 
     unsafe { call(error, || {
         let out = output(out)?;
@@ -407,7 +407,7 @@ unsafe fn change_read_settings(handle: u64, operation: u64, timezone: *const u8,
     snapshot: *const u8, snapshot_length: usize, snapshot_time: *const RtdbReadTime, clock_time: *const RtdbReadTime,
     await_token: *const u8, await_length: usize, begin: bool, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::{AccessSettings, OptionUpdate, ReadOnlySettings, TransactionSettings};
+    use rtdb_session::{connection::{AccessSettings, OptionUpdate, ReadOnlySettings, TransactionSettings}};
     unsafe { call(error, || {
         let session = handles::session(handle)?;
         let _admitted = session.region.enter()?;
@@ -472,7 +472,7 @@ unsafe fn change_write_settings(
     handle: u64, operation: u64, timezone: *const u8, timezone_length: usize, system_time: *const RtdbReadTime,
     metadata: *const u8, metadata_length: usize, asynchronous: u32, begin: bool, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::{AccessSettings, OptionUpdate, ReadWriteSettings, TransactionSettings};
+    use rtdb_session::{connection::{AccessSettings, OptionUpdate, ReadWriteSettings, TransactionSettings}};
 
     unsafe { call(error, || {
         let asynchronous = match asynchronous {
@@ -524,7 +524,7 @@ unsafe fn change_write_settings(
 pub unsafe extern "C" fn rtdb_v1_session_set_transaction_timezone(
     handle: u64, operation: u64, timezone: *const u8, length: usize, error: *mut u64,
 ) -> i32 {
-    use rtdb_session::{OptionUpdate, TransactionSettings};
+    use rtdb_session::{connection::{OptionUpdate, TransactionSettings}};
 
     unsafe { call(error, || {
         let session = handles::session(handle)?;

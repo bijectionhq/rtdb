@@ -14,10 +14,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TimeBasis, Time
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    CatalogReadCut, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite,
-    PlacedWriteHost, QueryBasis, QueryCapture, QueryHead, SessionService, is_placed_token,
+    CatalogReadCut, LogQueryCapture, connection::{NativeSession, NativeSessionBackend, OpenWrite, PlacedSession, PlacedWrite, PlacedWriteHost, QueryBasis, SessionService, is_placed_token, placed_receipts::{AwaitAuthority, invalid_token}}, QueryCapture, QueryHead,
     auth::{DatabaseAccess, SessionIdentity},
-    placed_receipts::{AwaitAuthority, invalid_token},
     serving::ServingAttachment,
 };
 
@@ -61,7 +59,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let mut local = self.catalog().database(database).ok();
         // A placed node may stop holding a session's database at any moment; the command is refused before anything runs, so the gateway may resend it to the new writer.
         if local.is_none() {
-            if self.catalog().reopen_settled(database, tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + crate::REOPEN_WAIT).await {
+            if self.catalog().reopen_settled(database, tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + crate::connection::REOPEN_WAIT).await {
                 local = self.catalog().database(database).ok();
             }
             if local.is_none() { return Err(lost_placement(database)); }
@@ -187,14 +185,14 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     }
 
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
-    /// ([`crate::submit_placed_write`]).
+    /// ([`crate::connection::submit_placed_write`]).
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite<Self::Attachment>>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
         options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        let result = crate::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
+        let result = crate::connection::submit_placed_write(&database, operations, options, open, || self.now(), cancellation).await?;
         Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
     }
 
@@ -205,7 +203,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
         options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        crate::open_placed_write(&database, options, self.now(), cancellation).await
+        crate::connection::open_placed_write(&database, options, self.now(), cancellation).await
     }
 
     fn writable_database(&self, database: &str, placement: Option<&Weak<Self::Attachment>>) -> Result<Arc<Self::Attachment>> {
@@ -376,7 +374,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
         self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
     }
 
-    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, permit: Option<crate::connection::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }

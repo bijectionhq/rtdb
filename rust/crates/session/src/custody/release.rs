@@ -1,4 +1,4 @@
-use crate::CustodyContributors;
+use crate::feeds::CustodyContributors;
 use async_trait::async_trait;
 use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::read_capture::CapturedHead;
@@ -340,7 +340,7 @@ async fn writer_matches(
     custody_read(custody, head, cancellation)?.writer_matches(writer, now).await
 }
 
-pub(super) async fn check_release_cut(
+pub(crate) async fn check_release_cut(
     custody: &dyn CustodyOrdering,
     head: &CapturedHead,
     writer: &CustodyWriterFence,
@@ -386,7 +386,7 @@ mod tests {
 
     use super::*;
     use super::fixture::apply_test_transaction;
-    use crate::Writer;
+    use crate::connection::Writer;
 
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];

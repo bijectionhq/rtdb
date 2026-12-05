@@ -10,7 +10,7 @@ use rtdb_sql::DeferredStatementSyntax;
 use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{BoundSqlArguments, CustodyScan, NativeSession, NativeSessionBackend, PreparedSql, QueryBasis, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
+use crate::{BoundSqlArguments, custody::CustodyScan, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
 
 /// A captured statement basis shared by preparation and execution.
 #[derive(Clone)]

@@ -6,7 +6,7 @@ use rtdb_cell::{read_files::DatabaseFiles, store_reads::{read_store_changes, req
 use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::{MemoryBudget, Result, rtdb_v1::Basis};
 
-use crate::{StoreChangedKeys, StoreChanges};
+use crate::{feeds::{StoreChangedKeys, StoreChanges}};
 
 /// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
 pub async fn changed_store_keys(

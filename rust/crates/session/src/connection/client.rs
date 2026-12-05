@@ -4,7 +4,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::Anomaly;
 use uuid::Uuid;
 
-use crate::Leased;
+use crate::node_runtime::registry::Leased;
 
 pub enum ClientSessionError {
     Closed,

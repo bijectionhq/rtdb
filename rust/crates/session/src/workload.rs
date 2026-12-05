@@ -9,7 +9,7 @@ use rtdb_types::transaction_api::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{WorkloadReadCut, serving::WritePort};
+use crate::{feeds::WorkloadReadCut, serving::WritePort};
 
 pub struct WorkloadRequest(managed_workload::Request);
 

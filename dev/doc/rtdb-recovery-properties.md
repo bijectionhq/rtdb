@@ -28,7 +28,7 @@ Kafka inputs alone cannot reconstruct that log. [Log wiring](https://github.com/
 Model the `COMMIT ASYNC` receipt, durable quorum commit, and synchronous success observed by a client as distinct events.
 An async receipt can precede durable commit and its pending write may disappear with the writer.
 A quorum-committed command whose reply was lost must survive, even though the client can be uncertain of its outcome.
-An unacknowledged, uncommitted write may be kept or discarded by recovery under the protocol rules. [Commit modes](../../rust/crates/session/src/state.rs#L714-L729) · [Quorum receipts](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L299-L339) · [Multi Allium spec](../../allium/rtdb-multi.allium)
+An unacknowledged, uncommitted write may be kept or discarded by recovery under the protocol rules. [Commit modes](../../rust/crates/session/src/connection/state.rs#L714-L729) · [Quorum receipts](https://github.com/bijectionhq/rtdb/blob/cafde446ac282bd6c6bbbd424c75bc1b8566f948/rust/crates/logkeeper/src/client/writer.rs#L299-L339) · [Multi Allium spec](../../allium/rtdb-multi.allium)
 
 ## Safety properties
 

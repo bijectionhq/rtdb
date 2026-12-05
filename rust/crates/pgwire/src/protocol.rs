@@ -3,14 +3,14 @@ use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_session::NativeSessionHost;
-use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultCursor, StatementRead};
-use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
+use rtdb_session::connection::NativeSessionHost;
+use rtdb_session::{connection::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession}, PreparedSql, ResultCursor, StatementRead};
+use rtdb_session::{connection::{CommitResult, ReplaySubmissionPermit, TransactionStatus}};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
-use rtdb_session::{ControlKind, SessionControl};
+use rtdb_session::{connection::{ControlKind, SessionControl}};
 use rtdb_types::copy_format::CopyOutFormat;
-use rtdb_session::ControlArguments;
+use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
 use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
@@ -239,7 +239,7 @@ pub(crate) struct ProtocolSession<N: NativeSessionHost> {
     copy: CopyMode,
     replay_permit: Option<GatewayReplayPermit>,
     /// The encoding environment last built, with the session's parameters revision it copied.
-    environment_cache: Option<(rtdb_session::SessionParametersHandle, Arc<SessionEnvironment>)>,
+    environment_cache: Option<(rtdb_session::connection::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
 impl<N: NativeSessionHost> ProtocolSession<N> {
     pub fn new(session: NativeSession<N::Backend>, node: N, config: Arc<ServerConfig<N::Attachment>>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
@@ -295,7 +295,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         writer.ready(status).await
     }
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(search_path(self.session.state().parameter("search_path").unwrap_or("public"))) }
-    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
+    fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::connection::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::connection::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::connection::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
         let _sample = rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);

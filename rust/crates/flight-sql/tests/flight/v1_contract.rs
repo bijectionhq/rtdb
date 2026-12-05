@@ -2975,7 +2975,7 @@ impl rtdb_cell::custody_retirement::OriginalCarrierObservations for CustodyMount
 #[tokio::test]
 async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     use rtdb_types::custody_release::CustodyCarrierAuthority;
-    use rtdb_session::serving::custody_release::{CustodyProviderInstallation, CustodyResponseOwner};
+    use rtdb_session::custody::release::{CustodyProviderInstallation, CustodyResponseOwner};
     use rtdb_cell::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
     use rtdb_types::rtdb_v1::Basis;
 

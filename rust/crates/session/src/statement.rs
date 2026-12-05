@@ -49,8 +49,8 @@ impl StatementOptions {
 pub struct AdmittedSqlControl(rtdb_sql::AdmittedControl);
 
 impl AdmittedSqlControl {
-    pub fn statement(&self) -> crate::SessionControl<'_> {
-        crate::SessionControl(self.0.statement())
+    pub fn statement(&self) -> crate::connection::SessionControl<'_> {
+        crate::connection::SessionControl(self.0.statement())
     }
 }
 

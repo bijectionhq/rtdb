@@ -3,7 +3,7 @@ use rtdb_cell::AdapterLifecycle;
 use rtdb_types::{Result, Timestamp, adapter::{AdapterHandoff, AdapterReceipt, SubmitSeal}};
 use tokio_util::sync::CancellationToken;
 
-use crate::AdapterReader;
+use crate::feeds::AdapterReader;
 
 /// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and
 /// handoffs under the writer epoch an exchange binds.

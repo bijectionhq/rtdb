@@ -26,7 +26,7 @@ struct SealedBasis {
     times: TimeBasis,
 }
 
-fn encode(view: &rtdb_query::SqlSnapshotView, owner: Option<&str>, codec: Option<&dyn crate::placed_receipts::PlacedReceiptCodec>, include_empty: bool) -> Result<String> {
+fn encode(view: &rtdb_query::SqlSnapshotView, owner: Option<&str>, codec: Option<&dyn crate::connection::placed_receipts::PlacedReceiptCodec>, include_empty: bool) -> Result<String> {
     let times = view.portable_times(include_empty)?;
     let Some(codec) = codec else { return Ok(rtdb_format::basis::encode_time_basis(&times)); };
     let cut = view.portable_catalog_cut()?;
@@ -34,7 +34,7 @@ fn encode(view: &rtdb_query::SqlSnapshotView, owner: Option<&str>, codec: Option
     Ok(format!("{SEALED_PREFIX}{}", codec.seal_snapshot(&serde_json::to_vec(&sealed).map_err(|error| invalid_basis(error.to_string()))?)?))
 }
 
-fn decode(token: &str, owner: Option<&str>, codec: Option<&dyn crate::placed_receipts::PlacedReceiptCodec>) -> Result<(TimeBasis, Option<CatalogCut>)> {
+fn decode(token: &str, owner: Option<&str>, codec: Option<&dyn crate::connection::placed_receipts::PlacedReceiptCodec>) -> Result<(TimeBasis, Option<CatalogCut>)> {
     let Some(sealed) = token.strip_prefix(SEALED_PREFIX) else {
         return Ok((rtdb_format::basis::decode_time_basis(token)?, None));
     };

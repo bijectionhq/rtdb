@@ -2,7 +2,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_types::MemoryBudget;
-use crate::placed_receipts::AwaitAuthority;
+use crate::connection::placed_receipts::AwaitAuthority;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_types::transaction_api::TransactionAuthorization;
@@ -13,8 +13,9 @@ use rtdb_cell::{LocalAttachment, PlacementAt, PlacementToken};
 
 use super::NodeOptions;
 use crate::serving::{
-    Attachment, ServingAttachment, custody_release::{CustodyAttachment, CustodyProviderSlot},
+    Attachment, ServingAttachment,
 };
+use crate::custody::release::{CustodyAttachment, CustodyProviderSlot};
 use crate::auth::Clock;
 
 pub(crate) struct PlacedServingAttachment {
@@ -119,7 +120,7 @@ impl crate::AdapterAttachment for Database {
 }
 
 #[async_trait::async_trait]
-impl crate::PlacedWriteHost for Database {
+impl crate::connection::PlacedWriteHost for Database {
     type Batch = rtdb_resolve::WriterBatch;
 
     fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
@@ -138,8 +139,8 @@ impl crate::PlacedWriteHost for Database {
         batch.apply(operation).await
     }
 
-    fn batch_read(batch: &Self::Batch) -> Result<crate::PlacedBatchRead> {
-        Ok(crate::PlacedBatchRead {
+    fn batch_read(batch: &Self::Batch) -> Result<crate::connection::PlacedBatchRead> {
+        Ok(crate::connection::PlacedBatchRead {
             read: batch.read()?.into(),
             inflight: rtdb_cell::read_progress::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,

@@ -1,10 +1,10 @@
-use rtdb_session::{Leased, Lookup};
+use rtdb_session::{node_runtime::registry::{Leased, Lookup}};
 use std::{collections::BTreeMap, sync::Arc};
 use arrow_flight::{Action, Result as ActionResult, sql::{Any, ActionBeginTransactionRequest, ActionBeginTransactionResult, ActionClosePreparedStatementRequest, ActionCreatePreparedStatementRequest, ActionEndTransactionRequest, EndTransaction, ProstMessageExt}};
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use prost::Message;
-use rtdb_session::LastSubmittedTx;
+use rtdb_session::connection::LastSubmittedTx;
 use tonic::{Response, Status};
 use uuid::Uuid;
 use rtdb_native_api::flight::error::{arrow, cancelled, invalid, status, unsupported};

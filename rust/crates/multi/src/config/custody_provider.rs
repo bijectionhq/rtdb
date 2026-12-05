@@ -4,7 +4,7 @@ use rtdb_cell::custody_provider;
 use rtdb_cell::custody_retirement::OriginalWriterPoint;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_session::auth::Secret;
-use rtdb_session::serving::custody_release::CustodyProviderInstallation;
+use rtdb_session::custody::release::CustodyProviderInstallation;
 use rtdb_types::custody_release::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, EntityId, MemoryBudget, Result, TableRef, Timestamp};
 use url::Url;

@@ -10,7 +10,7 @@ use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChangeSource, change_page};
+    use crate::{feeds::{ChangeSource, change_page}};
     use rtdb_cell::retained_batches::read_applied_batches;
     use rtdb_store::ObjectStore as _;
 
@@ -68,8 +68,8 @@ mod tests {
 
     /// A change page over a table no batch wrote, from the cap of a restore of the docs head back to batch 2 by the
     /// record at 10, which the head has folded, through `until`.
-    async fn page_from_the_cap(until: u64) -> crate::ChangePage {
-        use crate::{ChangeImages, ChangeOrder, Changes};
+    async fn page_from_the_cap(until: u64) -> crate::feeds::ChangePage {
+        use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
@@ -98,7 +98,7 @@ mod tests {
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
         use crate::ServingScope;
-        use crate::{ChangeImages, ChangeOrder, Changes};
+        use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
@@ -136,9 +136,9 @@ mod tests {
 
     #[tokio::test]
     async fn the_store_feeds_report_a_restore_to_a_cursor_at_its_cap_and_stop_a_page_from_below_at_the_cap() {
-        use crate::changed_store_keys;
+        use crate::feeds::changed_store_keys;
         use rtdb_cell::store_reads::store_touches;
-        use crate::StoreChanges;
+        use crate::feeds::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });

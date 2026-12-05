@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
-use crate::{AdapterChanges, AdapterChangesRequest};
+use crate::{feeds::{AdapterChanges, AdapterChangesRequest}};
 use rtdb_format::data::StoredOperation;
 use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::applied_cut::Cut;

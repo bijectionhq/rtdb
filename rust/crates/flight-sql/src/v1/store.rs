@@ -22,8 +22,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter};
-use rtdb_session::StoreChanges;
-use rtdb_session::StoreWatch;
+use rtdb_session::feeds::StoreChanges;
+use rtdb_session::feeds::StoreWatch;
 use rtdb_session::serving::StorePort;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
 use rtdb_session::Adapter;
@@ -64,7 +64,7 @@ struct StoreBatch {
     clock: Timestamp,
     pages: Vec<StorePage>,
     #[cfg(feature = "multi")]
-    delivery: Option<rtdb_session::FollowerStoreDelivery>,
+    delivery: Option<rtdb_session::feeds::FollowerStoreDelivery>,
     hold: Option<rtdb_cell::history::StoreReadTurn>,
 }
 
@@ -74,7 +74,7 @@ pub(crate) struct StoreReplyGuard {
     pub(crate) basis: Basis,
     ranges: Vec<KeyRange>,
     #[cfg(feature = "multi")]
-    pub(crate) delivery: Option<rtdb_session::FollowerStoreDelivery>,
+    pub(crate) delivery: Option<rtdb_session::feeds::FollowerStoreDelivery>,
     pub(crate) hold: Option<rtdb_cell::history::StoreReadTurn>,
 }
 
@@ -97,7 +97,7 @@ struct StoreRanges<'a> {
     observation: std::sync::Mutex<RankObservation>,
     retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
-    delivery: std::sync::Mutex<Option<rtdb_session::FollowerStoreDelivery>>,
+    delivery: std::sync::Mutex<Option<rtdb_session::feeds::FollowerStoreDelivery>>,
     hold: std::sync::Mutex<Option<rtdb_cell::history::StoreReadTurn>>,
 }
 
@@ -151,7 +151,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
             #[cfg(feature = "multi")]
             if let Some(delivery) = batch.delivery {
                 let mut admitted = self.delivery.lock().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
-                rtdb_session::FollowerStoreDelivery::include_in(&mut admitted, delivery).map_err(error::follower)?;
+                rtdb_session::feeds::FollowerStoreDelivery::include_in(&mut admitted, delivery).map_err(error::follower)?;
             }
             let at = ::store::Version(batch.basis.position());
             let pages = batch.pages.into_iter().map(|page| ::store::source::RangePage {
@@ -328,7 +328,7 @@ impl Service {
 
     #[cfg(feature = "multi")]
     async fn check_follower_store_reply(
-        &self, delivery: Option<&rtdb_session::FollowerStoreDelivery>, ranges: &[KeyRange],
+        &self, delivery: Option<&rtdb_session::feeds::FollowerStoreDelivery>, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<(), Status> {
         if let Some(delivery) = delivery {

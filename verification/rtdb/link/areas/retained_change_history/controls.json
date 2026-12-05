@@ -14,7 +14,7 @@
   },
   {
     "name": "wait_ignores_deadline",
-    "file": "rust/crates/session/src/retained_changes.rs",
+    "file": "rust/crates/session/src/feeds/retained_changes.rs",
     "find": "ensures out == (!touches && !complete && time_remaining)",
     "replace": "ensures out == (!touches && !complete)",
     "theorem": "link_pending"

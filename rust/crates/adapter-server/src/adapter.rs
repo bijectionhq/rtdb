@@ -18,12 +18,12 @@ use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
 use rtdb_session::auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_types::MemoryBudget;
-use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
+use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_session::{Adapter, AdapterAttachment};
-use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
-use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
+use rtdb_session::{feeds::{AdapterRow, AdapterWork}, auth::{DatabaseAccess, SessionIdentity}};
+use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
@@ -158,7 +158,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
         let ranges = request.ranges.iter().map(|read| {
             let range = read.range.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))?;
             let table = range.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
-            Ok(rtdb_session::AdapterRange {
+            Ok(rtdb_session::feeds::AdapterRange {
                 table: rtdb_types::TableRef::new(&table.schema, &table.name),
                 start: range.start.to_vec(),
                 end: range.end.as_ref().map(|end| end.to_vec()),
@@ -167,7 +167,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
                 limit: page_limit(read.limit, request.stream_all),
             })
         }).collect::<Outcome<Vec<_>>>()?;
-        use rtdb_session::AdapterReadEvidence;
+        use rtdb_session::feeds::AdapterReadEvidence;
 
         let read_evidence = match crate::protocol::read_seal_kind(&request) {
             Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
@@ -223,7 +223,7 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Adap
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
     let mut tables = Vec::with_capacity(work.len());
     for (table, work) in work {
-        let Some(rtdb_session::AdapterScanWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
+        let Some(rtdb_session::feeds::AdapterScanWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
         tables.push((table, files, versions, work.ordered_pages, work.ordered_versions));
     }
     let files = tables.iter().map(|(_, files, _, _, _)| files).sum::<u64>();
@@ -241,7 +241,7 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Adap
     }
     let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
     let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
-    let memory = rtdb_session::ADAPTER_READ_BYTES;
+    let memory = rtdb_session::feeds::ADAPTER_READ_BYTES;
     let retained = |versions: u64| bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) });
     let scan = proto::PhysicalWork {
         blocks: bound(if files == 0 { Bound::Exact(0) } else { Bound::LowerBound(files) }),
@@ -676,7 +676,7 @@ pub struct NodeChanges;
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
     async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
-        use rtdb_session::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use rtdb_session::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
 
         let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
@@ -761,7 +761,7 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
 }
 
 /// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
-fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::ExpiredRestore>) -> Reason {
+fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feeds::ExpiredRestore>) -> Reason {
     use proto::refusal::cursor_expired::Restores;
     let restores = match last_restore {
         Some(restore) => Restores::LastRestore(proto::ChangesRestored {
@@ -1499,7 +1499,7 @@ mod tests {
     fn an_expired_cursor_names_the_last_restore_below_the_floor_or_confirms_there_was_none() {
         use proto::refusal::cursor_expired::Restores;
 
-        let restore = rtdb_session::ExpiredRestore { cap: 3, at: 10, cap_time: Some(rtdb_types::Timestamp(300)) };
+        let restore = rtdb_session::feeds::ExpiredRestore { cap: 3, at: 10, cap_time: Some(rtdb_types::Timestamp(300)) };
         let floor = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: 12, time_micros: Some(1_200) };
         let Reason::CursorExpired(missed) = cursor_expired(floor.clone(), Some(restore)) else { panic!("a cursor below the floor expires") };
         assert_eq!(missed.floor, Some(floor.clone()), "the floor's cut carries its batch time");
@@ -1547,7 +1547,7 @@ mod tests {
         };
         let request = ReadRequest { ranges: vec![ranged(2), ranged(0)], preparation_estimate: true, ..Default::default() };
         let work = |versions| AdapterWork {
-            scan: Some(rtdb_session::AdapterScanWork { files: 2, versions }),
+            scan: Some(rtdb_session::feeds::AdapterScanWork { files: 2, versions }),
             ordered_pages: 1,
             ordered_versions: 3,
         };
@@ -1561,7 +1561,7 @@ mod tests {
         let ordered = compared.ordered.unwrap();
         assert_eq!(ordered.blocks.unwrap().bound, Some(Bound::Exact(1)), "the pages the seeks decoded");
         assert_eq!(ordered.versions.unwrap().bound, Some(Bound::Exact(3)), "the versions those pages and the live segments hold");
-        assert_eq!(ordered.retained_bytes.unwrap().bound, Some(Bound::UpperBound(rtdb_session::ADAPTER_READ_BYTES)));
+        assert_eq!(ordered.retained_bytes.unwrap().bound, Some(Bound::UpperBound(rtdb_session::feeds::ADAPTER_READ_BYTES)));
 
         let uncounted = BTreeMap::from([(table, work(None))]);
         assert_eq!(preparation(&request, &uncounted).estimate, Some(Estimate::Unavailable(proto::Empty {})));
@@ -1576,7 +1576,7 @@ mod tests {
 
     #[test]
     fn keys_only_rows_carry_no_payload() {
-        let origin = rtdb_session::AdapterOrigin { database: None, position: 1 };
+        let origin = rtdb_session::feeds::AdapterOrigin { database: None, position: 1 };
         let batch = read_rows(&[(b"k".to_vec(), Value::Counter(3), origin)], true).unwrap();
         let row = batch.get(0).unwrap();
         assert_eq!((row.key, row.value, row.counter), (b"k".as_slice(), None, None));

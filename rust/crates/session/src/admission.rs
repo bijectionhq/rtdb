@@ -9,8 +9,8 @@ use rtdb_types::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    Caller, ChangePage, Changes, NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter,
-    WorkloadAction, WorkloadReadCut, WorkloadReply, WorkloadRequest,
+    connection::Caller, feeds::{ChangePage, Changes, WorkloadReadCut}, NativeWrite, QueryView, ServingScope, StatementRead, TransactionWriter,
+    WorkloadAction, WorkloadReply, WorkloadRequest,
     auth::{GrantKind, GrantView, Permit, Principal, Verb},
     cut::{QuerySource, Reads},
     node_runtime::{Database, Node},

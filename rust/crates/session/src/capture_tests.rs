@@ -21,7 +21,7 @@ use rtdb_types::{
 use crate::{CaptureResidency, LogQueryCapture};
 use crate::QueryHead;
 use crate::cut::{self, HeadResidency};
-use crate::{ChangeImages, ChangeOrder, Changes};
+use crate::{feeds::{ChangeImages, ChangeOrder, Changes}};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }

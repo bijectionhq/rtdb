@@ -6,7 +6,8 @@ use rtdb_cell::{custody_reads::HeldOccurrence, read_capture::CapturedHead};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
-use super::{CustodyPort, custody_release::CustodyOrdering};
+use super::release::CustodyOrdering;
+use crate::serving::CustodyPort;
 
 pub struct CustodyInventory<'a> {
     custody: CustodyPort<'a>,

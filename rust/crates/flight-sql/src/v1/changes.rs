@@ -8,7 +8,7 @@ use arrow_buffer::{Buffer, OffsetBuffer};
 use arrow_flight::FlightData;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit as ArrowTime};
 use rtdb_native_api::{error, flight::wire, tokens::cursor_expired};
-use rtdb_session::{ChangeImages, ChangeKind, ChangeOrder, Changes, auth::Verb};
+use rtdb_session::{feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes}, auth::Verb};
 use rtdb_session::node_runtime::Database;
 use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, applied_cut::RestoreMark, rtdb_v1::Basis};
 use tonic::{Response, Status};

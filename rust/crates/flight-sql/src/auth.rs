@@ -7,7 +7,7 @@ use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
 use zeroize::Zeroizing;
-use rtdb_session::{Caller, CallerOwner, ClientSessionKeys};
+use rtdb_session::{connection::{Caller, CallerOwner, ClientSessionKeys}};
 use crate::protocol::XTDB_BASE64;
 
 pub(crate) const COOKIE: &str = "arrow_flight_session_id";

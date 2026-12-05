@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use rtdb_session::retained_changes::{GroupAdmission, Retained, feed::{Poll, Wait}};
+use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Poll, Wait}};
 
 use super::*;
 use crate::protocol::{Row, select_changes, validate};

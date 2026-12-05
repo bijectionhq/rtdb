@@ -405,11 +405,11 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
         let session_handle = Arc::clone(&session);
         let token = token.clone();
         session.region.run(move || async move {
-            session_handle.state.lock().await.execute_control_with(&rtdb_plan::ControlStatement::Show { name: "application_name".into() }, &[], &token, rtdb_session::ControlExecutionOptions { frontend: rtdb_session::ControlFrontend::PostgreSql, implicit_transaction: false }).await.map(|_| ())
+            session_handle.state.lock().await.execute_control_with(&rtdb_plan::ControlStatement::Show { name: "application_name".into() }, &[], &token, rtdb_session::connection::ControlExecutionOptions { frontend: rtdb_session::connection::ControlFrontend::PostgreSql, implicit_transaction: false }).await.map(|_| ())
         })
     }.unwrap_err();
     assert_eq!(error.code, "xtdb/tx-failed");
-    assert_eq!(session.state.blocking_lock().state().status(), rtdb_session::TransactionStatus::Failed);
+    assert_eq!(session.state.blocking_lock().state().status(), rtdb_session::connection::TransactionStatus::Failed);
 }
 
 #[test]

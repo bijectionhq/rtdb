@@ -45,7 +45,7 @@ pub(super) fn follower_assignment(route: &crate::follower::FollowerRoute) -> pro
 }
 
 #[cfg(feature = "multi")]
-fn follower_progress(route: &crate::follower::FollowerRoute, progress: Option<rtdb_session::MultiFollowerProgress>)
+fn follower_progress(route: &crate::follower::FollowerRoute, progress: Option<rtdb_session::feeds::MultiFollowerProgress>)
     -> Option<(u64, proto::FollowerProgress)> {
     progress.map(|progress| (progress.applied_position, proto::FollowerProgress {
         writer_head: Some(progress.writer_head.into()),

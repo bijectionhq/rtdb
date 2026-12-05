@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::ServingAttachment;
-use crate::REOPEN_WAIT;
+use crate::connection::REOPEN_WAIT;
 
 pub struct HeldQueryDelivery<A: ServingAttachment> {
     clock: &'static dyn rtdb_types::HostClock,

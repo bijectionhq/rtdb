@@ -71,7 +71,7 @@ rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_same_incarnation_writer
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/fold-core/src/ack.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/admission_bounds.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/session/src/retained_changes.rs	retained_change_history	verus	keep	r-w2-fold	session/src/retained_changes.rs	design	active
+rust/crates/session/src/feeds/retained_changes.rs	retained_change_history	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
 rust/crates/fold-core/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image	design	active
 rust/crates/fold-core/src/cover.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/cursor_decision.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
@@ -202,7 +202,7 @@ rust/crates/multi/src/member_probe.rs	member_probe	verus	retire	eg-multi-route	h
 rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	retired
 rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	retired
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/session/src/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/session/src/connection/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/ordered-index/src/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase custody retirement page (cc39406a02)	design	active
 rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase	inferred	active
@@ -1628,12 +1628,12 @@ verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_k
 verification/verus/reset_retirement/laws.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/reset_retirement/proof.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	session/src/retained_changes.rs	design	active
-verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	session/src/retained_changes.rs	design	active
-verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	session/src/retained_changes.rs	design	active
-verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	session/src/retained_changes.rs	design	active
-verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	session/src/retained_changes.rs	design	active
-verification/verus/retained_change_history/proof.rs	retained_change_history	verus	rewrite	r-w2-fold	session/src/retained_changes.rs	design	active
+verification/verus/retained_change_history/area.json	-	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/area.json	retained_change_history	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/kernel_laws.rs	-	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/kernel_laws.rs	retained_change_history	verus	keep	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/proof.rs	-	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
+verification/verus/retained_change_history/proof.rs	retained_change_history	verus	rewrite	r-w2-fold	session/src/feeds/retained_changes.rs	design	active
 verification/verus/retained_control_position/area.json	-	verus	move	r-w9-retire-docs	hosted platform	design	active
 verification/verus/retained_control_position/area.json	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
 verification/verus/retained_control_position/laws.rs	-	verus	move	r-w9-retire-docs	hosted platform	design	active

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_resolve::ScheduledWrite;
 use rtdb_types::Result;
 
-use crate::{FirstAttempt, QueryBasis, ResolvedWrite, SessionCapture, TransactionWrite};
+use crate::{connection::{FirstAttempt, QueryBasis, ResolvedWrite, SessionCapture, TransactionWrite}};
 
 #[async_trait]
 pub trait OpenWriteBackend: Send + Sync + 'static {

@@ -6,7 +6,7 @@ use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
 use rtdb_types::{Anomaly, Instant, Result, Timestamp, rtdb_v1::At};
 
-use crate::{CaptureResidency, LogQueryCapture, QueryBasis, QueryCapture, QueryHead};
+use crate::{CaptureResidency, LogQueryCapture, connection::QueryBasis, QueryCapture, QueryHead};
 
 #[derive(Clone, Copy)]
 pub enum CatalogReadCut {

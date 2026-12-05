@@ -41,9 +41,9 @@ impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
     pub fn disk_cache(&self) -> Option<&Arc<rtdb_keys::storage::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
     pub async fn mount_original_custody_provider(
-        &self, database: &str, installation: rtdb_session::serving::custody_release::CustodyProviderInstallation,
-    ) -> Result<rtdb_session::serving::custody_release::CustodyProviderMount<rtdb_session::node_runtime::Database>> {
-        rtdb_session::serving::custody_release::CustodyProviderMount::install(
+        &self, database: &str, installation: rtdb_session::custody::release::CustodyProviderInstallation,
+    ) -> Result<rtdb_session::custody::release::CustodyProviderMount<rtdb_session::node_runtime::Database>> {
+        rtdb_session::custody::release::CustodyProviderMount::install(
             self.node.catalog(), database, installation, self.node.clock().as_ref(), &self.cancellation,
         ).await
     }

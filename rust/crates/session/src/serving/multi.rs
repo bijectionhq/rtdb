@@ -4,8 +4,11 @@ use std::future::Future;
 use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
 
 use async_trait::async_trait;
-use crate::{StoreChangedKeys, StoreChanges};
-use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, StoreWatch, WorkloadReadCut, Writer, change_page};
+use crate::connection::Writer;
+use crate::feeds::{
+    AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, FollowerStoreDelivery, MultiFollowerProgress,
+    StoreChangedKeys, StoreChanges, StoreWatch, WorkloadReadCut, change_page,
+};
 use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::managed_workload;
 use rtdb_cell::store_reads::StoreWatchResult;
@@ -29,11 +32,11 @@ use rtdb_types::{
 use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
 
-use super::custody_release::CustodyOrdering;
+use crate::custody::release::CustodyOrdering;
 use rtdb_cell::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
 use rtdb_cell::{read_progress::AppliedProgress, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 use rtdb_cell::AdapterLifecycle;
-use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
+use crate::{Adapter, custody::CustodyScan, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}};
 
 
 pub struct Attachment {
@@ -95,7 +98,7 @@ impl MultiFollower {
         &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
         at: At, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(Vec<StorePage>, Option<FollowerStoreDelivery>)> {
-        crate::read_follower_store_batch(reads, at, |read, at| {
+        crate::feeds::read_follower_store_batch(reads, at, |read, at| {
             self.read_store(read, at, now, cancellation)
         }).await
     }
@@ -226,7 +229,7 @@ impl Attachment {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head)?;
                 let floor = Basis::new(self.database_id, head.store_history_floor());
-                let page = crate::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
+                let page = crate::feeds::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -702,9 +705,9 @@ impl FeedPort<'_> {
 #[async_trait]
 impl AdapterReader for Attachment {
     async fn adapter_read(
-        &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: crate::AdapterReadEvidence, cancellation: &CancellationToken,
-    ) -> Result<(crate::AdapterRows, Arc<dyn crate::AdapterReadDelivery>)> {
-        use crate::{AdapterReadEvidence::{self, Digest, Exact}, adapter_read::read_adapter_ranges_at};
+        &self, ranges: Vec<crate::feeds::AdapterRange>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, cancellation: &CancellationToken,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        use crate::feeds::{AdapterReadEvidence::{self, Digest, Exact}, read_adapter_ranges_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(
                 self.handle.protected_answer(Arc::clone(&self.memory), |head| async move {
@@ -721,19 +724,19 @@ impl AdapterReader for Attachment {
                         }
                     };
                     let rows = read_adapter_ranges_at(&head, &self.storage, &ranges, cut).await?;
-                    Ok::<_, Anomaly>(crate::AdapterRows { frame_digest, exact_seal, ..rows })
+                    Ok::<_, Anomaly>(crate::feeds::AdapterRows { frame_digest, exact_seal, ..rows })
                 }),
             ).await.ok_or_else(interrupted)??;
-            Ok((rows, view as Arc<dyn crate::AdapterReadDelivery>))
+            Ok((rows, view as Arc<dyn crate::feeds::AdapterReadDelivery>))
         }).await
     }
 
     async fn adapter_changes(
-        &self, request: crate::AdapterChangesRequest, _cancellation: &CancellationToken,
-    ) -> Result<crate::AdapterChanges> {
+        &self, request: crate::feeds::AdapterChangesRequest, _cancellation: &CancellationToken,
+    ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
-            crate::read_adapter_changes(&head, &self.storage, &request).await
+            crate::feeds::read_adapter_changes(&head, &self.storage, &request).await
         }).await
     }
 
@@ -982,7 +985,7 @@ impl CustodyOrdering for Attachment {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 self.tokens.custody_keys().check_release(&head, groups).await?;
-                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
+                crate::custody::release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1011,7 +1014,7 @@ impl<'a> CustodyPort<'a> {
         self.0.current_custody(cancellation).await
     }
 
-    pub(super) fn attachment(&self) -> &'a Attachment { self.0 }
+    pub(crate) fn attachment(&self) -> &'a Attachment { self.0 }
 }
 
 impl StorePort<'_> {
@@ -1146,7 +1149,7 @@ mod tests {
     use super::*;
     use rtdb_testkit::placed::{FixedWitnesses, TestCell};
     use crate::cut::Reads;
-    use crate::{ChangeImages, ChangeKind};
+    use crate::{feeds::{ChangeImages, ChangeKind}};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
         Transact {
@@ -2911,12 +2914,12 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let driver = Attachment::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        let ranges = vec![crate::AdapterRange {
+        let ranges = vec![crate::feeds::AdapterRange {
             table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
-        let (read, view) = driver.adapter_read(ranges, None, crate::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
+        let (read, view) = driver.adapter_read(ranges, None, crate::feeds::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
         assert_eq!(read.cut.basis.database_id(), *id.as_bytes());
-        assert_eq!(read.ranges, vec![crate::AdapterPage { rows: vec![], resume: None }]);
+        assert_eq!(read.ranges, vec![crate::feeds::AdapterPage { rows: vec![], resume: None }]);
         let grant = view.grant(&CancellationToken::new()).await.unwrap();
         assert!(grant.is_bounded());
         grant.transport().check().unwrap();
@@ -2962,14 +2965,14 @@ mod tests {
         (cell, driver)
     }
 
-    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> crate::AdapterRange {
-        crate::AdapterRange {
+    fn byte_range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool, limit: usize) -> crate::feeds::AdapterRange {
+        crate::feeds::AdapterRange {
             table: TableRef::new("public", "bytes"), start: start.to_vec(), end: end.map(<[u8]>::to_vec),
             after: after.map(<[u8]>::to_vec), reverse, limit: std::num::NonZeroUsize::new(limit),
         }
     }
 
-    fn page_keys(page: &crate::AdapterPage) -> Vec<Vec<u8>> {
+    fn page_keys(page: &crate::feeds::AdapterPage) -> Vec<Vec<u8>> {
         page.rows.iter().map(|(key, _, _)| key.clone()).collect()
     }
 
@@ -2979,9 +2982,9 @@ mod tests {
         let (_cell, driver) = byte_table(&keys.map(|key| (key, Some(&b"v"[..])))).await;
         let cancel = CancellationToken::new();
         let table = TableRef::new("public", "bytes");
-        let (narrow, _) = driver.adapter_read(vec![byte_range(b"b", Some(b"c"), None, false, 0)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
+        let (narrow, _) = driver.adapter_read(vec![byte_range(b"b", Some(b"c"), None, false, 0)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!(page_keys(&narrow.ranges[0]), vec![b"b".to_vec()]);
-        let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
+        let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!(page_keys(&wide.ranges[0]).len(), keys.len());
         let (narrow, wide) = (narrow.work[&table], wide.work[&table]);
         assert_eq!(wide.scan.map(|scan| scan.files), Some(keys.len() as u64 - 1), "each flushed write is a file of its own");
@@ -2990,7 +2993,7 @@ mod tests {
         assert!(narrow.ordered_pages < wide.ordered_pages, "{narrow:?} {wide:?}");
         assert!(narrow.ordered_versions < wide.ordered_versions, "{narrow:?} {wide:?}");
 
-        let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
+        let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert!(limited.work[&table].ordered_pages < wide.ordered_pages, "a limited page stops seeking once it is full");
     }
 
@@ -3008,7 +3011,7 @@ mod tests {
         writes.push((b"e", Some(b"live")));
         let (_cell, driver) = byte_table(&writes).await;
         let cancel = CancellationToken::new();
-        let (whole, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
+        let (whole, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
         let scanned = whole.ranges[0].rows.clone();
         assert_eq!(scanned.len(), 7, "eight keys and a live one, two of them deleted");
 
@@ -3034,8 +3037,8 @@ mod tests {
             if reverse { expected.reverse(); }
             let resume = (limit > 0 && expected.len() > limit).then(|| expected[limit - 1].0.clone());
             if limit > 0 { expected.truncate(limit); }
-            let (read, _) = driver.adapter_read(vec![range.clone()], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
-            assert_eq!(read.ranges[0], crate::AdapterPage { rows: expected, resume }, "{range:?}");
+            let (read, _) = driver.adapter_read(vec![range.clone()], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
+            assert_eq!(read.ranges[0], crate::feeds::AdapterPage { rows: expected, resume }, "{range:?}");
         }
     }
 
@@ -3049,7 +3052,7 @@ mod tests {
             let mut seen = Vec::new();
             loop {
                 let range = byte_range(b"", None, after.as_deref(), reverse, 2);
-                let (read, _) = driver.adapter_read(vec![range], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
+                let (read, _) = driver.adapter_read(vec![range], None, crate::feeds::AdapterReadEvidence::None, &cancel).await.unwrap();
                 let page = &read.ranges[0];
                 assert!(page.rows.len() <= 2);
                 seen.extend(page_keys(page));
@@ -3069,7 +3072,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
-        use crate::AdapterReadEvidence::Exact;
+        use crate::feeds::AdapterReadEvidence::Exact;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(100)));
         let id = Uuid::from_u128(1);
@@ -3100,7 +3103,7 @@ mod tests {
     #[tokio::test]
     async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
         use bytes::Bytes;
-        use crate::AdapterReadEvidence::Exact;
+        use crate::feeds::AdapterReadEvidence::Exact;
         use rtdb_types::adapter::{self, Evidence, Key, Op, Value as AdapterValue};
 
         let clock = Arc::new(AtomicI64::new(100));
@@ -3183,7 +3186,7 @@ mod tests {
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
         use rtdb_types::adapter;
-        use crate::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use crate::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({
@@ -3236,13 +3239,13 @@ mod tests {
         assert_eq!(scoped.len(), touches.len());
         assert!(scoped.iter().all(|touch| !touch.visible), "a scope that cannot read the unlabelled byte table sees none of its touches");
 
-        let range = crate::AdapterRange {
+        let range = crate::feeds::AdapterRange {
             table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         };
-        let (read, _) = driver.adapter_read(vec![range], None, crate::AdapterReadEvidence::Digest, &cancel).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![range], None, crate::feeds::AdapterReadEvidence::Digest, &cancel).await.unwrap();
         assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
         let origins = read.ranges[0].rows.iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
-        assert_eq!(origins, vec![(b"k".to_vec(), crate::AdapterOrigin { database: None, position: second.basis.position() })],
+        assert_eq!(origins, vec![(b"k".to_vec(), crate::feeds::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
         driver.database().lock().await.forks().restore_to(first.system_time, None).await.unwrap();
@@ -3267,7 +3270,7 @@ mod tests {
     async fn adapter_changes_deliver_an_erase_that_hides_every_put_of_its_key_without_the_key() {
         use bytes::Bytes;
         use rtdb_types::adapter;
-        use crate::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+        use crate::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
 
         let clock = Arc::new(AtomicI64::new(100));
         let cell = TestCell::new({

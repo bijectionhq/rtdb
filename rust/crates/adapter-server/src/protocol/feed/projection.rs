@@ -5,7 +5,7 @@ use arrow_array::{
     builder::{ArrayBuilder, BinaryBuilder, Int64Builder},
 };
 use bytes::Bytes;
-use rtdb_session::retained_changes::feed::{Effect, KeyRange, Touch};
+use rtdb_session::feeds::retained_changes::feed::{Effect, KeyRange, Touch};
 
 use crate::protocol::{
     Outcome, Rows,

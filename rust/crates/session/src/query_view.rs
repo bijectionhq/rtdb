@@ -8,7 +8,7 @@ use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::{DatabaseSnapshot, QueryContext};
 use rtdb_types::{Instant, Result, TableRef, Timestamp, rtdb_v1::{Basis, Claim}};
 
-use crate::{CustodyContributors, CustodyScan, HeldQueryRead, ScopedLabels};
+use crate::{feeds::CustodyContributors, custody::CustodyScan, HeldQueryRead, ScopedLabels};
 
 /// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
 /// resident against the head.

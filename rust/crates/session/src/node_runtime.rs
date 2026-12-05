@@ -14,15 +14,15 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    CatalogReadCut, NativeSession, NativeSessionService, PlacedSessionHost,
-    QueryBasis, QueryCapture, QueryHead, REOPEN_WAIT,
+    CatalogReadCut, connection::{NativeSession, NativeSessionService, PlacedSessionHost, QueryBasis, REOPEN_WAIT}, QueryCapture, QueryHead,
 };
 
-use crate::placed_receipts::AwaitAuthority;
+use crate::connection::placed_receipts::AwaitAuthority;
 
 mod config;
 mod database;
 mod metrics;
+pub mod registry;
 mod runtime;
 
 pub use config::NodeOptions;
@@ -304,7 +304,7 @@ impl NodeDriver {
 }
 
 #[async_trait]
-impl crate::NativeSessionHost for Node {
+impl crate::connection::NativeSessionHost for Node {
     type Attachment = Database;
     type Capture = QueryCapture<Database, QueryHead>;
     type Backend = NativeSessionService<Self>;

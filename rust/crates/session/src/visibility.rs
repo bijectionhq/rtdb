@@ -10,7 +10,7 @@ use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
 use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
 
-use crate::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cut::{self, QuerySource}};
+use crate::{feeds::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows}, cut::{self, QuerySource}};
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 

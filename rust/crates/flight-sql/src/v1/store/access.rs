@@ -4,7 +4,7 @@ use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use tonic::{Status, metadata::{MetadataMap, MetadataValue}};
 
 use super::{error, proto};
-use rtdb_session::Caller;
+use rtdb_session::connection::Caller;
 
 const PROBE: &str = "x-rtdb-store-access-probe-bin";
 const DENIAL: &str = "x-rtdb-store-access-denial-bin";

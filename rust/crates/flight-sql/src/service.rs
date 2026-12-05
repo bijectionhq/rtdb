@@ -1,5 +1,5 @@
 use rtdb_native_api::action as native_action;
-use rtdb_session::{ClientSession, Leased, Lookup, Registry, SessionPlacement, StoreReadLease, lease_duration};
+use rtdb_session::{connection::{ClientSession, SessionPlacement, StoreReadLease}, node_runtime::registry::{Leased, Lookup, Registry, lease_duration}};
 use std::{pin::Pin, sync::Arc};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
 use bytes::Bytes;

@@ -12,7 +12,7 @@ use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
 use rtdb_types::{Anomaly, Result, StructFields, Value};
 
-use crate::ChangePage;
+use crate::feeds::ChangePage;
 
 /// The plaintext one query, or one change page, may open from custody-sealed rows before it refuses `Overloaded`.
 const CUSTODY_OPEN_BYTES: u64 = 64 << 20;
@@ -393,7 +393,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_change_feed_read_without_opening_omits_a_revoked_groups_rows() {
-        use crate::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
+        use crate::{feeds::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page}};
         let (head, _vault, storage, _) = sealed().await;
         let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
         let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;

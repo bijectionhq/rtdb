@@ -86,7 +86,7 @@ fn decode_input(bytes: Bytes) -> Result<proto::timed_append_input::Message, Stat
 }
 
 impl Service {
-    fn timed_store_writer(&self, caller: &rtdb_session::Caller<rtdb_session::auth::Principal>) -> Result<&TimedStoreWriter, Status> {
+    fn timed_store_writer(&self, caller: &rtdb_session::connection::Caller<rtdb_session::auth::Principal>) -> Result<&TimedStoreWriter, Status> {
         let writer = self.0.config.timed_store_writer.as_ref().ok_or_else(unavailable)?;
         if self.follower_only() || self.0.config.playground || !caller.verified_credential || caller.mac.is_none()
             || caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some()
@@ -113,7 +113,7 @@ impl Service {
     }
 
     pub(crate) async fn admit_timed_store_handshake(
-        &self, caller: &rtdb_session::Caller<rtdb_session::auth::Principal>, database: &str, database_id: [u8; 16],
+        &self, caller: &rtdb_session::connection::Caller<rtdb_session::auth::Principal>, database: &str, database_id: [u8; 16],
     ) -> Result<(Arc<Database>, TimedStoreSession), Status> {
         let writer = self.timed_store_writer(caller)?;
         let catalog = self.0.node.catalog();

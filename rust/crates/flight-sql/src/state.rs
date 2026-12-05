@@ -3,13 +3,13 @@ use bytes::Bytes;
 use rtdb_session::auth::Principal;
 use rtdb_types::MemoryReservation;
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_session::NativeSessionService;
-use rtdb_session::NativeSession;
+use rtdb_session::connection::NativeSessionService;
+use rtdb_session::connection::NativeSession;
 use rtdb_session::PreparedSql;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use rtdb_native_api::flight::{error::status, wire::BoundParameters};
-use rtdb_session::{ClientSessionBackend, ClientSessionError, Leased, ResourceOwner};
+use rtdb_session::{connection::{ClientSessionBackend, ClientSessionError, ResourceOwner}, node_runtime::registry::Leased};
 
 pub(crate) struct FlightNode;
 

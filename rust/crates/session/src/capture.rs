@@ -5,7 +5,7 @@ use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
-use crate::SessionCapture;
+use crate::connection::SessionCapture;
 
 #[async_trait]
 pub trait HeldQueryRead: Send + Sync + 'static {

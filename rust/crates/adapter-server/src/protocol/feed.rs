@@ -1,4 +1,4 @@
-use rtdb_session::retained_changes as changes;
+use rtdb_session::feeds::retained_changes as changes;
 
 use crate::protocol::proto::{Empty, Refusal, refusal};
 

@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/placed_write.rs"
+        "rust/crates/session/src/connection/placed_write.rs"
       ],
       "require": {
         "the attachment seals its recorded reads at the original linearizable cut": "let\\s+view\\s+=\\s+driver\\.query\\(\\)\\.open\\(QuerySource::new\\(At::Linearizable,\\s+Reads::Unknown\\),\\s+false,\\s+now,\\s+cancellation\\)\\.await\\?;[\\s\\S]*?Ok\\(\\(database\\.open_batch\\(view\\.snapshot,\\s+now,\\s+options\\)\\?,\\s+view\\.custody_groups\\)\\)[\\s\\S]*?let\\s+\\(ops,\\s+evidence\\)\\s+=\\s+database\\.materialize_batch\\(batch\\)\\.await\\?;[\\s\\S]*?let\\s+claim\\s+=\\s+cancellation\\.run_until_cancelled\\(authority\\.seal_claim\\(\\&evidence\\)\\)\\.await[\\s\\S]*?Ok\\(ResolvedWrite\\s+\\{\\s+ops,\\s+claim\\s+\\}\\)"
@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/session/src/write_retry.rs"
+        "rust/crates/session/src/connection/write_retry.rs"
       ],
       "require": {
         "each session attempt guards its resolved operations with its claim": "let\\s+resolved\\s+=\\s+match\\s+std::mem::replace\\(&mut first,\\s+FirstAttempt::None\\)\\s+\\{[\\s\\S]*?FirstAttempt::None\\s+=>\\s+match\\s+fresh\\.resolve\\(\\)\\.await\\s+\\{\\s+Ok\\(resolved\\)\\s+=>\\s+resolved,[\\s\\S]*?let\\s+request\\s+=\\s+resolved\\.ops\\.guarded\\(key\\.clone\\(\\),\\s+resolved\\.claim,\\s+fingerprint,\\s+memory\\)\\?;\\s+match\\s+send\\(writer,\\s+request,\\s+cancellation\\)\\.await\\?"

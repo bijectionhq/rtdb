@@ -253,7 +253,7 @@ Two graph cuts are needed before the package split, in addition to moving keeper
    Put the concrete prepared SQL plan on the session side of the batch port or pass it as an opaque type parameter at assembly.
    The session keeps connection transaction state and calls that adapter through its existing placed-write seam.
    Query and planning use stays in session.
-   This removes a separate equally deep path through the query executor. [Writer-batch seam](../../rust/crates/session/src/placed_write.rs) [Current resolver binding](../../rust/crates/session/src/node_runtime/database.rs)
+   This removes a separate equally deep path through the query executor. [Writer-batch seam](../../rust/crates/session/src/connection/placed_write.rs) [Current resolver binding](../../rust/crates/session/src/node_runtime/database.rs)
 
 The injected erasure callbacks and resolver adapter are passive.
 They perform work on demand and leave the cell and session as the owners of their scheduling and connection state.

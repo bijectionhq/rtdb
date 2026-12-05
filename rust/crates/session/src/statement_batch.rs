@@ -5,7 +5,7 @@ use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
 use rtdb_types::{Anomaly, Result};
 
-use crate::{PreparedSql, SessionControl, SharedPlans, StatementOptions, StatementRead};
+use crate::{PreparedSql, connection::SessionControl, SharedPlans, StatementOptions, StatementRead};
 
 /// A grammar-checked batch whose individual statements bind when reached.
 pub struct StatementBatch<'sql>(sql::StatementBatch<'sql>);

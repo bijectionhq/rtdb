@@ -18,7 +18,7 @@ use async_stream::try_stream;
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
-use rtdb_session::retained_changes::feed::{Poll, Wait};
+use rtdb_session::feeds::retained_changes::feed::{Poll, Wait};
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 
 use crate::protocol::DatabaseId;

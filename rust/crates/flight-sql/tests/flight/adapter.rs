@@ -662,7 +662,7 @@ mod writer_scope {
     use rtdb_adapter_server::{NodeChanges, NodeRead};
     use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_session::node_runtime::NodeOptions;
-    use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
+    use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::Attachment;
     use rtdb_store::PutOutcome;

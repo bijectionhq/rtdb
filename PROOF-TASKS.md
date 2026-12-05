@@ -186,7 +186,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 - Node write retry cut (codex-nodeslim): the funded-clock-range shell's tracked write rule spans two source files.
   The attachment still opens the linearizable base and seals the claim in `node/src/sql_write.rs`.
-  The retry request pairs that claim with the operations in `session/src/write_retry.rs`.
+  The retry request pairs that claim with the operations in `session/src/connection/write_retry.rs`.
   Bind each observation at its current owner and carry the connection between them through the mutation controls.
 
 - Node row feed cut (codex-nodeslim): the workload applied watch now belongs to the `WorkloadFeed` implementation, and Flight derives its table demand from the session change request.

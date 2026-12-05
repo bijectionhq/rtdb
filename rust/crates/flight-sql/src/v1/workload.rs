@@ -27,7 +27,7 @@ impl Service {
     pub(super) async fn workload_root_cut(
         &self,
         call: &Call,
-    ) -> Result<(Arc<Database>, rtdb_session::WorkloadReadCut), Status> {
+    ) -> Result<(Arc<Database>, rtdb_session::feeds::WorkloadReadCut), Status> {
         let database = self.managed_workload_attachment(call)?;
         let cut = self.admit_attached(call, &database, Verb::Capabilities)?
             .workload_cut().await.map_err(error::anomaly)?;

@@ -12,8 +12,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, Time
 use rtdb_types::{TableRef, copy_format::{CopyFormat, CopyOutFormat}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{NativeSession, NativeSessionBackend, QueryBasis};
-use crate::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
+use crate::{connection::{NativeSession, NativeSessionBackend, QueryBasis}};
+use crate::{connection::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus}};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ControlFrontend { #[default] Native, PostgreSql, Adbc, FlightSql }
 
@@ -153,7 +153,7 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
 
 impl<B: NativeSessionBackend> NativeSession<B> {
     pub(crate) fn instrument_query_context(&self, context: Arc<QueryContext>) -> Arc<QueryContext> {
-        context.with_observer(crate::SessionService::execution_observer(self.service.as_ref()))
+        context.with_observer(crate::connection::SessionService::execution_observer(self.service.as_ref()))
             .with_tracer(self.service.tracer(), None)
             .with_application_name(Some(self.state.application_name()))
     }
@@ -461,12 +461,12 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         let mut bound = 8192usize;
         if let Some(value) = self.state.parameter(name) { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
         if let Some(token) = if name == "latest_submitted_tx" { self.state.last_submitted_await_token() } else { self.state.effective_await_token() } { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let snapshot_token = if checked && name == "snapshot_token" { Some(context.issue_snapshot_token()?.ok_or_else(crate::snapshot_unretained)?) } else { None };
+        let snapshot_token = if checked && name == "snapshot_token" { Some(context.issue_snapshot_token()?.ok_or_else(crate::connection::snapshot_unretained)?) } else { None };
         if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
         let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
         let databases = if name == "latest_completed_txs" {
-            crate::SessionService::await_client_token(self.service.as_ref(), self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
+            crate::connection::SessionService::await_client_token(self.service.as_ref(), self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
             self.service.visible_databases()?
         } else { Default::default() };
         for name in databases.keys() { bound = size(bound, size(8192, name.len().checked_mul(4).ok_or_else(|| invalid("SHOW database name size overflow"))?)?)?; }

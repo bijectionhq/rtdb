@@ -6,8 +6,8 @@ use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, StructFields, TimeBasis, TransactionKey, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite, prepare_query};
-use crate::placed_receipts::AwaitAuthority;
+use crate::{connection::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite}, prepare_query};
+use crate::connection::placed_receipts::AwaitAuthority;
 
 mod durable_range;
 mod funded_mutation_clock;

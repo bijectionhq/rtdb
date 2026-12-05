@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::proto;
 use rtdb_native_api::error;
-use rtdb_session::{Leased, Lookup};
+use rtdb_session::{node_runtime::registry::{Leased, Lookup}};
 use crate::service::{Call, Service};
 
 pub(super) const FEATURE: &str = "query.exact-scope";

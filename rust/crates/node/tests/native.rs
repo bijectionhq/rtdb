@@ -8,13 +8,13 @@ use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
-use rtdb_session::NativeSessionService;
+use rtdb_session::connection::NativeSessionService;
 use rtdb_session::serving::Attachment;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
-use rtdb_session::NativeSession;
+use rtdb_session::connection::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
-use rtdb_session::QueryBasis;
-use rtdb_session::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
+use rtdb_session::connection::QueryBasis;
+use rtdb_session::{connection::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus}};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
@@ -367,7 +367,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
         ("SHOW \"TimeZone\"", Value::Utf8(session.state().effective_timezone().into())),
     ] {
         let statement = parse(sql);
-        let schema = rtdb_session::control_schema(&statement).unwrap().unwrap();
+        let schema = rtdb_session::connection::control_schema(&statement).unwrap().unwrap();
         assert_eq!(schema.fields()[0].data_type, LogicalType::Scalar(ScalarType::Utf8).maybe());
         let ControlResult::Rows(show) = session.execute_control(&statement, &[], &token).await.unwrap() else { panic!("{sql}"); };
         assert_eq!(show.schema(), &schema);
@@ -1420,7 +1420,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
         let node = node.clone();
         async move {
             let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-            session.state_mut().set_parameter(rtdb_session::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
+            session.state_mut().set_parameter(rtdb_session::connection::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
             for id in ids { assert!(session.state_mut().execute_tx(vec![put(node, id, id).into()], AutonomousTxOptions::default()).await.unwrap().committed()); }
         }
     };
@@ -1428,7 +1428,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
     command("first", [1, 2]).await;
     command("second", [5, 6]).await;
     let mut altered = node.session("xtdb", Arc::new(Authority)).unwrap();
-    altered.state_mut().set_parameter(rtdb_session::IDEMPOTENCY_KEY_PARAMETER, Some("first".into())).unwrap();
+    altered.state_mut().set_parameter(rtdb_session::connection::IDEMPOTENCY_KEY_PARAMETER, Some("first".into())).unwrap();
     let refused = altered.state_mut().execute_tx(vec![put(node, 3, 3).into()], AutonomousTxOptions::default()).await.unwrap();
     assert_eq!(refused.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-conflict"), "a resend that changes a transaction is refused");
     drop(altered);

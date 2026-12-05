@@ -11,7 +11,7 @@ use rtdb_resolve::{ScheduledWrite, SqlParameters, WriteOperation};
 use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
-use crate::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus};
+use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
 pub const PLACED_TOKEN_PREFIX: &str = "rtdb1.";

@@ -17,7 +17,7 @@ use rtdb_format::transaction_result::TransactionResult;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{At, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use crate::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, QueryHead, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
+use crate::{connection::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, ResolvedWrite, RetryKey, complete_write}, QueryCapture, QueryHead, TransactionCapture};
 
 use crate::cut::{QuerySource, Reads};
 

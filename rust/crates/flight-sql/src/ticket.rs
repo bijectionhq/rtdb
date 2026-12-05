@@ -4,7 +4,7 @@ use base64::{Engine, display::Base64Display, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use rtdb_types::MemoryBudget;
-use rtdb_session::QueryBasis;
+use rtdb_session::connection::QueryBasis;
 use rtdb_types::{Anomaly, TimeBasis, Timestamp};
 use rtdb_types::Instant;
 use serde::{Deserialize, Deserializer, Serialize, Serializer,
@@ -15,7 +15,7 @@ use tonic::Status;
 
 use rtdb_native_api::flight::error::{invalid, status};
 use rtdb_native_api::flight::wire;
-use rtdb_session::CallerOwner;
+use rtdb_session::connection::CallerOwner;
 use crate::protocol::XTDB_BASE64;
 
 const MAC_BYTES: usize = 32;
