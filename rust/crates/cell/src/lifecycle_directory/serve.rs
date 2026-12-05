@@ -18,7 +18,7 @@ use crate::control::RETRY_KEY_REUSED;
 use crate::decide::{CLAIMED_ID_TAKEN, PLANNED_ENDED, check_window};
 use crate::head_evidence::NameGone;
 use crate::lifecycle::Planned;
-use crate::lifecycle_retries::{Attempt, Begun};
+use crate::lifecycle_retries::{Attempt, Begun, ForkReceipt};
 use crate::seam::SourceDeclaration;
 use crate::wire::{Act, RestoreReceipt, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 
@@ -227,9 +227,10 @@ impl CellLifecycle {
     ) -> ServingResult<Served> {
         let fork_pool = if let Mutation::Fork { parent, order, .. } = mutation {
             match self.retries.fork_retry(id).await? {
-                Some(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
-                None if matches!(order, Order::Replay) => return Err(LifecycleRefusal::NoDecision),
-                None => {
+                ForkReceipt::Recorded(recorded) => recorded.value.fork.map(|fork| (fork.pool, fork.tier)),
+                ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
+                ForkReceipt::Missing if matches!(order, Order::Replay) => return Err(LifecycleRefusal::NoDecision),
+                ForkReceipt::Missing => {
                     let parent = self.resolve(caller, *parent).await??;
                     Some((parent.pool, parent.tier))
                 }
@@ -278,14 +279,17 @@ impl CellLifecycle {
     }
 
     async fn replay(&self, id: &RetryId, fingerprint: &str, mutation: &Mutation<'_>) -> ServingResult<Served> {
-        let observed = if matches!(mutation, Mutation::Fork { .. }) {
-            self.retries.fork_retry(id).await
+        let record = if matches!(mutation, Mutation::Fork { .. }) {
+            match self.retries.fork_retry(id).await.map_err(|_| LifecycleRefusal::Unavailable)? {
+                ForkReceipt::Recorded(record) => record.value,
+                ForkReceipt::Expired => return Err(LifecycleRefusal::ForkNeverAdmitted),
+                ForkReceipt::Missing => return Err(LifecycleRefusal::NoDecision),
+            }
         } else {
-            self.retries.recorded(id).await
+            self.retries.recorded(id).await.map_err(|_| LifecycleRefusal::Unavailable)?
+                .ok_or(LifecycleRefusal::NoDecision)?.value
         };
-        let record = observed.map_err(|_| LifecycleRefusal::Unavailable)?.ok_or(LifecycleRefusal::NoDecision)?.value;
         if record.request != fingerprint { return Err(LifecycleRefusal::KeyConflict); }
-        if record.fork.as_ref().is_some_and(|fork| fork.expired) { return Err(LifecycleRefusal::ForkNeverAdmitted); }
         record.outcome.map(Served::Recorded).ok_or(LifecycleRefusal::Unavailable)
     }
 

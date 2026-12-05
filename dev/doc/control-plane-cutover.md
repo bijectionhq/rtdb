@@ -566,12 +566,14 @@ The operator API coordinates cross-pool moves and declared losses, repairs route
   `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with
   `RestoreDone` and no marker.
 
-**Retry keys, per pool and principal.** Before acting, a request arms `due/<pool>/retry-v3/<hh>/<at>/<principal>.<key>`.
-It then creates `retry/<pool>/v3/<hh>/<principal digest>/<key>` with the request digest and any planned database.
+**Retry keys, per pool and principal.** Before acting, a request arms expiry in the pool's shared timer shards.
+It then creates `retry/<pool>/v4/<hh>/<principal digest>/<key>` with the request digest and any planned database.
 A retry reads the stored reply or re-drives the same planned database.
 A different request using the same key is refused.
 Pool nodes rank each prefix from their membership snapshot and list only the prefixes they own.
-The runner conditionally deletes an expired ordinary receipt by tag and compare-and-sets an expired fork receipt to a durable refusal, after witnessing its expiry.
+The runner conditionally deletes an expired ordinary receipt by tag.
+For a fork it witnesses expiry, advances `fork-retry-watermark/<pool>/through` to cover the key's issuance time, and deletes the receipt by tag.
+Issuance at or below that watermark gives a definite refusal to fork order and replay.
 It removes the timer after settling the record.
 
 **Outcomes.** `Created` is `Created`. `Redirect{writer}` is `Redirect{node, addr}` of the writer's member.

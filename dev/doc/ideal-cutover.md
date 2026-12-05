@@ -301,11 +301,12 @@ The bucket policy protects existing route and birth rows from pool-node replacem
 
 Each pool node expires the retry prefixes it ranks first for in its membership version.
 If the bounded candidate window has no eligible node, the next eligible node clockwise in that version owns the prefix.
-The runner expires ordinary receipts by conditional delete and fences expired fork receipts by compare-and-set after a Store time witness.
+The runner expires ordinary receipts by conditional delete.
+After a Store time witness establishes fork expiry, the runner advances the pool's fork retry watermark and deletes the receipt by tag.
 These passes run independently of database traffic.
 
-At the retry format cutover, existing cells must carry forward retained decisions and their timers under the owning pool's keys.
-The serving version reads format 3 receipts only.
+Fork keys carry a big-endian Unix millisecond issuance time and expire one retry window after issuance.
+The serving version reads format 4 retry receipts.
 
 ## Paged lineage children
 

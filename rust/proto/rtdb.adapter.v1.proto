@@ -1338,6 +1338,9 @@ enum LifecycleMode {
 message ForkRequest {
   reserved 1, 3, 4;
   reserved "database_id", "child_name", "at";
+  // 16 to 64 bytes. The first eight encode issuance time as big-endian Unix milliseconds (0 through INT64_MAX).
+  // Choose the remaining bytes uniquely for each request and reuse the whole key on replay and Attach.
+  // The key expires 24 hours after issuance and issuance must be no later than witnessed Store time.
   bytes retry_key = 2;
   LifecycleMode mode = 5;
   Cut parent_cut = 6;
@@ -1379,6 +1382,7 @@ message ForkReply {
 // Repeating the same name and grants returns the attached database.
 message AttachRequest {
   bytes child_database_id = 1;
+  // The full timestamped key from ForkRequest.
   bytes fork_retry_key = 2;
   string name = 3;
   repeated string grants = 4;

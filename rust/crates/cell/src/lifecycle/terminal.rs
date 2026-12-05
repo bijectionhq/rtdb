@@ -95,11 +95,13 @@ impl CellLifecycle {
                     if reservation.access == rtdb_types::tenant_access::TenantAccess::Hidden {
                         let retry = self.registers.retries().retry(&reservation.pool, &reservation.owner).await?;
                         let Some(retry) = retry.filter(|retry| retry.value.planned == Some(*child) && retry.value.request == reservation.request
-                            && retry.value.outcome.is_some() && retry.value.fork.as_ref().is_some_and(|fork| !fork.expired))
+                            && retry.value.outcome.is_some() && retry.value.fork.is_some())
                         else {
                             return Ok(refused(SplitChildRefusal::NotReserved));
                         };
-                        if self.fork_time().await?.0.div_euclid(1_000) >= retry.value.expires_at {
+                        if self.registers.retries().fork_retired(&reservation.pool, &reservation.owner).await?
+                            || self.fork_time().await?.0.div_euclid(1_000) >= retry.value.expires_at
+                        {
                             return Ok(refused(SplitChildRefusal::NotReserved));
                         }
                     }

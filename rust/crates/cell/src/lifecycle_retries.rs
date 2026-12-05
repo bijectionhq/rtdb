@@ -8,7 +8,7 @@ use crate::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
 use crate::registers::route::Tier;
 use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result};
 
-use crate::control::{Acts, RETRY_KEY_REUSED};
+use crate::control::{Acts, RETRY_FOR, RETRY_KEY_REUSED};
 use crate::lifecycle::millis;
 use crate::wire::Act;
 
@@ -24,6 +24,12 @@ pub(super) enum Begun {
     Recorded(String),
     Expired,
     Drive { record: Tagged<RetryRecord>, attempt: Attempt },
+}
+
+pub(super) enum ForkReceipt {
+    Missing,
+    Expired,
+    Recorded(Tagged<RetryRecord>),
 }
 
 pub(super) struct LifecycleRetries {
@@ -67,25 +73,40 @@ impl LifecycleRetries {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED,
                         "This retry key was used for another request by the same principal"));
                 }
-                Some(record) if record.value.fork.as_ref().is_some_and(|fork| fork.expired) => return Ok(Begun::Expired),
                 Some(record) => return Ok(match record.value.outcome.clone() {
                     Some(outcome) => Begun::Recorded(outcome),
                     None => Begun::Drive { record, attempt: Attempt::Retry },
                 }),
                 None => {
-                    let now = match &fork_pool {
-                        Some((pool, _)) => self.fork_time(pool).await?.1.saturating_add(999).div_euclid(1_000),
-                        None => self.clock.unix_millis(),
+                    let expires_at = match &fork_pool {
+                        Some((pool, _)) => {
+                            let issued = id.fork_issued_at()?;
+                            if self.registers().retries().fork_retired(&self.retry_pool, id).await? {
+                                return Ok(Begun::Expired);
+                            }
+                            let (lower, upper) = self.fork_time(pool).await?;
+                            let expires_at = issued.saturating_add(millis(RETRY_FOR));
+                            if lower.div_euclid(1_000) >= expires_at {
+                                return Ok(Begun::Expired);
+                            }
+                            if issued > upper.saturating_add(999).div_euclid(1_000) {
+                                return Err(Anomaly::incorrect("rtdb.multi/fork-retry-time", "The fork retry key was issued after witnessed time"));
+                            }
+                            expires_at
+                        }
+                        None => self.clock.unix_millis().saturating_add(millis(self.retry_for)),
                     };
-                    let expires_at = now.saturating_add(millis(self.retry_for));
                     // Timer before decision: a record never outlives its timer.
                     let timer = RetryTimer { pool: self.retry_pool.clone(), at: expires_at, id: id.clone() };
                     self.registers().timers().arm(&timer.marker(), &self.armed_by).await?;
-                    let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier, expired: false });
+                    let fork = fork_pool.clone().map(|(pool, tier)| ForkRetry { pool, tier });
                     let value = RetryRecord { request: request.to_owned(), planned, outcome: None, expires_at, fork };
                     match self.registers().retries().put_retry(&self.retry_pool, id, None, &value).await? {
                         PutOutcome::Applied(tag) => {
                             self.registers().timers().arm(&timer.marker(), &self.armed_by).await?;
+                            if value.fork.is_some() && self.registers().retries().fork_retired(&self.retry_pool, id).await? {
+                                return Ok(Begun::Expired);
+                            }
                             return Ok(Begun::Drive { record: Tagged { value, tag }, attempt: Attempt::First });
                         }
                         // A concurrent first attempt stored it: read it as a retry does.
@@ -113,18 +134,21 @@ impl LifecycleRetries {
         })
     }
 
-    pub async fn fork_retry(&self, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
-        for _ in 0..4 {
-            let observed = self.registers().retries().retry(&self.retry_pool, id).await?;
-            let Some(record) = &observed else { return Ok(None); };
-            let Some(fork) = &record.value.fork else { return Ok(observed); };
-            if fork.expired || self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < record.value.expires_at {
-                return Ok(observed);
-            }
-            let timer = RetryTimer { pool: self.retry_pool.clone(), at: record.value.expires_at, id: id.clone() };
-            self.registers().retries().expire_retry(&timer, observed).await?;
+    pub async fn fork_retry(&self, id: &RetryId) -> Result<ForkReceipt> {
+        let retries = self.registers().retries();
+        let observed = retries.retry(&self.retry_pool, id).await?;
+        if retries.fork_retired(&self.retry_pool, id).await? {
+            return Ok(ForkReceipt::Expired);
         }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/retry-contended", "The fork decision kept changing"))
+        let Some(record) = observed else { return Ok(ForkReceipt::Missing); };
+        if let Some(fork) = &record.value.fork
+            && self.fork_time(&fork.pool).await?.0.div_euclid(1_000) >= record.value.expires_at
+        {
+            let timer = RetryTimer { pool: self.retry_pool.clone(), at: record.value.expires_at, id: id.clone() };
+            retries.expire_retry(&timer, Some(record)).await?;
+            return Ok(ForkReceipt::Expired);
+        }
+        Ok(ForkReceipt::Recorded(record))
     }
 
     pub async fn expire(&self, marker: &DueMarker) -> Result<()> {
@@ -137,7 +161,6 @@ impl LifecycleRetries {
         if let Some(record) = observed.as_ref()
             && record.value.expires_at == at
             && let Some(fork) = record.value.fork.as_ref()
-            && !fork.expired
             && self.fork_time(&fork.pool).await?.0.div_euclid(1_000) < at
         {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-time-before-expiry",

@@ -270,6 +270,13 @@ async fn create_installs_exact_grants_and_tenant_deny_before_the_route_resolves(
     assert!(!record.access.admits(Some("tenant")));
 }
 
+async fn fork_retry_key(node: &Node, key: u8) -> Bytes {
+    let (lower, _) = wire::run(&node.lifecycle, Act::ReadForkTime).await.unwrap().fork_time_micros.unwrap();
+    let mut bytes = [key; 16];
+    bytes[..8].copy_from_slice(&lower.div_euclid(1_000).to_be_bytes());
+    Bytes::copy_from_slice(&bytes)
+}
+
 async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::ForkRequest {
     node.lifecycle.wake(parent, false).await.unwrap();
     let segment = head(&node.log, parent).await.value.segment().unwrap();
@@ -287,7 +294,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
             &seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact,
         )),
         child_database_id: Bytes::from(vec![key + 100; 16]),
-        retry_key: retry_key(key),
+        retry_key: fork_retry_key(node, key).await,
         mode: proto::LifecycleMode::Order.into(),
         filter: None,
         feed_key: Bytes::new(),
@@ -1132,6 +1139,7 @@ async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
     let (registers, storage) = (registers(), Arc::new(FakeStorage::default()));
     let (shared, _, local, api) = loss_cell(&registers, &storage, SealFault::None);
     let parent = created_n(&api).await;
+    shared.set_time(20_000_000);
     let fork = exact_fork(&local.node, "n", parent, 2).await;
     let backend = api.bind("alice");
     let receipt = backend.fork(fork.clone()).await.unwrap();
@@ -1142,9 +1150,15 @@ async fn a_fork_key_expires_by_store_time_and_cannot_be_readmitted() {
 
     shared.set_time(until.saturating_add(1000).saturating_mul(1000));
     expire_retry_timers(&api, &local, &registers, until).await;
+    assert!(registers.retries().retry(api.cell.retry_pool(), &id).await.unwrap().is_none());
     assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.fork(fork.clone()).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     assert_eq!(backend.attach(attach(&fork, "copy")).await, Err(Reason::ForkNeverAdmitted(Empty {})));
+    let mut older = replay(&fork);
+    let mut key = [42; 16];
+    key[..8].copy_from_slice(&(until - rtdb_cell::lifecycle::millis(RETRY_FOR) - 1).to_be_bytes());
+    older.retry_key = Bytes::copy_from_slice(&key);
+    assert_eq!(backend.fork(older).await, Err(Reason::ForkNeverAdmitted(Empty {})));
     let marker = rtdb_cell::registers::retry::RetryTimer { pool: api.cell.retry_pool().clone(), at: until, id }.marker();
     assert!(registers.timers().markers_of(api.cell.retry_pool(), &marker.id).await.unwrap().is_empty());
 }
@@ -1570,7 +1584,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
 
     let mut second = first.clone();
     second.child_database_id = Bytes::from_static(&[104; 16]);
-    second.retry_key = retry_key(4);
+    second.retry_key = fork_retry_key(&local.node, 4).await;
     second.filter = Some(fork_request::Filter::KeyPrefix(right.clone()));
     let right_digest = digest(backend.fork(second.clone()).await.unwrap());
 

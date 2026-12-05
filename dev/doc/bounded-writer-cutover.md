@@ -627,6 +627,7 @@ The register of formats:
 | 155 | Timer shard maps use format 2 with split generations, and summaries use format 4 with a retired-generation fence. Readers refuse format 154 stores, format 1 shard maps and format 3 summaries. With writers stopped, retire the old map and summaries and re-arm the outstanding timers against the new topology. |
 | 156 | A version 1 database evidence manifest indexes sealed packs by position and immutable object name. Readers refuse format 155 stores and unknown manifest encodings. |
 | 157 | Source watch uses envelope format 2 for the versioned stream index, observation checkpoints and generation-scoped waits. Readers refuse format 156 stores and format 1 checkpoints. |
+| 158 | Lifecycle retry records use format 4 and fork retry keys begin with their issuance time in big-endian Unix milliseconds. The version 1 pool watermark covers expired issuance times and replaces the retained expired fork records. Readers refuse format 157 stores and format 3 retry envelopes. |
 
 For the source-watch cutover, stop the old nodes and retain the saved upstream offsets, including offsets already acknowledged to PostgreSQL.
 Rewrite each `source-watch/<pool>/observed/<source>` value as a format 2 checkpoint with its original `observed` offset, `generation` and `revision` zero, and `demand` set to `Vacant`.

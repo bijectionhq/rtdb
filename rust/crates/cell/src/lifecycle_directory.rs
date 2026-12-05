@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::control::{Acts, RETRY_FOR, name_database};
 use crate::decide::{CLAIMED_ID_TAKEN, Outcome};
 use crate::head_evidence::{NameGone, name_gone};
-use crate::lifecycle_retries::LifecycleRetries;
+use crate::lifecycle_retries::{ForkReceipt, LifecycleRetries};
 use crate::peer::NodeRef;
 use crate::wire::{Act, Acted, SuspensionRefusal};
 
@@ -195,9 +195,10 @@ impl CellLifecycle {
             Some(existing) if existing != attachment => return Ok(Err(LifecycleRefusal::KeyConflict)),
             Some(_) => {}
             None => {
-                let admitted = self.retries.fork_retry(id).await?
-                    .filter(|record| record.value.fork.as_ref().is_some_and(|fork| !fork.expired))
-                    .and_then(|record| record.value.outcome);
+                let admitted = match self.retries.fork_retry(id).await? {
+                    ForkReceipt::Recorded(record) if record.value.fork.is_some() => record.value.outcome,
+                    _ => None,
+                };
                 if !admitted.as_deref().is_some_and(committed) {
                     return Ok(Err(LifecycleRefusal::ForkNeverAdmitted));
                 }
