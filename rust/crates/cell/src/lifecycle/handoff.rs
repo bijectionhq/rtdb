@@ -19,7 +19,7 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(writer) = self.writer(db) else { return Ok(Outcome::Done) };
-        let fenced = match writer.fence_for_move().await {
+        let fenced = match writer.seat.fence_for_move().await {
             Ok(_) => Ok(()),
             // Storage withdrew already (an append failed): fence through the head, if it still names this node.
             Err(error) => match self.head(db).await? {

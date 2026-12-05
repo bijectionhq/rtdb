@@ -156,37 +156,68 @@ pub struct RestorableRange {
     pub through_micros: i64,
 }
 
-/// One database this node writes: installed on a `Hot` head it won (storage's `SeatLifecycle::open_writer(Won)`).
-pub trait Writer: Send + Sync {
-    /// Stops admitting writes and waits until every append in flight is acknowledged or refused (drop step 1).
-    fn stop(&self) -> Fut<'_, ()>;
+pub struct PreparedPark<'a> {
+    pub owed: Vec<Owed>,
+    pub settled_head: Fut<'a, Option<SettledHead>>,
+    /// The caller arms `owed` and keeps the seal evidence before polling this future.
+    pub seal: Fut<'a, Versioned<Head>>,
+}
+
+/// The ports of one seat, installed and replaced together.
+pub struct WriterPorts {
+    pub seat: Arc<dyn SeatWriter>,
+    pub park: Arc<dyn ParkWriter>,
+    pub forks: Arc<dyn ForkWriter>,
+    pub restore: Arc<dyn RestoreWriter>,
+    pub disposal: Arc<dyn DisposalWriter>,
+    pub source: Arc<dyn SourceWriter>,
+    pub suspension: Arc<dyn SuspensionWriter>,
+    pub maintenance: Option<Arc<dyn MaintenanceWriter>>,
+    pub parked_source: Option<Arc<dyn ParkedSource>>,
+}
+
+pub trait SeatWriter: Send + Sync {
     /// A planned move's old-writer half (storage's `SeatLifecycle::fence_for_move`): stop and drain, fence this
     /// writer's own segment, recover its end, and withdraw. The head still names the fenced segment; the new writer
     /// seals `Hot{itself}` over it and takes the segment as the tail above its root (`Won::failover`).
     fn fence_for_move(&self) -> Fut<'_, Lsn>;
+
     /// The writer must roll (storage's `SeatStatus::needs_reseal`): its segment's lifetime or record count is near,
     /// a member was lost, or a member fenced it.
     fn needs_reseal(&self) -> bool;
+
     /// The roll in place (storage's `SeatLifecycle::roll`): when the segment is unfenced, the writer's own capability
     /// seals the head onto a fresh segment and stays this node's writer. A fenced reseal never rolls in place: it
-    /// answers `Roll::Fenced`, and the lifecycle seals onward by teardown ([`Writer::withdraw`]).
+    /// answers `Roll::Fenced`, and the lifecycle seals onward by teardown ([`SeatWriter::withdraw`]).
     fn roll(&self) -> Fut<'_, Roll>;
+
     /// Storage withdrew this writer without the lifecycle asking: an adapter handoff (storage's
     /// `SeatLifecycle::adapter_handoff`) stopped it, and the head names its segment until the successor seals
     /// over it ([`CellLifecycle::seal_handoff`](super::lifecycle::CellLifecycle::seal_handoff)). It appends nothing
     /// more, so the lifecycle must not keep answering for it. A writer busy under its lock reads as not withdrawn.
-    fn withdrawn(&self) -> bool { false }
+    fn withdrawn(&self) -> bool;
+
     /// The self-seal's first step (storage's `SeatLifecycle::withdraw`): withdraw this writer and take its capability to
     /// write the segment out of its database, once every append and checkpoint in flight returned. The database writes
     /// nothing more. `None` when it holds none: an adapter handoff or an earlier withdrawal took it.
     fn withdraw(&self) -> Fut<'_, Option<Withdrawn>>;
-    /// Park steps 1 to 4 (storage's `park_cold`): stop, flush, fence this writer's own segment, and cut a root exact at
-    /// the recovered end. Returns the timers the parked database owes, which the lifecycle arms before the CAS.
-    fn park_cold(&self) -> Fut<'_, Vec<Owed>>;
-    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>> { Box::pin(async { Ok(None) }) }
-    /// Park step 5 (storage's `seal_parked`): `seal(Cold{root, through: E})`, folding a tail a second fencer recovered
-    /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
-    fn seal_parked(&self) -> Fut<'_, Versioned<Head>>;
+
+    /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
+    fn owed(&self) -> Fut<'_, Vec<Owed>>;
+
+    /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
+    fn unflushed_bytes(&self) -> u64;
+
+    /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
+    fn close(&self) -> Fut<'_, ()>;
+}
+
+pub trait ParkWriter: Send + Sync {
+    /// Stops, flushes, and fences the writer at the recovered end before preparing its cold seal.
+    fn prepare_park(&self) -> Fut<'_, PreparedPark<'_>>;
+}
+
+pub trait ForkWriter: Send + Sync {
     /// The fork edge to `child`, then the root it inherits cut `from`: the newest retained root when it reaches the cut,
     /// else one flushed through the head, with the parent writing throughout (storage's `fork_root`), and the child's
     /// root over it, written as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`],
@@ -195,54 +226,71 @@ pub trait Writer: Send + Sync {
     /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root lacks a
     /// checkpoint. The child is born keeping `window` resolved over the parent's.
     fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
+}
+
+pub trait RestoreWriter: Send + Sync {
     /// The cut time from storage's `restore_cap_time`, including the restore cap at a marker.
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>>;
+
     /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a logged record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()>;
+
+    /// The readable floor and the restorable range (storage's `history_floor`, `history_window` and
+    /// `restorable_range`). Reads the folded head; no flush and no hold.
+    fn restore_points(&self) -> Fut<'_, RestorePoints>;
+}
+
+pub trait DisposalWriter: Send + Sync {
+    /// One reclaim pass (storage's `ErasureWork::reclaim_keys`): destroys the key of each custody group the fold has
+    /// revoked and this database created. Repeatable; fails while a key it owes is still not destroyed.
+    fn reclaim(&self) -> Fut<'_, ()>;
+
+    /// Whether a revoked custody group's key this writer failed to destroy is still owed (storage's
+    /// `MultiDatabase::revocation_owed`). A writer busy under its lock reads as not owing.
+    fn reclaim_due(&self) -> bool;
+}
+
+pub trait SourceWriter: Send + Sync {
     /// Binds the database's external source to `source` at `cursor`, or from upstream's start, replacing the one it
     /// runs, and starts ingesting it: the writer's own `BindSource`, under
     /// `retry_key`, so a repeat answers from its receipt. Its kind checks the settings first; a kind this node does not
     /// register refuses `rtdb/source-kind`. Answers the position of the record that bound it.
     fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64>;
+
     /// Stops the database's external source: the writer's own `UnbindSource`,
     /// under `retry_key`. Refuses `rtdb/source-not-owner` when the database runs none.
     fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()>;
-    /// The readable floor and the restorable range (storage's `history_floor`, `history_window` and
-    /// `restorable_range`). Reads the folded head; no flush and no hold.
-    fn restore_points(&self) -> Fut<'_, RestorePoints>;
-    /// Every timer the database's fold owes now (storage's `MultiDatabase::due`).
-    fn owed(&self) -> Fut<'_, Vec<Owed>>;
-    /// One reclaim pass (storage's `ErasureWork::reclaim_keys`): destroys the key of each custody group the fold has
-    /// revoked and this database created. Repeatable; fails while a key it owes is still not destroyed.
-    fn reclaim(&self) -> Fut<'_, ()>;
-    /// Whether a revoked custody group's key this writer failed to destroy is still owed (storage's
-    /// `MultiDatabase::revocation_owed`). A writer busy under its lock reads as not owing.
-    fn reclaim_due(&self) -> bool;
-    /// One step of the Store closure scan that progresses, past routes waiting on a later write (storage's
-    /// `Writes::advance_store_closure`); answers whether one did. A writer owing none answers `false`.
-    fn scan_store_closure(&self) -> Fut<'_, bool>;
-    /// Bytes above the newest root: the order of a reseal storm (§9 Q7), largest first.
-    fn unflushed_bytes(&self) -> u64;
-    /// Whether the keeper witness of the writer's newest append has waited `beta` with no append to fold it into
-    /// (storage's `MultiDatabase::witness_beacon_due`). A writer busy under its lock reads as not due.
-    fn witness_beacon_due(&self, beta: Duration) -> bool;
-    /// Appends a `Record::Beacon`, whose signed header folds that pending witness, so an "after T" action does not wait
-    /// on the next write (storage's `MultiDatabase::witness_beacon`).
-    fn witness_beacon(&self) -> Fut<'_, ()>;
-    /// Closes the writer; it appends nothing more. Called after any seal that ends this node's writing.
-    fn close(&self) -> Fut<'_, ()>;
+}
+
+pub trait SuspensionWriter: Send + Sync {
     /// Reads past the suspension fence and the writer's release cut, or retries from the register's verified cut.
     /// The reading runs through the newest rolled segment or the writer's head and raises the applicable incidents.
     /// `None` under no decided suspension, or with no rolled segment to read in the range.
     fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>>;
+
     /// Lets the segments ending at or below `through` drop once a root covers them (storage's
     /// `SeatLifecycle::release_segments`).
     fn release_segments(&self, through: u64) -> Fut<'_, ()>;
-    /// Between [`Writer::park_cold`] and [`Writer::seal_parked`]: what the park settled at (storage's
-    /// `WriteView::{settled_frame, exact_seal}`); `None` at position zero.
-    fn settled_head(&self) -> Fut<'_, Option<SettledHead>>;
+}
+
+pub trait MaintenanceWriter: Send + Sync {
+    /// Whether the keeper witness of the writer's newest append has waited `beta` with no append to fold it into
+    /// (storage's `MultiDatabase::witness_beacon_due`). A writer busy under its lock reads as not due.
+    fn witness_beacon_due(&self, beta: Duration) -> bool;
+
+    /// Appends a `Record::Beacon`, whose signed header folds that pending witness, so an "after T" action does not wait
+    /// on the next write (storage's `MultiDatabase::witness_beacon`).
+    fn witness_beacon(&self) -> Fut<'_, ()>;
+
+    /// One step of the Store closure scan that progresses, past routes waiting on a later write (storage's
+    /// `Writes::advance_store_closure`); answers whether one did. A writer owing none answers `false`.
+    fn scan_store_closure(&self) -> Fut<'_, bool>;
+}
+
+pub trait ParkedSource: Send + Sync {
+    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>>;
 }
 
 pub struct LifecycleStorage {
@@ -281,17 +329,17 @@ pub trait SeatStorage: Send + Sync {
     /// failover or move the newest root object and the fenced segments above it.
     /// The writer admits what `admission`, the database's suspension register read before the seal, lets it.
     fn open_writer(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission)
-        -> Fut<'_, Arc<dyn Writer>>;
+        -> Fut<'_, Arc<WriterPorts>>;
 
     /// The self-seal's storage half, over the capability the lifecycle withdrew from the old writer
-    /// ([`Writer::withdraw`]): storage's `Withdrawn::reseal(store)` seals the head, which names this node's segment,
+    /// ([`SeatWriter::withdraw`]): storage's `Withdrawn::reseal(store)` seals the head, which names this node's segment,
     /// onto fresh members with this node as writer, consuming the capability, and a fresh writer opens on the returned
     /// `Won` (`open_writer`) under `admission`. Returns the head version the reseal installed and the new writer.
-    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)>;
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<WriterPorts>)>;
 }
 
 pub trait ParkedStorage: Send + Sync {
-    /// [`Writer::cut_time`] of a parked database, read over its newest root.
+    /// [`RestoreWriter::cut_time`] of a parked database, read over its newest root.
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
 
     fn puncture_parked_records<'a>(

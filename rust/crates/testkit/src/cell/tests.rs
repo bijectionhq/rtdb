@@ -1320,7 +1320,7 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     shared.handle(key(2), &p).fence(&old).await.expect("a failed fencer's fence");
     let record = || vec![Record::plain(Bytes::from_static(b"r"), [0; 32])];
     assert_eq!(x.writer_of(db).append(old.genesis.base, record()).await.map(|appended| appended.end), Err(WriteError::Definite(Refusal::Fenced)));
-    assert!(x.lifecycle.writer(db).expect("writer").needs_reseal());
+    assert!(x.lifecycle.writer(db).expect("writer").seat.needs_reseal());
 
     assert!(x.lifecycle.reseal(db).await.expect("reseal"));
     let after = head(&x.log, db).await;
@@ -1356,7 +1356,7 @@ async fn a_writer_whose_segment_nears_d_seg_rolls_onto_a_fresh_segment() {
     assert!(!x.lifecycle.reseal(db).await.expect("not yet"), "a segment short of the roll lead does not roll");
     shared.set_time(rolls_at);
     let writer = x.lifecycle.writer(db).expect("writer");
-    assert!(writer.needs_reseal(), "within the roll lead of D_SEG: the writer must roll");
+    assert!(writer.seat.needs_reseal(), "within the roll lead of D_SEG: the writer must roll");
     assert!(x.lifecycle.reseal(db).await.expect("roll"));
     assert!(Arc::ptr_eq(&writer, &x.lifecycle.writer(db).expect("still writing")), "the roll kept the writer: no teardown");
     assert_eq!(x.lifecycle.version(db), Some(before.version), "no wake installed another writer");
@@ -1458,6 +1458,24 @@ async fn a_park_drops_the_segment_it_leaves_behind_and_a_wake_continues_its_chai
     assert_eq!(woken.genesis.base, Lsn(through.0 + 1));
     assert_eq!(x.writer_of(db).append(woken.genesis.base, record(b"c")).await.map(|appended| appended.end), Ok(woken.genesis.base),
         "it serves on");
+}
+
+#[tokio::test]
+async fn a_prepared_park_installs_cold_only_when_its_seal_runs() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = SharedLog::default();
+    let node = node(&registers, &storage, vec![(p, shared.as_writer(key(1)))], "x", key(1));
+    let db = created(&node, "n").await;
+    assert_eq!(node.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+    let writer = node.lifecycle.writer(db).unwrap();
+
+    let prepared = writer.park.prepare_park().await.unwrap();
+    assert!(matches!(head(&node.log, db).await.value, Head::Hot { .. }));
+    let _ = prepared.settled_head.await.unwrap();
+    assert!(matches!(head(&node.log, db).await.value, Head::Hot { .. }));
+    assert!(matches!(prepared.seal.await.unwrap().value, Head::Cold { .. }));
 }
 
 /// A park whose seal is refused, or whose outcome is unknown, confirms no `Cold` head, so the parker drops nothing:
@@ -1622,7 +1640,7 @@ async fn a_successor_that_dies_before_its_seal_leaves_the_database_to_the_awake_
     assert_ne!(*segment, old.id, "onto a fresh segment");
     assert_eq!(after.version, HeadVersion(handed.0 + 1));
     assert_eq!(x.lifecycle.writing(), vec![db]);
-    assert!(!x.lifecycle.writer(db).expect("writer").withdrawn(), "a fresh writer serves");
+    assert!(!x.lifecycle.writer(db).expect("writer").seat.withdrawn(), "a fresh writer serves");
 
     assert_eq!(y.lifecycle.seal_handoff(db, handed, last_writer).await.expect("late seal"), Outcome::Redirect { writer: key(1) });
     assert_eq!(head(&y.log, db).await.version, after.version, "a late handoff seal seals nothing");

@@ -24,7 +24,7 @@ impl CellLifecycle {
 
     async fn fork_root(&self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Result<ForkPoint> {
         let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-        writer.fork_root(db, from, window, selection).await
+        writer.forks.fork_root(db, from, window, selection).await
     }
 
     /// [`CellLifecycle::fork`] to the child database `planned`, when the caller chose its id before acting, as
@@ -183,7 +183,7 @@ impl CellLifecycle {
         let time = match place {
             Place::Here => {
                 if self.writer(parent).is_none() { self.wake_locked(parent, false).await?; }
-                self.writer(parent).ok_or_else(|| unknown(&parent_name))?.cut_time(cut.position).await?
+                self.writer(parent).ok_or_else(|| unknown(&parent_name))?.restore.cut_time(cut.position).await?
             }
             _ => self.storage.parked.cold_cut_time(parent, cut.position).await?,
         };
@@ -321,7 +321,7 @@ impl CellLifecycle {
         match decide::place(&current, self.options.me) {
             Place::Here => {
                 if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
-                self.writer(db).ok_or_else(unreadable)?.cut_time(position).await
+                self.writer(db).ok_or_else(unreadable)?.restore.cut_time(position).await
             }
             Place::Parked { .. } => self.storage.parked.cold_cut_time(db, position).await,
             Place::Writer(_) | Place::Ended { .. } => Err(unreadable()),

@@ -129,7 +129,7 @@ impl CellLifecycle {
             }
         }
         let writer = self.writer(db).ok_or_else(not_writing)?;
-        let bound = writer.bind_source(db.0.as_bytes().to_vec(), source, None).await;
+        let bound = writer.source.bind_source(db.0.as_bytes().to_vec(), source, None).await;
         let parked = self.park_locked(db).await;
         bound?;
         parked.map(drop)

@@ -47,7 +47,7 @@ impl CellLifecycle {
     ) -> Result<Outcome> {
         self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
         if let Some(writer) = self.writer(db) {
-            if decide::keeps_writer(failover, writer.withdrawn()) {
+            if decide::keeps_writer(failover, writer.seat.withdrawn()) {
                 return Ok(Outcome::Writing { db });
             }
             self.drop_writer(db).await;
@@ -88,13 +88,13 @@ impl CellLifecycle {
     /// an append error. Returns whether it rolled.
     ///
     /// A writer whose segment is unfenced, due by its lifetime or record count or degraded by a lost member, is still
-    /// the writer: it rolls in place (`seam::Writer::roll`), keeping its seat and every append in flight.
+    /// the writer: it rolls in place (`seam::SeatWriter::roll`), keeping its seat and every append in flight.
     ///
     /// A fenced reseal never rolls in place, since another writer may hold authority. When a member fenced this node's
     /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`), or an append's outcome was unknown,
     /// the writer seals onward by teardown:
     /// 1. withdraw the writer of the old segment, taking its capability to write the segment out of its database
-    ///    (`seam::Writer::withdraw`), once every append in flight returned;
+    ///    (`seam::SeatWriter::withdraw`), once every append in flight returned;
     /// 2. `Withdrawn::reseal(store)`: the capability fences its own segment, recovers its end, and CASes
     ///    `Hot{S, me} → Hot{S′, me}`, consuming itself and returning the new segment's;
     /// 3. open a fresh writer on the returned `Won` (`open_writer`), and re-arm what its fold owes.
@@ -127,8 +127,8 @@ impl CellLifecycle {
     async fn resealing<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
         self.registers.shared().quarantines().require_clear(&self.options.cell, db).await?;
         let Some(writer) = self.writer(db) else { return Ok(false) };
-        self.read_rolled_or_warn(db, &*writer).await;
-        match decide::reseal(writer.needs_reseal(), writer.withdrawn()) {
+        self.read_rolled_or_warn(db, writer.suspension.as_ref()).await;
+        match decide::reseal(writer.seat.needs_reseal(), writer.seat.withdrawn()) {
             Reseal::Keep => return Ok(false),
             Reseal::Drop => {
                 self.drop_writer(db).await;
@@ -139,9 +139,9 @@ impl CellLifecycle {
         // Timer before decision: a roll's CAS, in place or by teardown, installs a segment of this node.
         let awake = awake_marker(&self.options.pool, db, self.clock.unix_millis(), self.options.timing.awake);
         self.arm(&awake, None).await?;
-        match writer.roll().await? {
+        match writer.seat.roll().await? {
             Roll::InPlace(_) => {
-                self.read_rolled_or_warn(db, &*writer).await;
+                self.read_rolled_or_warn(db, writer.suspension.as_ref()).await;
                 return Ok(true);
             }
             Roll::NotDue => return Ok(false),
@@ -152,7 +152,7 @@ impl CellLifecycle {
             Roll::Fenced => {}
         }
         let _reopen = reopening();
-        let withdrawn = writer.withdraw().await;
+        let withdrawn = writer.seat.withdraw().await;
         self.drop_writer(db).await;
         // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays `Hot{me}`
         // with no writer here, which the next request seals onward through a wake, or the `awake` timer fails over.
@@ -164,7 +164,7 @@ impl CellLifecycle {
     }
 
     /// [`Self::read_rolled`]; a failure leaves the segment unread until the next tick reads it.
-    async fn read_rolled_or_warn(&self, db: Db, writer: &dyn crate::seam::Writer) {
+    async fn read_rolled_or_warn(&self, db: Db, writer: &dyn crate::seam::SuspensionWriter) {
         if let Err(error) = self.read_rolled(db, writer).await {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A suspended writer's rolled segment was not read");
         }

@@ -108,7 +108,9 @@ The ordered effect composition and mixed log replay drivers bind to that source,
 The live Verus areas `retained_watch_ack` and `retained_store_delivery` still mount `writer/src/acknowledged.rs` and `writer/src/multi/store_hold/admission.rs`.
 The checked-in [thin shells](../../verification/rtdb/shells/) bind each moved evidence check to its current owner.
 
-`DomainStorage` and `MultiDatabase` still mediate basis-time and retained-root reads, parked fork preparation, and cold restore.
-Further cuts need ports that let the cell supply the lifecycle steps and the fold supply read results without depending on the writer's mutable state.
+`DomainStorage` and `MultiDatabase` supply data and effects through the cell's birth, seat, park, fork, restore, loss and disposal ports.
+The cell installs the ports for a writer's seat together.
+Each park attempt carries its prepared cut through timer arming and evidence retention to its cold seal.
+Nodes supply pool lookup independently of their head feed and keeper watch.
 The writer tests inspect writer-local state, and the erasure tests exercise their own passes over the shared placed fixture.
 Compile and execution checks are deferred in [VERIFY-DEBT.md](../../VERIFY-DEBT.md).

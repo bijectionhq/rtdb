@@ -24,7 +24,7 @@ use rtdb_cell::registers::name::NameRecord;
 use rtdb_cell::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
+    BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, FenceCertificate,
     FetchedRoot, Fresh, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode,
     Page, PoolId, Predecessor, Query, ReadResult, Reads, Record, Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentRef,
     Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
@@ -47,8 +47,12 @@ use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Writer};
-use rtdb_cell::seam::{BirthStorage, DisposalStorage, ForkStorage, LifecycleStorage, LossStorage, ParkedStorage, RestoreStorage, SeatStorage};
+use rtdb_cell::seam::{
+    BirthStorage, ChildWindow, DisposalStorage, DisposalWriter, Durable, ForkAt, ForkPoint, ForkSelection,
+    ForkStorage, ForkWriter, Fut, LifecycleStorage, LossStorage, Owed, ParkWriter, ParkedStorage, PreparedPark,
+    ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, RestoreStorage, RestoreWriter, SeatStorage,
+    SeatWriter, SettledHead, SourceDeclaration, SourceWriter, SuspensionWriter, WriterPorts,
+};
 use rtdb_cell::timers::Runner;
 use rtdb_cell::PoolLogs;
 
@@ -78,7 +82,6 @@ struct FakeWriter {
     /// The segment the capability writes and the head version naming it, which a roll in place replaces together.
     seated: Mutex<(SegmentRef, HeadVersion)>,
     owed: Arc<Mutex<Vec<Owed>>>,
-    end: Mutex<(Lsn, Digest32)>,
     /// The history window, shared with the storage double (storage keeps it in the database's fold).
     window: Arc<Mutex<Duration>>,
     /// Each database's birth window, shared with the storage double.
@@ -246,6 +249,30 @@ async fn born_child(
 }
 
 impl FakeWriter {
+    fn seal_parked(&self, through: Lsn, chain: Digest32) -> Fut<'_, Versioned<Head>> {
+        Box::pin(async move {
+            let root = root_at(through);
+            let version = self.seated.lock().1;
+            self.log.heads.seal(&self.log.db, version, Next::Park { root, through, chain, last_masking: Lsn(0) }).await
+                .map(Sealed::into_head).map_err(write_error)
+        })
+    }
+
+    /// The seal of the batch holding the end its park recovered, from the capability while it holds it, else from the
+    /// keepers.
+    fn settled_head(&self, at: Lsn) -> Fut<'_, Option<SettledHead>> {
+        Box::pin(async move {
+            if at.0 == 0 { return Ok(None) }
+            let segment = self.segment();
+            let held = self.capability.lock().await.as_ref().and_then(|writer| writer.committed_seal_holding(at).ok());
+            let seal = match held {
+                Some(seal) => Some(seal),
+                None => self.log.reads.seal_holding(&segment, at).await.ok(),
+            };
+            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
+        })
+    }
+
     fn segment(&self) -> SegmentRef { self.seated.lock().0.clone() }
 
     /// Fences the writer's segment and takes the end and chain digest a quorum of its keepers signed.
@@ -279,9 +306,7 @@ impl FakeWriter {
     }
 }
 
-impl Writer for FakeWriter {
-    fn stop(&self) -> Fut<'_, ()> { ok(()) }
-
+impl SeatWriter for FakeWriter {
     fn fence_for_move(&self) -> Fut<'_, Lsn> {
         Box::pin(async move { Ok(self.fenced().await?.0) })
     }
@@ -331,7 +356,15 @@ impl Writer for FakeWriter {
         })
     }
 
-    fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
+    fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
+
+    fn unflushed_bytes(&self) -> u64 { 0 }
+
+    fn close(&self) -> Fut<'_, ()> { ok(()) }
+}
+
+impl ParkWriter for FakeWriter {
+    fn prepare_park(&self) -> Fut<'_, PreparedPark<'_>> {
         Box::pin(async move {
             if self.refuse_park.load(Ordering::SeqCst) {
                 return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", "The writer's node stopped before it parked"));
@@ -343,22 +376,17 @@ impl Writer for FakeWriter {
             if self.suspended.flush_on_park.swap(false, Ordering::SeqCst) {
                 self.flush().await?;
             }
-            let end = self.fenced().await?;
-            *self.end.lock() = end;
-            Ok(self.owed.lock().clone())
+            let (through, chain) = self.fenced().await?;
+            Ok(PreparedPark {
+                owed: self.owed.lock().clone(),
+                settled_head: self.settled_head(through),
+                seal: self.seal_parked(through, chain),
+            })
         })
     }
+}
 
-    fn seal_parked(&self) -> Fut<'_, Versioned<Head>> {
-        Box::pin(async move {
-            let (through, chain) = *self.end.lock();
-            let root = root_at(through);
-            let version = self.seated.lock().1;
-            self.log.heads.seal(&self.log.db, version, Next::Park { root, through, chain, last_masking: Lsn(0) }).await
-                .map(Sealed::into_head).map_err(write_error)
-        })
-    }
-
+impl ForkWriter for FakeWriter {
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     /// The parent writes throughout: a flush cuts the root the child inherits.
     fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
@@ -374,11 +402,32 @@ impl Writer for FakeWriter {
             born_child(&self.objects, &self.born, self.db, child, parent, window, from, selection).await
         })
     }
+}
+
+impl RestoreWriter for FakeWriter {
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
+
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
         ok(())
     }
+
+    fn restore_points(&self) -> Fut<'_, RestorePoints> {
+        let history_window_secs = self.window.lock().as_secs();
+        ok(RestorePoints {
+            readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs },
+            restorable: RestorableRange { from_micros: 2, through_micros: 3 },
+        })
+    }
+}
+
+impl DisposalWriter for FakeWriter {
+    fn reclaim(&self) -> Fut<'_, ()> { ok(()) }
+
+    fn reclaim_due(&self) -> bool { false }
+}
+
+impl SourceWriter for FakeWriter {
     fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_types::source::SourceCursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
@@ -388,6 +437,7 @@ impl Writer for FakeWriter {
         }, true);
         Box::pin(async move { applied })
     }
+
     fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| match bound.remove(&db) {
@@ -396,21 +446,9 @@ impl Writer for FakeWriter {
         }, false);
         Box::pin(async move { applied.map(drop) })
     }
-    fn restore_points(&self) -> Fut<'_, RestorePoints> {
-        let history_window_secs = self.window.lock().as_secs();
-        ok(RestorePoints {
-            readable_floor: ReadableFloor { system_time_micros: 1, history_window_secs },
-            restorable: RestorableRange { from_micros: 2, through_micros: 3 },
-        })
-    }
-    fn owed(&self) -> Fut<'_, Vec<Owed>> { let owed = self.owed.lock().clone(); ok(owed) }
-    fn reclaim(&self) -> Fut<'_, ()> { ok(()) }
-    fn reclaim_due(&self) -> bool { false }
-    fn scan_store_closure(&self) -> Fut<'_, bool> { ok(false) }
-    fn unflushed_bytes(&self) -> u64 { 0 }
-    fn witness_beacon_due(&self, _beta: Duration) -> bool { false }
-    fn witness_beacon(&self) -> Fut<'_, ()> { ok(()) }
-    fn close(&self) -> Fut<'_, ()> { ok(()) }
+}
+
+impl SuspensionWriter for FakeWriter {
     /// As storage reads: every record the double appends is erasure, but the one `non_erase_at` plants, and a reading
     /// fails while `unavailable` is set.
     fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
@@ -441,6 +479,7 @@ impl Writer for FakeWriter {
             Ok(Some(reading))
         })
     }
+
     fn release_segments(&self, through: u64) -> Fut<'_, ()> {
         let mut from = self.read_from.lock();
         *from = (*from).max(through);
@@ -448,21 +487,6 @@ impl Writer for FakeWriter {
         let entry = read.entry(self.db).or_default();
         *entry = (*entry).max(through);
         ok(())
-    }
-    /// The seal of the batch holding the end its park recovered, from the capability while it holds it, else from the
-    /// keepers.
-    fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {
-        Box::pin(async move {
-            let at = self.end.lock().0;
-            if at.0 == 0 { return Ok(None) }
-            let segment = self.segment();
-            let held = self.capability.lock().await.as_ref().and_then(|writer| writer.committed_seal_holding(at).ok());
-            let seal = match held {
-                Some(seal) => Some(seal),
-                None => self.log.reads.seal_holding(&segment, at).await.ok(),
-            };
-            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
-        })
     }
 }
 
@@ -534,10 +558,10 @@ impl FakeStorage {
         }
     }
 
-    fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>, tail: Option<HeldTail>) -> Arc<dyn Writer> {
+    fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>, tail: Option<HeldTail>) -> Arc<WriterPorts> {
         let segment = won.value.segment().expect("opened on a head that is not Hot");
-        Arc::new(FakeWriter {
-            log, capability: tokio::sync::Mutex::new(Some(capability)), db, seated: Mutex::new((segment, won.version)), owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
+        let writer = Arc::new(FakeWriter {
+            log, capability: tokio::sync::Mutex::new(Some(capability)), db, seated: Mutex::new((segment, won.version)), owed: Arc::clone(&self.owed),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots),
@@ -547,6 +571,11 @@ impl FakeStorage {
             read_from: Mutex::new(tail.map_or_else(|| won.value.segment().map_or(0, |segment| segment.genesis.base.0.saturating_sub(1)), |tail| tail.floor)),
             suspended: Arc::clone(&self.suspended),
             writer: match &won.value { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
+        });
+        Arc::new(WriterPorts {
+            seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
+            disposal: writer.clone(), source: writer.clone(), suspension: writer,
+            maintenance: None, parked_source: None,
         })
     }
 
@@ -612,7 +641,7 @@ impl BirthStorage for FakeStorage {
 impl SeatStorage for FakeStorage {
     fn open_writer(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
-    ) -> Fut<'_, Arc<dyn Writer>> {
+    ) -> Fut<'_, Arc<WriterPorts>> {
         self.admissions.lock().insert(db, admission);
         Box::pin(async move {
             let tail = held_tail(&log, &won.value).await;
@@ -641,7 +670,7 @@ impl SeatStorage for FakeStorage {
     }
 
     /// The capability reseals itself, handing over no checkpoint; a fresh writer opens on the head it installed.
-    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<WriterPorts>)> {
         self.admissions.lock().insert(db, admission);
         Box::pin(async move {
             let Withdrawn { log, writer } = withdrawn;

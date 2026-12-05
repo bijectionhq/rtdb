@@ -166,7 +166,7 @@ pub trait Requests: Send + Sync {
     }
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
-    /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::Writer::reclaim`]).
+    /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::DisposalWriter::reclaim`]).
     fn reclaim(&self, db: Db) -> Fut<'_, ()>;
     /// Whether this node is `writer` and writes `db` now: its own live segment, which a segment timer must not fence
     /// (a writer's own fence always passes, S1).
@@ -201,7 +201,7 @@ impl Requests for LocalRequests {
         Box::pin(async move {
             let writer = self.lifecycle.writer(db).ok_or_else(|| rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
                 "rtdb.multi/sweep-unwritten", format!("This node no longer writes {db}; the sweep fires again")))?;
-            writer.reclaim().await
+            writer.disposal.reclaim().await
         })
     }
 

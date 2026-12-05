@@ -122,7 +122,7 @@ impl Agent {
     /// `due`, most unflushed bytes first (§9 Q7).
     fn storm_order(&self, mut due: Vec<LineageDbId>) -> Vec<LineageDbId> {
         due.sort_by_cached_key(|db_id| {
-            (std::cmp::Reverse(self.cell.writer(Db(db_id.0)).map_or(0, |writer| writer.unflushed_bytes())), *db_id)
+            (std::cmp::Reverse(self.cell.writer(Db(db_id.0)).map_or(0, |writer| writer.seat.unflushed_bytes())), *db_id)
         });
         due
     }
@@ -235,28 +235,31 @@ impl Agent {
         {
             tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
         }
-        if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {
+        if self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal()) {
             self.reseal(db).await;
-            again |= self.cell.writer(db).is_some_and(|writer| writer.needs_reseal());
+            again |= self.cell.writer(db).is_some_and(|writer| writer.seat.needs_reseal());
         }
         let Some(writer) = self.cell.writer(db) else { return again };
-        if writer.witness_beacon_due(self.options.witness_beacon_every)
-            && let Err(error) = writer.witness_beacon().await
+        if let Some(maintenance) = &writer.maintenance
+            && maintenance.witness_beacon_due(self.options.witness_beacon_every)
+            && let Err(error) = maintenance.witness_beacon().await
         {
             tracing::warn!(%db, code = %error.code, "A witness beacon failed; the next visit looks again");
             again = true;
         }
-        if writer.reclaim_due()
-            && let Err(error) = writer.reclaim().await
+        if writer.disposal.reclaim_due()
+            && let Err(error) = writer.disposal.reclaim().await
         {
             tracing::warn!(%db, code = %error.code, "A revoked custody group's key is still not destroyed; the next visit retries");
             again = true;
         }
-        match writer.scan_store_closure().await {
-            Ok(advanced) => again |= advanced,
-            Err(error) => {
-                tracing::warn!(%db, code = %error.code, "A Store closure scan could not advance; the next visit retries");
-                again = true;
+        if let Some(maintenance) = &writer.maintenance {
+            match maintenance.scan_store_closure().await {
+                Ok(advanced) => again |= advanced,
+                Err(error) => {
+                    tracing::warn!(%db, code = %error.code, "A Store closure scan could not advance; the next visit retries");
+                    again = true;
+                }
             }
         }
         again

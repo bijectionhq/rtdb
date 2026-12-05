@@ -31,7 +31,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, RecordedRestore, Roll};
+use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, RecordedRestore, Roll};
 use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool};
@@ -60,8 +60,13 @@ use crate::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use crate::edge::writer_digest;
 use crate::decide::{Outcome, loss_undeclared};
 use crate::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
-use crate::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Writer};
-use crate::seam::{BirthStorage, DisposalStorage, ForkStorage, LifecycleStorage, LossStorage, ParkedStorage, RestoreStorage, RetainedForkSeals, SeatStorage, SourceWatch};
+use crate::seam::{
+    BirthStorage, ChildWindow, DisposalStorage, DisposalWriter, ForkAt, ForkPoint, ForkSelection, ForkStorage,
+    ForkWriter, Fut, LifecycleStorage, LossStorage, MaintenanceWriter, Owed, ParkWriter, ParkedSource,
+    ParkedStorage, PreparedPark, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, RestoreStorage,
+    RestoreWriter, RetainedForkSeals, SeatStorage, SeatWriter, SettledHead, SourceDeclaration, SourceWatch,
+    SourceWriter, SuspensionWriter, WriterPorts,
+};
 use crate::wire::parse_writer;
 use crate::timers::{Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -812,7 +817,7 @@ impl Agent {
     /// next request self-seals or the `awake` timer fails over.
     async fn open(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
-    ) -> Result<Arc<dyn Writer>> {
+    ) -> Result<Arc<WriterPorts>> {
         let Some(segment) = won.value.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
@@ -853,7 +858,7 @@ impl Agent {
     /// Opens a fresh writer of `db` on `won` and attaches it to the serving node. A declared-loss successor whose
     /// parent's checked `End` does not name it is refused `rtdb.multi/loss-undeclared` (the fold's marker outlives its
     /// `ForkRoot`, so this holds after the successor cut roots of its own).
-    async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<dyn Writer>> {
+    async fn open_won(&self, db: Db, won: Won, admission: WriterAdmission) -> Result<Arc<WriterPorts>> {
         let db_id = LineageDbId(db.0);
         let version = won.version;
         let segment = won.segment().id.0;
@@ -895,7 +900,12 @@ impl Agent {
             let serving = Arc::clone(&serving);
             tokio::spawn(async move { agent.cover_rolled(db, serving).await });
         }
-        Ok(Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving, parked: Mutex::new(None) }))
+        let writer = Arc::new(NodeWriter { agent: self.me.clone(), db_id, serving });
+        Ok(Arc::new(WriterPorts {
+            seat: writer.clone(), park: writer.clone(), forks: writer.clone(), restore: writer.clone(),
+            disposal: writer.clone(), source: writer.clone(), suspension: writer.clone(),
+            maintenance: Some(writer.clone()), parked_source: Some(writer),
+        }))
     }
 
     async fn run_jobs(&self, db_id: LineageDbId, serving: &DatabaseHandle, demand: Arc<Notify>) {
@@ -1276,16 +1286,16 @@ impl BirthStorage for NodeStorage {
 impl SeatStorage for NodeStorage {
     fn open_writer(
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, admission: WriterAdmission,
-    ) -> Fut<'_, Arc<dyn Writer>> {
+    ) -> Fut<'_, Arc<WriterPorts>> {
         Box::pin(async move { self.agent()?.open(db, log, won, writer, previous, admission).await })
     }
 
-    /// The self-seal of the writer `withdrawn` took out of its database ([`Writer::withdraw`]): its capability seals
+    /// The self-seal of the writer `withdrawn` took out of its database ([`SeatWriter::withdraw`]): its capability seals
     /// the segment onto fresh members ([`Withdrawn::reseal`]) and a fresh database opens on the `Won` it returns. When
     /// Logkeeper refused before it sent any fence, the capability comes back and the old segment is still writable:
     /// the writer reopens on it and the next tick reseals again. Otherwise the reseal's refusal stands, the capability is
     /// gone, and the head stays `Hot{me}` with no writer here, which the next request or the `awake` timer seals onward.
-    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn, admission: WriterAdmission) -> Fut<'_, (HeadVersion, Arc<WriterPorts>)> {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
@@ -1515,22 +1525,22 @@ struct NodeWriter {
     agent: Weak<Agent>,
     db_id: LineageDbId,
     serving: Arc<DatabaseHandle>,
-    /// What `park_cold` cut, for `seal_parked`.
-    parked: Mutex<Option<ColdParked>>,
 }
 
 impl NodeWriter {
     fn agent(&self) -> Result<Arc<Agent>> { self.agent.upgrade().ok_or_else(not_held) }
-}
 
-impl Writer for NodeWriter {
-    fn stop(&self) -> Fut<'_, ()> {
+    fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {
         Box::pin(async move {
-            self.agent()?.close_view(self.db_id).await;
-            self.serving.shutdown_writer().await
+            let database = self.serving.control().lock().await;
+            let Some((position, frame)) = database.write_view().settled_frame().await? else { return Ok(None) };
+            let sealed = database.write_view().exact_seal(position).await?;
+            Ok(Some(SettledHead { position, frame, sealed }))
         })
     }
+}
 
+impl SeatWriter for NodeWriter {
     fn fence_for_move(&self) -> Fut<'_, Lsn> {
         Box::pin(async move {
             self.agent()?.close_view(self.db_id).await;
@@ -1558,27 +1568,39 @@ impl Writer for NodeWriter {
         Box::pin(async move { Ok(self.serving.control().lock().await.seat_lifecycle().withdraw().await) })
     }
 
-    fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
+    fn owed(&self) -> Fut<'_, Vec<Owed>> {
+        Box::pin(async move { Ok(owed(&self.serving.control().lock().await.erasure().owing(false).await?)) })
+    }
+
+    /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
+    fn unflushed_bytes(&self) -> u64 {
+        self.serving.control().try_lock().map_or(0, |database| database.write_view().unflushed_bytes())
+    }
+
+    fn close(&self) -> Fut<'_, ()> {
+        Box::pin(async move {
+            self.agent()?.retire(self.db_id).await;
+            Ok(())
+        })
+    }
+}
+
+impl ParkWriter for NodeWriter {
+    fn prepare_park(&self) -> Fut<'_, PreparedPark<'_>> {
         Box::pin(async move {
             let parked = self.serving.control().lock().await.seat_lifecycle().park_cold().await?;
-            let due = owed(&parked.owing);
-            *self.parked.lock() = Some(parked);
-            Ok(due)
+            Ok(PreparedPark {
+                owed: owed(&parked.owing),
+                settled_head: self.settled_head(),
+                seal: Box::pin(async move {
+                    self.serving.control().lock().await.seat_lifecycle().seal_parked(parked).await
+                }),
+            })
         })
     }
+}
 
-    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>> {
-        Box::pin(async move { Ok(self.serving.source_at_head().await) })
-    }
-
-    fn seal_parked(&self) -> Fut<'_, Versioned<Head>> {
-        Box::pin(async move {
-            let parked = self.parked.lock().take().ok_or_else(|| Anomaly::fault("rtdb.multi/park", "seal_parked before park_cold"))?;
-            // The lifecycle retires this writer after the park decision.
-            self.serving.control().lock().await.seat_lifecycle().seal_parked(parked).await
-        })
-    }
-
+impl ForkWriter for NodeWriter {
     fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.serving.control().lock().await;
@@ -1587,7 +1609,9 @@ impl Writer for NodeWriter {
             write_fork_birth(&mut database, agent.databases.storage(), child, basis, at, window, selection).await
         })
     }
+}
 
+impl RestoreWriter for NodeWriter {
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>> {
         Box::pin(async move {
             let database = self.serving.control().lock().await;
@@ -1603,6 +1627,30 @@ impl Writer for NodeWriter {
         })
     }
 
+    fn restore_points(&self) -> Fut<'_, RestorePoints> {
+        Box::pin(async move {
+            let database = self.serving.control().lock().await;
+            let range = database.fork_history().restorable_range().await?;
+            Ok(RestorePoints {
+                readable_floor: ReadableFloor { system_time_micros: database.history_floor().0, history_window_secs: database.history_window().as_secs() },
+                restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
+            })
+        })
+    }
+}
+
+impl DisposalWriter for NodeWriter {
+    fn reclaim(&self) -> Fut<'_, ()> {
+        Box::pin(async move { self.serving.control().lock().await.erasure_work().reclaim_keys().await.map(drop) })
+    }
+
+    /// A database busy under its lock reads as not owing; the next tick looks again.
+    fn reclaim_due(&self) -> bool {
+        self.serving.control().try_lock().is_ok_and(|database| database.erasure().revocation_owed())
+    }
+}
+
+impl SourceWriter for NodeWriter {
     /// The binding is owned by this database, so it runs here and on no fork child.
     fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<SourceCursor>) -> Fut<'_, u64> {
         Box::pin(async move {
@@ -1618,56 +1666,9 @@ impl Writer for NodeWriter {
     fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()> {
         Box::pin(async move { self.serving.unbind_source(retry_key).await })
     }
+}
 
-    fn restore_points(&self) -> Fut<'_, RestorePoints> {
-        Box::pin(async move {
-            let database = self.serving.control().lock().await;
-            let range = database.fork_history().restorable_range().await?;
-            Ok(RestorePoints {
-                readable_floor: ReadableFloor { system_time_micros: database.history_floor().0, history_window_secs: database.history_window().as_secs() },
-                restorable: RestorableRange { from_micros: range.from.0, through_micros: range.through.0 },
-            })
-        })
-    }
-
-    fn owed(&self) -> Fut<'_, Vec<Owed>> {
-        Box::pin(async move { Ok(owed(&self.serving.control().lock().await.erasure().owing(false).await?)) })
-    }
-
-    fn reclaim(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.control().lock().await.erasure_work().reclaim_keys().await.map(drop) })
-    }
-
-    /// A database busy under its lock reads as not owing; the next tick looks again.
-    fn reclaim_due(&self) -> bool {
-        self.serving.control().try_lock().is_ok_and(|database| database.erasure().revocation_owed())
-    }
-
-    fn scan_store_closure(&self) -> Fut<'_, bool> {
-        Box::pin(async move { self.serving.scan_store_closure().await })
-    }
-
-    /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.
-    fn unflushed_bytes(&self) -> u64 {
-        self.serving.control().try_lock().map_or(0, |database| database.write_view().unflushed_bytes())
-    }
-
-    /// A database busy under its lock is appending, which folds the witness anyway; the next tick looks again.
-    fn witness_beacon_due(&self, beta: Duration) -> bool {
-        self.serving.control().try_lock().is_ok_and(|database| database.write_view().witness_beacon_due(beta))
-    }
-
-    fn witness_beacon(&self) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.control().lock().await.writes().witness_beacon().await })
-    }
-
-    fn close(&self) -> Fut<'_, ()> {
-        Box::pin(async move {
-            self.agent()?.retire(self.db_id).await;
-            Ok(())
-        })
-    }
-
+impl SuspensionWriter for NodeWriter {
     fn read_suspended(&self, to: rtdb_writer::ReadTo, retry_from: Option<u64>) -> Fut<'_, Option<rtdb_writer::SegmentReading>> {
         Box::pin(async move {
             let reading = self.serving.control().lock().await.write_view().read_suspended(to, retry_from).await?;
@@ -1685,14 +1686,26 @@ impl Writer for NodeWriter {
             Ok(())
         })
     }
+}
 
-    fn settled_head(&self) -> Fut<'_, Option<SettledHead>> {
-        Box::pin(async move {
-            let database = self.serving.control().lock().await;
-            let Some((position, frame)) = database.write_view().settled_frame().await? else { return Ok(None) };
-            let sealed = database.write_view().exact_seal(position).await?;
-            Ok(Some(SettledHead { position, frame, sealed }))
-        })
+impl MaintenanceWriter for NodeWriter {
+    /// A database busy under its lock is appending, which folds the witness anyway; the next tick looks again.
+    fn witness_beacon_due(&self, beta: Duration) -> bool {
+        self.serving.control().try_lock().is_ok_and(|database| database.write_view().witness_beacon_due(beta))
+    }
+
+    fn witness_beacon(&self) -> Fut<'_, ()> {
+        Box::pin(async move { self.serving.control().lock().await.writes().witness_beacon().await })
+    }
+
+    fn scan_store_closure(&self) -> Fut<'_, bool> {
+        Box::pin(async move { self.serving.scan_store_closure().await })
+    }
+}
+
+impl ParkedSource for NodeWriter {
+    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>> {
+        Box::pin(async move { Ok(self.serving.source_at_head().await) })
     }
 }
 

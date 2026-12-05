@@ -40,7 +40,7 @@ use super::decide::{
     self, AfterUnknown, Continued, Loss, LossEvidence, Outcome, check_loss_evidence, check_window,
     not_lost, successor_ended,
 };
-use super::seam::{LifecycleStorage, RestorePoints, SourceDeclaration, Writer};
+use super::seam::{LifecycleStorage, PreparedPark, RestorePoints, SourceDeclaration, SuspensionWriter, WriterPorts};
 use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
 use super::{PoolLogs, pool_id};
 use rtdb_identity::Clock as _;
@@ -112,7 +112,7 @@ pub struct Options {
 struct Held {
     /// The head version this node's CAS installed when it opened the writer. A roll in place moves the head past it.
     version: HeadVersion,
-    writer: Arc<dyn Writer>,
+    writer: Arc<WriterPorts>,
 }
 
 pub struct LifecycleLogs {
@@ -184,11 +184,11 @@ impl CellLifecycle {
     pub fn writing(&self) -> Vec<Db> { self.held.lock().keys().copied().collect() }
 
     /// The writer of `db` on this node, if this node writes it.
-    pub fn writer(&self, db: Db) -> Option<Arc<dyn Writer>> { self.held.lock().get(&db).map(|held| Arc::clone(&held.writer)) }
+    pub fn writer(&self, db: Db) -> Option<Arc<WriterPorts>> { self.held.lock().get(&db).map(|held| Arc::clone(&held.writer)) }
 
     /// The databases this node writes, most unflushed bytes first: the order of a reseal or drain storm (§9 Q7).
     pub fn storm_order(&self) -> Vec<Db> {
-        let mut order: Vec<(Db, u64)> = self.held.lock().iter().map(|(db, held)| (*db, held.writer.unflushed_bytes())).collect();
+        let mut order: Vec<(Db, u64)> = self.held.lock().iter().map(|(db, held)| (*db, held.writer.seat.unflushed_bytes())).collect();
         order.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
         order.into_iter().map(|(db, _)| db).collect()
     }
@@ -409,16 +409,16 @@ impl CellLifecycle {
 
     /// Re-arms every obligation `writer`'s fold holds, then records it as this node's writer of `db` at `version`. A
     /// failed arm closes the writer.
-    async fn adopt_writer(&self, db: Db, version: HeadVersion, writer: Arc<dyn Writer>) -> Result<Outcome> {
-        let owed = match writer.owed().await {
+    async fn adopt_writer(&self, db: Db, version: HeadVersion, writer: Arc<WriterPorts>) -> Result<Outcome> {
+        let owed = match writer.seat.owed().await {
             Ok(owed) => owed,
             Err(error) => {
-                let _ = writer.close().await;
+                let _ = writer.seat.close().await;
                 return Err(error);
             }
         };
         if let Err(error) = arm_owed(&self.registers, &self.options.pool, db, &owed, self.options.node.as_str()).await {
-            let _ = writer.close().await;
+            let _ = writer.seat.close().await;
             return Err(error);
         }
         self.held.lock().insert(db, Held { version, writer });
@@ -469,26 +469,27 @@ impl CellLifecycle {
         let observed = log.head().await.ok();
         let segment = observed.as_ref().and_then(|read| decide::parked_segment(&read.value, self.options.me));
         let parked_epoch = observed.as_ref().and_then(|read| read.version.0.checked_add(1));
-        let before = self.read_recorded(db, &*writer, ReadTo::Head).await?;
+        let suspension = writer.suspension.as_ref();
+        let before = self.read_recorded(db, suspension, ReadTo::Head).await?;
         if let Some(reading) = &before && reading.from() < reading.end() {
-            writer.release_segments(reading.end()).await?;
+            suspension.release_segments(reading.end()).await?;
         }
         let parked: Result<_> = async {
-            let due = writer.park_cold().await?;
-            if let Some(watch) = &self.storage.source_watch
-                && let Some((binding, cursor)) = writer.parked_source().await?
+            let PreparedPark { owed, settled_head, seal } = writer.park.prepare_park().await?;
+            if let (Some(watch), Some(source)) = (&self.storage.source_watch, &writer.parked_source)
+                && let Some((binding, cursor)) = source.parked_source().await?
             {
                 let epoch = parked_epoch.ok_or_else(|| Anomaly::fault("rtdb/source-watch", "The park has no successor version"))?;
                 watch.watch_source(db, epoch, binding, cursor).await?;
             }
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
-            arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
+            arm_owed(&self.registers, &self.options.pool, db, &owed, self.options.node.as_str()).await?;
             let after = match before {
-                Some(_) => self.read_tail(db, &*writer).await?,
+                Some(_) => self.read_tail(db, suspension).await?,
                 None => None,
             };
             // What a receipt reads of the park is never the park's to fail on.
-            let settled = writer.settled_head().await.unwrap_or_else(|error| {
+            let settled = settled_head.await.unwrap_or_else(|error| {
                 tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "A park settled with no frame or seal read");
                 None
             });
@@ -502,7 +503,7 @@ impl CellLifecycle {
                 self.keep_parked_exact(db, epoch, exact).await?;
             }
             let kept = kept.is_some() && parked_epoch.is_some();
-            Ok((writer.seal_parked().await?, after, settled, kept))
+            Ok((seal.await?, after, settled, kept))
         }.await;
         self.drop_writer(db).await;
         let (head, after, settled, kept) = parked?;
@@ -545,7 +546,7 @@ impl CellLifecycle {
 
     /// A suspended writer's reading of its tail, through its head; refuses the retryable [`SUSPENSION_UNREAD`] where it
     /// failed. `None` under no decided suspension.
-    async fn read_tail(&self, db: Db, writer: &dyn Writer) -> Result<Option<SegmentReading>> {
+    async fn read_tail(&self, db: Db, writer: &dyn SuspensionWriter) -> Result<Option<SegmentReading>> {
         match writer.read_suspended(ReadTo::Head, None).await? {
             Some(SegmentReading::Unread { from, end, .. }) => Err(unread_range(db, from, end)),
             reading => Ok(reading),
@@ -556,14 +557,14 @@ impl CellLifecycle {
     /// and has not read, records the reading, and releases the segment to its covered drop. A record that is not erasure
     /// releases it too, since the incident and the register hold its evidence; a failed reading keeps it, and the
     /// writer raised the incident of one that waits within the margin of an open erase's deadline.
-    pub(super) async fn read_rolled(&self, db: Db, writer: &dyn Writer) -> Result<()> {
+    pub(super) async fn read_rolled(&self, db: Db, writer: &dyn SuspensionWriter) -> Result<()> {
         if let Some(reading) = self.read_recorded(db, writer, ReadTo::Rolled).await? {
             writer.release_segments(reading.end()).await?;
         }
         Ok(())
     }
 
-    async fn read_recorded(&self, db: Db, writer: &dyn Writer, to: ReadTo) -> Result<Option<SegmentReading>> {
+    async fn read_recorded(&self, db: Db, writer: &dyn SuspensionWriter, to: ReadTo) -> Result<Option<SegmentReading>> {
         let mut retry_from = None;
         loop {
             let Some(reading) = writer.read_suspended(to, retry_from).await? else { return Ok(None) };
@@ -663,7 +664,7 @@ impl CellLifecycle {
     async fn drop_writer(&self, db: Db) {
         let held = self.held.lock().remove(&db);
         if let Some(held) = held
-            && let Err(error) = held.writer.close().await
+            && let Err(error) = held.writer.seat.close().await
         {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "The writer did not close cleanly");
         }
@@ -682,7 +683,7 @@ impl CellLifecycle {
             Ok(writer) => writer,
             Err(outcome) => return Ok(outcome),
         };
-        writer.set_history_window(window).await?;
+        writer.restore.set_history_window(window).await?;
         Ok(Outcome::Done)
     }
 
@@ -696,7 +697,7 @@ impl CellLifecycle {
             Ok(writer) => writer,
             Err(outcome) => return Ok((outcome, None)),
         };
-        Ok((Outcome::Done, Some(writer.bind_source(retry_key, source, cursor).await?)))
+        Ok((Outcome::Done, Some(writer.source.bind_source(retry_key, source, cursor).await?)))
     }
 
     /// Stops `name`'s external source on its writer, waking a parked database: the writer's own `UnbindSource`, under
@@ -706,7 +707,7 @@ impl CellLifecycle {
             Ok(writer) => writer,
             Err(outcome) => return Ok(outcome),
         };
-        writer.unbind_source(retry_key).await?;
+        writer.source.unbind_source(retry_key).await?;
         Ok(Outcome::Done)
     }
 
@@ -724,12 +725,12 @@ impl CellLifecycle {
             Ok(writer) => writer,
             Err(outcome) => return Ok((outcome, None)),
         };
-        Ok((Outcome::Done, Some(writer.restore_points().await?)))
+        Ok((Outcome::Done, Some(writer.restore.restore_points().await?)))
     }
 
     /// The writer of the database `name` binds, waking it here when it is parked or its `Hot` head names this node;
     /// otherwise the outcome to answer (`Redirect` to the writer, `Gone`, `Elsewhere`).
-    async fn on_writer(&self, name: &str) -> Result<std::result::Result<Arc<dyn Writer>, Outcome>> {
+    async fn on_writer(&self, name: &str) -> Result<std::result::Result<Arc<WriterPorts>, Outcome>> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(Err(outcome)),
