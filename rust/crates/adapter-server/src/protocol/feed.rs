@@ -15,6 +15,7 @@ fn change_refusal(error: changes::Refusal, database: &[u8], floor: u64) -> refus
         changes::Refusal::CursorExpired => refusal::Reason::CursorExpired(refusal::CursorExpired {
             floor: Some(crate::protocol::proto::Cut { database_id: bytes::Bytes::copy_from_slice(database), position: floor, time_micros: None }),
             restores: None,
+            keeper_feed_floor: None,
         }),
         changes::Refusal::Regressed => refusal::Reason::Unindexed(Empty {}),
         changes::Refusal::IncompleteHistory => refusal::Reason::IncompleteHistory(Empty {}),

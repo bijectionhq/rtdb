@@ -46,12 +46,14 @@ There is no sequence shared by the pool.
 The node caches keeper hint buckets by register version and shares the cached membership between watch requests.
 When a hint leaves the live set, its keeper cursor drops out of subsequent positions.
 
-A range keeps its last 8,192 entries. The entry and its authority CAS are recoverable from the range's durable intent.
-If a requested sequence falls before that horizon or a source detects a gap, the exchange returns definite `CursorExpired` with no database floor.
-Use `rtdb.adapter.v1.feed_position` with the pool and the authorized intervals to sample the head-shard tails and the current keeper generations and sequences.
+A head range keeps its last 8,192 entries. The entry and its authority CAS are recoverable from the range's durable intent.
+The keeper keeps advances by pool and feed key with a time and byte bound and maintains its feed generation across restart.
+If only a keeper interval has a gap, CursorExpired carries `keeper_feed_floor`.
+Reconcile the affected interval from trusted database evidence and resume that keeper from its returned floor.
+Use `rtdb.adapter.v1.feed_position` to sample head-shard tails and the scope's current keeper generations and sequences.
 The exchange reads source metadata and leaves databases detached.
 Each source has its own observation point.
-Reconcile the affected interval from trusted per-database evidence and resume from the sampled vector.
+For a head-range gap, reconcile the requested interval and resume from the sampled vector.
 A response refills source batches until it reaches the page byte budget or the available tail.
 The page budgets 4 MiB each for consumed evidence and encoded database changes.
 The first change beyond that budget stays at its source position for the next page.

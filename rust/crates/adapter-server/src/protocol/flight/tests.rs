@@ -242,7 +242,7 @@ impl ChangesBackend for TestBackend {
         }
         let Some(ready) = &self.change_ready else {
             return Err(proto::refusal::Reason::CursorExpired(
-                proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None },
+                proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None, keeper_feed_floor: None },
             ));
         };
         if !ready.load(Ordering::Acquire) {
@@ -785,7 +785,7 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
     assert_eq!(
         changes.outcome,
         Some(proto::changes_reply::Outcome::Refusal(refusal(
-            proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None }),
+            proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(cut(42)), restores: None, keeper_feed_floor: None }),
         )))
     );
     let hold: proto::HoldReply = one(

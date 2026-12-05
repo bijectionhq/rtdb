@@ -297,7 +297,7 @@ impl PoolWatch {
                 }).collect();
                 let pages = watch.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
                     .await.map_err(|error| match error {
-                        KeeperWatchError::Retired => expired(),
+                        KeeperWatchError::Retired { interval, floor } => keeper_expired(&id, &interval, &floor),
                         KeeperWatchError::Refused(error) => refusal(&keeper_refusal(error)),
                     })?;
                 if pages.len() != intervals.len() { return Err(incomplete()); }
@@ -649,6 +649,13 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
     }
 }
 
+fn keeper_expired(id: &Bytes, interval: &FeedInterval, floor: &KeeperWatchCursor) -> Reason {
+    Reason::CursorExpired(proto::refusal::CursorExpired {
+        keeper_feed_floor: Some(keeper_cursor(id, interval, floor)),
+        ..Default::default()
+    })
+}
+
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
 mod subscription;
@@ -657,6 +664,20 @@ mod subscription;
 #[cfg(test)]
 mod page_changes_tests {
     use super::*;
+
+    #[test]
+    fn keeper_expiry_names_its_interval_and_exclusive_floor() {
+        let id = Bytes::copy_from_slice(&7_u128.to_be_bytes());
+        let range = FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
+        let refusal = keeper_expired(&id, &range, &KeeperWatchCursor { generation: 9, sequence: 42 });
+        let Reason::CursorExpired(expired) = refusal else { panic!("expected cursor expiry") };
+        assert_eq!(expired.floor, None);
+        let floor = expired.keeper_feed_floor.unwrap();
+        assert_eq!(floor.keeper_id, id);
+        assert_eq!(u128_of(&floor.generation), Some(9));
+        assert_eq!(floor.sequence, 42);
+        assert_eq!(interval(floor.interval.as_ref().unwrap()), range);
+    }
 
     #[test]
     fn page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change() {

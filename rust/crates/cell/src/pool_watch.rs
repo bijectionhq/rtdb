@@ -219,7 +219,7 @@ pub struct KeeperWatchPage {
 }
 
 pub enum KeeperWatchError {
-    Retired,
+    Retired { interval: FeedInterval, floor: KeeperWatchCursor },
     Refused(logkeeper_contract::Refusal),
 }
 
@@ -309,46 +309,57 @@ pub(crate) async fn advances(
     let intervals = intervals.iter().map(|interval| {
         let cursor = interval.cursor.as_ref().map(|(covered, cursor)| -> std::result::Result<AdvanceCursor, KeeperWatchError> {
             Ok(AdvanceCursor {
-                incarnation: cursor.generation,
-                keeper_seq: cursor.sequence, scope: scope.clone(), range: range(covered)?,
+                generation: cursor.generation,
+                sequence: cursor.sequence, scope: scope.clone(), range: range(covered)?,
             })
         }).transpose()?;
         Ok(AdvanceInterval { range: range(&interval.range)?, cursor })
     }).collect::<std::result::Result<Vec<_>, KeeperWatchError>>()?;
     let advances = log.advances(keeper, scope, &intervals, limit).await.map_err(|error| match error {
-        Refusal::CursorExpired { .. } => KeeperWatchError::Retired,
+        Refusal::CursorExpired { interval, floor }
+            if floor.scope == *scope && intervals.get(interval as usize).is_some_and(|request| request.range == floor.range) =>
+        {
+            KeeperWatchError::Retired {
+                interval: FeedInterval {
+                    start: floor.range.start.as_bytes().to_vec(),
+                    end: floor.range.end.as_ref().map(|end| end.as_bytes().to_vec()),
+                },
+                floor: KeeperWatchCursor { generation: floor.generation, sequence: floor.sequence },
+            }
+        }
+        Refusal::CursorExpired { .. } => KeeperWatchError::Refused(Refusal::Corrupted),
         error => KeeperWatchError::Refused(error),
     })?;
     Ok(advances.pages.into_iter().map(|page| KeeperWatchPage {
         entries: page.entries.into_iter().map(|entry| KeeperWatchEntry {
             encoded_bytes: entry.genesis.bytes().len() + entry.feed_key.as_bytes().len() + logkeeper_contract::BATCH_SEAL_BYTES,
-            sequence: entry.keeper_seq, feed_key: entry.feed_key.into(), genesis: entry.genesis, seal: entry.seal,
+            sequence: entry.sequence, feed_key: entry.feed_key.into(), genesis: entry.genesis, seal: entry.seal,
         }).collect(),
-        next: KeeperWatchCursor { generation: page.next.incarnation, sequence: page.next.keeper_seq },
+        next: KeeperWatchCursor { generation: page.next.generation, sequence: page.next.sequence },
     }).collect())
 }
 
 pub(crate) async fn keeper_tail(
     log: &dyn logkeeper_contract::PoolFeed, scope: &Scope, keeper: PoolKeeperId,
 ) -> logkeeper_contract::ReadResult<KeeperWatchCursor> {
-    use logkeeper_contract::{AdvanceCursor, AdvanceInterval, FeedKey, FeedKeyRange, Refusal};
+    use logkeeper_contract::{AdvanceInterval, FeedKey, FeedKeyRange, Refusal};
 
-    // The global sequence is the next cursor of an empty page. RTDB birth keys are nonempty,
+    // The scope sequence is the next cursor of an empty page. RTDB birth keys are nonempty,
     // so the interval containing only the empty key reaches the tail without fetching any records.
     let range = FeedKeyRange {
         start: FeedKey::default(),
         end: Some(FeedKey::new(bytes::Bytes::from_static(&[0])).ok_or(Refusal::InvalidBasis)?),
     };
-    let mut probe = AdvanceInterval { range: range.clone(), cursor: None };
+    let mut probe = AdvanceInterval { range, cursor: None };
     for _ in 0..3 {
         match log.advances(keeper, scope, std::slice::from_ref(&probe), 1).await {
             Ok(advances) => {
                 let [page] = advances.pages.as_slice() else { return Err(Refusal::Corrupted); };
                 if !page.entries.is_empty() { return Err(Refusal::Corrupted); }
-                return Ok(KeeperWatchCursor { generation: page.next.incarnation, sequence: page.next.keeper_seq });
+                return Ok(KeeperWatchCursor { generation: page.next.generation, sequence: page.next.sequence });
             }
-            Err(Refusal::CursorExpired { floor, incarnation, .. }) => {
-                probe.cursor = Some(AdvanceCursor { incarnation, keeper_seq: floor, scope: scope.clone(), range: range.clone() });
+            Err(Refusal::CursorExpired { interval: 0, floor }) if floor.scope == *scope && floor.range == probe.range => {
+                probe.cursor = Some(floor);
             }
             Err(error) => return Err(error),
         }
@@ -374,12 +385,14 @@ mod tests {
                 assert_eq!(probe.range.start.as_bytes(), b"");
                 assert_eq!(probe.range.end.as_ref().unwrap().as_bytes(), &[0]);
                 let Some(mut next) = probe.cursor.clone() else {
-                    return Err(Refusal::CursorExpired { interval: 0, floor: 45, incarnation: 23 });
+                    return Err(Refusal::CursorExpired { interval: 0, floor: logkeeper_contract::AdvanceCursor {
+                        generation: 23, sequence: 45, scope: scope.clone(), range: probe.range.clone(),
+                    } });
                 };
-                assert_eq!(next.keeper_seq, 45);
-                assert_eq!(next.incarnation, 23);
+                assert_eq!(next.sequence, 45);
+                assert_eq!(next.generation, 23);
                 assert_eq!(&next.scope, scope);
-                next.keeper_seq = 900;
+                next.sequence = 900;
                 Ok(Advances { pages: vec![AdvancePage { entries: Vec::new(), next }] })
             })
         }
@@ -390,6 +403,34 @@ mod tests {
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
         let cursor = keeper_tail(&RetainedKeeper, &scope, PoolKeeperId(1)).await.unwrap();
         assert_eq!((cursor.generation, cursor.sequence), (23, 900));
+    }
+
+    #[tokio::test]
+    async fn keeper_gaps_identify_only_the_refused_interval() {
+        struct GapKeeper;
+        impl PoolFeed for GapKeeper {
+            fn advances<'a>(
+                &'a self, _: PoolKeeperId, scope: &'a Scope, intervals: &'a [AdvanceInterval], _: usize,
+            ) -> BoxFuture<'a, ReadResult<Advances>> {
+                Box::pin(async move {
+                    Err(Refusal::CursorExpired {
+                        interval: 1,
+                        floor: logkeeper_contract::AdvanceCursor {
+                            generation: 52, sequence: 91, scope: scope.clone(), range: intervals[1].range.clone(),
+                        },
+                    })
+                })
+            }
+        }
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let requested = [
+            KeeperWatchInterval { range: FeedInterval { start: b"a".to_vec(), end: Some(b"b".to_vec()) }, cursor: None },
+            KeeperWatchInterval { range: FeedInterval { start: b"x".to_vec(), end: Some(b"y".to_vec()) }, cursor: None },
+        ];
+        let result = advances(&GapKeeper, &scope, PoolKeeperId(1), &requested, 64).await;
+        let Err(KeeperWatchError::Retired { interval, floor }) = result else { panic!("expected an interval gap") };
+        assert_eq!(interval, requested[1].range);
+        assert_eq!((floor.generation, floor.sequence), (52, 91));
     }
 
     #[tokio::test]

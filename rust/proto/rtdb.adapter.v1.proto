@@ -954,7 +954,7 @@ message HeadFeedCursor {
 
 message KeeperFeedCursor {
   bytes keeper_id = 1;
-  // The keeper's 16-byte stream generation.
+  // The keeper's durable 16-byte feed generation. The sequence is scoped to the pool.
   bytes generation = 2;
   uint64 sequence = 3;
   FeedKeyInterval interval = 4;
@@ -1799,7 +1799,7 @@ message Refusal {
   // or below floor, kept past the history window, or confirms that the
   // database never folded one. Absent, the refusal carries no evidence either
   // way. last_restore's cap_time_micros is absent once the batch at cap is no
-  // longer readable. For pool_watch, a gap in the source vector has no database floor.
+  // longer readable.
   message CursorExpired {
     // `uint64 floor = 1` is retired in favour of the Cut floor.
     reserved 1;
@@ -1808,6 +1808,9 @@ message Refusal {
       Empty no_restore = 2;
       ChangesRestored last_restore = 3;
     }
+    // A keeper feed gap retires only this source and interval. Reconcile
+    // that interval's head evidence before resuming from the exclusive floor.
+    KeeperFeedCursor keeper_feed_floor = 5;
   }
   message LogRegressed { Cut head = 1; }
   message BackupErased { uint64 erase_at = 1; }

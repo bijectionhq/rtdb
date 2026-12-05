@@ -1333,7 +1333,9 @@ rule DisposeNativeApplication {
 -- A database subscription reads its own head feed path on wake.
 -- Watch sessions charge a session budget and the node's watch budget.
 -- A subscription that cannot reserve memory receives a definite refusal.
--- The head range retains its last 8,192 entries. A gap in any source produces CursorExpired for the page.
+-- The head range retains its last 8,192 entries.
+-- A keeper advance cursor follows the keeper's durable generation and the sequence in the pool.
+-- A keeper interval gap produces CursorExpired with the exclusive recovery floor for that interval.
 -- Idle databases require no register, directory-name or keeper-segment reads during a pass.
 -- See: adapter-server/src/heads/route/pool_watch.rs and dev/doc/adapter-pool-watch.md.
 

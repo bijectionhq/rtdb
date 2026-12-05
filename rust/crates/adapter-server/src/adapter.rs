@@ -767,7 +767,7 @@ fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feeds::E
         }),
         None => Restores::NoRestore(proto::Empty {}),
     };
-    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores) })
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor: Some(floor), restores: Some(restores), keeper_feed_floor: None })
 }
 
 struct AdmittedChanges<D: AdapterAttachment> {

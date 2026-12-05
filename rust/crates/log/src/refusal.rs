@@ -161,7 +161,11 @@ mod tests {
 
     #[test]
     fn a_log_feed_cursor_below_its_floor_is_expired() {
-        let refusal = Refusal::CursorExpired { interval: 0, floor: 42, incarnation: 1 };
+        use logkeeper_contract::{AdvanceCursor, CellId, FeedKeyRange, PoolId, Scope};
+        let refusal = Refusal::CursorExpired { interval: 0, floor: AdvanceCursor {
+            generation: 1, sequence: 42, range: FeedKeyRange::default(),
+            scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
+        } };
         let anomaly = log_anomaly(refusal);
         assert_eq!((anomaly.category, anomaly.code.as_ref()), (AnomalyCategory::NotFound, "rtdb/cursor-expired"));
     }

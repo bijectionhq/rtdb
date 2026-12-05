@@ -49,6 +49,25 @@ fn the_pinned_keeper_rejects_the_previous_fence_state_encoding() {
         assert!(error.to_string().contains("unsupported"), "{name}: {error}");
     }
 }
+#[test]
+fn the_pinned_keeper_rejects_the_previous_advance_feed_encoding() {
+    let files = [
+        ("wal-00000000000000000001", [b"LKSEGW26".as_slice(), &[0xE8], &1u64.to_be_bytes()].concat()),
+        ("checkpoint", [b"LKCUT007".as_slice(), &[0xE8]].concat()),
+        ("slots/00000000000000000000000000000001.snap", [b"LKSLOT07".as_slice(), &[0xE8]].concat()),
+    ];
+    for (name, bytes) in files {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("slots")).unwrap();
+        std::fs::write(dir.path().join(name), bytes).unwrap();
+        let identity = logkeeper_keeper::KeeperIdentity::unsigned(
+            KeeperId(1), logkeeper_contract::Zone::new("zone-1").unwrap(), None,
+        );
+        let error = SegmentStore::open(dir.path(), StoreSettings::new(identity, QUIET_MS)).err().unwrap();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("unsupported"), "{name}: {error}");
+    }
+}
 
 fn database(caller: &Caller, id: &str) -> DbRef {
     db_ref(&caller.scope, id.parse().unwrap())
