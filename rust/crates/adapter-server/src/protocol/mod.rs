@@ -30,6 +30,25 @@ mod retention;
 pub mod seal_evidence;
 mod validate;
 
+use logkeeper_contract::MAX_APPEND_RECORDS;
+use logkeeper_proto::kwire::MAX_FRAME_BYTES;
+use store::persistence::derive_work::{DERIVE_WORK, ENTRY_WORK, MAX_ORDERED_DERIVE_WORK};
+
+const FRAME_INPUT_BYTES: usize = MAX_FRAME_BYTES / 4;
+const DERIVE_FIXED_WORK: u64 = MAX_APPEND_RECORDS as u64 * (DERIVE_WORK + 4 * ENTRY_WORK);
+const DERIVE_INPUT_BYTES: usize = ((MAX_ORDERED_DERIVE_WORK - DERIVE_FIXED_WORK) / 4) as usize;
+const MAX_SUBMIT_BYTES: usize = if FRAME_INPUT_BYTES < DERIVE_INPUT_BYTES {
+    FRAME_INPUT_BYTES
+} else {
+    DERIVE_INPUT_BYTES
+};
+
+pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
+    max_guards: (MAX_APPEND_RECORDS / 2) as u32,
+    max_mutations: (MAX_APPEND_RECORDS - MAX_APPEND_RECORDS / 2) as u32,
+    max_bytes: MAX_SUBMIT_BYTES as u32,
+    max_bytes_per_operation: (MAX_SUBMIT_BYTES / 2) as u32,
+};
 
 /// A named position always carries Exact evidence. A head lookup can opt into either kind.
 pub(crate) fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {

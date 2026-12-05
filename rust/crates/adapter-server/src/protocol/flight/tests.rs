@@ -1438,7 +1438,7 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
             )),
             on_false: vec![],
         });
-        validate::submit(&request, &rows).is_ok()
+        validate::submit(&request, &rows, 0).is_ok()
     };
     assert!(valid(vec![add(0), add(2)]));
     assert!(!valid(vec![add(0), add(1)]));
@@ -1512,8 +1512,118 @@ fn adapter_grouped_fallback_rejects_empty_assertions() {
         )),
         on_false: vec![],
     });
-    let error = validate::submit(&request, &Rows::empty()).unwrap_err();
-    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+    let error = validate::submit(&request, &Rows::empty(), 0).unwrap_err();
+    assert!(matches!(error, validate::SubmitError::Malformed(status) if status.code() == tonic::Code::InvalidArgument));
+}
+
+fn append_envelope_guard() -> proto::Guard {
+    proto::Guard {
+        predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
+            range: Some(proto::KeyRange {
+                table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
+                ..Default::default()
+            }),
+            since: 0,
+        })),
+    }
+}
+
+fn append_envelope_put() -> proto::Mutation {
+    proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Key {
+            table: Some(proto::Table { schema: "public".into(), name: "items".into() }),
+            row: 0,
+        })),
+    }
+}
+
+#[test]
+fn append_envelope_counts_group_members_and_both_mutation_arms() {
+    use proto::alternative::Condition;
+    use validate::SubmitError::EnvelopeExceeded;
+
+    let guards = APPEND_ENVELOPE.max_guards as usize;
+    let mutations = APPEND_ENVELOPE.max_mutations as usize;
+    let mut request = submit(52);
+    request.guards = vec![append_envelope_guard(); guards - 1];
+    request.mutations = vec![append_envelope_put(); mutations - 1];
+    request.alternative = Some(proto::Alternative {
+        condition: Some(Condition::AssertAll(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
+        on_false: vec![append_envelope_put()],
+    });
+    let rows = opaque_rows();
+    assert!(validate::submit(&request, &rows, 0).is_ok());
+
+    request.guards.push(append_envelope_guard());
+    assert!(matches!(validate::submit(&request, &rows, 0), Err(EnvelopeExceeded)));
+    request.guards.pop();
+    request.mutations.push(append_envelope_put());
+    assert!(matches!(validate::submit(&request, &rows, 0), Err(EnvelopeExceeded)));
+    request.mutations.pop();
+    request.alternative.as_mut().unwrap().condition =
+        Some(Condition::AddGroup(proto::BoundedAddGroup { adds: vec![proto::BoundedAdd::default()] }));
+    assert!(matches!(validate::submit(&request, &rows, 0), Err(EnvelopeExceeded)));
+}
+
+#[test]
+fn append_envelope_charges_reused_row_bytes_per_operation() {
+    use validate::SubmitError::EnvelopeExceeded;
+
+    let mutation = append_envelope_put();
+    let rows = |value_bytes| {
+        let value = vec![0; value_bytes];
+        Rows::new(RecordBatch::try_new(Rows::schema(), vec![
+            Arc::new(BinaryArray::from_vec(vec![b"k"])),
+            Arc::new(BinaryArray::from_vec(vec![value.as_slice()])),
+            Arc::new(Int64Array::new_null(1)),
+        ]).unwrap()).unwrap()
+    };
+    let value_limit = APPEND_ENVELOPE.max_bytes_per_operation as usize - mutation.encoded_len() - 1;
+    let mut request = submit(52);
+    request.mutations.push(mutation.clone());
+    assert!(validate::submit(&request, &rows(value_limit), 0).is_ok());
+    assert!(matches!(validate::submit(&request, &rows(value_limit + 1), 0), Err(EnvelopeExceeded)));
+
+    let shared = rows(value_limit * 3 / 4);
+    request.mutations.push(mutation.clone());
+    assert!(validate::submit(&request, &shared, 0).is_ok());
+    request.mutations.push(mutation);
+    assert!(matches!(validate::submit(&request, &shared, 0), Err(EnvelopeExceeded)));
+}
+
+#[test]
+fn append_envelope_caps_flight_bytes() {
+    let request = submit(52);
+    let rows = Rows::empty();
+    let limit = APPEND_ENVELOPE.max_bytes as usize;
+    assert!(validate::submit(&request, &rows, limit).is_ok());
+    assert!(matches!(validate::submit(&request, &rows, limit + 1), Err(validate::SubmitError::EnvelopeExceeded)));
+}
+
+#[tokio::test]
+async fn append_envelope_refusal_skips_backend_and_keeps_the_submit_stream_open() {
+    use proto::submit_reply::Outcome;
+
+    let backend = TestBackend::new();
+    let mut oversized = submit(52);
+    oversized.guards = vec![append_envelope_guard(); APPEND_ENVELOPE.max_guards as usize + 1];
+    let mut output = submit_exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([frame(oversized, Rows::empty()), frame(submit(53), Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.database_id, BOUND.to_wire());
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(proto::Refusal {
+        reason: Some(proto::refusal::Reason::AppendEnvelopeExceeded(_)),
+        recorded_cut: None,
+    }))));
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply.outcome, Some(Outcome::Validated(_))));
+    assert_eq!(backend.started_times(), vec![53]);
+    assert!(output.next().await.is_none());
 }
 
 #[test]
@@ -2008,6 +2118,17 @@ async fn grant_roots_uses_the_directory_exchange_without_rows() {
     check_schema(&output.next().await.unwrap().unwrap()).unwrap();
     let answer: proto::GrantRootsReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
     assert_eq!(answer.outcome, Some(proto::grant_roots_reply::Outcome::Roots(proto::GrantRootSet { version: 3, roots: vec![] })));
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn append_envelope_capability_returns_the_admission_contract() {
+    let command = schema("rtdb.adapter.v1.capabilities");
+    let request = frame(proto::Empty {}, Rows::empty());
+    let mut output = heads_exchange(ParkedHeads, command, stream::iter([request])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::Capabilities = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.append_envelope, Some(APPEND_ENVELOPE));
     assert!(output.next().await.is_none());
 }
 

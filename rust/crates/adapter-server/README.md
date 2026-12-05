@@ -22,6 +22,7 @@ Counters occupy a separate signed i64 column.
 | `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`, `suspend`, `resume` | none | 1 per lifecycle action |
 | `read_suspension` | none | 1 per scope, waking none |
 | `serving_scope`, `confirm_scopes` | none | 1 directory read for one or up to 1024 databases, waking none |
+| `capabilities` | none | 1 per endpoint to discover the submit envelope, waking none |
 
 A client process uses one multiplexed HTTP/2 connection per pool, named by SNI.
 Each database exchange supplies its credentials, database name, and 16-byte database id.
@@ -42,6 +43,36 @@ The server samples the clock observation used for lead checking at resolution.
 An applied receipt carries the exact requested time and the digest of the committed frame.
 A retained read at the same adapter cut reports that receipt's frame digest as its cut evidence.
 A write-free validation carries both the requested time and the confirmed cut's history time.
+
+### Submit envelope
+
+The authenticated `rtdb.adapter.v1.capabilities` exchange takes one empty request and returns `Capabilities.append_envelope` with no rows.
+On the pool adapter it needs no database name or writer epoch and reads no database or directory state.
+The advertised limits are inclusive and come from the same `APPEND_ENVELOPE` constant as Submit admission.
+
+| Field | Current limit | Derivation |
+| --- | ---: | --- |
+| `max_guards` | 2,048 | Half of Logkeeper's `MAX_APPEND_RECORDS` (4,096) |
+| `max_mutations` | 2,048 | The remaining half of that operation budget |
+| `max_bytes` | 16 MiB | The smaller of the frame and derive input budgets below |
+| `max_bytes_per_operation` | 8 MiB | Half of the aggregate byte limit |
+
+The record limit supplies a conservative count budget for logical operations.
+An applied adapter submit records its selected effects together in one RTDB batch record.
+The frame input budget is one quarter of Logkeeper's 64 MiB `MAX_FRAME_BYTES`, leaving capacity for lowering and record and transport framing.
+From the 128 MiB `MAX_ORDERED_DERIVE_WORK`, reserve `MAX_APPEND_RECORDS × (DERIVE_WORK + 4 × ENTRY_WORK)` for fixed charges and use one quarter of the remainder as the derive input budget.
+The fold's ordered work meter and the adapter take these limits from the same Store contract.
+The physical work meter still governs ordered derivation, and each deployment's own record and quota limits still apply.
+
+Count common guards, every assertion in the alternative condition, mutations in both arms, and every counter add in an alternative condition.
+The total byte limit applies separately to the encoded `FlightData` and to the encoded `SubmitRequest` plus the Arrow key and value bytes for each row reference.
+A row referenced by several operations contributes once for each reference.
+For each individual operation, count its protobuf message without the enclosing field tag or length and its referenced row bytes, if any.
+An over-limit submit to the bound database returns the definite `AppendEnvelopeExceeded` refusal, without ordering the submit or ending a usable exchange.
+
+Control derives its count ceiling for terminal reclaim from the advertised envelope.
+Reclaim needs four guards and `3 × O + 2` mutations, so with at least four guards available the count ceiling is `floor((max_mutations - 2) / 3)`.
+The client also bounds its worst-case reclaim against the two advertised byte limits when admitting a command.
 
 An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal with the segment genesis that names the writer key.
 The adapter's `seal_evidence` module decodes this evidence.

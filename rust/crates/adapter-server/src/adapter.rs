@@ -548,6 +548,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
     async fn submit(&self, call: &AdapterWriteCall<D>, writer: WriterBinding, request: SubmitRequest, rows: Rows) -> Outcome<SubmitResult> {
         let submit = lower_data_submit(&writer, &request, &rows).map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+            DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         let principal = rtdb_types::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
@@ -993,7 +994,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let workload = principal.workload_grant();
         let scoped = workload.is_some();
         let serving_admission = match verb {
-            Some(Verb::GrantRoots) => None,
+            Some(Verb::GrantRoots | Verb::Capabilities) => None,
             _ if workload.is_some_and(|grant| matches!(grant.kind(), GrantKind::PlacementFence(_) | GrantKind::Provisioning)) =>
                 return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             Some(verb @ (Verb::Read | Verb::Submit | Verb::Changes)) if scoped || self.workload_scope.is_some() => {
@@ -1025,7 +1026,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             return self.adapter_watch_session(call, first, requests);
         }
         if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
-            | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes))
+            | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes))
         {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }

@@ -26,7 +26,7 @@ use std::time::Duration;
 use tonic::Status;
 
 use crate::protocol::{
-    FeedHoldRequest,
+    APPEND_ENVELOPE, FeedHoldRequest,
     feed::{poll_changes, refusal},
     proto, validate,
 };
@@ -53,6 +53,7 @@ pub enum Verb {
     SealsAfter,
     ForkFilterOpening,
     GrantRoots,
+    Capabilities,
     ServingScope,
     ConfirmScopes,
     WatchSession,
@@ -97,6 +98,7 @@ impl Verb {
             b"rtdb.adapter.v1.seals_after" => Some(Self::SealsAfter),
             b"rtdb.adapter.v1.fork_filter_opening" => Some(Self::ForkFilterOpening),
             b"rtdb.adapter.v1.grant_roots" => Some(Self::GrantRoots),
+            b"rtdb.adapter.v1.capabilities" => Some(Self::Capabilities),
             b"rtdb.adapter.v1.feed_position" => Some(Self::FeedPosition),
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
@@ -510,7 +512,7 @@ pub fn heads_exchange(
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
     if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening
-        | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes)
+        | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes)
     {
         return Err(Status::unimplemented("expected an adapter directory read"));
     }
@@ -521,6 +523,7 @@ pub fn heads_exchange(
             Verb::SealsAfter => seals_after(&backend, frame, &options).await,
             Verb::ForkFilterOpening => fork_filter_opening(&backend, frame, &options).await,
             Verb::GrantRoots => grant_roots(&backend, frame, &options).await,
+            Verb::Capabilities => capabilities(frame, &options),
             Verb::FeedPosition => feed_position(&backend, frame, &options).await,
             Verb::PoolWatch => pool_watch(&backend, frame, &options).await,
             _ => heads(&backend, frame, &options).await,
@@ -549,7 +552,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -720,14 +723,21 @@ fn submit_frames(
         let mut carried_genesis: Option<Bytes> = None;
         yield SchemaAsIpc::new(&SCHEMA, &options).into();
         while let Some(frame) = requests.next().await {
-            let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
-            validate::submit(&request, &rows)?;
+            let frame = frame?;
+            let wire_bytes = frame.encoded_len();
+            let (request, rows) = decode_frame::<proto::SubmitRequest>(frame)?;
+            let over_envelope = match validate::submit(&request, &rows, wire_bytes) {
+                Ok(()) => false,
+                Err(validate::SubmitError::EnvelopeExceeded) => true,
+                Err(validate::SubmitError::Malformed(status)) => Err(status)?,
+            };
             use proto::{refusal::Reason, submit_reply::Outcome};
             let database = request.database_id.clone();
             let requested = request.requested_micros;
             let seal_kind = request.seal_evidence();
             let resolved = match &writer {
                 Ok(writer) => match writer.database.admit(&database) {
+                    Ok(()) if over_envelope => Err(Reason::AppendEnvelopeExceeded(proto::Empty {})),
                     Ok(()) => backend.submit(*writer, request, rows).await,
                     Err(rebound) => Err(rebound),
                 },
@@ -914,7 +924,7 @@ async fn unary(
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
         Verb::Heads | Verb::PoolWatch | Verb::FeedPosition | Verb::SealsAfter | Verb::ForkFilterOpening | Verb::GrantRoots
-        | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
+        | Verb::Capabilities | Verb::ServingScope | Verb::ConfirmScopes | Verb::WatchSession => {
             unreachable!("directory exchanges are served by heads_exchange")
         }
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource | Verb::EditDeadline
@@ -1221,6 +1231,12 @@ async fn grant_roots(
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
     encode_frame(proto::GrantRootsReply { outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+fn capabilities(frame: FlightData, options: &IpcWriteOptions) -> Result<FlightData, Status> {
+    let _: proto::Empty = decode_control(frame)?;
+    let reply = proto::Capabilities { append_envelope: Some(APPEND_ENVELOPE) };
+    encode_frame(reply, Rows::empty(), options)
 }
 
 async fn pool_watch(

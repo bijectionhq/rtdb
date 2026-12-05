@@ -10,6 +10,7 @@ publish.workspace = true
 tokio.workspace = true
 rtdb-cell.workspace = true
 logkeeper-contract.workspace = true
+logkeeper-proto.workspace = true
 arrow-ipc.workspace = true
 arrow-buffer.workspace = true
 arrow-flight = "=58.4.1"
@@ -26,6 +27,7 @@ rtdb-session.workspace = true
 rtdb-types.workspace = true
 sha2.workspace = true
 serde_json.workspace = true
+store.workspace = true
 uuid.workspace = true
 tokio-util.workspace = true
 tonic = "=0.14.5"

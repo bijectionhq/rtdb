@@ -1916,3 +1916,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): give member publication its own owner` (eg-s8/w4b). Built: no. Run `cargo test --locked -p rtdb-cell --lib agent::member` and `cargo test --locked -p rtdb-cell --lib membership`.
 
 - `fix(query): use the unit-store buffer pool in scan opening` (eg-s8/w4c). Built: no. From `rust/`, run `cargo test --locked -p rtdb-query --lib scan::`.
+- `feat(adapter): publish and enforce the submit envelope` (eg-s8/s7). Built: no. From `rust/`, run `cargo test --locked -p rtdb-adapter-server --lib append_envelope` and `cargo test --locked -p rtdb-adapter-server --lib adapter_grouped_fallback`.

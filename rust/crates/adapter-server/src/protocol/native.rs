@@ -8,6 +8,7 @@ use crate::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, pr
 #[derive(Debug)]
 pub enum DataSubmitError {
     Malformed(Status),
+    EnvelopeExceeded,
     RequiresOrderedControl,
 }
 
@@ -197,7 +198,10 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     use proto::alternative::Condition;
 
-    crate::protocol::validate::submit(request, rows)?;
+    crate::protocol::validate::submit(request, rows, 0).map_err(|error| match error {
+        super::validate::SubmitError::Malformed(status) => DataSubmitError::Malformed(status),
+        super::validate::SubmitError::EnvelopeExceeded => DataSubmitError::EnvelopeExceeded,
+    })?;
     writer
         .database
         .admit(&request.database_id)

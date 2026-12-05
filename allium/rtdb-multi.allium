@@ -463,6 +463,14 @@ contract HostedMulti {
         -- Its encrypted representation fits the append limit and its decoded length fits the record limit.
         -- Replay verifies the exact log bytes and restores the original record at that position.
 
+    @invariant AdapterAppendEnvelope
+        -- Authenticated capability discovery returns the submit envelope without naming or opening a database.
+        -- Submit counts all guards, all mutations in both arms and each alternative condition member.
+        -- The total byte limit bounds both the Flight frame and the decoded program, charging row bytes at every reference.
+        -- Each operation fits its own byte limit.
+        -- A submit to the bound database that exceeds any limit receives the definite AppendEnvelopeExceeded refusal before ordering.
+        -- See: adapter-server/README.md (Submit envelope).
+
     @invariant ExactServingScope
         -- A request names the installation and database id selected by activation.
         -- The node checks the selected stream, storage namespace and a live serving grant.
@@ -1310,7 +1318,7 @@ rule CellLimitsComeFromTheNode {
     -- The cell's limits are four values from the node's flags: q (`--q-cell-ms`), the log quota (`--quota-bytes`), the record cap (`--max-record-bytes`) and the application log id (`--log`).
     -- q is also the writer silence the keepers enforce, so the keepers' own q equals it, and a q of zero is refused.
     -- The keepers expire a segment that holds no record after their `segment_expiry_secs`, which is at least 60 · q: a keeper refuses to start below that, and a node cannot see the keepers' value.
-    -- Logkeeper bounds an append by its record count, so a node has no batch byte limit.
+    -- Logkeeper bounds the number of records in an append and the size of a physical wire frame.
     -- Each log reports its cell's limits, and a database reads them through its seat's log.
     -- See: multi/src/command.rs (start_node), log/src/segment_log.rs (SegmentLog::cell_limits)
     when: NodeStarted(node)

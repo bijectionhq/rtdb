@@ -4,7 +4,7 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, feed_position, seals_after, fork_filter_opening, grant_roots,
+// confirm_scopes, pool_watch, feed_position, seals_after, fork_filter_opening, grant_roots, capabilities,
 // watch_session, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
@@ -203,6 +203,24 @@ message SubmitRequest {
   Alternative alternative = 6;
   // The kind of seal an Applied reply carries (SealKind).
   SealKind seal_evidence = 7;
+}
+
+// rtdb.adapter.v1.capabilities takes Empty and returns Capabilities with no rows.
+message Capabilities {
+  AppendEnvelope append_envelope = 1;
+}
+
+message AppendEnvelope {
+  // Counts include both mutation arms and every member of an alternative
+  // condition group. An asserting condition is a guard; an add is a mutation.
+  uint32 max_guards = 1;
+  uint32 max_mutations = 2;
+  // Caps both the encoded FlightData and the protobuf SubmitRequest plus the
+  // key and value bytes charged each time a guard or mutation references a row.
+  uint32 max_bytes = 3;
+  // One guard, mutation or condition member's encoded protobuf message
+  // plus the key and value bytes of its referenced row, if any.
+  uint32 max_bytes_per_operation = 4;
 }
 
 message Applied {
@@ -2004,6 +2022,9 @@ message Refusal {
     CutUnsealable cut_unsealable = 49;
     Empty fork_never_admitted = 50;
     SplitChildRejected split_child_rejected = 51;
+    // DEFINITE: no decision was recorded and no mutation applied. The
+    // submission exceeds the advertised capabilities; the stream can continue.
+    Empty append_envelope_exceeded = 52;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

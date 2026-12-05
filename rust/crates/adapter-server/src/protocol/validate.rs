@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
+use prost::Message;
 use rtdb_types::writer_seal::VerifiedSeal;
 use tonic::Status;
 
-use crate::protocol::{Rows, proto, seal_evidence};
+use crate::protocol::{APPEND_ENVELOPE, Row, Rows, proto, seal_evidence};
 
 fn require(valid: bool, message: &'static str) -> Result<(), Status> {
     valid
@@ -51,7 +52,7 @@ fn byte_range(start: &[u8], end: Option<&[u8]>) -> Result<(), Status> {
     )
 }
 
-fn key(key: Option<&proto::Key>, rows: &Rows, put: bool) -> Result<(), Status> {
+fn key<'a>(key: Option<&proto::Key>, rows: &'a Rows, put: bool) -> Result<Row<'a>, Status> {
     let key = key.ok_or_else(|| Status::invalid_argument("missing adapter key"))?;
     table(key.table.as_ref())?;
     let row = rows
@@ -60,22 +61,25 @@ fn key(key: Option<&proto::Key>, rows: &Rows, put: bool) -> Result<(), Status> {
     require(
         row.value.is_some() == put && row.counter.is_none(),
         "adapter operation does not match the referenced Arrow row",
-    )
+    )?;
+    Ok(row)
 }
 
-fn add(add: &proto::BoundedAdd, rows: &Rows) -> Result<(), Status> {
-    key(add.key.as_ref(), rows, false)?;
-    require(add.min <= add.max, "adapter counter bounds are reversed")
+fn add<'a>(add: &proto::BoundedAdd, rows: &'a Rows) -> Result<Row<'a>, Status> {
+    let row = key(add.key.as_ref(), rows, false)?;
+    require(add.min <= add.max, "adapter counter bounds are reversed")?;
+    Ok(row)
 }
 
-fn add_group(group: &proto::BoundedAddGroup, rows: &Rows) -> Result<(), Status> {
+fn add_group(group: &proto::BoundedAddGroup, rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
     require(
         !group.adds.is_empty(),
         "adapter counter group must be nonempty",
     )?;
     let mut cells = BTreeSet::new();
     for update in &group.adds {
-        add(update, rows)?;
+        let row = add(update, rows)?;
+        budget.operation(update, Some(row))?;
         let key = update
             .key
             .as_ref()
@@ -84,9 +88,6 @@ fn add_group(group: &proto::BoundedAddGroup, rows: &Rows) -> Result<(), Status> 
             .table
             .as_ref()
             .ok_or_else(|| Status::invalid_argument("missing adapter counter table"))?;
-        let row = rows
-            .get(key.row as usize)
-            .ok_or_else(|| Status::invalid_argument("missing adapter counter row"))?;
         require(
             cells.insert((&table.schema, &table.name, row.key)),
             "adapter counter group contains a duplicate cell",
@@ -95,73 +96,131 @@ fn add_group(group: &proto::BoundedAddGroup, rows: &Rows) -> Result<(), Status> 
     Ok(())
 }
 
-fn guard(guard: &proto::Guard, rows: &Rows) -> Result<(), Status> {
+fn guard(guard: &proto::Guard, rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
     use proto::guard::Predicate;
-    match &guard.predicate {
-        Some(Predicate::Unchanged(unchanged)) => range(unchanged.range.as_ref()),
-        Some(Predicate::Absent(absent)) => key(Some(absent), rows, false),
-        None => Err(Status::invalid_argument("missing adapter guard predicate")),
-    }
+    let row = match &guard.predicate {
+        Some(Predicate::Unchanged(unchanged)) => {
+            range(unchanged.range.as_ref())?;
+            None
+        }
+        Some(Predicate::Absent(absent)) => Some(key(Some(absent), rows, false)?),
+        None => return Err(Status::invalid_argument("missing adapter guard predicate").into()),
+    };
+    budget.operation(guard, row)
 }
 
-fn assert_all(group: &proto::AssertionGroup, rows: &Rows) -> Result<(), Status> {
+fn assert_all(group: &proto::AssertionGroup, rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
     require(
         !group.guards.is_empty(),
         "adapter assertion group must be nonempty",
     )?;
-    group.guards.iter().try_for_each(|check| guard(check, rows))
+    group.guards.iter().try_for_each(|check| guard(check, rows, budget))
 }
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
     require(digest.len() == 32, "adapter permit digest must be 32 bytes")
 }
 
-fn mutations(mutations: &[proto::Mutation], rows: &Rows) -> Result<(), Status> {
+fn mutations(mutations: &[proto::Mutation], rows: &Rows, budget: &mut AppendBudget) -> Result<(), SubmitError> {
     use proto::mutation::Op;
     for mutation in mutations {
-        match &mutation.op {
-            Some(Op::Put(put)) => key(Some(put), rows, true)?,
-            Some(Op::Delete(delete)) => key(Some(delete), rows, false)?,
-            Some(Op::Add(update)) => add(update, rows)?,
+        let row = match &mutation.op {
+            Some(Op::Put(put)) => Some(key(Some(put), rows, true)?),
+            Some(Op::Delete(delete)) => Some(key(Some(delete), rows, false)?),
+            Some(Op::Add(update)) => Some(add(update, rows)?),
             Some(Op::Floor(floor)) => {
                 table(floor.table.as_ref())?;
                 permit(&floor.permit_digest)?;
+                None
             }
             Some(Op::DropTable(drop)) => {
                 table(drop.table.as_ref())?;
                 permit(&drop.permit_digest)?;
+                None
             }
-            None => return Err(Status::invalid_argument("missing adapter mutation")),
-        }
+            None => return Err(Status::invalid_argument("missing adapter mutation").into()),
+        };
+        budget.operation(mutation, row)?;
     }
     Ok(())
 }
 
-pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows) -> Result<(), Status> {
+#[derive(Debug)]
+pub(super) enum SubmitError {
+    Malformed(Status),
+    EnvelopeExceeded,
+}
+
+impl From<Status> for SubmitError {
+    fn from(error: Status) -> Self {
+        Self::Malformed(error)
+    }
+}
+
+struct AppendBudget {
+    remaining: usize,
+}
+
+impl AppendBudget {
+    fn operation(&mut self, message: &impl Message, row: Option<Row<'_>>) -> Result<(), SubmitError> {
+        let row_bytes = row.map_or(0, |row| row.key.len() + row.value.map_or(0, <[u8]>::len));
+        if message.encoded_len().saturating_add(row_bytes) > APPEND_ENVELOPE.max_bytes_per_operation as usize {
+            return Err(SubmitError::EnvelopeExceeded);
+        }
+        self.remaining = self.remaining.checked_sub(row_bytes).ok_or(SubmitError::EnvelopeExceeded)?;
+        Ok(())
+    }
+}
+
+pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows, wire_bytes: usize) -> Result<(), SubmitError> {
+    use proto::alternative::Condition;
+
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
     require(
         request.requested_micros.is_some(),
         "missing explicit adapter system time",
     )?;
-    for predicate in &request.guards {
-        guard(predicate, rows)?;
+    let alternative = request.alternative.as_ref();
+    let (condition_guards, condition_mutations) = match alternative.and_then(|alt| alt.condition.as_ref()) {
+        Some(Condition::Assert(_)) => (1, 0),
+        Some(Condition::AssertAll(group)) => (group.guards.len(), 0),
+        Some(Condition::Add(_)) => (0, 1),
+        Some(Condition::AddGroup(group)) => (0, group.adds.len()),
+        None => (0, 0),
+    };
+    let guard_count = request.guards.len().saturating_add(condition_guards);
+    let mutation_count = request.mutations.len()
+        .saturating_add(condition_mutations)
+        .saturating_add(alternative.map_or(0, |alt| alt.on_false.len()));
+    if guard_count > APPEND_ENVELOPE.max_guards as usize
+        || mutation_count > APPEND_ENVELOPE.max_mutations as usize
+    {
+        return Err(SubmitError::EnvelopeExceeded);
     }
-    mutations(&request.mutations, rows)?;
-    if let Some(alternative) = &request.alternative {
-        use proto::alternative::Condition;
+    let max_bytes = APPEND_ENVELOPE.max_bytes as usize;
+    if wire_bytes > max_bytes {
+        return Err(SubmitError::EnvelopeExceeded);
+    }
+    let remaining = max_bytes.checked_sub(request.encoded_len()).ok_or(SubmitError::EnvelopeExceeded)?;
+    let mut budget = AppendBudget { remaining };
+    for predicate in &request.guards {
+        guard(predicate, rows, &mut budget)?;
+    }
+    mutations(&request.mutations, rows, &mut budget)?;
+    if let Some(alternative) = alternative {
         match &alternative.condition {
-            Some(Condition::Assert(predicate)) => guard(predicate, rows)?,
-            Some(Condition::Add(update)) => add(update, rows)?,
-            Some(Condition::AddGroup(group)) => add_group(group, rows)?,
-            Some(Condition::AssertAll(group)) => assert_all(group, rows)?,
+            Some(Condition::Assert(predicate)) => guard(predicate, rows, &mut budget)?,
+            Some(Condition::Add(update)) => budget.operation(update, Some(add(update, rows)?))?,
+            Some(Condition::AddGroup(group)) => add_group(group, rows, &mut budget)?,
+            Some(Condition::AssertAll(group)) => assert_all(group, rows, &mut budget)?,
             None => {
                 return Err(Status::invalid_argument(
                     "missing adapter alternative condition",
-                ));
+                ).into());
             }
         }
-        mutations(&alternative.on_false, rows)?;
+        mutations(&alternative.on_false, rows, &mut budget)?;
     }
     Ok(())
 }
