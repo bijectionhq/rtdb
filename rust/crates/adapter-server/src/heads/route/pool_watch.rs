@@ -65,6 +65,11 @@ impl PageChanges {
     }
 }
 
+struct ReadPage {
+    page: proto::PoolWatchPage,
+    full: bool,
+}
+
 pub(super) struct PoolWatch {
     pub(super) pool: String,
     pub(super) clock: &'static dyn rtdb_types::HostClock,
@@ -132,7 +137,7 @@ impl PoolWatch {
 
     pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
         if request.wait_millis == 0 {
-            return self.poll_interval(node, principal, request, None).await;
+            return self.poll_interval(node, principal, request, None).await.map(|read| read.page);
         }
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
@@ -145,18 +150,18 @@ impl PoolWatch {
                 let request = proto::PoolWatchRequest { position, ..request.clone() };
                 self.poll_interval(node, principal, request, None)
             },
-            |page| !page.changes.is_empty() || !page.pool_lifecycle.is_empty(),
-            |page| page.position.clone(),
+            |read| read.full || !read.page.changes.is_empty() || !read.page.pool_lifecycle.is_empty(),
+            |read| read.page.position.clone(),
         ).await?.ok_or(Reason::Unavailable(Empty {}))?;
         let now = (&self.clock).now();
         grant.admit_feed(node.access.cell(), self.pool.as_str(), &ranges, now).map_err(|error| refusal(&error))?;
         capability.check(now).map_err(|error| refusal(&error))?;
-        Ok(page)
+        Ok(page.page)
     }
 
     fn poll_interval<'a>(
         &'a self, node: &'a NodeHeads, principal: &'a Principal, request: proto::PoolWatchRequest, database: Option<uuid::Uuid>,
-    ) -> futures::future::BoxFuture<'a, Reply<proto::PoolWatchPage>> {
+    ) -> futures::future::BoxFuture<'a, Reply<ReadPage>> {
         Box::pin(async move {
             let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
             let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
@@ -179,6 +184,7 @@ impl PoolWatch {
             let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
             let mut changes = PageChanges::default();
             let mut read_any = false;
+            let mut full = false;
             loop {
                 let selection = database.map(|db| (db, states.get(db.as_bytes().as_slice())));
                 let mut sources = self.sources(node, &log, &ranges, &position, selection).await?;
@@ -201,7 +207,10 @@ impl PoolWatch {
                 })).await?;
                 let (offset, refill) = match drain {
                     Some(Drain::Continue(next)) => (next, sources.iter().any(PageSource::needs_refill)),
-                    Some(Drain::Full(next)) => (next, false),
+                    Some(Drain::Full(next)) => {
+                        full = true;
+                        (next, false)
+                    }
                     None if read_any => break,
                     None => return Err(incomplete()),
                 };
@@ -234,7 +243,9 @@ impl PoolWatch {
                 })),
             }).into_iter().collect();
             position.root_set_version = version;
-            Ok(proto::PoolWatchPage { changes: changes.by_database.into_values().map(|change| change.value).collect(), position: Some(position), pool_lifecycle })
+            let changes = changes.by_database.into_values().map(|change| change.value).collect();
+            let page = proto::PoolWatchPage { changes, position: Some(position), pool_lifecycle };
+            Ok(ReadPage { page, full })
         })
     }
 

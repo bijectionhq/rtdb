@@ -31,6 +31,7 @@ struct Subscriber {
     memory: Arc<rtdb_types::MemoryBudget>,
     retained: Option<Arc<rtdb_types::MemoryReservation>>,
     signal: rtdb_cell::head_access::FeedSignal,
+    catch_up: bool,
 }
 
 impl PoolWatch {
@@ -67,7 +68,7 @@ impl PoolWatch {
         let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
         let subscriber = Subscriber {
             node, principal, database: id, database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
-            pending: VecDeque::new(), ended: false, memory, retained: None, signal,
+            pending: VecDeque::new(), ended: false, memory, retained: None, signal, catch_up: true,
         };
         Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
             subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
@@ -110,6 +111,7 @@ impl Subscriber {
                 return Ok(None);
             }
 
+            if !self.catch_up { self.signal.changed().await; }
             let request = proto::PoolWatchRequest {
                 pool: watch.pool.as_str().to_owned(),
                 intervals: vec![self.interval.clone()],
@@ -118,8 +120,8 @@ impl Subscriber {
                 wait_millis: 0,
             };
             let read = self.memory.reserve(2 * CHANGE_BYTES)?;
-            let page = match watch.poll_interval(&node, &self.principal, request, Some(self.database)).await {
-                Ok(page) => page,
+            let ReadPage { page, full } = match watch.poll_interval(&node, &self.principal, request, Some(self.database)).await {
+                Ok(read) => read,
                 Err(Reason::CursorExpired(expired)) => {
                     self.rescan(Reason::CursorExpired(expired));
                     continue;
@@ -135,7 +137,7 @@ impl Subscriber {
                 Err(Reason::Forbidden(_) | Reason::Unauthorized(_)) => return Err(denied("The feed grant expired")),
                 Err(_) => return Err(feed_unavailable("The pool change feed could not answer")),
             };
-            let at_tail = self.resume.position == page.position;
+            self.catch_up = full;
             self.resume.position = page.position;
             if let Some(change) = page.changes.into_iter().find(|change| change.database_id == self.database_id) {
                 let cursor = change.cursor.clone();
@@ -150,9 +152,6 @@ impl Subscriber {
                 + self.pending.iter().map(Message::encoded_len).sum::<usize>();
             self.retained = Some(self.memory.reserve(4 * retained + self.pending.capacity() * std::mem::size_of::<proto::SubscriptionEvent>())?);
             drop(read);
-            if self.pending.is_empty() && at_tail {
-                self.signal.changed().await;
-            }
         }
     }
 
@@ -269,7 +268,7 @@ mod tests {
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
-            memory: rtdb_types::MemoryBudget::new(1 << 20), retained: None, signal,
+            memory: rtdb_types::MemoryBudget::new(1 << 20), retained: None, signal, catch_up: true,
         };
 
         host.lifecycle.park(db).await.unwrap();

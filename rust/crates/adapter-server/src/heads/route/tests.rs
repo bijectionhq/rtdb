@@ -48,11 +48,13 @@ impl PoolLogs for OneLog {
 struct ChangingRegisters {
     inner: MemoryRegisters,
     after_get: std::sync::Mutex<Option<Bytes>>,
+    reads: std::sync::atomic::AtomicUsize,
 }
 
 impl RegisterStore for ChangingRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let observed = self.inner.get(key).await?;
             let next = self.after_get.lock().unwrap().take();
             if let Some(next) = next {
@@ -162,7 +164,7 @@ impl Fixture {
     fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
-        let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default() });
+        let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default(), reads: Default::default() });
         let head_registers = CountingRegisters::new(changing.clone());
         let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
         let segment_keys = Arc::new(MemorySegmentKeys::new());
@@ -638,6 +640,44 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     assert_eq!(reader.seals_after(request).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id, position: 2, time_micros: None }),
     })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
+    use std::sync::atomic::Ordering;
+    use rtdb_auth::Clock as _;
+    use rtdb_types::capability::DueSigner;
+
+    let store = Arc::new(MemoryStore::default());
+    let fixture = Fixture::with_registers(Registers::new(store.clone()));
+    let db = fixture.create("idle", 29).await;
+    let pool = Pool::new("pool");
+    let signer = DueSigner::new(1, &[1; 32]);
+    rtdb_cell::grant_roots::GrantRoots::new(store).replace_due(&pool, signer.root()).await.unwrap();
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(1).await.unwrap();
+    let now = (&watch.clock).now();
+    let chain = signer.issue("cell", "pool", *db.0.as_bytes(), [7; 32], now).unwrap();
+    let auth = Authenticator::open(
+        AuthConfig::default(), MemoryBudget::new(1 << 20), Arc::new(SystemClock), Arc::new(NoHttp),
+    ).await.unwrap();
+    let principal = auth.authenticate_capability_chain(&serde_json::to_vec(&chain).unwrap(), Some([7; 32]), now).unwrap();
+    let backend = HeadsRoute(Arc::clone(&fixture.heads)).bind(principal, None);
+    let id = Bytes::copy_from_slice(db.0.as_bytes());
+    let mut subscription = backend.subscribe(proto::SubscribeRequest {
+        database_id: id.clone(), from: Some(proto::Cut { database_id: id, position: 0, time_micros: None }),
+        ..Default::default()
+    }, MemoryBudget::new(32 << 20)).await.unwrap();
+    let next = subscription.next();
+    tokio::pin!(next);
+    let before = fixture.changing.reads.load(Ordering::Relaxed);
+    assert!(futures::poll!(&mut next).is_pending());
+    let at_tail = fixture.changing.reads.load(Ordering::Relaxed);
+    assert!(at_tail > before);
+
+    tokio::time::advance(Duration::from_secs(6)).await;
+    assert!(futures::poll!(&mut next).is_pending());
+    assert_eq!(fixture.changing.reads.load(Ordering::Relaxed), at_tail);
 }
 
 #[tokio::test]

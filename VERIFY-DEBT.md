@@ -1945,3 +1945,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(adapter): refill pool-watch source batches within the page budget` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-cell --lib drain_preserves_the_first_entry_that_does_not_fit`, `cargo test --locked -p rtdb-log --lib feed`, and `cargo test --locked -p rtdb-adapter-server --lib pool_watch`.
 - `fix(cell): expire named deadline receipts with retry keys` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store --lib directory::registers::deadline`, `cargo test --locked -p rtdb-adapter-server --lib deadline_receipt_expiry_keeps_the_armed_deadline`, and `cargo test --locked -p rtdb-format --lib format_floor`.
+
+- `fix(adapter): park subscription reads at the observed feed tail` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-adapter-server --lib an_idle_subscription_reads_the_feed_once_then_waits_for_publication`.
