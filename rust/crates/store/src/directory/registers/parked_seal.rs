@@ -51,6 +51,10 @@ impl ParkedSealRegisters<'_> {
         }
         cas_at(self.store, &key, observed.as_ref().map(|kept| &kept.tag), seal, SEAL_REGISTER_FORMAT).await
     }
+
+    pub async fn forget(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&Self::parked_seal_key(cell, db)?).await
+    }
 }
 
 #[cfg(test)]

@@ -42,6 +42,10 @@ impl MaskingMarkRegisters<'_> {
         read(self.store, &Self::masking_mark_key(domain, db)?).await
     }
 
+    pub async fn forget(&self, domain: &str, db: Db) -> Result<()> {
+        self.store.delete(&Self::masking_mark_key(domain, db)?).await
+    }
+
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
     /// is, so a mark never moves back.
     pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: MaskingMark) -> Result<()> {

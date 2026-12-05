@@ -73,7 +73,7 @@
         "rust/crates/cell/src/agent/disposal.rs"
       ],
       "require": {
-        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*self\\.clock\\.unix_millis\\(\\);\\s*if\\s+self\\.databases\\.storage\\(\\)\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
+        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*self\\.clock\\.unix_millis\\(\\);\\s*let\\s+storage\\s*=\\s*self\\.databases\\.storage\\(\\);\\s*if\\s+storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
       }
     },
     {

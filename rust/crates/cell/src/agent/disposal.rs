@@ -52,10 +52,12 @@ impl DisposalRunner {
             return step;
         }
         let now = self.clock.unix_millis();
-        if self.databases.storage().disposed(ended.db()).await? {
+        let storage = self.databases.storage();
+        if storage.disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
-        forget_disposed_timers(&self.registers, &self.cell, &self.pool, db).await?;
+        let domain = Domain::new(storage.domain().as_str());
+        forget_disposed_registers(&self.registers, &self.cell, &self.pool, &domain, db).await?;
         let witnesses = KeeperWitness::new(&self.log.database(ended.db()));
         collect_drop_record(&self.registers, &self.pool, Db(ended.db()), now, &witnesses).await
     }
@@ -99,8 +101,11 @@ impl DisposalRunner {
     }
 }
 
-async fn forget_disposed_timers(registers: &Registers, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
-    registers.shared().deadlines().forget(cell, pool, db).await?;
+async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Pool, domain: &Domain, db: Db) -> Result<()> {
+    let shared = registers.shared();
+    shared.parked_seals().forget(cell, db).await?;
+    shared.masking_marks().forget(domain.as_str(), db).await?;
+    shared.deadlines().forget(cell, pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge) {
@@ -216,14 +221,19 @@ fn a_disposal_waiting_for_resolution_retries_and_other_failures_surface() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn completed_storage_disposal_retires_database_deadlines_and_timers() {
+async fn completed_storage_disposal_retires_deadlines_timers_and_marks() {
     use crate::registers::due::DueMarker;
-    use rtdb_store::directory::registers::deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt};
+    use rtdb_store::directory::registers::{
+        deadline::{DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlineReceipt},
+        masking_mark::MaskingMark,
+        parked_seal::ParkedSeal,
+    };
     use rtdb_testkit::memory_store::MemoryStore;
 
     let registers = Registers::new(Arc::new(MemoryStore::default()));
     let cell = Cell::new("c");
     let pool = Pool::new("p");
+    let domain = Domain::new("d");
     let db = Db(uuid::Uuid::from_u128(1));
     let other = Db(uuid::Uuid::from_u128(2));
     let token = uuid::Uuid::from_u128(3);
@@ -232,9 +242,14 @@ async fn completed_storage_disposal_retires_database_deadlines_and_timers() {
         decision: DeadlineDecision::Accepted, expires_at: 20,
     };
     let deadlines = registers.shared().deadlines();
+    let parks = registers.shared().parked_seals();
+    let marks = registers.shared().masking_marks();
     for db in [db, other] {
         deadlines.swap(&pool, db, None, &Default::default()).await.unwrap();
         deadlines.record_receipt(&cell, db, &receipt).await.unwrap();
+        parks.keep_parked_seal(&cell, db, &ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] })
+            .await.unwrap().applied().unwrap();
+        marks.advance_masking_mark(domain.as_str(), db, MaskingMark { erase: Some(1), revocation: None }).await.unwrap();
         registers.timers().arm(&DueMarker {
             pool: pool.clone(), at: 20, kind: DueKind::DeadlineReceiptExpiry,
             id: format!("{db}.{}", token.simple()),
@@ -243,12 +258,16 @@ async fn completed_storage_disposal_retires_database_deadlines_and_timers() {
     let dispose = DueMarker::of_db(pool.clone(), 0, DueKind::Dispose, db);
     registers.timers().arm(&dispose, "node").await.unwrap();
 
-    forget_disposed_timers(&registers, &cell, &pool, db).await.unwrap();
-    forget_disposed_timers(&registers, &cell, &pool, db).await.unwrap();
+    forget_disposed_registers(&registers, &cell, &pool, &domain, db).await.unwrap();
+    forget_disposed_registers(&registers, &cell, &pool, &domain, db).await.unwrap();
     assert!(deadlines.state(&pool, db).await.unwrap().is_none());
     assert!(deadlines.receipt(&cell, db, token).await.unwrap().is_none());
     assert!(deadlines.state(&pool, other).await.unwrap().is_some());
     assert!(deadlines.receipt(&cell, other, token).await.unwrap().is_some());
+    assert!(parks.parked_seal(&cell, db).await.unwrap().is_none());
+    assert!(parks.parked_seal(&cell, other).await.unwrap().is_some());
+    assert!(marks.masking_mark(domain.as_str(), db).await.unwrap().is_none());
+    assert!(marks.masking_mark(domain.as_str(), other).await.unwrap().is_some());
     let timers = registers.timers();
     assert_eq!(timers.markers_of(&pool, &db.to_string()).await.unwrap(), vec![dispose.clone()]);
     timers.clear(&dispose).await.unwrap();

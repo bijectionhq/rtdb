@@ -376,6 +376,7 @@ rule TombstoneCollection {
     -- A finished disposal leaves the `End` head and, for a founder, the key home's `lineage/<l>/destroyed` marker.
     -- A drop's `dropped/` record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
     -- After storage collection finishes, the pool removes the database's deadline slots, deadline edit receipts and database timers.
+    -- The pool also removes the parked seal and masking mark after storage collection finishes.
     -- The disposal timer settles its own entry after the drop record expires.
     -- Fork edge timers settle with the parent holds they drive.
     -- See: writer/src/domain.rs (forget_left_child, forget_tombstones), reclaim/src/collection/disposal.rs (authorize_disposal, dispose), erasure/src/passes/collection.rs (forget_ended, finish_disposal), writer/src/multi/fork.rs (release_forks)

@@ -28,14 +28,14 @@
 #   retry/<pool>/v4/<hh>/<p>/<key>     lifecycle retry decision or fork expiry          that pool's nodes; create, if-match, conditional delete
 #   fork-retry-watermark/<pool>/through   retired fork key time       that pool's nodes; monotone CAS
 #   hint/<cell>/<zone>/b<prefix>/...      self-written keeper hints           the keeper role (multi_keeper.tf)
-#   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; create-only or if-match
+#   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; CAS, then delete on disposal
 #   suspension/<cell>/<db>          hard suspension and its resume      the cell's nodes; create-only, then if-match;
 #                                                                       the `control` role reads it (read_suspension)
 #   quarantine/<cell>/<db>          writer equivocation and its resolution the cell's nodes; create-only or if-match
 #                                                                       the `control` role reads it
 #   terminal/<cell>/<db>            terminal decision and later drop    the cell's nodes (create-only or if-match)
 #   terminal-seal/<cell>/<db>       exact seal at the terminal cut       the cell's nodes (create-only)
-#   masking-mark/<domain>/<db>      acknowledged ledger positions       the domain's nodes (create-only or if-match)
+#   masking-mark/<domain>/<db>      acknowledged ledger positions       the domain's nodes; CAS, then delete on disposal
 # An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
 # Readers (r4 §5.2): nodes read every pool's heads, names and fork attachments, plus the cell's named records, for authorized adapter lookups.
 # Nodes read their own pool's members, aliases, timers and domain, the cell's routes and keeper hints.
@@ -106,7 +106,7 @@ locals {
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "fork-attachment/${unit.pool}/", "retry/${unit.pool}/v4/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
       swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending", "headfeed-summary"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v4/", "fork-retry-watermark/${unit.pool}/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "due/${unit.pool}/shards", "due/${unit.pool}/summary/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/index/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
-      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/"]
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/", "headfeed-summary/${unit.pool}/", "deadline-receipt/${local.multi_config.cell}/", "retry/${unit.pool}/v4/", "parked-seal/${local.multi_config.cell}/", "masking-mark/${local.multi_domain}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
