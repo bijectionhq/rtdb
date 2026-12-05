@@ -95,7 +95,7 @@ async fn forget_disposed_registers(registers: &Registers, cell: &Cell, pool: &Po
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
         if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::ForkEdge) {
-            timers.clear(&marker).await?;
+            timers.clear_disposed(&marker).await?;
         }
     }
     Ok(())

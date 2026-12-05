@@ -89,7 +89,7 @@ impl Registers {
         let timers = self.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
             if marker.db() == Some(db) && marker.kind != DueKind::ForkEdge {
-                timers.clear(&marker).await?;
+                timers.clear_disposed(&marker).await?;
             }
         }
         Ok(())

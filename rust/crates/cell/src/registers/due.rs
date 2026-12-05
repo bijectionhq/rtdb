@@ -638,37 +638,55 @@ impl DueRegisters<'_> {
         };
         let later = DueMarker { at, id, ..work.marker.clone() };
         self.arm_body(&later, entry.body).await?;
-        self.clear_generation(&work.marker, work.generation).await?;
+        self.clear_generation(&work.marker, work.generation, false).await?;
         Ok(Some(failures))
     }
 
     pub async fn settle(&self, work: &DueWork) -> Result<()> {
-        self.clear_generation(&work.marker, work.generation).await.map(drop)
+        self.clear_generation(&work.marker, work.generation, false).await.map(drop)
     }
 
     pub async fn clear(&self, marker: &DueMarker) -> Result<()> {
+        self.clear_marker(marker, false).await
+    }
+
+    pub(crate) async fn clear_disposed(&self, marker: &DueMarker) -> Result<()> {
+        self.clear_marker(marker, true).await
+    }
+
+    async fn clear_marker(&self, marker: &DueMarker, disposing: bool) -> Result<()> {
         if let Some(entry) = self.entry(marker).await?
-            && let Some(shard) = self.clear_generation(marker, entry.generation).await?
-            && shard.parent().is_some()
+            && let Some(shard) = self.clear_generation(marker, entry.generation, disposing).await?
+            && (disposing || shard.parent().is_some())
         {
             self.refresh_summary(&marker.pool, &shard, Some(marker.at.max(0))).await?;
         }
         Ok(())
     }
 
-    async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid) -> Result<Option<DueShard>> {
+    async fn clear_generation(&self, marker: &DueMarker, generation: uuid::Uuid, disposing: bool) -> Result<Option<DueShard>> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         while let Some(mut index) = read_at::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
             let Some(entry) = index.value.remove(&item).filter(|entry| entry.generation == generation) else { break };
+            let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
+            if disposing {
+                // Disposal has its own durable work item. Keep the index until it can no longer strand this invitation.
+                let invitation = work.key();
+                self.change_summary(&summary_key(&marker.pool, &work.shard), |summary| {
+                    summary.publishing.remove(&invitation).is_some()
+                }).await?;
+                self.store.delete(&invitation).await?;
+            }
             let cleared = if index.value.is_empty() {
                 self.store.delete_tagged(&key, &index.tag).await?
             } else {
                 cas_at(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
             };
             if cleared {
-                let work = DueWork { marker: marker.clone(), shard: entry.shard, generation };
-                self.store.delete(&work.key()).await?;
+                if !disposing {
+                    self.store.delete(&work.key()).await?;
+                }
                 return Ok(Some(work.shard));
             }
         }
@@ -738,6 +756,29 @@ mod tests {
         assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
         timers.clear(&marker).await.unwrap();
         assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn disposal_removes_a_pending_invitation_even_after_its_queue_row_was_deleted() {
+        let registers = Registers::new(Arc::new(MemoryStore::default()));
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::Source, db(1));
+        let timers = registers.timers();
+        timers.arm(&marker, "node").await.unwrap();
+        let shard = marker.prefix();
+        let work = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
+        let summary = summary_key(&pool, &shard);
+        timers.change_summary(&summary, |value| {
+            value.publishing.insert(work.key(), 20);
+            true
+        }).await.unwrap();
+        timers.store.delete(&work.key()).await.unwrap();
+
+        assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
+        timers.clear_disposed(&marker).await.unwrap();
+        timers.clear_disposed(&marker).await.unwrap();
+        assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+        assert!(timers.due(&pool, &shard, Millis::MAX, 1).await.unwrap().is_empty());
     }
 
     #[tokio::test]

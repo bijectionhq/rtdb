@@ -1889,6 +1889,7 @@ rule CollectDropDeadline {
     -- It visits only this database's indexed bindings, then drops its birth, fork attachments and terminal decision.
     -- A retiring name reserves its slot until control deletes its route generation and then deletes the in-pool name, retaining any replacement binding or route generation.
     -- Disposal removes the former pools' deadline slots, source waits and database timers by database id.
+    -- It removes a timer's invitation before forgetting its location, so a disposal retry can find the invitation after an interruption.
     -- Fork edge timers settle after fulfilling their own obligations.
     -- A timer waiting for the retry window polls without paging for unfinished disposal.
     -- The retained End head settles later drop attempts without recreating the deadline record.
