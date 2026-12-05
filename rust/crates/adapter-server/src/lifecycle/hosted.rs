@@ -766,18 +766,16 @@ fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_types::lineag
     }).transpose()
 }
 
-fn terminal_split(children: &[(Db, rtdb_types::lineage::ForkFilter)]) -> proto::TerminalSplit {
+fn terminal_split(children: &[(Db, [u8; 32])]) -> proto::TerminalSplit {
     proto::TerminalSplit {
-        children: children.iter().map(|(db, filter)| proto::SplitChild {
-            database_id: wire(*db), filter: Some(proto::split_child::Filter::from(filter)),
+        children: children.iter().map(|(db, digest)| proto::SplitChild {
+            database_id: wire(*db), filter_digest: Bytes::copy_from_slice(digest),
         }).collect(),
     }
 }
 
 fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDecision> {
     use proto::seal_terminal_request::Cause;
-    use rtdb_types::lineage::ForkFilter;
-
     let incorrect = |message: &str| Anomaly::incorrect("rtdb.multi/seal-terminal", message.to_owned());
     let expected = request.expected_head.as_ref().filter(|cut| cut.database_id == request.database_id)
         .ok_or_else(|| incorrect("A terminal seal names the expected head of the same database"))?;
@@ -800,11 +798,9 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
                 if child.database_id == request.database_id || !ids.insert(db) {
                     return Err(incorrect("The split children must be distinct from the parent and from one another"));
                 }
-                let filter = child.filter.as_ref().map(ForkFilter::from).ok_or_else(|| incorrect("A split child requires a filter"))?;
-                if filter.split_bytes()?.len() > logkeeper_contract::MAX_SPLIT_FILTER_BYTES {
-                    return Err(incorrect("A split child's filter exceeds the Logkeeper bound"));
-                }
-                Ok((db, filter))
+                let digest = child.filter_digest.as_ref().try_into()
+                    .map_err(|_| incorrect("A split child requires a 32-byte filter digest"))?;
+                Ok((db, digest))
             }).collect::<Result<Vec<_>>>()?;
             TerminalCause::Split { children }
         }

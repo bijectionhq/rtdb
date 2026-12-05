@@ -50,11 +50,3 @@ impl TryFrom<WireForkFilter> for ForkFilter {
         Ok(filter)
     }
 }
-
-pub fn encode(filter: &ForkFilter) -> Result<Vec<u8>> {
-    Ok(WireForkFilter::try_from(filter)?.encode_to_vec())
-}
-
-pub fn decode(bytes: &[u8]) -> Result<ForkFilter> {
-    WireForkFilter::decode(bytes).map_err(|error| crate::db_log::invalid(error.to_string()))?.try_into()
-}

@@ -249,7 +249,7 @@ impl Forks<'_> {
                 };
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let mut entry = Entry {
-                    epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(),
+                    epoch: Epoch(scope.successor_epoch), witnessed: Vec::new(), fork_filter_digest: None,
                     record: Record::Restored {
                         cap: cap.unwrap_or(Timestamp::MIN).0, position: to.position, at: parked.root_publish.through.0,
                         root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),

@@ -293,8 +293,6 @@ pub trait Storage: Send + Sync {
 
     fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;
 
-    /// Reads the selected cut and filter of a child's immutable birth.
-    fn filtered_fork_birth(&self, parent: Db, child: Db) -> Fut<'_, Option<ForkSelection>>;
     fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async { Ok(None) })
     }

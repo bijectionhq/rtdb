@@ -2004,10 +2004,20 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let header = &birth.frame.opening.header;
     let bytes = header.encode().unwrap();
     let canonical = filter.split_bytes().unwrap();
-    for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
-        assert!(!bytes.windows(clear.len()).any(|part| part == clear));
-    }
     let log = node.lifecycle().log().database(child.0);
+    let initial_root = rtdb_fold::placed_roots::birth_object(node.storage().buffers().object_store().as_ref(), child.0)
+        .await.unwrap().unwrap().root;
+    for public in [&bytes[..], initial_root.as_ref()] {
+        for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
+            assert!(!public.windows(clear.len()).any(|part| part == clear));
+        }
+    }
+    let register = cell.register_store();
+    let (head_bytes, _) = register.get(&logkeeper::head_key(&log.db)).await.unwrap().unwrap();
+    for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
+        assert!(!head_bytes.windows(clear.len()).any(|part| part == clear));
+    }
+
     let opening = node.storage().open_fork_filter(&log).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
     assert!(opening.verifies(header.birth.as_ref().unwrap()).unwrap());

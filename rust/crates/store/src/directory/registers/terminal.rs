@@ -19,9 +19,9 @@ use super::{Db, SEAL_REGISTER_FORMAT, Tagged, cas_at, component, read_at};
 use crate::directory::{Cell, Pool};
 use crate::directory::store::{ConditionalStore, Put, Tag};
 use logkeeper_contract::{EndCause, Head};
-use rtdb_types::{Result, fence_backed::FenceBacked, lineage::ForkFilter, terminal_memo::TerminalMemo};
+use rtdb_types::{Result, fence_backed::FenceBacked, terminal_memo::TerminalMemo};
 
-const TERMINAL_REGISTER_FORMAT: u32 = 3;
+const TERMINAL_REGISTER_FORMAT: u32 = 4;
 
 /// A position in the database's history and its optional cut time.
 /// At a restore marker the time is the restore cap, if present.
@@ -42,7 +42,7 @@ pub struct TerminalDecision {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TerminalCause {
     Successor(Db),
-    Split { children: Vec<(Db, ForkFilter)> },
+    Split { children: Vec<(Db, [u8; 32])> },
 }
 
 impl TerminalDecision {
@@ -62,8 +62,8 @@ impl TerminalDecision {
             (TerminalCause::Successor(_), EndCause::Terminal { memo, .. }) =>
                 self.memo().is_some_and(|expected| expected.encode().bytes() == memo),
             (TerminalCause::Split { children }, EndCause::Split { successors, .. }) =>
-                successors.len() == children.len() && successors.iter().zip(children).all(|((db, opaque), (child, filter))|
-                    db.db.0 == child.0.as_u128() && filter.split_bytes().is_ok_and(|bytes| bytes.as_slice() == opaque.as_ref())),
+                successors.len() == children.len() && successors.iter().zip(children).all(|((db, held_digest), (child, asked_digest))|
+                    db.db.0 == child.0.as_u128() && held_digest == asked_digest),
             _ => false,
         }
     }
@@ -265,6 +265,19 @@ mod tests {
             "rtdb.directory/format-unsupported");
     }
 
+    #[test]
+    fn the_terminal_register_refuses_the_plain_split_filter_format() {
+        let old = serde_json::json!({"format": 3, "value": {
+            "pool": "p", "name": "orders",
+            "record": {"Sealed": {
+                "cause": {"Split": {"children": [[uuid::Uuid::from_u128(2), {"Prefix": [97]}]]}},
+                "expected": {"position": 4, "time_micros": 40}, "capture_digest": vec![7; 32],
+            }},
+        }}).to_string();
+        assert_eq!(super::super::decode_at::<ScopedTerminalRecord>(TERMINAL_REGISTER_FORMAT, old.as_bytes()).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
+    }
+
     fn decision(successor: u128) -> TerminalDecision {
         TerminalDecision::successor(Db(uuid::Uuid::from_u128(successor)), TerminalCut { position: 4, time_micros: Some(40) }, [7; 32])
     }
@@ -301,7 +314,7 @@ mod tests {
             TerminalRecord::Sealed(decision(1)),
             TerminalRecord::Dropped(decision(1)),
             TerminalRecord::Sealed(TerminalDecision {
-                cause: TerminalCause::Split { children: vec![(Db(uuid::Uuid::from_u128(2)), ForkFilter::Prefix(b"a".to_vec()))] },
+                cause: TerminalCause::Split { children: vec![(Db(uuid::Uuid::from_u128(2)), [5; 32])] },
                 ..decision(1)
             }),
         ] {

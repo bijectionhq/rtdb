@@ -26,11 +26,18 @@ impl LogRecordProtection {
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
     async fn seal(
-        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, plain: &[u8],
+        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)> {
-        let payload = RecordPayload::new(plain)?;
+        let (payload, sealed) = match (birth.as_ref().and_then(|birth| birth.filter), staged_filter) {
+            (Some(filter), Some(staged)) => self.keys.seal_fork_birth(at.0, filter, staged, plain).await?,
+            (None, None) => {
+                let payload = RecordPayload::new(plain)?;
+                let sealed = self.keys.seal(at.0, &payload).await?;
+                (payload, sealed)
+            }
+            _ => return Err(rtdb_types::seal_pack::malformed()),
+        };
         let opening = payload.opening(recorded_micros, kind, birth)?;
-        let sealed = self.keys.seal(at.0, &payload).await?;
         Ok((opening, sealed))
     }
 

@@ -6,7 +6,6 @@ use rtdb_format::db_log::Record;
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::KeyRange;
-use rtdb_types::lineage::ForkFilter;
 use rtdb_fold::meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
@@ -84,7 +83,7 @@ pub struct Committed {
     pub epoch: Epoch,
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
-    expected_fork_filter: Option<ForkFilter>,
+    expected_fork_filter_digest: Option<[u8; 32]>,
     pub records: Vec<Record>,
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
@@ -194,7 +193,7 @@ impl Committed {
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
             forked: None,
-            expected_fork_filter: None,
+            expected_fork_filter_digest: None,
             records: Vec::new(),
             record_charges: VecDeque::new(),
             retained_bytes: 0,
@@ -246,7 +245,7 @@ impl Committed {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None);
-                state.expected_fork_filter = fork.filtered.as_ref().map(|image| image.filter.clone());
+                state.expected_fork_filter_digest = fork.filtered_child(fork.parent, database).map(|image| image.filter_digest);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
@@ -413,7 +412,7 @@ impl Committed {
             require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.0.record))
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
-        let (head, expected_fork_filter) = match (&root, forked) {
+        let (head, expected_fork_filter_digest) = match (&root, forked) {
             (Some(root), _) => (rtdb_fold::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
             (None, Some((parent, pin))) => {
@@ -426,12 +425,12 @@ impl Committed {
                 }
                 let birth = Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
                     .map_err(|error| ReplayError::failed(error, None))?;
-                (birth.transactions.head().clone(), birth.expected_fork_filter)
+                (birth.transactions.head().clone(), birth.expected_fork_filter_digest)
             }
             (None, None) => (rtdb_fold::catalog::roots::empty(db_log.database, catalogs), None),
         };
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root);
-        state.expected_fork_filter = expected_fork_filter;
+        state.expected_fork_filter_digest = expected_fork_filter_digest;
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
@@ -642,7 +641,7 @@ impl Committed {
                     self.transactions.fold_control(FoldMetaEffect::ForkReleased { child: child.into_bytes() })?;
                 }
             }
-            Record::Forked { parent, at, root, cap, filter } => {
+            Record::Forked { parent, at, root, cap, .. } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
                         database_id: rtdb_fold::pages::database_id(*parent),
@@ -656,10 +655,10 @@ impl Committed {
                 {
                     return Err(invalid("A fork child's basis is its first record"));
                 }
-                if filter != &self.expected_fork_filter {
+                if entry.fork_filter_digest != self.expected_fork_filter_digest {
                     return Err(invalid("The first fork record carries another birth filter"));
                 }
-                self.expected_fork_filter = None;
+                self.expected_fork_filter_digest = None;
                 self.forked = Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }));
             }
             Record::ForkMaterialized { at } => {

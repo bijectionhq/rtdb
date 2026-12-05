@@ -86,6 +86,34 @@ struct BoundHeads {
     writer_epoch: Option<u64>,
 }
 
+impl BoundHeads {
+    async fn fork_filter_pool(&self, child: &[u8], id: uuid::Uuid) -> Reply<String> {
+        match self.principal.workload_grant() {
+            Some(grant) if grant.is_feed_grant() && self.writer_epoch.is_none() => {
+                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+                watch.confirm_interval(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error))?;
+                Ok(watch.serving_pool().to_owned())
+            }
+            Some(grant) if grant.is_serving_grant() => {
+                let Binding { pool, .. } = self.heads.resolve(&self.principal, child, Some(grant.database()))
+                    .await.map_err(|error| refusal(&error))??;
+                if !grant.admits_scope_confirmation(child, &pool) {
+                    return Err(Reason::Forbidden(Empty {}));
+                }
+                let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+                let epoch = self.writer_epoch.ok_or(Reason::Forbidden(Empty {}))?;
+                VerifiedWorkloadGrant::admit_serving(
+                    &self.principal, Some(self.heads.as_ref()), grant.database(), epoch, ServingGrantRoute::AdapterRead, &watch.clock,
+                ).await.map_err(|error| refusal(&error))?;
+                Ok(pool)
+            }
+            Some(_) => Err(Reason::Forbidden(Empty {})),
+            None => self.heads.resolve(&self.principal, child, None).await.map_err(|error| refusal(&error))?
+                .map(|binding| binding.pool),
+        }
+    }
+}
+
 #[async_trait::async_trait]
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
@@ -96,32 +124,16 @@ impl HeadsBackend for BoundHeads {
         self.seal_history(request).await
     }
 
-    async fn open_fork_filter(&self, request: proto::OpenForkFilterRequest) -> Reply<proto::ForkFilterOpening> {
-        let grant = self.principal.workload_grant();
-        let name = grant.map(|grant| grant.database());
-        let Binding { database, pool, .. } = self.heads.resolve(&self.principal, &request.database_id, name)
-            .await.map_err(|error| refusal(&error))??;
-        let serving = if let Some(grant) = grant {
-            if !grant.is_serving_grant() || !grant.admits_scope_confirmation(&request.database_id, &pool) {
-                return Err(Reason::Forbidden(Empty {}));
-            }
-            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
-            let epoch = self.writer_epoch.ok_or(Reason::Forbidden(Empty {}))?;
-            let admission = VerifiedWorkloadGrant::admit_serving(
-                &self.principal, Some(self.heads.as_ref()), grant.database(), epoch, ServingGrantRoute::AdapterRead, &watch.clock,
-            ).await.map_err(|error| refusal(&error))?;
-            Some((admission, watch.clock))
-        } else {
-            None
-        };
+    async fn fork_filter_opening(&self, request: proto::ForkFilterOpeningRequest) -> Reply<proto::ForkFilterOpening> {
+        let id = uuid::Uuid::from_slice(&request.child_database_id)
+            .map_err(|_| Reason::Unsupported(proto::refusal::Unsupported { feature: "invalid child database id".into() }))?;
+        let pool = self.fork_filter_pool(&request.child_database_id, id).await?;
         let reader = self.heads.fork_filter_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let opening = self.heads.access.open_fork_filter(reader, &pool, database, self.writer_epoch)
-            .await.map_err(|error| refusal(&error))?;
-        let current = self.heads.resolve(&self.principal, &request.database_id, name).await.map_err(|error| refusal(&error))??;
-        if current.pool != pool { return Err(Reason::Unavailable(Empty {})); }
-        if let Some((admission, clock)) = serving {
-            admission.check(*database.as_bytes(), (&clock).now()).map_err(|error| refusal(&error))?;
+        let opening = self.heads.access.open_fork_filter(reader, &pool, id, self.writer_epoch).await;
+        if self.fork_filter_pool(&request.child_database_id, id).await? != pool {
+            return Err(Reason::Unavailable(Empty {}));
         }
+        let opening = opening.map_err(|error| refusal(&error))?;
         let opening = opening.ok_or(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None }))?;
         Ok(proto::ForkFilterOpening {
             canonical_filter: opening.filter.split_bytes().map_err(|error| refusal(&error))?.into(),

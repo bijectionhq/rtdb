@@ -686,7 +686,7 @@ mod tests {
         let initial = head(&scope, 1, b"a", 1);
         let key = head_key(&initial.db);
         let tag = registers.put(&key, initial.bytes().into(), Condition::Absent).await.unwrap();
-        let successors = vec![(head(&scope, 2, b"aa", 1).db, Bytes::from_static(b"filter"))];
+        let successors = vec![(head(&scope, 2, b"aa", 1).db, [5; 32])];
         let terminal = HeadRecord {
             head: Head::End {
                 end: Lsn(0), chain: EMPTY_CHAIN, root: Some(Bytes::from_static(b"root")), basis: RootBasis::Empty,

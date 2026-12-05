@@ -123,9 +123,12 @@ impl Forks<'_> {
         let (keys, output) = self.database.options.units.publication(tag);
         let (root, _) = write_root(&catalog, &empty, through, &output).await?;
         keys.publish().await?;
+        let at = rtdb_log::db_log::next(Lsn(fork.at))?;
+        let (filter_digest, sealed_filter) = self.database.options.domain_storage
+            .stage_fork_filter(child, fork.parent, at, filter).await?;
         fork.filtered = Some(FilteredFork {
             owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time,
-            filter: filter.clone(), parent_root: parent_root.root,
+            filter_digest, sealed_filter, parent_root: parent_root.root,
         });
         if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
             self.database.options.domain_storage.parent_roots().remember_object(origin.parent.db.clone(), &parent);

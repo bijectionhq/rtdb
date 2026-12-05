@@ -145,6 +145,10 @@ impl Fixture {
     }
 
     fn with_registers(registers: Registers) -> Self {
+        Self::with_root_fetch(registers, None)
+    }
+
+    fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
         let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
         let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
         let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default() });
@@ -154,7 +158,7 @@ impl Fixture {
         let roots = Arc::new(WatchRoots::default());
         let log = Arc::new(Log::new(
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
-            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), roots.clone(),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
         scoped_heads.bind_log(&log, CutCodec { frame, root_time: |_| None });
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
@@ -202,8 +206,103 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
     fixture.bind("parent", 1).await;
     let child = fixture.bind("child", 2).await;
     let backend = BoundHeads { heads: fixture.heads.clone(), principal: reader(&["parent"]).await, writer_epoch: None };
-    let request = proto::OpenForkFilterRequest { database_id: Bytes::copy_from_slice(child.0.as_bytes()) };
-    assert_eq!(backend.open_fork_filter(request).await, Err(Reason::Unauthorized(Empty {})));
+    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.0.as_bytes()) };
+    assert_eq!(backend.fork_filter_opening(request).await, Err(Reason::Unauthorized(Empty {})));
+}
+
+#[tokio::test]
+async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
+    use rtdb_fold::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
+    use rtdb_testkit::placed::TestCell;
+    use rtdb_types::{applied_cut::Cut, lineage::ForkFilter, Timestamp};
+
+    let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+    let storage = cell.storage();
+    let registers = Registers::new(Arc::new(FileStore::in_memory()));
+    let fixture = Fixture::with_root_fetch(registers, Some(storage.parent_roots()));
+    let parent = fixture.bind("parent", 1).await.0;
+    let child = fixture.bind("child", 2).await.0;
+    fixture.heads.attach_fork_filter_reader(ForkFilterReader::new(Pool::new("pool"), storage.clone()));
+    let mut pool = fixture.logs.of(&Pool::new("pool")).unwrap();
+    pool.limits = Some(rtdb_log::LogLimits {
+        quiet_ms: Q.as_millis() as u64, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1),
+    });
+    let log = pool.database(parent);
+    let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
+    put_birth_root(storage.buffers().object_store().as_ref(), parent, &root).await.unwrap();
+    let created = log.heads.create(&log.db, root.root.clone()).await.unwrap();
+    let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let mut database = storage.writer_database(parent).await.unwrap();
+    database.seat_lifecycle().open_writer(Won {
+        log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
+    }).await.unwrap();
+    let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+    let submitted = database.writes().adapter_submit(epoch, [1; 32], rtdb_types::adapter::Submit {
+        database_id: rtdb_types::adapter::log_database_id(parent).0,
+        retry_key: vec![1; 16], requested: Timestamp(100), guards: Vec::new(),
+        ops: vec![rtdb_types::adapter::Op::Put {
+            key: rtdb_types::adapter::Key { table: rtdb_types::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+            value: Bytes::from_static(b"value"),
+        }],
+        alternative: None,
+    }).await.unwrap();
+    let cut = Cut { basis: submitted.basis, system_time: submitted.system_time };
+    let parked = database.seat_lifecycle().park_cold().await.unwrap();
+    database.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let mut parent_reader = storage.reader_database(parent).await.unwrap();
+    let origin = parent_reader.forks().cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let filter = ForkFilter::Prefix(b"private account".to_vec());
+    let root = parent_reader.forks().filtered_birth(child, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut).await.unwrap();
+    put_birth_root(storage.buffers().object_store().as_ref(), child, &root).await.unwrap();
+    let log = pool.database(child);
+    let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();
+    let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let mut database = storage.writer_database(child).await.unwrap();
+    database.seat_lifecycle().open_writer(Won {
+        log: log.clone(), writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
+    }).await.unwrap();
+    let signed = log.scoped_heads.as_ref().unwrap().fork_birth(&log.db).await.unwrap().unwrap();
+    let birth = crate::protocol::seal_evidence::fork_birth(&signed).unwrap();
+    let backend = BoundHeads { heads: fixture.heads, principal: reader(&["child"]).await, writer_epoch: None };
+    let request = proto::ForkFilterOpeningRequest { child_database_id: Bytes::copy_from_slice(child.as_bytes()) };
+    let opening = backend.fork_filter_opening(request.clone()).await.unwrap();
+    assert_eq!(crate::protocol::seal_evidence::verify_fork_filter_opening(&birth, &opening).unwrap(), filter);
+
+    let (_, ciphertext) = log.fork_birth_ciphertext().await.unwrap().unwrap();
+    let keys = rtdb_keys::record_payload::RecordKeys::new(
+        storage.units().keys().clone(), rtdb_types::kernel::LineageId(parent.into_bytes()), child,
+    );
+    keys.puncture(signed.witness.genesis.base.0, &ciphertext).await.unwrap();
+    assert!(log.fork_birth_ciphertext().await.unwrap().is_some());
+    assert_eq!(backend.fork_filter_opening(request).await,
+        Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: None })));
+}
+
+#[test]
+fn a_split_feed_head_carries_only_the_ordered_child_digests() {
+    use prost::Message;
+    use rtdb_cell::pool_watch::HeadObservation;
+    use rtdb_types::{frame_header::fork_filter_digest, lineage::ForkFilter};
+    use super::pool_watch::wire_head;
+
+    let parent = address(Db(Uuid::from_u128(1)));
+    let child = address(Db(Uuid::from_u128(2)));
+    let filter = ForkFilter::Prefix(b"private split filter".to_vec());
+    let digest = fork_filter_digest(&[4; 32], &filter).unwrap();
+    let observed = HeadObservation::from_parts(logkeeper_contract::Versioned {
+        version: logkeeper_contract::HeadVersion(3),
+        value: Head::End {
+            end: Lsn(4), root: None, chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0),
+            cause: logkeeper_contract::EndCause::Split { successors: vec![(child, digest)] },
+        },
+    }, 2, logkeeper_contract::HeadVersion(3), RecordedCut::parked(Some(40), [7; 32]));
+    let entry = wire_head(&observed, &parent, &Bytes::copy_from_slice(&parent.db.0.to_be_bytes())).unwrap();
+    let encoded = entry.encode_to_vec();
+    let clear = b"private split filter";
+    assert!(!encoded.windows(clear.len()).any(|window| window == clear));
+    let Some(proto::pool_watch_head::Head::Ended(ended)) = entry.head else { panic!("expected an ended head") };
+    let Some(proto::pool_watch_ended::Cause::Split(split)) = ended.cause else { panic!("expected a split end") };
+    assert_eq!(split.successors[0].child.as_ref().unwrap().filter_digest.as_ref(), digest.as_slice());
 }
 
 #[tokio::test]

@@ -154,7 +154,8 @@ contract DomainCollection {
         -- A filtered fork prepares a child-owned catalog with the history of the byte keys in the requested prefix or half-open interval through its exact parent cut.
         -- The child starts with depth zero and a closed active parent edge.
         -- The request digest binds the selection to the caller's retry key.
-        -- The birth root records the selection, holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
+        -- The birth root holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
+        -- Its staged selection is sealed under the same erasable key as the birth record, with the same salt for the signed filter digest.
         -- The child's writer commits the child id, parent cut and a hiding digest of the selection in the first batch's birth header.
         -- The selection and the salt that blinds its digest are inside the birth payload encrypted under the per-record key.
         -- Replay validates that first record against the fold's immutable birth edge.
@@ -292,7 +293,7 @@ contract DomainCollection {
         -- A declared loss's database is never disposed: once its checked `End` names a successor that has registered a root of its own, collection releases its roots after settling what it owes as a disposal would, and reachability alone then takes what no live root reaches (gc.allium: ReleaseLostRoots).
         -- A drop that itself seals the head uses `Terminal` with an empty memo.
         -- An ordered single-successor decision uses `Terminal` with its non-empty memo.
-        -- An ordered split uses `Split` with the ordered list of distinct children and their filters.
+        -- An ordered split uses `Split` with the ordered list of distinct children and the filter digests from their signed birth headers.
         -- An ordered decision witnesses a later drop only when its matching `terminal/<cell>/<db>` register reads `Dropped`.
         -- That register holds the decision in `Deciding` until its terminal end and evidence are settled.
         -- A refusal of the end is recorded as `Refused`, which an ordered retry may move back to `Deciding`.
@@ -322,9 +323,10 @@ contract DomainCollection {
         -- A fork at another position, or one read as of a time before the expected head's, is `NotForkedAt` with its cut, and a database the manifests do not record as a fork of it is `NotForkedAt` with none.
         -- A successor whose fork cut is missing from this storage domain receives the retryable `rtdb.multi/terminal-successor-unrecorded`.
         -- A split requires one to sixteen distinct reserved filtered forks of the parent at the exact closing position and recorded time.
-        -- The immutable filtered birth binds each child's parent, exact cut and filter, and the child's first committed batch carries the filter under its Exact seal.
+        -- The signed birth header binds each child's parent, exact cut and salted filter digest.
+        -- A split compares each requested filter digest with the digest in that header.
         -- An unreserved, wrong-cut or wrong-filter child receives the definite `SplitChildRejected` refusal before the end is ordered.
-        -- The split's head records the same ordered child list and the closing cut in `End`.
+        -- The terminal decision, receipt, feed entry and `End` head carry the ordered child identifiers and filter digests.
         -- After a split, the source refuses appends and further closing fences with `Gone{ENDED}`.
         -- An identical ordered retry or replay returns the settled split receipt with its original Exact or FenceBacked cut evidence.
         -- The head change publishes the `split` pool lifecycle entry with the ended head and its serving scope.
@@ -1368,6 +1370,20 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     requires: seal.signed_by = database.segment.genesis.segment_key
 
     ensures: SealCovers(seal, cut)
+}
+
+rule ForkFilterOpening {
+    -- A Forked receipt and a FORKED feed entry carry the signed birth header.
+    -- The header carries the digest of the domain separator, record salt and canonical filter.
+    -- A feed grant covering the child's immutable feed key or current read access to the child admits the exchange.
+    -- RTDB opens the child's original birth payload and returns the canonical filter and salt.
+    -- The caller verifies the signed header and recomputes its filter digest from the opening.
+    -- Once the birth payload is erased, the exchange refuses with CutUnsealable and the retained digest stays hiding.
+    when: ForkFilterOpeningRequested(child, principal)
+
+    requires: CanOpenForkFilter(principal, child)
+
+    ensures: ReturnForkFilterOpeningOrCutUnsealable(child, principal)
 }
 
 rule HeadsReadNeverWakes {

@@ -21,7 +21,7 @@ impl ForkFilter {
         Ok(())
     }
 
-    /// Canonical bytes of a split successor's selection in the Logkeeper head.
+    /// Canonical bytes of a fork selection for its digest and opening.
     pub fn split_bytes(&self) -> Result<Vec<u8>> {
         self.check()?;
         serde_json::to_vec(self).map_err(|error| Anomaly::fault("rtdb/split-filter", error.to_string()))

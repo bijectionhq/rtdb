@@ -13,7 +13,9 @@ A pool move retains the key.
 
 A page coalesces changes into each database's latest serving scope, committed cut and time, and chain-resume evidence.
 It also preserves that database's lifecycle events in source order, including create, fork, park, wake, segment succession, suspend, resume, restore, split, drop and declared loss.
-A split entry carries the ended head at the closing cut and the ordered filtered successors at their birth pools.
+A split entry carries the ended head at the closing cut and the ordered successors at their birth pools, each with its signed birth filter digest.
+A split `seal_terminal` request supplies those same digests from the verified child birth headers.
+The terminal decision, its receipt and the Logkeeper head retain the ordered identifiers and digests.
 A restore carries the durable Restored receipt and signed marker.
 Named deadline fires share the same range positions and carry a stable event ID.
 `roots-rotated` is a pool-level lifecycle event carrying the pool and the new root-set version.
@@ -93,12 +95,14 @@ The adapter's `Forked` reply and the pool feed's `FORKED` event carry the child'
 Both follow the successful seal of that batch.
 The birth record's encrypted payload holds the selection and the same salt used for the record leaf.
 
-To check the selection, a caller with current read access to the attached child sends the child's database id to `rtdb.adapter.v1.open_fork_filter` on a node serving its pool.
+To check a selection, send the child database id to `rtdb.adapter.v1.fork_filter_opening` on a node serving the child's pool.
+A feed grant must cover the child's immutable feed key, or the caller must have current read access to the child.
 A serving workload grant needs `AdapterRead` for the child and its current writer epoch.
 Verify the child's signed birth header, then check the opening against its filter digest as `SHA-256("rtdb/fork-filter/v1\0" || salt || canonical_filter)`.
 The opening uses the canonical `ForkFilter::split_bytes` encoding described in the adapter proto.
 The opening is available while the original birth record is retained and its per-record key can decrypt it.
-After puncture or segment retirement, the retained evidence still verifies the birth and keeps the filter digest hiding.
+After puncture or segment retirement, the exchange returns the definite `CutUnsealable` refusal.
+The retained evidence still verifies the birth and keeps the filter digest hiding.
 
 ## Per-database subscriptions
 

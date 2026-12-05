@@ -404,6 +404,29 @@ impl DomainStorage {
         self.open(db_id).await
     }
 
+    pub(crate) async fn stage_fork_filter(
+        &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_types::lineage::ForkFilter,
+    ) -> Result<([u8; 32], bytes::Bytes)> {
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
+        self.log_record_keys(database, founder).stage_fork_filter(at.0, filter).await
+    }
+
+    pub async fn open_staged_fork_filter(
+        &self, database: Uuid, fork: &rtdb_fold::placed_roots::ForkRoot,
+    ) -> Result<Option<rtdb_types::lineage::ForkFilter>> {
+        use rtdb_types::frame_header::fork_filter_digest;
+
+        let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
+        let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;
+        let at = rtdb_log::db_log::next(logkeeper_contract::Lsn(fork.at))?;
+        let opening = self.log_record_keys(database, founder).open_staged_fork_filter(at.0, &image.sealed_filter).await?;
+        let Some(opening) = opening else { return Ok(None); };
+        if fork_filter_digest(&opening.salt, &opening.filter)? != image.filter_digest {
+            return Err(rtdb_types::seal_pack::malformed());
+        }
+        Ok(Some(opening.filter))
+    }
+
     pub async fn open_fork_filter(&self, log: &rtdb_log::DatabaseLog) -> Result<Option<rtdb_types::frame_header::ForkFilterOpening>> {
         let Some((birth, ciphertext)) = log.fork_birth_ciphertext().await? else { return Ok(None); };
         let database = log.database();

@@ -96,7 +96,7 @@ pub use log_headers::{
 };
 
 pub mod db_log;
-pub mod fork_filter;
+mod fork_filter;
 pub mod funded_control;
 
 mod placed_admission;

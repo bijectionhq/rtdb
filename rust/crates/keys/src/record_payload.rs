@@ -21,10 +21,14 @@ pub struct RecordPayload(Zeroizing<Vec<u8>>);
 impl RecordPayload {
     pub fn new(plaintext: &[u8]) -> Result<Self> {
         let salt = random_key()?;
+        Ok(Self::with_salt(&salt, plaintext))
+    }
+
+    fn with_salt(salt: &[u8; 32], plaintext: &[u8]) -> Self {
         let mut bytes = Zeroizing::new(Vec::with_capacity(salt.len() + plaintext.len()));
-        bytes.extend_from_slice(salt.as_ref());
+        bytes.extend_from_slice(salt);
         bytes.extend_from_slice(plaintext);
-        Ok(Self(bytes))
+        Self(bytes)
     }
 
     pub fn plaintext(&self) -> &[u8] {
@@ -126,6 +130,29 @@ mod tests {
         assert!(keys.open(position, &opening.header, &commit, &ciphertext).await.unwrap().is_none());
     }
 
+    #[tokio::test]
+    async fn puncturing_the_birth_record_also_erases_the_staged_filter() {
+        let keyrings = memory_keyrings(Arc::new(ManualClock::default())).await.unwrap();
+        let database = uuid::Uuid::from_u128(2);
+        let keys = RecordKeys::new(keyrings, LineageId([2; 16]), database);
+        let filter = ForkFilter::Prefix(b"private account".to_vec());
+        let (digest, staged) = keys.stage_fork_filter(3, &filter).await.unwrap();
+        let (payload, ciphertext) = keys.seal_fork_birth(3, &filter, &staged, b"birth").await.unwrap();
+        let birth = ForkBirthRecord {
+            cut: rtdb_types::frame_header::ForkBirthCut {
+                child: database, parent: uuid::Uuid::from_u128(1), position: 2, time_micros: Some(40),
+            },
+            filter: Some(&filter),
+        };
+        let frame = payload.opening(50, FrameKind::Control, Some(birth)).unwrap();
+        let birth = frame.header.birth.as_ref().unwrap();
+        assert_eq!(birth.filter_digest, Some(digest));
+        assert!(keys.open_staged_fork_filter(3, &staged).await.unwrap().unwrap().verifies(birth).unwrap());
+        keys.puncture(3, &ciphertext).await.unwrap();
+        assert!(keys.open_staged_fork_filter(3, &staged).await.unwrap().is_none());
+        assert!(keys.open(3, &frame.header, &frame.commitment().unwrap(), &ciphertext).await.unwrap().is_none());
+    }
+
     #[test]
     fn puncturing_a_record_unmakes_its_salt_and_a_successor_preserves_survivor_commitments() {
         let mut keys = Keyring::new().unwrap();
@@ -209,11 +236,51 @@ impl RecordKeys {
         payload.seal(&assigned, assigned.seal, &name)
     }
 
+    pub async fn stage_fork_filter(&self, position: u64, filter: &ForkFilter) -> Result<([u8; 32], Bytes)> {
+        let payload = RecordPayload::new(&filter.split_bytes()?)?;
+        Ok((payload.fork_filter_digest(filter)?, self.seal(position, &payload).await?))
+    }
+
+    pub async fn open_staged_fork_filter(&self, position: u64, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
+        let name = self.name(position)?;
+        let seal = self.unit_seal(&name, sealed)?;
+        let keys = self.keys.fresh(&name, seal).await?;
+        Self::open_staged(&keys, &name, sealed)
+    }
+
+    /// The staged selection and committed birth share a leaf so record puncture erases both ciphertexts.
+    pub async fn seal_fork_birth(
+        &self, position: u64, filter: &ForkFilter, staged: &[u8], plain: &[u8],
+    ) -> Result<(RecordPayload, Bytes)> {
+        let name = self.name(position)?;
+        let seal = self.unit_seal(&name, staged)?;
+        let keys = self.keys.fresh(&name, seal).await?;
+        let opening = Self::open_staged(&keys, &name, staged)?.ok_or_else(invalid_payload)?;
+        if &opening.filter != filter { return Err(invalid_payload()); }
+        let payload = RecordPayload::with_salt(&opening.salt, plain);
+        let sealed = payload.seal(&keys, seal, &name)?;
+        Ok((payload, sealed))
+    }
+
+    fn open_staged(keys: &Keyring, name: &ObjectKey, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
+        let plain = match unit::open(keys, name, sealed) {
+            Ok(plain) => plain,
+            Err(Error::KeyPunctured { .. }) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let (salt, filter) = plain.split_first_chunk::<32>().ok_or_else(invalid_payload)?;
+        Ok(Some(ForkFilterOpening { salt: *salt, filter: ForkFilter::from_split_bytes(filter)? }))
+    }
+
     /// Opens an unpunctured payload after the caller has checked the commitment against the signed batch.
     pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
         let name = self.name(position)?;
         let seal = self.unit_seal(&name, bytes)?;
-        let keys = self.keys.fresh(&name, seal).await?;
+        let keys = match self.keys.fresh(&name, seal).await {
+            Ok(keys) => keys,
+            Err(Error::KeyPunctured { .. }) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
         RecordPayload::open(&keys, &name, bytes, header, commit)
     }
 

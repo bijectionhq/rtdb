@@ -79,8 +79,8 @@ impl HeadAccess {
         let pool = self.logs.of(&reader.pool)?;
         let opening = reader.storage.open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
-        if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
         if let Some(epoch) = writer_epoch {
+            if matches!(current.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
             head_evidence::require_scope(&self.registers, &self.cell, &pool, db, &current, epoch).await?;
         }
         Ok(opening)

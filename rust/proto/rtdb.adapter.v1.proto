@@ -4,7 +4,7 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, feed_position, seals_after, open_fork_filter, grant_roots,
+// confirm_scopes, pool_watch, feed_position, seals_after, fork_filter_opening, grant_roots,
 // subscribe, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
@@ -818,10 +818,10 @@ message ForkBirthEvidence {
   FrameEvidence frame = 2;
 }
 
-// rtdb.adapter.v1.open_fork_filter. Unary, with no rows. Send to a node serving
-// the attached child. The caller needs current read access to that child.
-message OpenForkFilterRequest {
-  bytes database_id = 1;
+// rtdb.adapter.v1.fork_filter_opening. Unary, with no rows. Send to a node serving the child's pool.
+// Requires a feed grant covering the child's immutable feed key or current read access to the child.
+message ForkFilterOpeningRequest {
+  bytes child_database_id = 1;
 }
 
 message ForkFilterOpening {
@@ -834,10 +834,10 @@ message ForkFilterOpening {
   bytes salt = 2;
 }
 
-message OpenForkFilterReply {
+message ForkFilterOpeningReply {
   oneof outcome {
     ForkFilterOpening opening = 1;
-    // CutUnsealable if the child has no readable filtered birth record.
+    // CutUnsealable if the child has no readable filtered birth, including after erasure.
     Refusal refusal = 2;
   }
 }
@@ -1337,6 +1337,7 @@ message Forked {
   // The Exact seal of at, with its segment genesis inline on every answer.
   SealEvidence sealed = 3;
   ServingScope scope = 4;
+  // The signed birth header carries the salted filter digest for a filtered fork.
   ForkBirthEvidence birth = 7;
 }
 
@@ -1433,7 +1434,7 @@ message RestoreReply {
 // rtdb.adapter.v1.seal_terminal. Permanently ends the database at expected_head.
 // A single successor must be a direct fork at that cut.
 // A split names distinct reserved filtered forks at exactly that cut, including its recorded time.
-// Each child's immutable birth records the same parent cut and filter.
+// Each child's signed birth must bind the parent cut and supplied filter digest.
 // A mismatched child receives a definite SplitChildRejected before the end is ordered.
 // After a split, appends and further closing fences receive Gone{ENDED}.
 // History remains readable within its window, and erasure obligations reach the descendants.
@@ -1462,16 +1463,15 @@ message SealTerminalRequest {
 
 message TerminalSplit {
   // Ordered list of 1 to 16 distinct children.
-  // Each filter occupies at most 256 bytes in the persisted Logkeeper encoding.
   repeated SplitChild children = 1;
 }
 
 message SplitChild {
+  reserved 2, 3;
+  reserved "key_prefix", "key_range";
   bytes database_id = 1;
-  oneof filter {
-    bytes key_prefix = 2;
-    ByteRange key_range = 3;
-  }
+  // The 32-byte salted filter digest in the child's signed birth header.
+  bytes filter_digest = 4;
 }
 
 message TerminalSealed {

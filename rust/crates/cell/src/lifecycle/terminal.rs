@@ -39,8 +39,7 @@ impl CellLifecycle {
             let mut ids = std::collections::BTreeSet::new();
             if decision.expected.position == 0 || decision.expected.time_micros.is_none()
                 || !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&children.len())
-                || children.iter().any(|(child, filter)| *child == db || child.0.is_nil() || !ids.insert(*child)
-                    || !filter.split_bytes().is_ok_and(|bytes| bytes.len() <= logkeeper_contract::MAX_SPLIT_FILTER_BYTES))
+                || children.iter().any(|(child, _)| *child == db || child.0.is_nil() || !ids.insert(*child))
             {
                 return Err(Anomaly::incorrect("rtdb.multi/seal-terminal", "A split requires a positive timed cut and bounded distinct filtered children"));
             }
@@ -87,7 +86,7 @@ impl CellLifecycle {
         match &decision.cause {
             TerminalCause::Successor(successor) => self.not_forked_at(name, db, *successor, &decision.expected).await,
             TerminalCause::Split { children } => {
-                for (child, filter) in children {
+                for (child, filter_digest) in children {
                     let refused = |cause| Some(TerminalAnswer::SplitChildRejected { child: *child, cause });
                     let named = self.registers.named_records().binding(self.cell(), *child).await?;
                     let Some(reservation) = named.and_then(|named| named.provisioned).filter(|reserved| reserved.is_fork) else {
@@ -105,30 +104,35 @@ impl CellLifecycle {
                         }
                     }
                     let child_log = self.logs.of(&reservation.pool)?.database(child.0);
-                    match child_log.head().await {
+                    let head = match child_log.head().await {
                         Ok(head) => {
                             super::checked(&child_log, &head.value)?;
-                            if matches!(head.value, logkeeper_contract::Head::End { cause, .. }
+                            if matches!(&head.value, logkeeper_contract::Head::End { cause, .. }
                                 if !matches!(cause, logkeeper_contract::EndCause::Moved { .. }))
                             {
                                 return Ok(refused(SplitChildRefusal::NotReserved));
                             }
+                            head
                         }
                         Err(logkeeper_contract::Refusal::NotFound) => return Ok(refused(SplitChildRefusal::NotReserved)),
                         Err(error) => return Err(rtdb_log::log_error(error)),
-                    }
+                    };
                     if !matches!(self.storage.child_birth(db, *child).await?,
                         rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { .. })
                     {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     }
-                    let Some(birth) = self.storage.filtered_fork_birth(db, *child).await? else {
-                        return Ok(refused(SplitChildRefusal::WrongFilter));
-                    };
-                    if birth.position != decision.expected.position || Some(birth.time_micros) != decision.expected.time_micros {
+                    let birth = child_log.fork_birth_evidence(&head.value).await?
+                        .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending",
+                            "The reserved split child's signed birth is unavailable"))?;
+                    let birth = birth.frame.opening.header.birth.ok_or_else(rtdb_types::seal_pack::malformed)?;
+                    if birth.cut.parent != db.0 || birth.cut.child != child.0 {
+                        return Ok(refused(SplitChildRefusal::NotReserved));
+                    }
+                    if birth.cut.position != decision.expected.position || birth.cut.time_micros != decision.expected.time_micros {
                         return Ok(refused(SplitChildRefusal::WrongCut));
                     }
-                    if &birth.filter != filter {
+                    if birth.filter_digest != Some(*filter_digest) {
                         return Ok(refused(SplitChildRefusal::WrongFilter));
                     }
                 }

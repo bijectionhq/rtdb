@@ -123,24 +123,23 @@ impl CellLifecycle {
                         && birth.filter_digest.is_some() == selection.is_some()
                 });
                 if same_cut && let Some(selection) = &selection {
-                    self.storage.filtered_fork_birth(parent, child).await?.is_some_and(|birth| {
-                        birth.position == cut.position && Some(birth.time_micros) == cut.time_micros && birth.filter == selection.filter
-                    })
+                    self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some()
                 } else {
                     same_cut
                 }
+            } else if let Some(selection) = &selection {
+                self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some()
             } else if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&existing.value)
                 && let rtdb_fold::placed_roots::ColdRoot::Fork(fork) = cold.decode()?
                 && let rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
             {
                 fork.parent == parent.0 && position == cut.position && Some(time.0) == cut.time_micros
-                    && fork.filtered.as_ref().map(|image| &image.filter) == selection.as_ref().map(|selection| &selection.filter)
-            } else { match &selection {
-                Some(selection) => self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some(),
-                None => matches!(self.storage.child_birth(parent, child).await?,
+                    && fork.filtered.is_none()
+            } else {
+                matches!(self.storage.child_birth(parent, child).await?,
                     rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
-                        && as_of.is_none_or(|time| Some(time) == cut.time_micros)),
-            } };
+                        && as_of.is_none_or(|time| Some(time) == cut.time_micros))
+            };
             return if same_birth { Ok(Outcome::Created { db: child }) } else {
                 Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
             };

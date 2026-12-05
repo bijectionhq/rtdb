@@ -144,7 +144,7 @@ pub struct DbLog {
     /// The segment this database writes, once it observed its own head CAS install it (SPEC r4 §2.3).
     seat: Option<Seat>,
     protection: Option<Arc<dyn commitment::RecordProtection>>,
-    fork_birth: Option<rtdb_types::frame_header::ForkBirthCut>,
+    fork_birth: Option<(rtdb_types::frame_header::ForkBirthCut, Option<Bytes>)>,
 }
 
 /// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
@@ -231,6 +231,7 @@ impl Drop for Polling<'_> {
 pub struct Entry<R> {
     pub epoch: Epoch,
     pub record: R,
+    pub fork_filter_digest: Option<[u8; 32]>,
     /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
     /// decode, and set on encode to what the seat folded.
     pub witnessed: Vec<crate::FoldedWitness>,
@@ -244,6 +245,7 @@ pub struct PreparedFrame {
     pub accepted: Bytes,
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
+    pub fork_filter_digest: Option<[u8; 32]>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -262,12 +264,12 @@ impl DbLog {
         Self { protection: Some(protection), ..self }
     }
 
-    pub fn set_fork_birth(&mut self, birth: rtdb_types::frame_header::ForkBirthCut) {
-        self.fork_birth = Some(birth);
+    pub fn set_fork_birth(&mut self, cut: rtdb_types::frame_header::ForkBirthCut, sealed_filter: Option<Bytes>) {
+        self.fork_birth = Some((cut, sealed_filter));
     }
 
     pub fn fork_birth(&self) -> Option<rtdb_types::frame_header::ForkBirthCut> {
-        self.fork_birth
+        self.fork_birth.as_ref().map(|(cut, _)| *cut)
     }
 
     /// The number this log is traced and acknowledged under: its database id.
@@ -515,13 +517,15 @@ impl DbLog {
         };
         let plain = encode_entry(epoch.0, &witnessed, &record);
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
-        let (opening, ciphertext) = protection.seal(lsn, time, kind, birth, &plain).await?;
+        let staged = birth.as_ref().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
+        let (opening, ciphertext) = protection.seal(lsn, time, kind, birth, staged, &plain).await?;
+        let fork_filter_digest = opening.header.birth.as_ref().and_then(|birth| birth.filter_digest);
         let commit = opening.commitment()?;
         let digest = opening.header.digest;
         let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
         let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
         let record = if masking { DbLogRecord::masking(sealed, commit) } else { DbLogRecord::plain(sealed, commit) };
-        Ok(PreparedFrame { record, accepted, digest, witnessed })
+        Ok(PreparedFrame { record, accepted, digest, witnessed, fork_filter_digest })
     }
 
     pub async fn open_frame(

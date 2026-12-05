@@ -413,16 +413,13 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
                 EndCause::Lost { successor } => Cause::Lost(Loss { successor: successor.as_ref().map(destination) }),
                 EndCause::Terminal { last, .. } => Cause::Terminal(Terminal { last_segment: last.as_deref().map(genesis_only) }),
                 EndCause::Split { successors } => Cause::Split(Split {
-                    successors: successors.iter().map(|(db, bytes)| {
-                        let filter = rtdb_types::lineage::ForkFilter::from_split_bytes(bytes).map_err(|_| incomplete())?;
-                        Ok(split::Successor {
-                            pool: db.pool.as_str().into(),
-                            child: Some(proto::SplitChild {
-                                database_id: Bytes::copy_from_slice(&db.db.0.to_be_bytes()),
-                                filter: Some(proto::split_child::Filter::from(&filter)),
-                            }),
-                        })
-                    }).collect::<Reply<_>>()?,
+                    successors: successors.iter().map(|(db, digest)| split::Successor {
+                        pool: db.pool.as_str().into(),
+                        child: Some(proto::SplitChild {
+                            database_id: Bytes::copy_from_slice(&db.db.0.to_be_bytes()),
+                            filter_digest: Bytes::copy_from_slice(digest),
+                        }),
+                    }).collect(),
                 }),
             };
             WireHead::Ended(proto::PoolWatchEnded {
@@ -495,17 +492,15 @@ fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseC
                     last: terminal.last_segment.as_ref().map(inline_genesis).transpose()?.map(Box::new), memo: Bytes::new(),
                 },
                 Cause::Split(split) => {
-                    let successors: Vec<(DbRef, Bytes)> = split.successors.iter().map(|successor| {
+                    let successors: Vec<(DbRef, [u8; 32])> = split.successors.iter().map(|successor| {
                         let child = successor.child.as_ref().ok_or_else(incomplete)?;
                         let id = u128_of(&child.database_id).map(DbId).ok_or_else(incomplete)?;
                         let pool = PoolId::new(&successor.pool).ok_or_else(incomplete)?;
-                        let filter = child.filter.as_ref().map(rtdb_types::lineage::ForkFilter::from).ok_or_else(incomplete)?;
-                        let filter = filter.split_bytes().map_err(|_| incomplete())?;
-                        Ok((DbRef { cell: db.cell.clone(), pool, db: id }, filter.into()))
+                        let digest = child.filter_digest.as_ref().try_into().map_err(|_| incomplete())?;
+                        Ok((DbRef { cell: db.cell.clone(), pool, db: id }, digest))
                     }).collect::<Reply<Vec<_>>>()?;
                     if !(1..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&successors.len())
-                        || successors.iter().any(|(successor, filter)| successor.same_database(db)
-                            || filter.len() > logkeeper_contract::MAX_SPLIT_FILTER_BYTES)
+                        || successors.iter().any(|(successor, _)| successor.same_database(db))
                         || successors.iter().map(|(successor, _)| successor.db.0).collect::<std::collections::BTreeSet<_>>().len() != successors.len()
                     {
                         return Err(incomplete());

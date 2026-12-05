@@ -1163,7 +1163,8 @@ async fn prepared_filtered_fork(
     if let ColdRoot::Fork(fork) = cold.decode()?
         && fork.parent == parent.0
         && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
-            && image.time.0 == selection.time_micros && image.filter == selection.filter)
+            && image.time.0 == selection.time_micros)
+        && storage.open_staged_fork_filter(child.0, &fork).await?.as_ref() == Some(&selection.filter)
         && let logkeeper_contract::RootBasis::Fork { parent, .. } = &cold.basis
         && let Some(image) = fork.checkpoint_image(parent)?
     {
@@ -1337,18 +1338,6 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let agent = self.agent()?;
             prepared_filtered_fork(agent.databases.storage(), parent, child, selection).await
-        })
-    }
-
-    fn filtered_fork_birth(&self, parent: Db, child: Db) -> Fut<'_, Option<ForkSelection>> {
-        Box::pin(async move {
-            use rtdb_fold::placed_roots::{ColdRoot, birth_object};
-            let agent = self.agent()?;
-            let Some(birth) = birth_object(agent.databases.storage().buffers().object_store().as_ref(), child.0).await? else { return Ok(None); };
-            let ColdRoot::Fork(fork) = birth.decode()? else { return Ok(None); };
-            Ok(fork.filtered_child(parent.0, child.0).map(|birth| ForkSelection {
-                filter: birth.filter.clone(), position: birth.position, time_micros: birth.time.0,
-            }))
         })
     }
 

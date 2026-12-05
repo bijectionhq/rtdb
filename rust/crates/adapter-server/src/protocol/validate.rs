@@ -798,10 +798,7 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
                 reserved_uuid(&child.database_id)?;
                 require(child.database_id != request.database_id && ids.insert(&child.database_id),
                     "adapter split requires distinct child databases")?;
-                let filter = child.filter.as_ref().ok_or_else(|| Status::invalid_argument("adapter split child requires a filter"))?;
-                let filter = rtdb_types::lineage::ForkFilter::from(filter);
-                require(filter.split_bytes().is_ok_and(|bytes| bytes.len() <= logkeeper_contract::MAX_SPLIT_FILTER_BYTES),
-                    "adapter split child requires a valid bounded filter")?;
+                require(child.filter_digest.len() == 32, "adapter split child requires a 32-byte filter digest")?;
             }
             Ok(())
         }

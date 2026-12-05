@@ -227,12 +227,16 @@ async fn born_child(
     born.lock().insert(child, resolved);
     let cap = from.through;
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
+    let filtered = selection.map(|selection| {
+        Ok::<_, Anomaly>(rtdb_fold::placed_roots::FilteredFork {
+            owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_types::Timestamp(selection.time_micros),
+            filter_digest: rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?,
+            sealed_filter: Bytes::from_static(b"fixture ciphertext"), parent_root: root_at(cap),
+        })
+    }).transpose()?;
     let root = rtdb_fold::placed_roots::ColdRoot::Fork(rtdb_fold::placed_roots::ForkRoot {
         parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold::placed_roots::ForkCut::Head, depth: 1, window: resolved,
-        filtered: selection.map(|selection| rtdb_fold::placed_roots::FilteredFork {
-            owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_types::Timestamp(selection.time_micros),
-            filter: selection.filter, parent_root: root_at(cap),
-        }),
+        filtered,
     });
     let cold = rtdb_fold::placed_roots::ColdImage::of(&root, basis.clone())?;
     rtdb_fold::placed_roots::put_birth_root(objects, child.0, &cold).await?;
@@ -594,15 +598,15 @@ impl Storage for FakeStorage {
             if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&previous)
                 && let rtdb_fold::placed_roots::ColdRoot::Fork(root) = cold.decode()?
             {
-                use rtdb_types::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest};
-                let selected = root.filtered.as_ref();
+                use rtdb_types::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening};
+                let selected = root.filtered_child(root.parent, db.0);
                 let position = selected.map_or(root.at, |image| image.position);
                 let birth = ForkBirth {
                     cut: ForkBirthCut {
                         child: db.0, parent: root.parent, position,
                         time_micros: selected.map(|image| image.time.0).or_else(|| cut_time_at(position)),
                     },
-                    filter_digest: selected.map(|image| fork_filter_digest(&[4; 32], &image.filter)).transpose()?,
+                    filter_digest: selected.map(|image| image.filter_digest),
                 };
                 let opening = FrameOpening { header: FrameHeader { recorded_micros: 42, kind: FrameKind::Control,
                     digest: [3; 32], birth: Some(birth) }, record_leaf: [7; 32] };
@@ -743,24 +747,14 @@ impl Storage for FakeStorage {
         Box::pin(async move {
             use rtdb_fold::placed_roots::{ColdRoot, birth_object};
             let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
+            let filter_digest = rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
             if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
                 && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == selection.position
-                    && image.time.0 == selection.time_micros && image.filter == selection.filter))
+                    && image.time.0 == selection.time_micros && image.filter_digest == filter_digest))
             {
                 return Ok(Some(ForkPoint { fork_root: birth.root, basis: birth.basis }));
             }
             Err(Anomaly::new(AnomalyCategory::Forbidden, rtdb_cell::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
-        })
-    }
-
-    fn filtered_fork_birth(&self, parent: Db, child: Db) -> Fut<'_, Option<ForkSelection>> {
-        Box::pin(async move {
-            use rtdb_fold::placed_roots::{ColdRoot, birth_object};
-            let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
-            let ColdRoot::Fork(fork) = birth.decode()? else { return Ok(None); };
-            Ok(fork.filtered_child(parent.0, child.0).map(|birth| ForkSelection {
-                filter: birth.filter.clone(), position: birth.position, time_micros: birth.time.0,
-            }))
         })
     }
 

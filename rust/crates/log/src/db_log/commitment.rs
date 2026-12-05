@@ -11,7 +11,7 @@ const OPENED: &[u8] = b"RTDB-OPENED\x01";
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
     async fn seal(
-        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, plain: &[u8],
+        &self, at: Lsn, recorded_micros: i64, kind: FrameKind, birth: Option<ForkBirthRecord<'_>>, staged_filter: Option<&[u8]>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes)>;
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
@@ -99,6 +99,27 @@ fn invalid() -> Anomaly {
 }
 
 impl crate::DatabaseLog {
+    pub async fn fork_birth_evidence(&self, head: &logkeeper_contract::Head) -> Result<Option<rtdb_types::sealed_frame::SealedBirth>> {
+        use logkeeper_contract::{Predecessor, Refusal, RootBasis};
+        use rtdb_types::sealed_frame::SealedBirth;
+
+        if let Some(registers) = &self.scoped_heads {
+            return registers.fork_birth(&self.db).await.map_err(crate::log_anomaly);
+        }
+        let mut segment = head.segment();
+        while let Some(current) = segment {
+            if matches!(&current.genesis.predecessor, Predecessor::Root { basis: RootBasis::Fork { .. }, .. }) {
+                return SealedBirth::from_batch(self.frame_batch(&current, current.genesis.base).await?).map(Some);
+            }
+            segment = match self.reads.predecessor(&current).await {
+                Ok(older) => older,
+                Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured) => None,
+                Err(error) => return Err(crate::log_anomaly(error)),
+            };
+        }
+        Ok(None)
+    }
+
     pub async fn fork_birth_ciphertext(&self) -> Result<Option<(rtdb_types::sealed_frame::SealedBirth, Bytes)>> {
         let Some(registers) = &self.scoped_heads else { return Ok(None); };
         let Some(birth) = registers.fork_birth(&self.db).await.map_err(crate::log_anomaly)? else { return Ok(None); };

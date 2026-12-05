@@ -867,11 +867,13 @@ class ShellTests(unittest.TestCase):
              "if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }", ""),
             ("the decrypted salt and payload must recompute the commitment",
              "header.digest != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
-            ("the production open reads a fresh key and returns only plaintext",
-             "Ok(Some(Bytes::copy_from_slice(payload.plaintext())))",
-             "let _ = self.seal(position, &payload).await?;\n        Ok(Some(Bytes::copy_from_slice(payload.plaintext())))"),
-            ("the production open reads a fresh key and returns only plaintext",
-             "let keys = self.keys.fresh(&name, seal).await?;", "let keys = self.keys.lease(&name, seal).await?.0;"),
+            ("the production open reads a fresh key and verifies the payload",
+             "let keys = match self.keys.fresh(&name, seal).await {",
+             "let keys = match self.keys.lease(&name, seal).await.map(|(keys, _)| keys) {"),
+            ("the staged filter and birth record seal under the same leaf and carry the same salt",
+             "RecordPayload::with_salt(&opening.salt, plain)", "RecordPayload::new(plain)?"),
+            ("the staged filter and birth record seal under the same leaf and carry the same salt",
+             "let sealed = payload.seal(&keys, seal, &name)?;", "let sealed = self.seal(position, &payload).await?;"),
             ("segment puncture takes each original record with its batch",
              'self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;', ""),
             ("the patch encodes the redacted batch and hashes only its page bytes",
@@ -910,10 +912,10 @@ class ShellTests(unittest.TestCase):
             ("each split binds the fork lineage and birth to the closing cut and filter",
              "self.storage.child_birth(db, *child).await?", "ChildBirth::Forked { at: 0, as_of: None }"),
             ("each split binds the fork lineage and birth to the closing cut and filter",
-             "birth.position != decision.expected.position || Some(birth.time_micros) != decision.expected.time_micros",
-             "birth.position != decision.expected.position"),
+             "birth.cut.position != decision.expected.position || birth.cut.time_micros != decision.expected.time_micros",
+             "birth.cut.position != decision.expected.position"),
             ("each split binds the fork lineage and birth to the closing cut and filter",
-             "if &birth.filter != filter {", "if false {"),
+             "if birth.filter_digest != Some(*filter_digest) {", "if false {"),
             ("the filtered birth names both the parent and the child",
              "self.parent == parent && birth.owner == child", "self.parent == parent"),
         ):
@@ -928,7 +930,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "terminal-disposal", "the register drop agrees on the memo identity and expected position",
-            "filter.split_bytes().is_ok_and(|bytes| bytes.as_slice() == opaque.as_ref())", ("true",),
+            "held_digest == asked_digest", ("true",),
         )
         for law, original, replacement in (
             ("the Exact evidence of a split verifies in the parent database",

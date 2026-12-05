@@ -1690,6 +1690,7 @@ impl Writes<'_> {
                 entry: Entry {
                     epoch: writer_epoch.epoch,
                     record,
+                    fork_filter_digest: None,
                     witnessed: Vec::new(),
                 },
             },
@@ -2274,6 +2275,7 @@ impl Writes<'_> {
         let mut entry = Entry {
             epoch: writer_epoch.epoch,
             record,
+            fork_filter_digest: None,
             witnessed: Vec::new(),
         };
         let frame = self.database.db_log.encode(at, &mut entry, None, (self.database.clock)().0).await?;
@@ -2360,6 +2362,7 @@ impl Writes<'_> {
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record,
+                fork_filter_digest: None,
                 witnessed: Vec::new(),
             },
         })
@@ -2447,6 +2450,7 @@ pub(super) fn plan(decision: Decision, writer_epoch: WriterEpoch, coordinates: L
             entry: Entry {
                 epoch: writer_epoch.epoch,
                 record: log_record(record, coordinates)?,
+                fork_filter_digest: None,
                 witnessed: Vec::new(),
             },
         }),

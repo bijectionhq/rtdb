@@ -963,6 +963,8 @@ async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_re
     let birth = crate::protocol::seal_evidence::verify_fork_birth(evidence).unwrap();
     assert_eq!(birth.cut.child, db_of(&fork.child_database_id).0);
     assert!(birth.filter_digest.is_some());
+    let clear = b"left/";
+    assert!(!receipt.encode_to_vec().windows(clear.len()).any(|window| window == clear));
     let (genesis, batch) = crate::protocol::seal_evidence::decode(evidence.sealed.as_ref().unwrap(), None).unwrap();
     let batch = batch.unwrap();
     let child = local.node.db(db_of(&fork.child_database_id));
@@ -1464,8 +1466,13 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
 #[tokio::test]
 async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its_receipt() {
     use logkeeper_contract::{EndCause, Ending, Next, Record, Refusal, WriteError};
-    use proto::{fork_request, refusal::split_child_rejected::Cause, seal_terminal_request, split_child};
+    use proto::{fork_request, refusal::split_child_rejected::Cause, seal_terminal_request};
     use crate::protocol::seal_evidence;
+
+    let digest = |receipt: proto::Forked| {
+        let birth = seal_evidence::verify_fork_birth(receipt.birth.as_ref().unwrap()).unwrap();
+        Bytes::copy_from_slice(&birth.filter_digest.unwrap())
+    };
 
     let registers = registers();
     let (api, local) = local(&registers);
@@ -1475,7 +1482,7 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
 
     let mut early = exact_fork(&local.node, "orders", parent, 2).await;
     early.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
-    backend.fork(early.clone()).await.unwrap();
+    let early_digest = digest(backend.fork(early.clone()).await.unwrap());
 
     local.node.lifecycle.wake(parent, false).await.unwrap();
     let writer = local.node.writer_of(parent);
@@ -1483,34 +1490,34 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
         vec![Record::plain(Bytes::from_static(b"closing batch"), [0; 32])]).await.unwrap().end;
     let mut first = exact_fork(&local.node, "orders", parent, 3).await;
     first.filter = Some(fork_request::Filter::KeyPrefix(left.clone()));
-    backend.fork(first.clone()).await.unwrap();
+    let left_digest = digest(backend.fork(first.clone()).await.unwrap());
 
     let mut second = first.clone();
     second.child_database_id = Bytes::from_static(&[104; 16]);
     second.retry_key = retry_key(4);
     second.filter = Some(fork_request::Filter::KeyPrefix(right.clone()));
-    backend.fork(second.clone()).await.unwrap();
+    let right_digest = digest(backend.fork(second.clone()).await.unwrap());
 
-    let child = |id, key| proto::SplitChild { database_id: id, filter: Some(split_child::Filter::KeyPrefix(key)) };
+    let child = |id, digest| proto::SplitChild { database_id: id, filter_digest: digest };
     let request = |last| proto::SealTerminalRequest {
         expected_head: first.parent_cut.clone(),
         cause: Some(seal_terminal_request::Cause::Split(proto::TerminalSplit {
-            children: vec![child(first.child_database_id.clone(), left.clone()), last],
+            children: vec![child(first.child_database_id.clone(), left_digest.clone()), last],
         })),
         ..seal_terminal_request(parent, parent, proto::LifecycleMode::Order)
     };
-    for (id, filter, cause) in [
-        (Bytes::from_static(&[6; 16]), right.clone(), Cause::NotReserved),
-        (early.child_database_id, left.clone(), Cause::WrongCut),
-        (second.child_database_id.clone(), Bytes::from_static(b"other/"), Cause::WrongFilter),
+    for (id, requested_digest, cause) in [
+        (Bytes::from_static(&[6; 16]), right_digest.clone(), Cause::NotReserved),
+        (early.child_database_id, early_digest, Cause::WrongCut),
+        (second.child_database_id.clone(), left_digest.clone(), Cause::WrongFilter),
     ] {
-        let asked = request(child(id.clone(), filter));
+        let asked = request(child(id.clone(), requested_digest));
         assert_eq!(backend.seal_terminal(asked).await,
             Err(Reason::SplitChildRejected(proto::refusal::SplitChildRejected { child_database_id: id, cause: cause.into() })));
         assert!(matches!(head(&local.node.log, parent).await.value, Head::Cold { .. }));
     }
 
-    let order = request(child(second.child_database_id, right.clone()));
+    let order = request(child(second.child_database_id, right_digest.clone()));
     let sealed = backend.seal_terminal(order.clone()).await.unwrap();
     assert_eq!(sealed.r#final, order.expected_head);
     assert_eq!(sealed.cause, order.cause.as_ref().map(proto::terminal_sealed::Cause::from));
@@ -1523,6 +1530,17 @@ async fn a_split_checks_each_reserved_birth_then_ends_the_parent_and_replays_its
     let ended = log.head().await.unwrap();
     let Head::End { end, cause: EndCause::Split { successors }, .. } = &ended.value else { panic!("parent has a split end"); };
     assert_eq!((*end, successors.len()), (advanced, 2));
+    assert_eq!(successors.iter().map(|(_, digest)| digest.as_slice()).collect::<Vec<_>>(),
+        vec![left_digest.as_ref(), right_digest.as_ref()]);
+    let receipt_bytes = sealed.encode_to_vec();
+    let register_bytes = logkeeper_contract::HeadRecord {
+        db: log.db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(log.db.db),
+        version: ended.version, nonce: 0, head: ended.value.clone(), annex: Bytes::new(),
+    }.bytes();
+    for clear in [&left, &right] {
+        assert!(!receipt_bytes.windows(clear.len()).any(|window| window == clear.as_ref()));
+        assert!(!register_bytes.windows(clear.len()).any(|window| window == clear.as_ref()));
+    }
     assert!(matches!(writer.append(logkeeper_contract::Lsn(advanced.0 + 1), vec![Record::plain(Bytes::from_static(b"too late"), [0; 32])]).await,
         Err(WriteError::Definite(Refusal::Ended { .. }))));
     let closing_again = Next::End(Ending::Split { expected_end: *end, successors: successors.iter().rev().cloned().collect() });

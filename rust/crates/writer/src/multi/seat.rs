@@ -253,18 +253,26 @@ impl SeatLifecycle<'_> {
                 rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),
                 _ => (fork.at, fork.as_of().map(|time| time.0)),
             };
+            let child = self.database.options.database;
+            let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
             self.database.db_log.set_fork_birth(rtdb_types::frame_header::ForkBirthCut {
-                child: self.database.options.database, parent: fork.parent,
+                child, parent: fork.parent,
                 position: fork.filtered.as_ref().map_or(position, |selection| selection.position),
                 time_micros: fork.filtered.as_ref().map(|selection| selection.time.0).or(time_micros),
-            });
+            }, staged);
         }
         let is_fork = matches!(cold, ColdRoot::Fork(_));
         let first = match cold {
-            ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
-                parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0),
-                filter: fork.filtered.map(|image| image.filter),
-            }),
+            ColdRoot::Fork(fork) if unwritten => {
+                let child = self.database.options.database;
+                let filter = self.database.options.domain_storage.open_staged_fork_filter(child, &fork).await?;
+                if filter.is_none() && fork.filtered_child(fork.parent, child).is_some() {
+                    return Err(rtdb_types::seal_pack::malformed());
+                }
+                Some(rtdb_format::db_log::Record::Forked {
+                    parent: fork.parent, at: fork.at, root: fork.root, cap: fork.as_of().map(|cap| cap.0), filter,
+                })
+            }
             _ => None,
         };
         let birth_at = is_fork.then(|| rtdb_log::db_log::next(opened)).transpose()?;

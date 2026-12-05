@@ -261,12 +261,12 @@ async fn ending(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision:
         TerminalCause::Successor(_) => Ok(terminal::decision(expected_end, decision.memo().ok_or_else(undecided)?.encode())),
         TerminalCause::Split { children } => {
             let mut successors = Vec::with_capacity(children.len());
-            for (child, filter) in children {
+            for (child, filter_digest) in children {
                 let named = registers.named_records().named(cell, *child).await?.ok_or_else(undecided)?;
                 let reservation = named.value.provisioned.filter(|reservation| reservation.is_fork).ok_or_else(undecided)?;
                 let pool = PoolId::new(reservation.pool.as_str()).ok_or_else(undecided)?;
                 let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.0.as_u128()) };
-                successors.push((successor, filter.split_bytes()?.into()));
+                successors.push((successor, *filter_digest));
             }
             Ok(Ending::Split { expected_end, successors })
         }
@@ -526,14 +526,14 @@ mod tests {
         use rtdb_store::directory::{
             Pool, registers::{named::{NamedRecord, Provisioned}, retry::RetryId, route::Tier},
         };
-        use rtdb_types::{lineage::ForkFilter, tenant_access::TenantAccess};
+        use rtdb_types::tenant_access::TenantAccess;
 
         let (x, parked) = fence_only_park().await;
         let checkpoint = parked.value.checkpoint().unwrap();
         let db = Db(x.log.database());
         let child = Db(Uuid::from_u128(2));
         let decision = TerminalDecision {
-            cause: TerminalCause::Split { children: vec![(child, ForkFilter::Prefix(b"a".to_vec()))] },
+            cause: TerminalCause::Split { children: vec![(child, [5; 32])] },
             expected: TerminalCut { position: checkpoint.through.0, time_micros: Some(50) },
             capture_digest: [7; 32],
         };

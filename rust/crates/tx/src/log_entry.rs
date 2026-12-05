@@ -40,12 +40,17 @@ impl RecordLog for DbLog {
         };
         let frame = self.frame(lsn, entry.epoch, &entry.record.encode()?, folds_witness, masks, time, kind, birth).await?;
         entry.witnessed = frame.witnessed.clone();
+        entry.fork_filter_digest = frame.fork_filter_digest;
         Ok(frame)
     }
 
     fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
         let framed = unframe(bytes)?;
-        Ok(Entry { epoch: framed.epoch, record: Record::decode(&framed.record)?, witnessed: framed.witnessed })
+        let record = Record::decode(&framed.record)?;
+        let fork_filter_digest = if matches!(record, Record::Forked { .. }) {
+            StoredFrame::opening(bytes)?.header.birth.and_then(|birth| birth.filter_digest)
+        } else { None };
+        Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork_filter_digest })
     }
 }
 

@@ -24,11 +24,9 @@ use std::{collections::BTreeSet, time::Duration};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::db_log::Record;
-use rtdb_format::fork_filter;
 use crate::meta::MAX_HISTORY_WINDOW;
 use rtdb_keys::storage::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::lineage::ForkFilter;
 use rtdb_keys::storage::ObjectStore;
 use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
@@ -43,7 +41,7 @@ use uuid::Uuid;
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
 /// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots, and format 9 omitted the
 /// selection from filtered fork roots.
-const FORMAT: u8 = 12;
+const FORMAT: u8 = 13;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -98,7 +96,8 @@ pub struct FilteredFork {
     pub digest: Digest,
     pub position: u64,
     pub time: Timestamp,
-    pub filter: ForkFilter,
+    pub filter_digest: Digest,
+    pub sealed_filter: Bytes,
     pub parent_root: Bytes,
 }
 
@@ -381,10 +380,10 @@ impl ColdRoot {
                         bytes.put_slice(&image.digest);
                         bytes.put_u64(image.position);
                         bytes.put_i64(image.time.0);
-                        let filter = fork_filter::encode(&image.filter)?;
-                        let size = u32::try_from(filter.len()).map_err(|_| malformed("a fork filter is too large"))?;
+                        bytes.put_slice(&image.filter_digest);
+                        let size = u32::try_from(image.sealed_filter.len()).map_err(|_| malformed("a sealed fork filter is too large"))?;
                         bytes.put_u32(size);
-                        bytes.put_slice(&filter);
+                        bytes.put_slice(&image.sealed_filter);
                         bytes.put_slice(&image.parent_root);
                     }
                 }
@@ -434,7 +433,7 @@ impl ColdRoot {
                 };
                 let filtered = match (take_u8(&mut bytes)?, bytes.remaining()) {
                     (0, 0) => None,
-                    (1, length) if length > 16 + 32 + 8 + 8 + 4 => {
+                    (1, length) if length > 16 + 32 + 8 + 8 + 32 + 4 => {
                         let owner = take_uuid(&mut bytes);
                         let mut digest = [0; 32];
                         bytes.copy_to_slice(&mut digest);
@@ -443,13 +442,17 @@ impl ColdRoot {
                         if position > at {
                             return Err(malformed("a filtered fork's cut is above its parent root"));
                         }
+                        let mut filter_digest = [0; 32];
+                        bytes.copy_to_slice(&mut filter_digest);
                         let size = bytes.get_u32() as usize;
-                        if size >= bytes.len() {
+                        if size == 0 || size >= bytes.len() {
                             return Err(malformed("a filtered fork's filter or parent root is truncated"));
                         }
-                        let (filter, parent_root) = bytes.split_at(size);
-                        let filter = fork_filter::decode(filter).map_err(|_| malformed("a filtered fork's filter is malformed"))?;
-                        Some(FilteredFork { owner, digest, position, time, filter, parent_root: Bytes::copy_from_slice(parent_root) })
+                        let (sealed_filter, parent_root) = bytes.split_at(size);
+                        Some(FilteredFork {
+                            owner, digest, position, time, filter_digest,
+                            sealed_filter: Bytes::copy_from_slice(sealed_filter), parent_root: Bytes::copy_from_slice(parent_root),
+                        })
                     }
                     _ => return Err(malformed("a fork root's filtered image is malformed")),
                 };
@@ -814,7 +817,7 @@ mod tests {
         let filtered = ColdRoot::Fork(ForkRoot {
             filtered: Some(FilteredFork {
                 owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5),
-                filter: ForkFilter::Prefix(b"left/".to_vec()), parent_root: root.encode().unwrap(),
+                filter_digest: [5; 32], sealed_filter: Bytes::from_static(b"ciphertext"), parent_root: root.encode().unwrap(),
             }),
             ..fork.clone()
         });
@@ -826,7 +829,7 @@ mod tests {
 
     #[test]
     fn earlier_cold_root_formats_are_refused() {
-        for format in [8, 9, 10] {
+        for format in [8, 9, 10, 12] {
             assert_eq!(ColdRoot::decode(&[format, FORK]).unwrap_err().code, "rtdb/root-format");
         }
     }
