@@ -318,11 +318,6 @@ impl rtdb_store::ObjectStore for DenyUpload {
     }
     async fn put_if(&self, key: &ObjectKey, value: Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.inner.put_if(key, value, precondition).await }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_types::store::Result<()> {
-        self.uploads.lock().unwrap().push(key.clone());
-        if source.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(".meta.arrow")) {
-            return Err(if self.local { StorageError::Io { path: source.into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token").into() } }
-                else { StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() } });
-        }
         self.inner.put_file(key, source).await
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<StoredObject>> { self.inner.list(directory).await }
@@ -335,7 +330,18 @@ impl ObjectStore for DenyUpload {
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.inner.prefetch_sealed(key, expected).await }
     async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
+        let key = name.key();
+        self.uploads.lock().unwrap().push(key.clone());
+        if matches!(form, rtdb_columnar::page_layout::ObjectForm::Opaque) {
+            return Err(if self.local {
+                StorageError::Io { path: source.into(), source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "secret endpoint token").into() }
+            } else {
+                StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() }
+            });
+        }
+        rtdb_keys::storage::raw_unit::put_file(self, name, source).await
+    }
 }
 
 impl ReservedReads for DenyUpload {}

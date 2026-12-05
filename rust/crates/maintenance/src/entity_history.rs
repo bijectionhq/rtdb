@@ -11,6 +11,7 @@ use rtdb_fold::artefact_contracts::DerivedPublisher;
 use rtdb_fold::artefact_contracts::StagedDerived;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::spill::LocalSpillStorage;
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
@@ -83,7 +84,8 @@ impl EntityHistoryBuilder {
                     Some(length) => length,
                     None => self.store.head(&key).await?.size,
                 };
-                PrimaryData::stored(self.store.as_ref(), &key, expected.as_ref(), temporary.path().join("source.arrow"), size,
+                let spill = LocalSpillStorage::region_in(temporary.path(), u64::MAX).map_err(crate::invalid)?;
+                PrimaryData::stored(self.store.as_ref(), &key, expected.as_ref(), &spill, size,
                     &self.memory, &primary_data_budget(&self.memory), cancellation).await?
             }
         };

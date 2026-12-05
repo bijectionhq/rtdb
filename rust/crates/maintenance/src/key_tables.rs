@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::catalog::TableEntry;
 use rtdb_types::object_keys::TrieKey;
@@ -9,30 +7,27 @@ use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
 
-use super::{MergeOutput, SegmentCompactor, allocation::FreshNames, check_disk};
+use super::{MergeOutput, SegmentCompactor, allocation::FreshNames, layout::Normalized};
 
 impl SegmentCompactor {
     pub(super) async fn publish_outputs(
         &self,
         job: &CompactionJob,
         entry: &TableEntry,
-        directory: &Path,
-        mut outputs: Vec<MergeOutput>,
+        outputs: Vec<MergeOutput>,
         seed: StatsSeed,
         cancellation: &CancellationToken,
     ) -> Result<PublishRecord> {
-        for output in &mut outputs {
-            output.finish(&self.config, &self.memory, cancellation)?;
-        }
+        let mut outputs = outputs.into_iter().map(|output| output.finish(&self.memory, cancellation)).collect::<Result<Vec<_>>>()?;
         // A file the horizon emptied is dropped rather than published, or a horizon rewrite would offer it again.
         if job.horizon.is_some() {
             outputs.retain(|output| !output.leaves.is_empty());
         }
-        let mut outputs = outputs.into_iter().enumerate();
+        let mut outputs = outputs.into_iter();
         let initial = outputs.next();
         let mut files = Vec::new();
         let mut names = FreshNames::new();
-        for (index, mut output) in outputs.chain(initial) {
+        for output in outputs.chain(initial) {
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
@@ -43,26 +38,20 @@ impl SegmentCompactor {
                 job.output.through(),
             )?
             .with_epoch(job.output.epoch());
-            let data_path = directory.join(format!("output-{index}.arrow"));
-            let meta_path = directory.join(format!("output-{index}.meta.arrow"));
-            let (_, summary, run_index) = output.normalize(
+            let Normalized { data: data_file, metadata: meta_file, summary, run_index } = output.normalize(
                 &self.config,
                 &self.memory,
                 seed,
-                &data_path,
-                &meta_path,
                 cancellation,
             )?;
-            drop(output);
-            check_disk(directory, self.config.temporary_byte_limit, 0)?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let data = self.put_fresh(&mut names, ObjectForm::ArrowIpc, &data_path).await?;
+            let data = self.put_fresh(&mut names, ObjectForm::ArrowIpc, data_file).await?;
             if cancellation.is_cancelled() {
                 return Err(crate::closed());
             }
-            let meta = self.put_fresh(&mut names, ObjectForm::Opaque, &meta_path).await?;
+            let meta = self.put_fresh(&mut names, ObjectForm::Opaque, meta_file).await?;
             let custody = summary.custody()?.filtered(&job.filtered_custody);
             files.push(publication::File {
                 data: Some(data),

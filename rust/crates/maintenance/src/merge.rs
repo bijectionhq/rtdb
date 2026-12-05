@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use async_trait::async_trait;
 use arrow_schema::{DataType, SchemaRef};
@@ -34,7 +34,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
 use rtdb_fold::artefact_contracts::SnapshotSource;
 use rtdb_fold::io::{open_input, read_page};
-use rtdb_keys::storage::artefact_io::{create_file, download_sized, read_input_bytes, try_reserve_input_read};
+use rtdb_keys::storage::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
+use rtdb_keys::storage::spill::{LocalSpillStorage, SpillRegion, SpillWriter, SpilledFile};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
@@ -96,7 +97,7 @@ impl AsRef<[u8]> for LentWindow {
 const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
 
 struct MergeOutput {
-    path: PathBuf,
+    spill: Arc<SpillRegion>,
     part: Vec<u8>,
     recency: Option<CivilDate>,
     schema: OutputSchema,
@@ -106,8 +107,8 @@ struct MergeOutput {
 
 enum MergePages {
     Retained(RetainedPages),
-    Writing(ArrowFileWriter<File>),
-    Spilled,
+    Writing(ArrowFileWriter<SpillWriter>),
+    Spilled(SpilledFile),
 }
 
 #[derive(Default)]
@@ -165,14 +166,6 @@ impl OutputSchema {
     }
 }
 
-fn remove_temporary_file(path: &Path) -> Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(crate::invalid(error)),
-    }
-}
-
 /// What encoding an event may hold at once: its document's decoded cells, and the event itself.
 fn row_bytes(event: &PageEvent) -> Result<usize> {
     event.document_bytes()?.checked_add(event.entity_key().map_or(0, |key| key.len()))
@@ -184,30 +177,6 @@ fn event_reservation(memory: &Arc<MemoryBudget>, events: &[PageEvent], multiplie
     memory.reserve(size.checked_mul(multiplier).ok_or_else(|| crate::invalid("Compaction allocation bound overflow"))?)
 }
 
-fn disk_usage(directory: &Path) -> Result<u64> {
-    std::fs::read_dir(directory).map_err(crate::invalid)?.try_fold(0u64, |total, entry| {
-        let size = entry.map_err(crate::invalid)?.metadata().map_err(crate::invalid)?.len();
-        total.checked_add(size).ok_or_else(|| crate::invalid("Temporary file size overflow"))
-    })
-}
-
-fn check_disk(directory: &Path, limit: u64, additional: u64) -> Result<()> {
-    if limit == u64::MAX { return Ok(()); }
-    if disk_usage(directory)?.checked_add(additional).is_none_or(|size| size > limit) { return Err(crate::invalid("Compaction temporary disk budget exceeded")); }
-    Ok(())
-}
-
-fn disk_remaining(directory: &Path, limit: u64) -> Result<u64> {
-    if limit == u64::MAX { return Ok(limit); }
-    limit.checked_sub(disk_usage(directory)?).ok_or_else(|| crate::invalid("Compaction temporary disk budget exceeded"))
-}
-
-fn limit_writer(writer: &mut ArrowFileWriter<File>, directory: &Path, limit: u64) -> Result<()> {
-    if limit == u64::MAX { return Ok(()); }
-    let allowance = writer.bytes_written().checked_add(disk_remaining(directory, limit)?).ok_or_else(|| crate::invalid("Compaction temporary disk budget overflow"))?;
-    writer.set_byte_limit(allowance)
-}
-
 fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
@@ -217,14 +186,14 @@ fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
 }
 
 async fn open_metadata(
-    shared: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, path: &Path, size: u64,
+    shared: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
     memory: &Arc<MemoryBudget>, retained_memory: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     publication: Option<(RunIndexRef, u64)>,
 ) -> Result<InputMetadata> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     let store = shared.as_ref();
     let ranges = store.reserved_reads().supports_scan_ranges(key);
-    let (mut file, inspected) = if let Ok(count) = usize::try_from(size)
+    let (file, inspected) = if let Ok(count) = usize::try_from(size)
         && count > 0 && count <= retained_memory.limit_bytes()
         && let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained_memory, memory)?
     {
@@ -246,9 +215,7 @@ async fn open_metadata(
             layout => layout,
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let mut file = create_file(path)?;
-        file.write_all(bytes.as_slice()).map_err(crate::invalid)?;
-        (file, inspected)
+        (spill_bytes(spill, bytes.as_slice())?, inspected)
     } else if store.reserved_reads().keeps_scan_ranges(key) {
         let mut ranged = RangedInput::new(shared, key, size, memory, retained_memory, cancellation)?;
         if publication.is_some() || MetadataFile::has_point_prefix(&mut ranged)? {
@@ -259,9 +226,10 @@ async fn open_metadata(
         let file = ranged.open(layout)?;
         return Ok(InputMetadata { file: MetadataFile::read_file(file)?, _reservation: reservation });
     } else {
-        (download_sized(store, memory, key, path, size, cancellation).await?, None)
+        (download_spill(store, memory, key, spill, size, cancellation).await?, None)
     };
     if cancellation.is_cancelled() { return Err(crate::closed()); }
+    let mut file = file.open().map_err(crate::invalid)?;
     if publication.is_some() || MetadataFile::has_point_prefix(&mut file)? {
         return open_run_metadata(file, memory, publication);
     }
@@ -317,8 +285,9 @@ pub(crate) struct PrimaryReader {
 
 pub(crate) enum PrimaryData {
     File(File),
+    Spilled(SpilledFile),
     Local { file: LocalFile, retained: Arc<MemoryBudget> },
-    Retained { bytes: Bytes, spill: PathBuf },
+    Retained { bytes: Bytes, spill: Arc<SpillRegion> },
     Ranged(RangedInput),
 }
 
@@ -424,9 +393,20 @@ impl Seek for RangedInput {
     }
 }
 
-/// Whether reading `key` of `size` bytes may write a temporary file: always, unless `store` keeps its scan ranges and the input is too large to retain.
-fn spills_input(store: &dyn ObjectStore, key: &ObjectKey, size: u64, retained: &Arc<MemoryBudget>) -> bool {
-    !store.reserved_reads().keeps_scan_ranges(key) || size <= retained.limit_bytes() as u64
+fn spill_bytes(spill: &Arc<SpillRegion>, bytes: &[u8]) -> Result<SpilledFile> {
+    let mut writer = spill.create().map_err(crate::invalid)?;
+    writer.write_all(bytes).map_err(crate::invalid)?;
+    writer.finish().map_err(crate::invalid)
+}
+
+async fn download_spill(
+    store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, spill: &Arc<SpillRegion>,
+    size: u64, cancellation: &CancellationToken,
+) -> Result<SpilledFile> {
+    spill.check_capacity(size).map_err(crate::invalid)?;
+    let mut writer = spill.create().map_err(crate::invalid)?;
+    download_to(store, memory, key, &mut writer, size, cancellation).await?;
+    writer.finish().map_err(crate::invalid)
 }
 
 pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudget> {
@@ -436,25 +416,25 @@ pub(crate) fn primary_data_budget(memory: &Arc<MemoryBudget>) -> Arc<MemoryBudge
 
 impl PrimaryData {
     pub(crate) async fn stored(
-        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: PathBuf, size: u64,
+        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        if let Some(input) = Self::retained(store, key, sealed, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
-        Ok(Self::File(download_sized(store, memory, key, &spill, size, cancellation).await?))
+        if let Some(input) = Self::retained(store, key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
+        Ok(Self::Spilled(download_spill(store, memory, key, spill, size, cancellation).await?))
     }
 
     /// Like `stored`, but an input too large to retain is read in windows where `store` keeps its scan ranges, rather than downloaded to `spill`.
     pub(crate) async fn cached(
-        store: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: PathBuf, size: u64,
+        store: &Arc<dyn ObjectStore>, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Self> {
-        if let Some(input) = Self::retained(store.as_ref(), key, sealed, &spill, size, memory, retained, cancellation).await? { return Ok(input); }
+        if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
         if store.reserved_reads().keeps_scan_ranges(key) { return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation)?)); }
-        Ok(Self::File(download_sized(store.as_ref(), memory, key, &spill, size, cancellation).await?))
+        Ok(Self::Spilled(download_spill(store.as_ref(), memory, key, spill, size, cancellation).await?))
     }
 
     async fn retained(
-        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Path, size: u64,
+        store: &dyn ObjectStore, key: &ObjectKey, sealed: Option<&ExpectedObject>, spill: &Arc<SpillRegion>, size: u64,
         memory: &Arc<MemoryBudget>, retained: &Arc<MemoryBudget>, cancellation: &CancellationToken,
     ) -> Result<Option<Self>> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -464,7 +444,7 @@ impl PrimaryData {
             let ranges = store.reserved_reads().supports_scan_ranges(key);
             if let Some(reservation) = try_reserve_input_read(store, key, count, ranges, retained, memory)? {
                 let bytes = read_input_bytes(store, key, 0, ranges, reservation, sealed, cancellation).await?;
-                return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.to_owned() }));
+                return Ok(Some(Self::Retained { bytes: Bytes::from_owner(InputBytes(bytes)), spill: spill.clone() }));
             }
         }
         Ok(None)
@@ -477,7 +457,11 @@ impl PrimaryData {
     ) -> Result<T> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let file = match self {
-            Self::File(file) => file,
+            Self::File(file) => {
+                let (reader, opening) = open_input(file, memory)?;
+                return consume(PrimaryReader { reader, _opening: opening });
+            }
+            Self::Spilled(file) => file,
             Self::Local { file: local, retained } => {
                 let mut file = local.into_reader();
                 let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
@@ -504,13 +488,11 @@ impl PrimaryData {
                     if let Some(value) = if_memory_available(result)? { return Ok(value); }
                 }
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
-                let mut file = create_file(&spill)?;
-                file.write_all(&bytes).map_err(crate::invalid)?;
-                file
+                spill_bytes(&spill, &bytes)?
             }
         };
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let (reader, opening) = open_input(file, memory)?;
+        let (reader, opening) = open_input(file.open().map_err(crate::invalid)?, memory)?;
         consume(PrimaryReader { reader, _opening: opening })
     }
 }
@@ -565,29 +547,26 @@ impl SegmentCompactor {
         let entry = snapshot.table_catalog().entry(&job.table).cloned().ok_or_else(|| crate::invalid("Compaction table has no recorded slug"))?;
         let mut retained_data = primary_data_budget(&self.memory);
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
-        let (directory, outputs) = loop {
-            let directory = tempfile::Builder::new().prefix("rtdb-compaction-").tempdir_in(&self.config.temporary_directory).map_err(crate::invalid)?;
-            match self.merge_inputs(job, &snapshot, &entry.slug, directory.path(), &retained_data, &retained_metadata, cancellation).await {
+        let outputs = loop {
+            let spill = LocalSpillStorage::region_in(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
+            match self.merge_inputs(job, &entry.slug, &spill, &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted)
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
-                    directory.close().map_err(crate::invalid)?;
                     retained_data = self.memory.scope_with_limit(0);
                     retained_metadata = self.memory.scope_with_limit(0);
                 }
-                result => break (directory, result?),
+                result => break result?,
             }
         };
-        self.publish_outputs(job, &entry, directory.path(), outputs, snapshot.snapshot().stats_seed(), cancellation).await
+        self.publish_outputs(job, &entry, outputs, snapshot.snapshot().stats_seed(), cancellation).await
     }
 
-    async fn merge_inputs(&self, job: &CompactionJob, snapshot: &PartitionValue, slug: &rtdb_types::object_keys::TableSlug, directory: &Path,
+    async fn merge_inputs(&self, job: &CompactionJob, slug: &rtdb_types::object_keys::TableSlug, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
         let mut inputs = Vec::new();
         let mut metadata = Vec::new();
-        let mut input_bytes = 0u64;
-        let _ = snapshot;
-        for (index, input) in job.inputs.iter().enumerate() {
+        for input in &job.inputs {
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             let key = input.trie().key.clone();
             let data_key = input.trie().data_key(slug)?;
@@ -602,23 +581,14 @@ impl SegmentCompactor {
             }
             let data_size = if data_local.is_some() { 0 } else { self.store.head(&data_key).await.map_err(crate::invalid)?.size };
             let metadata_size = if metadata_local.is_some() { 0 } else { self.store.head(&meta_key).await.map_err(crate::invalid)?.size };
-            if self.config.temporary_byte_limit != u64::MAX {
-                let spilled = |key: &ObjectKey, size: u64, retained: &Arc<MemoryBudget>| if spills_input(self.store.as_ref(), key, size, retained) { size } else { 0 };
-                input_bytes = input_bytes.checked_add(spilled(&data_key, data_size, retained_data))
-                    .and_then(|bytes| bytes.checked_add(spilled(&meta_key, metadata_size, retained_metadata)))
-                    .ok_or_else(|| crate::invalid("Input file size overflow"))?;
-                if input_bytes > self.config.temporary_byte_limit {
-                    return Err(crate::invalid("Compaction temporary disk budget exceeded"));
-                }
-            }
             let data = match data_local {
                 Some(file) => PrimaryData::Local { file, retained: Arc::clone(retained_data) },
-                None => PrimaryData::cached(&self.store, &data_key, Some(&data_object), directory.join(format!("input-{index}.arrow")),
+                None => PrimaryData::cached(&self.store, &data_key, Some(&data_object), spill,
                     data_size, &self.memory, retained_data, cancellation).await?,
             };
             metadata.push(match metadata_local {
                 Some(local) => open_local_metadata(local, &self.memory, retained_metadata, publication)?,
-                None => open_metadata(&self.store, &meta_key, Some(&metadata_object), &directory.join(format!("meta-{index}.arrow")),
+                None => open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,
                     metadata_size, &self.memory, retained_metadata, cancellation, publication).await?,
             });
             let data = data.read(&self.memory, cancellation, Ok)?;
@@ -649,17 +619,15 @@ impl SegmentCompactor {
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
         let mut retain = initial_schema.supports_retention() && (tasks.len() == 1 || retain_multiple);
         let plan = MergePlan { tasks, source_precedence };
-        let initial_path = directory.join("merged-0.arrow");
         loop {
-            let mut initial = MergeOutput::pending(initial_path.clone(), initial_recency, &job.part, initial_schema.clone());
+            let mut initial = MergeOutput::pending(spill.clone(), initial_recency, &job.part, initial_schema.clone());
             if !retain {
-                initial.start_spill(&self.config, &self.memory, cancellation)?;
+                initial.start_spill(&self.memory, cancellation)?;
             }
             match self.merge_tasks(job, &mut inputs, &plan, initial, cancellation).await {
                 // The next task can run out of scratch before it can spill the retained pages.
                 Err(error) if retain && retain_multiple && error.is(AnomalyKind::ResourceExhausted) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
-                    remove_temporary_file(&initial_path)?;
                     retain = false;
                 }
                 result => return result,
@@ -748,13 +716,12 @@ impl SegmentCompactor {
                     if let Some(index) = outputs.iter().position(|output| output.recency == Some(date)) { index }
                     else {
                         if matches!(outputs[0].pages, MergePages::Retained(_)) {
-                            outputs[0].start_spill(&self.config, &self.memory, cancellation)?;
+                            outputs[0].start_spill(&self.memory, cancellation)?;
                         }
                         let index = outputs.len();
                         let schema = outputs[0].schema.clone().with_recency_layout(Some(date));
-                        let directory = outputs[0].path.parent().ok_or_else(|| crate::invalid("Merge path has no parent"))?;
-                        let mut output = MergeOutput::pending(directory.join(format!("merged-{index}.arrow")), Some(date), &job.part, schema);
-                        output.start_spill(&self.config, &self.memory, cancellation)?;
+                        let mut output = MergeOutput::pending(outputs[0].spill.clone(), Some(date), &job.part, schema);
+                        output.start_spill(&self.memory, cancellation)?;
                         outputs.push(output);
                         index
                     }
@@ -822,19 +789,18 @@ fn preserved_recency(stored: Option<Timestamp>, source: Option<CivilDate>, ceili
 }
 
 impl MergeOutput {
-    fn pending(path: PathBuf, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
-        Self { path, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()), leaves: Vec::new() }
+    fn pending(spill: Arc<SpillRegion>, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
+        Self { spill, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()), leaves: Vec::new() }
     }
 
-    fn start_spill(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
+    fn start_spill(&mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let MergePages::Retained(retained) = &mut self.pages else { return Err(crate::invalid("Merge spill already started")); };
-        let directory = self.path.parent().ok_or_else(|| crate::invalid("Merge path has no parent"))?;
-        let writer = ArrowFileWriter::new_bounded_reserved(create_file(&self.path)?, self.schema.schema()?.as_ref(), disk_remaining(directory, config.temporary_byte_limit)?, memory)?;
+        let writer = ArrowFileWriter::new_reserved_sink(self.spill.create().map_err(crate::invalid)?, self.schema.schema()?.as_ref(), memory)?;
         let batches = std::mem::take(&mut retained.batches);
         self.pages = MergePages::Writing(writer);
         for batch in batches {
-            self.spill_page(&batch, config, memory, cancellation)?;
+            self.spill_page(&batch, memory, cancellation)?;
         }
         Ok(())
     }
@@ -858,18 +824,17 @@ impl MergeOutput {
             }
             retained.batches.is_empty().then_some(batch)
         } else { None };
-        if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(config, memory, cancellation)?; }
+        if matches!(self.pages, MergePages::Retained(_)) { self.start_spill(memory, cancellation)?; }
         let batch = match candidate { Some(batch) => batch, None => self.schema.batch(events, memory)? };
-        self.spill_page(&batch, config, memory, cancellation)?;
+        self.spill_page(&batch, memory, cancellation)?;
         self.record_leaf(path, events);
         Ok(())
     }
 
-    fn spill_page(&mut self, batch: &OwnedBatch, config: &MergeConfig, memory: &Arc<MemoryBudget>,
+    fn spill_page(&mut self, batch: &OwnedBatch, memory: &Arc<MemoryBudget>,
         cancellation: &CancellationToken) -> Result<()> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         let MergePages::Writing(writer) = &mut self.pages else { return Err(crate::invalid("Merge file already ended")); };
-        limit_writer(writer, self.path.parent().ok_or_else(|| crate::invalid("Merge path has no parent"))?, config.temporary_byte_limit)?;
         writer.write_event_page(batch.batch(), memory)
     }
 
@@ -877,47 +842,44 @@ impl MergeOutput {
         self.leaves.push(layout::Leaf { page: self.leaves.len(), path, rows: events.len(), min_recency: events.iter().filter_map(|event| event.recency).min(), max_recency: events.iter().filter_map(|event| event.recency).max() });
     }
 
-    fn finish(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
+    fn finish(mut self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Self> {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        if let MergePages::Retained(retained) = &self.pages {
-            if !retained.batches.is_empty() { return Ok(()); }
-            self.start_spill(config, memory, cancellation)?;
+        if matches!(&self.pages, MergePages::Retained(retained) if retained.batches.is_empty()) {
+            self.start_spill(memory, cancellation)?;
         }
-        let MergePages::Writing(mut writer) = std::mem::replace(&mut self.pages, MergePages::Spilled) else {
-            return Err(crate::invalid("Merge file already ended"));
+        self.pages = match self.pages {
+            MergePages::Writing(writer) => MergePages::Spilled(writer.finish()?.finish().map_err(crate::invalid)?),
+            pages => pages,
         };
-        limit_writer(&mut writer, self.path.parent().ok_or_else(|| crate::invalid("Merge path has no parent"))?, config.temporary_byte_limit)?;
-        writer.finish()?;
-        Ok(())
+        Ok(self)
     }
 
-    fn normalize(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed, data: &Path, meta: &Path,
-        cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
-        let result = layout::normalize(self, config, memory, seed, data, meta, cancellation);
+    fn normalize(mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+        cancellation: &CancellationToken) -> Result<layout::Normalized> {
+        let result = layout::normalize(&self, config, memory, seed, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) {
             return result;
         }
         if cancellation.is_cancelled() { return Err(crate::closed()); }
-        for path in [data, meta] {
-            remove_temporary_file(path)?;
-        }
-        self.start_spill(config, memory, cancellation)?;
-        self.finish(config, memory, cancellation)?;
-        layout::normalize(self, config, memory, seed, data, meta, cancellation)
+        self.start_spill(memory, cancellation)?;
+        layout::normalize(&self.finish(memory, cancellation)?, config, memory, seed, cancellation)
     }
 }
 
-/// The catalog records a file's data object and digest but not its metadata object, so an input cannot be opened.
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
     use rtdb_keys::storage::ReservedReads;
-    use rtdb_keys::storage::artefact_io::download;
+    use rtdb_keys::storage::artefact_io::create_file;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
     use rtdb_types::{Iid, Interval, Value};
+
+    fn spill_region(limit: u64) -> Arc<SpillRegion> {
+        LocalSpillStorage::region_in(&std::env::temp_dir(), limit).unwrap()
+    }
 
     #[test]
     fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
@@ -952,7 +914,6 @@ mod tests {
         use rtdb_types::kernel::Pos;
 
         let memory = MemoryBudget::new(8 << 20);
-        let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             Arc::new(rtdb_fold::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
@@ -983,8 +944,7 @@ mod tests {
                 output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode,
                 revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon: None, scoped_erases: Vec::new(),
             };
-            let path = directory.path().join(format!("{}.arrow", job.table.table));
-            let initial = MergeOutput::pending(path, None, &[], schema.clone());
+            let initial = MergeOutput::pending(spill_region(0), None, &[], schema.clone());
             let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
             let [current] = output.as_slice() else { panic!("expected one current output") };
             let MergePages::Retained(pages) = &current.pages else { panic!("expected a retained page") };
@@ -1008,7 +968,6 @@ mod tests {
         use rtdb_types::kernel::Pos;
 
         let memory = MemoryBudget::new(8 << 20);
-        let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             Arc::new(rtdb_fold::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
@@ -1029,7 +988,7 @@ mod tests {
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
             revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: None, horizon, scoped_erases: Vec::new(),
         };
-        let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
+        let initial = MergeOutput::pending(spill_region(0), None, &[], schema);
         let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
         let [current] = output.as_slice() else { panic!("expected one current output") };
         let MergePages::Retained(pages) = &current.pages else { return Ok(Vec::new()) };
@@ -1050,7 +1009,6 @@ mod tests {
         use crate::erase_mask::tests::{Paged, mask};
 
         let memory = MemoryBudget::new(8 << 20);
-        let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
             Arc::new(rtdb_fold::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
@@ -1083,13 +1041,11 @@ mod tests {
             output: TrieKey::compacted(1, None, Vec::new(), [&inputs[0].key])?, recency_mode: RecencyMode::Preserve,
             revoked_custody: Default::default(), filtered_custody: Default::default(), erasure: Some(erasure), horizon: None, scoped_erases: Vec::new(),
         };
-        let initial = MergeOutput::pending(directory.path().join("merged.arrow"), None, &[], schema);
-        let mut output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
-        let [current] = output.as_mut_slice() else { panic!("expected one current output") };
-        let (data, meta) = (directory.path().join("rewritten.arrow"), directory.path().join("rewritten.meta.arrow"));
-        current.normalize(&MergeConfig::default(), &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &CancellationToken::new())?;
-
-        let metadata = MetadataFile::read_reader(File::open(meta).map_err(crate::invalid)?)?;
+        let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+        let output = compactor.merge_tasks(&job, &mut inputs, &plan, initial, &CancellationToken::new()).await?;
+        let [current] = <[MergeOutput; 1]>::try_from(output).ok().expect("expected one current output");
+        let normalized = current.normalize(&MergeConfig::default(), &memory, rtdb_testkit::keys::stats_seed(), &CancellationToken::new())?;
+        let metadata = MetadataFile::read_reader(normalized.metadata.open().map_err(crate::invalid)?)?;
         let leaves: Vec<_> = metadata.nodes().iter()
             .filter_map(|node| match node { MetadataNode::Leaf { columns, .. } => Some(columns), _ => None }).collect();
         let [columns] = leaves.as_slice() else { panic!("expected one page") };
@@ -1189,12 +1145,9 @@ mod tests {
 
     #[test]
     fn default_compaction_spill_has_no_fixed_disk_quota() {
-        let directory = tempfile::tempdir().unwrap();
         let previous_limit = 16 * 1024 * 1024 * 1024;
-        let file = create_file(&directory.path().join("spilled.arrow")).unwrap();
-        file.set_len(previous_limit + 1).unwrap();
-        assert!(check_disk(directory.path(), MergeConfig::default().temporary_byte_limit, 1).is_ok());
-        assert!(check_disk(directory.path(), previous_limit, 0).is_err());
+        let spill = spill_region(MergeConfig::default().temporary_byte_limit);
+        assert!(spill.check_capacity(previous_limit + 1).is_ok());
     }
 
     #[test]
@@ -1253,13 +1206,12 @@ mod tests {
 
     #[tokio::test]
     async fn compaction_downloads_whole_only_inputs_under_a_complete_reservation() -> Result<()> {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("input.arrow");
         let input = WholeInput(bytes::Bytes::from(vec![7; 2 << 20]));
         let memory = MemoryBudget::new(4 << 20);
-        let mut file = download(&input, &memory, &ObjectKey::new("input.arrow")?, &path, &CancellationToken::new()).await?;
+        let spill = spill_region(input.0.len() as u64);
+        let file = download_spill(&input, &memory, &ObjectKey::new("input.arrow")?, &spill, input.0.len() as u64, &CancellationToken::new()).await?;
         let mut body = Vec::new();
-        file.read_to_end(&mut body).map_err(crate::invalid)?;
+        file.open().map_err(crate::invalid)?.read_to_end(&mut body).map_err(crate::invalid)?;
         assert_eq!(body.as_slice(), input.0.as_ref());
         assert_eq!(memory.used_bytes(), 0);
         Ok(())
@@ -1277,18 +1229,16 @@ mod tests {
         let store = WholeInput(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?.into());
         let size = store.0.len();
         let key = ObjectKey::new("data.arrow")?;
-        let directory = tempfile::tempdir().unwrap();
+        let spill = spill_region(size as u64);
         let memory = MemoryBudget::new(8 << 20);
         let retained = memory.scope_with_limit(size);
         let cancellation = CancellationToken::new();
-        let first_path = directory.path().join("first.arrow");
-        let second_path = directory.path().join("second.arrow");
-        let first = PrimaryData::stored(&store, &key, None, first_path.clone(), size as u64, &memory, &retained, &cancellation).await?;
-        let second = PrimaryData::stored(&store, &key, None, second_path.clone(), size as u64, &memory, &retained, &cancellation).await?;
+        let first = PrimaryData::stored(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
+        assert!(spill.check_capacity(size as u64).is_ok());
+        let second = PrimaryData::stored(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation).await?;
         let mut first = first.read(&memory, &cancellation, Ok)?;
         let mut second = second.read(&memory, &cancellation, Ok)?;
-        assert!(!first_path.exists());
-        assert!(second_path.exists());
+        assert!(spill.check_capacity(1).is_err());
         assert_eq!(retained.used_bytes(), size);
 
         let batch = read_page(&mut first.reader, 0, &memory)?;
@@ -1297,6 +1247,7 @@ mod tests {
         let events = EventBatch::new(batch.batch().clone())?.page_events()?;
         let output = copy_compaction_batch(&events, Some(fields), None, false, false, &memory)?;
         drop((first, second, batch, spilled));
+        assert!(spill.check_capacity(size as u64).is_ok());
         assert_eq!(retained.used_bytes(), size);
         drop(events);
         assert_eq!(retained.used_bytes(), 0);
@@ -1313,22 +1264,22 @@ mod tests {
             system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation: StoredOperation::Delete,
         }], None, None)?;
         let store = WholeInput(rtdb_format::ipc::write_file(page.schema_ref(), std::slice::from_ref(&page))?.into());
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("spill.arrow");
+        let spill = spill_region(store.0.len() as u64);
         let memory = MemoryBudget::new(8 << 20);
         let retained = primary_data_budget(&memory);
         let cancellation = CancellationToken::new();
-        let data = PrimaryData::stored(&store, &ObjectKey::new("data.arrow")?, None, path.clone(), store.0.len() as u64,
+        let data = PrimaryData::stored(&store, &ObjectKey::new("data.arrow")?, None, &spill, store.0.len() as u64,
             &memory, &retained, &cancellation).await?;
         let mut attempts = 0;
         data.read(&memory, &cancellation, |mut input| {
             attempts += 1;
             let batch = read_page(&mut input.reader, 0, &memory)?;
             if attempts == 1 {
-                assert!(!path.exists());
+                assert!(spill.check_capacity(store.0.len() as u64).is_ok());
                 assert_eq!(retained.used_bytes(), store.0.len());
                 memory.reserve(memory.limit_bytes() - memory.used_bytes() + 1)?;
             }
+            assert!(spill.check_capacity(1).is_err());
             assert_eq!(retained.used_bytes(), 0);
             let header = EventBatch::new(batch.batch().clone())?.header(0)?;
             assert_eq!(header.op, EventOp::Delete);
@@ -1336,7 +1287,7 @@ mod tests {
             Ok(())
         })?;
         assert_eq!(attempts, 2);
-        assert_eq!(std::fs::read(path).map_err(crate::invalid)?.as_slice(), store.0.as_ref());
+        assert!(spill.check_capacity(store.0.len() as u64).is_ok());
         assert_eq!(memory.used_bytes(), 0);
         Ok(())
     }
@@ -1409,14 +1360,14 @@ mod tests {
         let window_bytes = INPUT_WINDOW_BYTES as usize;
         let retained = primary_data_budget(&memory);
         let cancellation = CancellationToken::new();
-        let spill = directory.path().join("input.arrow");
+        let spill = spill_region(0);
 
         for full_window_declined in [false, true] {
             let occupied = full_window_declined.then(|| retained.reserve(1)).transpose()?;
             let earlier_pages_retained = if full_window_declined { 0 } else { window_bytes };
             let last_page_retained = if full_window_declined { tail_bytes } else { 0 };
             let occupied_bytes = usize::from(full_window_declined);
-            let data = PrimaryData::cached(&store, &key, None, spill.clone(), size, &memory, &retained, &cancellation).await?;
+            let data = PrimaryData::cached(&store, &key, None, &spill, size, &memory, &retained, &cancellation).await?;
             assert!(matches!(data, PrimaryData::Ranged(_)));
             let (first_read, second_read, crossing_read, last_read) = {
                 let memory = Arc::clone(&memory);
@@ -1444,7 +1395,6 @@ mod tests {
             drop((crossing_read, occupied));
             assert_eq!(memory.used_bytes(), 0);
         }
-        assert!(!spill.exists());
         cache.close_and_wait().await;
         Ok(())
     }
@@ -1469,9 +1419,9 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         let retained = primary_data_budget(&memory);
         let cancellation = CancellationToken::new();
-        let spill = directory.path().join("input.arrow");
+        let spill = spill_region(0);
 
-        let data = PrimaryData::cached(&store, &key, None, spill.clone(), bytes.len() as u64, &memory, &retained, &cancellation).await?;
+        let data = PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &retained, &cancellation).await?;
         assert!(matches!(data, PrimaryData::Ranged(_)));
         let batch = {
             let memory = Arc::clone(&memory);
@@ -1480,13 +1430,12 @@ mod tests {
                 data.read(&memory, &cancellation, |mut input| read_page(&mut input.reader, 0, &memory))
             }).await.map_err(crate::invalid)??
         };
-        assert!(!spill.exists());
         let mut expected = ArrowFile::open(Arc::from(bytes.as_ref()), None)?;
         assert_eq!(batch.batch(), &expected.read_page(0)?);
         drop(batch);
         assert_eq!(memory.used_bytes(), 0);
 
-        assert!(matches!(PrimaryData::cached(&store, &key, None, spill.clone(), bytes.len() as u64, &memory, &memory.scope_with_limit(bytes.len()), &cancellation).await?,
+        assert!(matches!(PrimaryData::cached(&store, &key, None, &spill, bytes.len() as u64, &memory, &memory.scope_with_limit(bytes.len()), &cancellation).await?,
             PrimaryData::Retained { .. }), "an input that fits the retained budget is still retained");
         cache.close_and_wait().await;
         Ok(())
@@ -1504,18 +1453,16 @@ mod tests {
         let size = bytes.len();
         let store: Arc<dyn ObjectStore> = Arc::new(WholeInput(bytes.clone()));
         let key = ObjectKey::new("metadata.arrow")?;
-        let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(8 << 20);
         let retained = memory.scope_with_limit(size);
         let cancellation = CancellationToken::new();
-        let first_path = directory.path().join("first.arrow");
-        let second_path = directory.path().join("second.arrow");
-        let first = open_metadata(&store, &key, None, &first_path, size as u64, &memory, &retained, &cancellation, None).await?;
-        assert!(!first_path.exists());
+        let spill = spill_region(size as u64);
+        let first = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
+        assert!(spill.check_capacity(size as u64).is_ok());
         assert_eq!(retained.used_bytes(), size);
 
-        let second = open_metadata(&store, &key, None, &second_path, size as u64, &memory, &retained, &cancellation, None).await?;
-        assert_eq!(std::fs::read(second_path).map_err(crate::invalid)?.as_slice(), bytes.as_ref());
+        let second = open_metadata(&store, &key, None, &spill, size as u64, &memory, &retained, &cancellation, None).await?;
+        assert!(spill.check_capacity(size as u64).is_ok());
         assert_eq!(retained.used_bytes(), size);
 
         let inputs = [first, second];
@@ -1546,7 +1493,6 @@ mod tests {
         let mut reader = ArrowFile::open(metadata.write()?.into(), None)?;
         let metadata_page = reader.read_page(0)?;
 
-        let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(256 << 20);
         let cancellation = CancellationToken::new();
         let key = ObjectKey::new("input.arrow")?;
@@ -1564,21 +1510,18 @@ mod tests {
             let metadata_len = metadata_store.head(&key).await?.size as usize;
             let data_budget = memory.scope_with_limit(data.0.len());
             let metadata_budget = memory.scope_with_limit(metadata_len);
-            let data_spill = directory.path().join("primary.arrow");
-            let metadata_spill = directory.path().join("metadata.arrow");
+            let spill = spill_region(0);
 
-            let input = PrimaryData::stored(&data, &key, None, data_spill.clone(), data.0.len() as u64,
+            let input = PrimaryData::stored(&data, &key, None, &spill, data.0.len() as u64,
                 &memory, &data_budget, &cancellation).await?;
             let mut primary = input.read(&memory, &cancellation, Ok)?;
             let batch = read_page(&mut primary.reader, 0, &memory)?;
-            let metadata = open_metadata(&metadata_store, &key, None, &metadata_spill, metadata_len as u64,
+            let metadata = open_metadata(&metadata_store, &key, None, &spill, metadata_len as u64,
                 &memory, &metadata_budget, &cancellation, None).await?;
             let tasks = planner::plan(std::slice::from_ref(&metadata), &[])?;
             assert_eq!(tasks.len(), 1);
             assert_eq!(tasks[0].pages[0].page, 0);
             assert_eq!(batch.batch(), &page);
-            assert!(!data_spill.exists());
-            assert!(!metadata_spill.exists());
             assert_eq!(data_budget.used_bytes(), data.0.len());
             drop((batch, primary, metadata));
             assert_eq!(memory.used_bytes(), 0);
@@ -1637,12 +1580,20 @@ mod tests {
         assert!(needs_same_time_resolution(&input));
     }
 
-    fn spill(path: PathBuf, schema: OutputSchema, config: &MergeConfig, memory: &Arc<MemoryBudget>) -> MergeOutput {
-        let mut spill = MergeOutput::pending(path, None, &[], schema);
-        spill.start_spill(config, memory, &CancellationToken::new()).unwrap();
-        spill
+    fn spill(schema: OutputSchema, memory: &Arc<MemoryBudget>) -> MergeOutput {
+        let mut output = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
+        output.start_spill(memory, &CancellationToken::new()).unwrap();
+        output
     }
 
+    fn spilled_pages(output: &MergeOutput) -> &SpilledFile {
+        let MergePages::Spilled(file) = &output.pages else { panic!("expected spilled pages") };
+        file
+    }
+
+    fn normalized_contents(output: layout::Normalized) -> (Arc<[u8]>, MetadataFile) {
+        (std::fs::read(output.data.path()).unwrap().into(), MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap())
+    }
 
     fn decoded_compaction_pages(data: Arc<[u8]>) -> Vec<Vec<([u8; 32], Option<Timestamp>)>> {
         let mut reader = ArrowFile::open(data, None).unwrap();
@@ -1677,7 +1628,6 @@ mod tests {
     fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
         use rtdb_types::{EventOrigin, EventPosition, TimeUnit, TxId, kernel::Pos};
 
-        let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(32 << 20);
         let config = MergeConfig { page_size: 3, ..Default::default() };
         let cancellation = CancellationToken::new();
@@ -1725,35 +1675,28 @@ mod tests {
         let input = EventBatch::new(build_event_batch(&rows, schema.put.as_deref().cloned(), None).unwrap()).unwrap();
         let events = input.page_events().unwrap();
         assert!(schema.supports_retention());
-        for (name, tasks, lengths) in [
-            ("single", vec![(0..3, vec![0])], vec![3]),
-            ("multiple", vec![(0..2, vec![0, 0]), (2..3, vec![0, 1]), (3..5, vec![1])], vec![3, 2]),
+        for (tasks, lengths) in [
+            (vec![(0..3, vec![0])], vec![3]),
+            (vec![(0..2, vec![0, 0]), (2..3, vec![0, 1]), (3..5, vec![1])], vec![3, 2]),
         ] {
-            let directory = directory.path().join(name);
-            std::fs::create_dir(&directory).unwrap();
-            let mut retained = MergeOutput::pending(directory.join("retained-spill.arrow"), None, &[], schema.clone());
-            let mut spilled = spill(directory.join("spill.arrow"), schema.clone(), &config, &memory);
+            let mut retained = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema.clone());
+            let mut spilled = spill(schema.clone(), &memory);
             for output in [&mut retained, &mut spilled] {
                 for (rows, path) in &tasks {
                     output.write(&events[rows.clone()], path.clone(), &config, &memory, &cancellation).unwrap();
                 }
-                output.finish(&config, &memory, &cancellation).unwrap();
             }
             assert!(matches!(&retained.pages, MergePages::Retained(pages) if pages.batches.len() == tasks.len()));
-            assert!(!retained.path.exists());
-            assert!(matches!(spilled.pages, MergePages::Spilled));
+            assert!(matches!(spilled.pages, MergePages::Writing(_)));
 
-            let normalize = |output: &mut MergeOutput, name| {
-                let data = directory.join(format!("{name}.arrow"));
-                let meta = directory.join(format!("{name}.meta.arrow"));
-                output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap();
-                (Arc::<[u8]>::from(std::fs::read(data).unwrap()), MetadataFile::read_reader(File::open(meta).unwrap()).unwrap())
+            let normalize = |output: MergeOutput| {
+                let output = output.finish(&memory, &cancellation).unwrap();
+                normalized_contents(output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap())
             };
-            let (retained_data, retained_meta) = normalize(&mut retained, "retained");
-            let (spilled_data, spilled_meta) = normalize(&mut spilled, "spilled");
+            let (retained_data, retained_meta) = normalize(retained);
+            let (spilled_data, spilled_meta) = normalize(spilled);
             assert_eq!(decoded_compaction_pages(Arc::clone(&retained_data)), decoded_compaction_pages(spilled_data));
             assert_decoded_metadata_eq(&retained_meta, &spilled_meta);
-            assert!(!retained.path.exists());
             let mut reader = ArrowFile::open(retained_data, None).unwrap();
             assert_eq!(reader.page_count(), lengths.len());
             let mut offset = 0;
@@ -1764,7 +1707,6 @@ mod tests {
                 assert_eq!(observed.as_slice(), &rows[offset..offset + length]);
                 offset += length;
             }
-            drop(retained);
             assert_eq!(memory.used_bytes(), 0);
         }
     }
@@ -1775,23 +1717,20 @@ mod tests {
         use rtdb_format::metadata::MetadataNode;
 
         const SIX_HOURS: i64 = 6 * 3_600_000_000;
-        let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(32 << 20);
         let cancellation = CancellationToken::new();
         let date = CivilDate::from_ymd(1970, 1, 5).unwrap();
         let mut previous_layout = None;
         for recency in [false, true] {
-            let directory = directory.path().join(recency.to_string());
-            std::fs::create_dir(&directory).unwrap();
             let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..Default::default() };
             let schema = OutputSchema {
                 put: None, iid_encoding: Some(RunEndWidth::I32), recency,
                 include_origins: false, include_positions: false,
             };
             assert!(schema.supports_retention());
-            let mut retained = MergeOutput::pending(directory.join("retained-spill.arrow"), Some(date), &[1], schema.clone());
-            let mut spilled = MergeOutput::pending(directory.join("spill.arrow"), Some(date), &[1], schema);
-            spilled.start_spill(&config, &memory, &cancellation).unwrap();
+            let mut retained = MergeOutput::pending(spill_region(u64::MAX), Some(date), &[1], schema.clone());
+            let mut spilled = MergeOutput::pending(spill_region(u64::MAX), Some(date), &[1], schema);
+            spilled.start_spill(&memory, &cancellation).unwrap();
             for task in 0..16u8 {
                 let path = vec![1, task / 4, task % 4];
                 let iid = Iid([64 + (task << 2); 16]);
@@ -1806,19 +1745,15 @@ mod tests {
                     output.write(&events, path.clone(), &config, &memory, &cancellation).unwrap();
                 }
             }
-            let normalize = |output: &mut MergeOutput, name| {
-                output.finish(&config, &memory, &cancellation).unwrap();
-                let data = directory.join(format!("{name}.arrow"));
-                let meta = directory.join(format!("{name}.meta.arrow"));
-                output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap();
-                (Arc::<[u8]>::from(std::fs::read(data).unwrap()), MetadataFile::read_reader(File::open(meta).unwrap()).unwrap())
+            let normalize = |output: MergeOutput| {
+                let output = output.finish(&memory, &cancellation).unwrap();
+                normalized_contents(output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap())
             };
-            let (data, meta) = normalize(&mut retained, "retained");
-            let (spilled_data, spilled_meta) = normalize(&mut spilled, "spilled");
+            let (data, meta) = normalize(retained);
+            let (spilled_data, spilled_meta) = normalize(spilled);
             let decoded = decoded_compaction_pages(Arc::clone(&data));
             assert_eq!(decoded, decoded_compaction_pages(spilled_data));
             assert_decoded_metadata_eq(&meta, &spilled_meta);
-            assert!(!retained.path.exists());
 
             let mut logical: Vec<_> = decoded.into_iter().flatten().map(|(witness, _)| witness).collect();
             logical.sort_unstable();
@@ -1843,14 +1778,12 @@ mod tests {
                 let ends = if recency { &[2, 4][..] } else { &[2, 4, 6, 8][..] };
                 assert_eq!(iids.run_ends().values(), ends);
             }
-            drop(retained);
             assert_eq!(memory.used_bytes(), 0);
         }
     }
 
     #[test]
     fn flat_compaction_pages_over_the_aggregate_retention_cap_spill_in_task_order() {
-        let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(64 << 20);
         let config = MergeConfig::default();
         let cancellation = CancellationToken::new();
@@ -1860,8 +1793,8 @@ mod tests {
             include_origins: false, include_positions: false,
         };
         assert!(schema.supports_retention());
-        for (name, count, bytes) in [("single", 1, RETAINED_MERGE_BYTES + 1), ("multiple", 2, RETAINED_MERGE_BYTES / 2 + 1)] {
-            let mut output = MergeOutput::pending(directory.path().join(format!("{name}.arrow")), None, &[], schema.clone());
+        for (count, bytes) in [(1, RETAINED_MERGE_BYTES + 1), (2, RETAINED_MERGE_BYTES / 2 + 1)] {
+            let mut output = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema.clone());
             let events = (0..count).map(|index| StoredEvent {
                 iid: Iid([64 * index as u8; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
                 entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
@@ -1870,12 +1803,11 @@ mod tests {
             for (index, event) in events.iter().enumerate() {
                 let input = EventBatch::new(build_event_batch(std::slice::from_ref(event), schema.put.as_deref().cloned(), None).unwrap()).unwrap();
                 output.write(&input.page_events().unwrap(), vec![index as u8], &config, &memory, &cancellation).unwrap();
-                assert_eq!(output.path.exists(), index + 1 == count);
+                assert_eq!(matches!(output.pages, MergePages::Writing(_)), index + 1 == count);
             }
-            output.finish(&config, &memory, &cancellation).unwrap();
-            assert!(matches!(output.pages, MergePages::Spilled));
+            let output = output.finish(&memory, &cancellation).unwrap();
             assert_eq!(memory.used_bytes(), 0);
-            let (mut reader, _reservation) = open_input(File::open(&output.path).unwrap(), &memory).unwrap();
+            let (mut reader, _reservation) = open_input(spilled_pages(&output).open().unwrap(), &memory).unwrap();
             assert_eq!(reader.page_count(), count);
             for (index, expected) in events.iter().enumerate() {
                 let page = EventBatch::new(reader.read_page(index).unwrap()).unwrap();
@@ -1887,7 +1819,6 @@ mod tests {
 
     #[test]
     fn retained_compaction_pages_obey_cancellation_and_temporary_byte_limit() {
-        let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(8 << 20);
         let config = MergeConfig { page_size: 1, ..Default::default() };
         let cancellation = CancellationToken::new();
@@ -1900,35 +1831,27 @@ mod tests {
             entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
             operation: StoredOperation::Delete,
         });
-        let mut output = MergeOutput::pending(directory.path().join("spill.arrow"), None, &[], schema);
-        for (index, event) in events.iter().enumerate() {
-            output.write(&page(std::slice::from_ref(event)), vec![index as u8], &config, &memory, &cancellation).unwrap();
-        }
-        output.finish(&config, &memory, &cancellation).unwrap();
-        assert!(matches!(&output.pages, MergePages::Retained(pages) if pages.batches.len() == 2));
+        let spill = spill_region(1);
+        let staged = || {
+            let mut output = MergeOutput::pending(spill.clone(), None, &[], schema.clone());
+            for (index, event) in events.iter().enumerate() {
+                output.write(&page(std::slice::from_ref(event)), vec![index as u8], &config, &memory, &cancellation).unwrap();
+            }
+            output.finish(&memory, &cancellation).unwrap()
+        };
 
         let cancelled = CancellationToken::new();
         cancelled.cancel();
-        let meta = directory.path().join("meta.arrow");
-        let data = directory.path().join("cancelled.arrow");
-        assert_eq!(output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancelled).unwrap_err().code, crate::closed().code);
-        assert!(!data.exists());
-        assert!(!meta.exists());
-
-        let limited = MergeConfig { temporary_byte_limit: disk_usage(directory.path()).unwrap() + 1, ..config };
-        let data = directory.path().join("limited.arrow");
-        let error = output.normalize(&limited, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &CancellationToken::new()).unwrap_err();
-        assert!(error.message.unwrap().contains("Arrow output byte limit exceeded"));
-        assert!(disk_usage(directory.path()).unwrap() <= limited.temporary_byte_limit);
-        assert!(!meta.exists());
-        assert!(!output.path.exists());
-        drop(output);
+        let error = staged().normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancelled).err().unwrap();
+        assert_eq!(error.code, crate::closed().code);
+        let error = staged().normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).err().unwrap();
+        assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
+        assert!(spill.check_capacity(1).is_ok());
         assert_eq!(memory.used_bytes(), 0);
     }
 
     #[test]
-    fn normalization_streams_metadata_under_the_job_disk_limit() {
-        let directory = tempfile::tempdir().unwrap();
+    fn normalization_shares_the_disk_limit_with_merge_spill_and_releases_partial_outputs() {
         let memory = MemoryBudget::new(8 << 20);
         let config = MergeConfig::default();
         let cancellation = CancellationToken::new();
@@ -1941,31 +1864,33 @@ mod tests {
             entity_key: None, commit_position: 0, origin: None, position: None, recency: None,
             operation: StoredOperation::Delete,
         }];
-        let mut output = MergeOutput::pending(directory.path().join("spill.arrow"), None, &[], schema);
-        output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
-        output.finish(&config, &memory, &cancellation).unwrap();
+        let staged = |spill| {
+            let mut output = MergeOutput::pending(spill, None, &[], schema.clone());
+            output.start_spill(&memory, &cancellation).unwrap();
+            output.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
+            output.finish(&memory, &cancellation).unwrap()
+        };
+        let normalize = |output: MergeOutput| output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation);
 
-        let data = directory.path().join("data.arrow");
-        let meta = directory.path().join("meta.arrow");
-        let (data_size, _, _) = output.normalize(&config, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap();
-        let expected = std::fs::read(&meta).unwrap();
-        remove_temporary_file(&data).unwrap();
-        remove_temporary_file(&meta).unwrap();
+        let output = staged(spill_region(u64::MAX));
+        let merge_bytes = std::fs::metadata(spilled_pages(&output).path()).unwrap().len();
+        let normalized = normalize(output).unwrap();
+        let data_bytes = std::fs::metadata(normalized.data.path()).unwrap().len();
+        let expected = std::fs::read(normalized.metadata.path()).unwrap();
 
-        let exact = data_size + expected.len() as u64;
-        let limited = MergeConfig { temporary_byte_limit: exact - 1, ..config.clone() };
-        let error = output.normalize(&limited, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap_err();
-        assert_eq!(error.message.as_deref(), Some("Compaction temporary disk budget exceeded"));
-        assert!(!meta.exists());
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
-        assert_eq!(disk_usage(directory.path()).unwrap(), data_size);
-        remove_temporary_file(&data).unwrap();
+        let exact = merge_bytes + data_bytes + expected.len() as u64;
+        let limited = spill_region(exact - 1);
+        let error = normalize(staged(limited.clone())).err().unwrap();
+        assert!(error.message.unwrap().contains("Spill byte limit exceeded"));
+        assert!(limited.check_capacity(exact - 1).is_ok());
 
-        let limited = MergeConfig { temporary_byte_limit: exact, ..config };
-        output.normalize(&limited, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap();
-        assert_eq!(std::fs::read(&meta).unwrap(), expected);
-        assert_eq!(disk_usage(directory.path()).unwrap(), exact);
-        drop(output);
+        let limited = spill_region(exact);
+        let normalized = normalize(staged(limited.clone())).unwrap();
+        assert_eq!(std::fs::read(normalized.metadata.path()).unwrap(), expected);
+        assert!(limited.check_capacity(merge_bytes).is_ok());
+        assert!(limited.check_capacity(merge_bytes + 1).is_err());
+        drop(normalized);
+        assert!(limited.check_capacity(exact).is_ok());
         assert_eq!(memory.used_bytes(), 0);
     }
 
@@ -1974,8 +1899,6 @@ mod tests {
         use rtdb_types::{ListKind, ScalarType, Value};
 
         let directory = tempfile::tempdir().unwrap();
-        let data = directory.path().join("data.arrow");
-        let meta = directory.path().join("meta.arrow");
         let memory = MemoryBudget::new(32 << 20);
         let config = MergeConfig::default();
         let cancellation = CancellationToken::new();
@@ -1992,12 +1915,12 @@ mod tests {
         let input = EventBatch::new(build_event_batch(&events, fields.clone(), None).unwrap()).unwrap();
         let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         assert!(!schema.supports_retention());
-        let mut spill = spill(directory.path().join("spill.arrow"), schema, &config, &memory);
+        let mut spill = spill(schema, &memory);
         spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
-        spill.finish(&config, &memory, &cancellation).unwrap();
+        let spill = spill.finish(&memory, &cancellation).unwrap();
 
         let expected = rtdb_format::data::copy_event_batch_with_recency(&events, fields.clone(), None, false).unwrap();
-        let (mut reader, _reservation) = open_input(File::open(&spill.path).unwrap(), &memory).unwrap();
+        let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
         let decoded = read_page(&mut reader, 0, &memory).unwrap();
         assert_ne!(decoded.batch().schema(), expected.schema());
         let restored = rtdb_format::ipc::restore_spill_page_schema(decoded.batch(), expected.schema_ref()).unwrap().unwrap();
@@ -2017,13 +1940,13 @@ mod tests {
         metadata.write_leaf(&expected).unwrap();
         let (metadata, _) = metadata.finish().unwrap();
 
-        layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap();
-        assert_eq!(decoded_compaction_pages(std::fs::read(data).unwrap().into()),
+        let output = layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap();
+        assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
             decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
         let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
         let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
         let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
-        let output_metadata = MetadataFile::read_reader(File::open(meta).unwrap()).unwrap();
+        let output_metadata = MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap();
         assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
     }
 
@@ -2055,9 +1978,7 @@ mod tests {
             let directory = directory.path().join(name);
             std::fs::create_dir(&directory).unwrap();
             let config = MergeConfig { page_size, ..Default::default() };
-            let data = directory.join("data.arrow");
-            let meta = directory.join("meta.arrow");
-            let mut spill = spill(directory.join("spill.arrow"), output_schema.clone(), &config, &memory);
+            let mut spill = spill(output_schema.clone(), &memory);
             let events_in = |events: &[StoredEvent]| {
                 EventBatch::new(build_event_batch(events, fields.clone(), None).unwrap()).unwrap().page_events().unwrap()
             };
@@ -2067,9 +1988,9 @@ mod tests {
                 spill.write(&events_in(&events[..2]), vec![0], &config, &memory, &cancellation).unwrap();
                 spill.write(&events_in(&events[2..]), vec![2], &config, &memory, &cancellation).unwrap();
             }
-            spill.finish(&config, &memory, &cancellation).unwrap();
+            let spill = spill.finish(&memory, &cancellation).unwrap();
 
-            let (mut reader, _reservation) = open_input(File::open(&spill.path).unwrap(), &memory).unwrap();
+            let (mut reader, _reservation) = open_input(spilled_pages(&spill).open().unwrap(), &memory).unwrap();
             let pages = (0..spill.leaves.len()).map(|page| {
                 let decoded = read_page(&mut reader, page, &memory).unwrap();
                 EventBatch::new(decoded.batch().clone()).unwrap()
@@ -2090,13 +2011,13 @@ mod tests {
             let (metadata, _) = metadata.finish().unwrap();
             writer.finish().unwrap();
 
-            layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &data, &meta, &cancellation).unwrap();
-            assert_eq!(decoded_compaction_pages(std::fs::read(data).unwrap().into()),
+            let output = layout::normalize(&spill, &config, &memory, rtdb_testkit::keys::stats_seed(), &cancellation).unwrap();
+            assert_eq!(decoded_compaction_pages(std::fs::read(output.data.path()).unwrap().into()),
                 decoded_compaction_pages(std::fs::read(&reference).unwrap().into()));
             let reference_pages = rtdb_format::page_directory::PageDirectory::capture(&mut File::open(reference).unwrap(), &memory).unwrap();
             let reference_metadata = metadata.write_run_index(&reference_pages, Vec::new()).unwrap().0;
             let reference_metadata = MetadataFile::read(reference_metadata.into()).unwrap();
-            let output_metadata = MetadataFile::read_reader(File::open(meta).unwrap()).unwrap();
+            let output_metadata = MetadataFile::read_reader(output.metadata.open().unwrap()).unwrap();
             assert_decoded_metadata_eq(&output_metadata, &reference_metadata);
         }
         assert_eq!(memory.used_bytes(), 0);

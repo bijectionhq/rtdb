@@ -9,10 +9,14 @@
 -- Where a hosted log grants per-read custody, the job admits its captured catalog through that custody before opening its inputs, and that custody follows admitted provider requests through cancellation.
 -- Native compaction reserves the temporary buffers for each authenticated input range or for a whole-object input before downloading it.
 -- An authenticated input range that covers all of its decrypted frames can keep their buffer under its read reservation.
--- Native compaction spools to the filesystem by default.
--- With an explicit temporary byte limit, each input pair's admitted lengths count against the job's cumulative temporary input allowance before reading it.
+-- Native compaction shares one spill quota across downloaded inputs, intermediate merge pages and staged data and metadata.
+-- The default quota permits the filesystem's available space.
+-- A download checks that its full length fits the remaining quota before reading the object.
+-- A spill write admits its bytes before writing them.
+-- A file's charge follows its last reader or the staged file held for upload.
+-- Failed and abandoned writes release their charge when their files are discarded.
 -- An input too large to retain, from a store that keeps its scan ranges on the node (the disk cache), is read in aligned windows through that store instead of being downloaded.
--- It writes no temporary file, so its length does not count against the temporary input allowance, and the job holds one window's reservation while it is open.
+-- A windowed input uses the cache's space and holds one window's memory reservation while it is open.
 -- An eight-byte-aligned uncompressed record block can retain a view of one cache window under the job's input retention allowance.
 -- The catalog records the completed output data file's encoded Arrow footer length along with its file length.
 -- The separate reservation covers the store's retained allocation for that window across refills, including a shorter window at the end of an object.

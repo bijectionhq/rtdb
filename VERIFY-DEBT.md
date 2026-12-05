@@ -55,6 +55,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query-operators): own Cartesian batch joins` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib cross.
 - `refactor(columnar): own dense union ID normalization` (w4e-txsource). Built: no. Run `cargo test --locked -p rtdb-columnar --test conforming normalizing_nested_union_ids_preserves_the_slice_and_shares_value_buffers` and `cargo test --locked -p rtdb-tx --lib classic_sql_replay_uses_ordinal_tags_without_changing_retry_source_bytes` from `rust/`.
 - `refactor(store): unify conditional object writes and tagged reads` (w2-cas). Built: no. Run `cargo test --locked -p rtdb-host --features hosted,gcs,azure --test provider_cas`, `cargo test --locked -p rtdb-store-fs tagged_replacement`, and `cargo test --locked -p rtdb-keys --test remote_lifetime`.
+- `refactor(maintenance): move compaction spill into keys` (w4e-maint). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --lib storage::spill::tests`, `cargo test --locked -p rtdb-format --test ipc_sinks append_only_file_writer`, `cargo test --locked -p rtdb-maintenance --lib merge::tests` and `cargo test --locked -p rtdb-maintenance --test failures actual_metadata_upload_failure`.
 
 - `build(log): pin Logkeeper with host-owned head annexes` (restorable-floor). Built: no. Run `cargo check --locked -p rtdb-log -p rtdb-testkit -p rtdb-cell -p rtdb-adapter-server --all-targets`.
 

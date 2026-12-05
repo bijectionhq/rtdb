@@ -1,10 +1,9 @@
-use std::path::Path;
-
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::UnitName;
+use rtdb_keys::storage::spill::SpilledFile;
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_types::Result;
 use rtdb_types::kernel::ObjectName;
@@ -27,10 +26,10 @@ impl FreshNames {
 impl SegmentCompactor {
     /// Writes a finished output file of `form` under a fresh name, sealed if the store seals, and describes it by that
     /// name, the digest of the bytes stored and its plaintext length.
-    pub(super) async fn put_fresh(&self, names: &mut FreshNames, form: ObjectForm, path: &Path) -> Result<publication::PhysicalObject> {
+    pub(super) async fn put_fresh(&self, names: &mut FreshNames, form: ObjectForm, file: SpilledFile) -> Result<publication::PhysicalObject> {
         let name = names.next();
         let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
-        let stored = self.store.put_unit_file(&unit, form, path).await.map_err(|error| {
+        let stored = self.store.put_unit_file(&unit, form, file.path()).await.map_err(|error| {
             rtdb_types::Anomaly::from(error).with_context("key", unit.key().to_string().into()).with_context("operation", "put_file".into())
         })?;
         Ok(publication::PhysicalObject {

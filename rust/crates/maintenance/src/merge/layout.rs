@@ -1,19 +1,17 @@
 use rtdb_format::run_index::RunIndexRef;
 use rtdb_format::page_directory::PageDirectory;
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{self, BufWriter, Write};
+use std::io::BufWriter;
 use std::ops::Range;
-use std::path::Path;
 use std::sync::Arc;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_types::{AnomalyKind, Iid, Result, StatsSeed, Timestamp};
 use tokio_util::sync::CancellationToken;
-use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, disk_remaining, limit_writer, row_bytes};
+use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
 use rtdb_fold::io::{open_input, read_page};
-use rtdb_keys::storage::artefact_io::create_file;
+use rtdb_keys::storage::spill::{SpillWriter, SpilledFile};
 use super::planner::bucket;
 
 #[derive(Clone, Debug)]
@@ -42,15 +40,13 @@ pub fn cell_width(rows: usize, minimum: Timestamp, maximum: Timestamp, page_size
 }
 
 struct FinalWriter<'a> {
-    data: ArrowFileWriter<File>,
+    data: ArrowFileWriter<SpillWriter>,
     metadata: MetadataBuilder,
     schema: &'a OutputSchema,
     arrow_schema: arrow_schema::SchemaRef,
     memory: &'a Arc<MemoryBudget>,
     metadata_charges: Vec<Arc<MemoryReservation>>,
     cancellation: &'a CancellationToken,
-    directory: &'a Path,
-    disk_limit: u64,
 }
 
 impl FinalWriter<'_> {
@@ -63,7 +59,6 @@ impl FinalWriter<'_> {
     fn page(&mut self, batch: &arrow_array::RecordBatch) -> Result<usize> {
         if self.cancellation.is_cancelled() { return Err(crate::closed()); }
         let (leaf, metadata_charge) = self.metadata.write_leaf_reserved(batch, self.memory)?;
-        limit_writer(&mut self.data, self.directory, self.disk_limit)?;
         self.data.write_event_page(batch, self.memory)?;
         self.metadata_charges.push(metadata_charge);
         Ok(leaf)
@@ -269,17 +264,24 @@ impl StreamingTrie {
     }
 }
 
+pub(super) struct Normalized {
+    pub(super) data: SpilledFile,
+    pub(super) metadata: SpilledFile,
+    pub(super) summary: rtdb_format::log::proto::publication::Summary,
+    pub(super) run_index: RunIndexRef,
+}
+
 pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed,
-    data_path: &Path, meta_path: &Path, cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
+    cancellation: &CancellationToken) -> Result<Normalized> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     match &input.pages {
-        MergePages::Retained(retained) => normalize_to_files(&input.schema, config, memory, seed, data_path, meta_path, cancellation, |output| {
+        MergePages::Retained(retained) => normalize_to_files(input, memory, seed, cancellation, |output| {
             let read = |page: usize| retained.batches.get(page).cloned().ok_or_else(|| crate::invalid("Retained merge page is missing"));
             normalize_pages(output, read, input, config.page_size)
         }),
-        MergePages::Spilled => {
-            let (mut reader, _reader_charge) = open_input(File::open(&input.path).map_err(crate::invalid)?, memory)?;
-            normalize_to_files(&input.schema, config, memory, seed, data_path, meta_path, cancellation, |output| {
+        MergePages::Spilled(file) => {
+            let (mut reader, _reader_charge) = open_input(file.open().map_err(crate::invalid)?, memory)?;
+            normalize_to_files(input, memory, seed, cancellation, |output| {
                 normalize_pages(output, |page| read_page(&mut reader, page, memory), input, config.page_size)
             })
         }
@@ -287,17 +289,20 @@ pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<
     }
 }
 
-fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<MemoryBudget>, seed: StatsSeed, data_path: &Path,
-    meta_path: &Path, cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
-) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
-    let directory = data_path.parent().ok_or_else(|| crate::invalid("Output path has no parent"))?;
+fn normalize_to_files(input: &MergeOutput, memory: &Arc<MemoryBudget>, seed: StatsSeed,
+    cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
+) -> Result<Normalized> {
+    let schema = &input.schema;
     let arrow_schema = schema.schema()?;
-    let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
+    let sink = input.spill.create().map_err(crate::invalid)?;
+    let mut output = FinalWriter {
+        data: ArrowFileWriter::new_reserved_sink(sink, &arrow_schema, memory)?,
+        metadata: MetadataBuilder::new(schema.recency, true, seed).sketching(),
+        schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation,
+    };
     pages(&mut output)?;
-    limit_writer(&mut output.data, directory, config.temporary_byte_limit)?;
-    let mut data = output.data.finish()?;
-    let directory_pages = PageDirectory::capture(&mut data, memory)?;
-    let size = directory_pages.file_size();
+    let data = output.data.finish()?.finish().map_err(crate::invalid)?;
+    let directory_pages = PageDirectory::capture(&mut data.open().map_err(crate::invalid)?, memory)?;
     let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
         .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
     let _metadata_serialization = memory.reserve(serialization)?;
@@ -306,39 +311,10 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
     let (metadata, details) = output.metadata.finish()?;
     let summary = rtdb_format::log::proto::publication::Summary { metadata: Some(details), ..Default::default() }
         .with_iid_prefixes(iids).with_custody(&custody);
-    let remaining = disk_remaining(directory, config.temporary_byte_limit)?;
-    let (file, temporary) = tempfile::NamedTempFile::new_in(directory).map_err(crate::invalid)?.into_parts();
-    let mut sink = MetadataSink { file: BufWriter::with_capacity(8 * 1024, file), remaining, exhausted: false };
-    let written = metadata.write_run_index(&directory_pages, &mut sink).map(|(_, run_index)| run_index);
-    let run_index = match written {
-        Ok(run_index) => run_index,
-        Err(_) if sink.exhausted => return Err(crate::invalid("Compaction temporary disk budget exceeded")),
-        Err(error) => return Err(error),
-    };
-    sink.flush().map_err(crate::invalid)?;
-    drop(sink);
-    temporary.persist_noclobber(meta_path).map_err(crate::invalid)?;
-    Ok((size, summary, run_index))
-}
-
-struct MetadataSink {
-    file: BufWriter<File>,
-    remaining: u64,
-    exhausted: bool,
-}
-
-impl Write for MetadataSink {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() as u64 > self.remaining {
-            self.exhausted = true;
-            return Err(io::Error::other("Compaction temporary disk budget exceeded"));
-        }
-        let count = self.file.write(bytes)?;
-        self.remaining -= count as u64;
-        Ok(count)
-    }
-
-    fn flush(&mut self) -> io::Result<()> { self.file.flush() }
+    let sink = input.spill.create().map_err(crate::invalid)?;
+    let (sink, run_index) = metadata.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
+    let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
+    Ok(Normalized { data, metadata, summary, run_index })
 }
 
 fn normalize_pages(

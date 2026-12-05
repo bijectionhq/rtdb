@@ -24,7 +24,12 @@ pub fn create_file(path: &Path) -> Result<File> {
 }
 
 pub async fn download(store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path, cancellation: &CancellationToken) -> Result<File> {
-    download_sized(store, memory, key, path, store.head(key).await?.size, cancellation).await
+    let size = store.head(key).await?.size;
+    if cancellation.is_cancelled() { return Err(closed()); }
+    let mut file = create_file(path)?;
+    download_to(store, memory, key, &mut file, size, cancellation).await?;
+    file.seek(SeekFrom::Start(0)).map_err(invalid)?;
+    Ok(file)
 }
 
 fn reserve_input_read(
@@ -69,12 +74,11 @@ pub async fn read_input_bytes(
     Ok(bytes)
 }
 
-pub async fn download_sized(
-    store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path,
+pub async fn download_to(
+    store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, file: &mut (impl Write + Send),
     size: u64, cancellation: &CancellationToken,
-) -> Result<File> {
+) -> Result<()> {
     if cancellation.is_cancelled() { return Err(closed()); }
-    let mut file = create_file(path)?;
     let ranges = store.reserved_reads().supports_scan_ranges(key);
     let mut position = 0;
     while position < size {
@@ -86,8 +90,7 @@ pub async fn download_sized(
         file.write_all(bytes.as_slice()).map_err(invalid)?;
         position += count as u64;
     }
-    file.seek(SeekFrom::Start(0)).map_err(invalid)?;
-    Ok(file)
+    Ok(())
 }
 
 pub fn open_file(path: &Path) -> std::io::Result<File> { File::open(path) }

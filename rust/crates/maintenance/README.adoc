@@ -12,9 +12,11 @@ It opens immutable inputs, merges pages by IID and descending system position, r
 Small primary files without dictionaries and small metadata files can decode directly from admitted object bytes.
 Uncompressed buffers may borrow those bytes, and compressed buffers decode within their admitted bounds.
 Encoded primary bytes shared by a job use at most 1 MiB or one eighth of the shared memory limit, whichever is smaller.
-File-backed inputs use the job's temporary directory, and compaction can retry preparation and merge with file-backed primary inputs under the same catalog hold after memory pressure.
-Temporary files use the filesystem's available space by default.
-An explicit `MergeConfig::temporary_byte_limit` bounds a job's temporary work.
+Compaction can retry preparation and merge with file-backed primary inputs under the same catalog hold after memory pressure.
+Downloaded inputs, intermediate pages, and staged outputs share a job's spill region in `rtdb-keys`.
+Spill uses the filesystem's available space by default.
+An explicit `MergeConfig::temporary_byte_limit` caps the live spill bytes, including incomplete writes.
+Files keep their quota charge until their last reader or upload handle is released.
 A data or metadata input too large to retain, from a store that keeps its scan ranges (the node's disk cache), is read in aligned 1 MiB windows through that store rather than downloaded, so the cache is its spill and it does not count against the limit; one window's memory charge is held while the input is open.
 An encrypting store over the disk cache does not claim to keep its scan ranges, so its inputs are still downloaded.
 Entity history and directory builds use the same retained reader for stored primary files, release it after each source, and keep using the file reader for staged local inputs.
