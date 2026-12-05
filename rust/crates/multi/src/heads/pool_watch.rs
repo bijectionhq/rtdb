@@ -7,6 +7,7 @@ use logkeeper_contract::{
     Versioned, chain_base, root_digest,
 };
 use rtdb_adapter_server::protocol::seal_evidence::{continues, decode, verify};
+use rtdb_log::scoped_head::HeadObservation;
 use rtdb_cell::pool_watch::{
     ChangeKind, DeadlineDue, HeadChange, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, WatchTime,

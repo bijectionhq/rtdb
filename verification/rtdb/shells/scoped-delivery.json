@@ -40,10 +40,10 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/heads.rs"
+        "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "a scoped head reply compares the epoch of its remote observation": "let observed = head_evidence::observe\\(&log, db\\)\\.await[\\s\\S]*?if let Some\\(epoch\\) = writer_epoch \\{\\s*head_evidence::require_scope\\(&self\\.registers, &self\\.cell, &log, db, &observed, epoch\\)\\.await\\.map_err\\(\\|error\\| refusal\\(&error\\)\\)\\?;\\s*\\}\\s*let head = self\\.evidence\\(&log, db, &observed\\)\\.await"
+        "a scoped head reply compares the epoch of its remote observation": "let observed = observe\\(&log, db\\)\\.await\\?;\\s*if !matches!\\(observed\\.head\\.value, Head::End \\{ \\.\\. \\}\\) && let Some\\(epoch\\) = writer_epoch \\{\\s*require_scope\\(registers, cell, &log, db, &observed, epoch\\)\\.await\\?;\\s*\\}[\\s\\S]*?evidence: parked\\(registers, cell, &log, db, &observed\\)\\.await\\?,"
       }
     },
     {

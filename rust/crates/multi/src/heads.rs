@@ -10,13 +10,13 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::{Head, Refusal};
 use rtdb_adapter_server::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::{fence_backed, seal_evidence}};
+use rtdb_adapter_server::heads::basis_bytes;
 use rtdb_session::auth::{CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
-use rtdb_cell::{Logs, head_evidence::{self, ParkedEvidence}};
+use rtdb_cell::{Logs, head_evidence::{self, Binding, BindingRefusal}};
 use rtdb_store::directory::{Cell, Db, Pool, Registers};
-use rtdb_log::{PoolLog, log_error, scoped_head::HeadObservation};
+use rtdb_log::log_error;
 use rtdb_types::{Anomaly, Result};
 
-use crate::lifecycle_api::gone_for;
 use rtdb_adapter_server::lifecycle::refusal;
 
 mod pool_watch;
@@ -25,12 +25,6 @@ mod grant_roots;
 
 /// How many databases of one read are answered at once.
 const IN_FLIGHT: usize = 32;
-
-struct Binding {
-    db: Db,
-    pool: Pool,
-    feed_key: Vec<u8>,
-}
 
 /// The node's route for the heads read.
 pub struct NodeHeads {
@@ -61,93 +55,22 @@ impl NodeHeads {
 
     async fn answer_one(&self, principal: &Principal, query: &proto::HeadQuery, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
         let Binding { db, pool, .. } = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
-        let log = self.logs.of(&pool).map_err(|error| refusal(&error))?;
-        let observed = head_evidence::observe(&log, db).await.map_err(|error| refusal(&error))?;
-        let cut = proto::Cut {
-            database_id: query.database_id.clone(),
-            position: observed.head.value.recorded().0,
-            time_micros: observed.cut.time_micros,
-        };
-        if matches!(observed.head.value, Head::End { .. }) {
-            return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) }));
-        }
-        if let Some(epoch) = writer_epoch {
-            head_evidence::require_scope(&self.registers, &self.cell, &log, db, &observed, epoch).await.map_err(|error| refusal(&error))?;
-        }
-        let head = self.evidence(&log, db, &observed).await.map_err(|error| refusal(&error))?;
-        let scope = proto::ServingScope::placed(
-            proto::ScopeRef { database_id: query.database_id.clone(), writer_epoch: observed.writer_epoch }, pool.as_str(), self.cell.as_str(),
-        );
-        Ok(proto::HeadEvidence {
-            database_id: query.database_id.clone(), version: observed.head.version.0, head: Some(head),
-            scope: Some(scope), cut: Some(cut),
-            frame_digest: observed.cut.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
-        })
+        let confirmed = head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &pool, db, writer_epoch)
+            .await.map_err(|error| refusal(&error))?;
+        rtdb_adapter_server::heads::confirmed(query.database_id.clone(), pool.as_str(), self.cell.as_str(), confirmed)
     }
 
-    /// The database and its pool, once its name binds it there and `principal` may read it.
-    async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<std::result::Result<Binding, Reason>> {
+    async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<Reply<Binding>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-        let Some(named) = self.registers.named_records().binding(&self.cell, db).await? else {
-            return Ok(Err(gone(GoneCause::Unspecified)));
-        };
-        if let Some(provisioned) = &named.provisioned {
-            if matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Hidden) {
-                return Ok(Err(gone(GoneCause::Unspecified)));
-            }
-            if !provisioned.access.admits(principal.user_id()) {
-                return Ok(Err(Reason::Unauthorized(Empty {})));
-            }
-        }
-        let name = named.name.clone();
-        let may_read = match expected_name {
+        Ok(head_evidence::binding(&self.registers, &self.cell, db, principal.user_id(), |name| match expected_name {
             Some(expected) => expected == name,
-            None => principal.authorize_database(&name, DatabaseAccess::Read).is_ok(),
-        };
-        if !may_read {
-            return Ok(Err(Reason::Unauthorized(Empty {})));
-        }
-        let Some(route) = self.registers.routes().route(&self.cell, &name).await? else {
-            return Ok(Err(gone(GoneCause::Dropped)));
-        };
-        let pool = route.value.pool;
-        let state = self.registers.names().name(&pool, &name).await?.map(|observed| observed.value);
-        if state.as_ref().and_then(|state| state.serving()) != Some(db) {
-            return Ok(Err(gone_for(Some((db, &named)), state)));
-        }
-        Ok(Ok(Binding { db, pool, feed_key: named.feed_key }))
+            None => principal.authorize_database(name, DatabaseAccess::Read).is_ok(),
+        }).await?.map_err(|failure| match failure {
+            BindingRefusal::Gone(gone) => rtdb_adapter_server::heads::name_gone(gone),
+            BindingRefusal::Unauthorized => Reason::Unauthorized(Empty {}),
+        }))
     }
-
-    async fn evidence(&self, pool: &PoolLog, db: Db, observed: &HeadObservation) -> Result<Kind> {
-        Ok(match &observed.head.value {
-            Head::Hot { genesis, .. } => Kind::Awake(proto::AwakeHead {
-                sealed: Some(seal_evidence(genesis, None, proto::SealKind::Covering)),
-            }),
-            Head::Cold { root, through, chain, basis, last_masking } => {
-                use proto::parked_head::Evidence;
-                let evidence = head_evidence::parked(&self.registers, &self.cell, pool, db, observed).await?.map(|evidence| match evidence {
-                    ParkedEvidence::Exact(kept) => Evidence::Exact(seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact)),
-                    ParkedEvidence::FenceBacked(fenced) => Evidence::FenceBacked(fence_backed(fenced)),
-                });
-                Kind::Parked(proto::ParkedHead {
-                    through: through.0,
-                    chain: Bytes::copy_from_slice(chain),
-                    root: root.clone(),
-                    basis: basis_bytes(basis),
-                    last_masking: last_masking.0,
-                    evidence,
-                })
-            }
-            Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/heads", "A retired head cannot supply live head evidence")),
-        })
-    }
-}
-
-fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
-    let mut out = Vec::new();
-    basis.put(&mut out);
-    Bytes::from(out)
 }
 
 fn refused(reason: Reason) -> Kind {

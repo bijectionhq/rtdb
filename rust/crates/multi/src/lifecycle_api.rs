@@ -80,7 +80,7 @@ use rtdb_adapter_server::lifecycle::{Done, LifecycleService, Request, Verb, deco
 use rtdb_adapter_server::lifecycle::{ControlLifecycle, placed_ref};
 use rtdb_store::directory::{Cell, Db, Pool, Put, Registers};
 use rtdb_store::directory::registers::retry::{RetryId, RetryRecord};
-use rtdb_store::directory::registers::named::{ForkAttachment, LossStage, NamedRecord, Provisioned};
+use rtdb_store::directory::registers::named::{ForkAttachment, NamedRecord, Provisioned};
 use rtdb_types::tenant_access::TenantAccess;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::Tier;
@@ -946,37 +946,8 @@ impl LifecycleService for LifecycleApi {
     }
 }
 
-/// The `Gone` for a database the name no longer binds, or that ended while the name binds it: `LOST` to the successor
-/// and the surviving prefix of a declared loss its `named/` record keeps, once the loss is `Decided`, or while
-/// `Pending` when the name binds the successor (only the seal moves it there) or the ended database itself (only the
-/// seal ends a database the name still binds); then, read from `state`, the authoritative `name/<pool>/<name>`,
-/// `REBOUND` to any other database the name binds, `MOVED` to the pool a moved name names, else `DROPPED`.
-pub(crate) fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
-    let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
-        current_scope: None,
-        cause: cause.into(),
-        rescope: Some(Rescope { pool, database_id: db.map(wire), surviving_prefix: None }),
-    });
-    let bound = state.as_ref().and_then(NameRecord::serving);
-    match (subject, state) {
-        (Some((db, NamedRecord { loss: Some(loss), .. })), _)
-            if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => Reason::Gone(Gone {
-            current_scope: None,
-            cause: GoneCause::Lost.into(),
-            rescope: Some(Rescope {
-                pool: None,
-                database_id: Some(wire(loss.successor)),
-                surviving_prefix: Some(proto::Cut {
-                    database_id: wire(db),
-                    position: loss.surviving.position,
-                    time_micros: loss.surviving.time_micros,
-                }),
-            }),
-        }),
-        (Some((db, _)), Some(NameRecord::Bound { db: other, .. })) if other != db => rescoped(GoneCause::Rebound, None, Some(other)),
-        (_, Some(NameRecord::Moved { pool })) => rescoped(GoneCause::Moved, Some(pool.to_string()), None),
-        _ => gone(GoneCause::Dropped),
-    }
+fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
+    rtdb_adapter_server::heads::name_gone(rtdb_cell::head_evidence::name_gone(subject, state))
 }
 
 fn fork_never_admitted() -> Reason { Reason::ForkNeverAdmitted(Empty {}) }
@@ -1205,9 +1176,7 @@ fn suspension_refusal(refusal: &SuspensionRefusal, pool: &Pool, cell: &Cell) -> 
 
 #[cfg(test)]
 mod tests {
-    use rtdb_store::directory::registers::named::LossRecord;
     use super::*;
-    use rtdb_store::directory::registers::named::SurvivingCut;
 
     fn suspension(fence: u64) -> Suspension {
         Suspension {
@@ -1264,42 +1233,6 @@ mod tests {
         assert_eq!(window_secs(None).unwrap(), None);
         assert_eq!(window_secs(Some(1)).unwrap_err().code, "rtdb.multi/history-window");
         assert_eq!(window_secs(Some(0)).unwrap_err().code, "rtdb.multi/history-window");
-    }
-
-    #[test]
-    fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
-        let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
-        let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
-        let lost = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("n") };
-        let pending = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..NamedRecord::new("n") };
-        let named = NamedRecord::new("n");
-        let gone_with = |cause: GoneCause, pool: Option<&str>, database: Option<Db>| Reason::Gone(Gone {
-            current_scope: None,
-            cause: cause.into(),
-            rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(wire), surviving_prefix: None }),
-        });
-        let lost_to = Reason::Gone(Gone {
-            current_scope: None,
-            cause: GoneCause::Lost.into(),
-            rescope: Some(Rescope {
-                pool: None,
-                database_id: Some(wire(successor)),
-                surviving_prefix: Some(proto::Cut { database_id: wire(db), position: 7, time_micros: Some(70) }),
-            }),
-        });
-        assert_eq!(gone_for(Some((db, &named)), Some(NameRecord::Dropped { db })), gone(GoneCause::Dropped));
-        assert_eq!(gone_for(Some((db, &named)), None), gone(GoneCause::Dropped));
-        assert_eq!(gone_for(Some((db, &named)), Some(NameRecord::bound(other))), gone_with(GoneCause::Rebound, None, Some(other)));
-        assert_eq!(gone_for(Some((db, &named)), Some(NameRecord::bound(db))), gone(GoneCause::Dropped), "an ended head the name still binds");
-        for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
-            assert_eq!(gone_for(Some((db, &lost)), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
-        }
-        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
-        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
-        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::bound(other))), gone_with(GoneCause::Rebound, None, Some(other)),
-            "a pending loss the name never reached proves nothing");
-        assert_eq!(gone_for(Some((db, &pending)), Some(NameRecord::Dropped { db })), gone(GoneCause::Dropped));
-        assert_eq!(gone_for(None, Some(NameRecord::Moved { pool: Pool::new("b") })), gone_with(GoneCause::Moved, Some("b"), None));
     }
 
 }

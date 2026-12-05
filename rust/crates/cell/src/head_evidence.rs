@@ -4,7 +4,7 @@ use logkeeper_contract::{CheckpointEvidence, Head};
 use rtdb_fold::placed_roots::ColdRoot;
 use rtdb_log::{PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db, Registers};
-use rtdb_store::directory::registers::parked_seal::ParkedSeal;
+use rtdb_store::directory::registers::{name::NameRecord, named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, fence_backed::FenceBacked, writer_seal::WriterSeal};
 
 /// Evidence attached to an observed parked head.
@@ -65,4 +65,144 @@ pub(crate) fn cold_root_time(bytes: &[u8]) -> Option<i64> {
         ColdRoot::Empty { .. } => None,
     };
     time.filter(|time| *time != Timestamp::MIN).map(|time| time.0)
+}
+
+pub struct Binding {
+    pub db: Db,
+    pub pool: rtdb_store::directory::Pool,
+    pub feed_key: Vec<u8>,
+}
+
+pub enum BindingRefusal {
+    Gone(NameGone),
+    Unauthorized,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum NameGone {
+    Unknown,
+    Dropped,
+    Rebound([u8; 16]),
+    Moved(String),
+    Lost { predecessor: [u8; 16], successor: [u8; 16], position: u64, time_micros: Option<i64> },
+}
+
+/// Interprets an ended database's name together with its recorded loss.
+pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> NameGone {
+    let bound = state.as_ref().and_then(NameRecord::serving);
+    match (subject, state) {
+        (Some((db, NamedRecord { loss: Some(loss), .. })), _)
+            if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => NameGone::Lost {
+                predecessor: *db.0.as_bytes(), successor: *loss.successor.0.as_bytes(),
+                position: loss.surviving.position, time_micros: loss.surviving.time_micros,
+            },
+        (Some((db, _)), Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
+        (_, Some(NameRecord::Moved { pool })) => NameGone::Moved(pool.to_string()),
+        _ => NameGone::Dropped,
+    }
+}
+
+pub async fn binding(
+    registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(&str) -> bool,
+) -> Result<std::result::Result<Binding, BindingRefusal>> {
+    let Some(named) = registers.named_records().binding(cell, db).await? else {
+        return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
+    };
+    if let Some(provisioned) = &named.provisioned {
+        if matches!(provisioned.access, rtdb_types::tenant_access::TenantAccess::Hidden) {
+            return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
+        }
+        if !provisioned.access.admits(user) {
+            return Ok(Err(BindingRefusal::Unauthorized));
+        }
+    }
+    if !may_read(&named.name) {
+        return Ok(Err(BindingRefusal::Unauthorized));
+    }
+    let Some(route) = registers.routes().route(cell, &named.name).await? else {
+        return Ok(Err(BindingRefusal::Gone(NameGone::Dropped)));
+    };
+    let pool = route.value.pool;
+    let state = registers.names().name(&pool, &named.name).await?.map(|observed| observed.value);
+    if state.as_ref().and_then(NameRecord::serving) != Some(db) {
+        return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
+    }
+    Ok(Ok(Binding { db, pool, feed_key: named.feed_key }))
+}
+
+pub enum ConfirmedKind {
+    Awake(logkeeper_contract::SegmentGenesis),
+    Parked {
+        through: u64,
+        chain: [u8; 32],
+        root: bytes::Bytes,
+        basis: logkeeper_contract::RootBasis,
+        last_masking: u64,
+        evidence: Option<ParkedEvidence>,
+    },
+    Retired,
+}
+
+pub struct ConfirmedHead {
+    pub version: u64,
+    pub writer_epoch: u64,
+    pub position: u64,
+    pub time_micros: Option<i64>,
+    pub frame_digest: Option<[u8; 32]>,
+    pub kind: ConfirmedKind,
+}
+
+pub async fn read(
+    logs: &dyn crate::Logs, registers: &Registers, cell: &Cell, pool: &rtdb_store::directory::Pool, db: Db,
+    writer_epoch: Option<u64>,
+) -> Result<ConfirmedHead> {
+    let log = logs.of(pool)?;
+    let observed = observe(&log, db).await?;
+    if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
+        require_scope(registers, cell, &log, db, &observed, epoch).await?;
+    }
+    let position = observed.head.value.recorded().0;
+    let kind = match &observed.head.value {
+        Head::Hot { genesis, .. } => ConfirmedKind::Awake(genesis.clone()),
+        Head::Cold { root, through, chain, basis, last_masking } => ConfirmedKind::Parked {
+            through: through.0, chain: *chain, root: root.clone(), basis: basis.clone(), last_masking: last_masking.0,
+            evidence: parked(registers, cell, &log, db, &observed).await?,
+        },
+        Head::End { .. } => ConfirmedKind::Retired,
+    };
+    Ok(ConfirmedHead {
+        version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
+        time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, kind,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_store::directory::{Pool, registers::named::{LossRecord, SurvivingCut}};
+
+    #[test]
+    fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
+        let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
+        let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
+        let lost = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Decided }), ..NamedRecord::new("n") };
+        let pending = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..NamedRecord::new("n") };
+        let named = NamedRecord::new("n");
+        let lost_to = NameGone::Lost {
+            predecessor: *db.0.as_bytes(), successor: *successor.0.as_bytes(), position: 7, time_micros: Some(70),
+        };
+        assert_eq!(name_gone(Some((db, &named)), Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(Some((db, &named)), None), NameGone::Dropped);
+        assert_eq!(name_gone(Some((db, &named)), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
+        assert_eq!(name_gone(Some((db, &named)), Some(NameRecord::bound(db))), NameGone::Dropped, "an ended head the name still binds");
+        for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
+            assert_eq!(name_gone(Some((db, &lost)), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+        }
+        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(successor))), lost_to, "only the seal moves the name to the successor");
+        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(db))), lost_to, "only the seal ends a database its name binds");
+        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()),
+            "a pending loss the name never reached proves nothing");
+        assert_eq!(name_gone(Some((db, &pending)), Some(NameRecord::Dropped { db })), NameGone::Dropped);
+        assert_eq!(name_gone(None, Some(NameRecord::Moved { pool: Pool::new("b") })), NameGone::Moved("b".into()));
+    }
 }

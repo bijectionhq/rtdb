@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(heads): move confirmed head decisions into the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell head_evidence; cargo test --locked -p rtdb-adapter-server heads; cargo test --locked -p rtdb-host --features hosted heads.
+
 - `refactor(custody): serve original-carrier observations in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell original_custody_response; cargo test --locked -p rtdb-host --features hosted --test config.
 
 - `refactor(adapter): own lifecycle request and receipt translation` (roots-thin). Built: no. cargo test --locked -p rtdb-adapter-server lifecycle; cargo test --locked -p rtdb-host --features hosted lifecycle_api.
