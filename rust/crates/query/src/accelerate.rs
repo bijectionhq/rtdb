@@ -1,3 +1,7 @@
+pub(crate) mod access_path;
+pub(crate) mod point_read;
+pub(crate) mod verifier;
+
 use rtdb_query_scan::{CandidateScores, LiveSearchTerms, SnapshotRow};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;

@@ -1,9 +1,7 @@
 use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
-use rtdb_observe::storage_trace::{self, QueryStage, StorageTrace};
-use crate::point_trace::{self, PointSample};
 
 use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
-    IidProbe, PageSource, RankProjection, ScanMatch, projects_archive_history, projects_retained_metadata, live_match};
+    IidProbe, PageSource, RankProjection, projects_archive_history, projects_retained_metadata};
 
 pub(crate) mod erase_gate;
 mod admission;
@@ -13,7 +11,7 @@ use admission::ScanAdmission;
 
 use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
-use rtdb_query_scan::{PointPages, PointRead, PointRowRead, ScanPage, id_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
+use rtdb_query_scan::{PointPages, PointRead as PointEventRead, ScanPage, id_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -23,25 +21,25 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use arrow_array::{Array,
-    builder::{FixedSizeBinaryBuilder, Float64Builder},
     cast::AsArray};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use arrow_schema::{DataType, Field as ArrowField};
 use async_trait::async_trait;
-use futures::{StreamExt, stream::FuturesOrdered};
+use futures::StreamExt;
 #[cfg(test)]
 use futures::future::BoxFuture;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::arrow_flow;
-use rtdb_format::{data::{PutText}, metadata::MetadataNode};
+use rtdb_format::metadata::MetadataNode;
 use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
 use rtdb_fold::inventory::{CatalogTrie, TrieState};
 use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::live::{IndexBatch, RowSource};
+#[cfg(test)]
+use rtdb_fold::live::IndexBatch;
 use rtdb_format::metadata::iid_path::{path_range};
 use rtdb_fold::persisted::point_cancelled;
 use rtdb_query_scan::file_iid_range;
@@ -53,8 +51,10 @@ use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool};
+#[cfg(test)]
 use rtdb_fold::temporal::{HistoryResolver, ResolvedRow};
-use rtdb_query_scan::{gather, gather_with_funded_columns, resolved_match_column};
+#[cfg(test)]
+use rtdb_query_scan::gather;
 use rtdb_format::trie::{PageSummary};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
@@ -62,8 +62,11 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
 use rtdb_query_operators::{Admission, Predicates};
-use crate::{DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, OrderedAsk, QueryContext, RankedNarrowing, RowNarrowing, accelerate::{ExecutionConstants, IndexSet, SearchQueries}, context::Execution, invalid};
+use crate::{DatabaseSnapshot, IndexAsk, Narrowing, OrderedAsk, QueryContext, accelerate::{ExecutionConstants, SearchQueries, access_path::{AccessPathSelection, IndexSelection, PartitionAccess}, point_read::{PointOutcome, PointRead}, verifier::ScanVerifier}, context::Execution, invalid};
 use rtdb_plan::{OwnedPage, PageBuilder};
+
+#[cfg(test)]
+use crate::{MatchAsk, RowNarrowing, accelerate::{access_path::{nearest_ask, spatial_ask}, verifier::ranked_key}};
 
 pub(crate) async fn primary_point_events(
     request: &crate::ScanRequest<'_>, slug: &TableSlug, trie: &CatalogTrie, keys: Option<IidScope<'_>>, max_rows: usize,
@@ -71,7 +74,7 @@ pub(crate) async fn primary_point_events(
     mut visit: impl FnMut(crate::LocatedHistoryEvent<()>, Option<&[u8]>) -> Result<bool> + Send,
 ) -> Result<Option<usize>> {
     let source = request.read.source_for(request.storage);
-    source.point_events(PointRead {
+    source.point_events(PointEventRead {
         slug, trie, keys, max_rows, read_ahead, reuse, memory: request.memory,
         check_cancelled: &|| if request.cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) },
     }, &mut |event, key| visit(crate::LocatedHistoryEvent {
@@ -190,7 +193,7 @@ pub(crate) struct ScanCursor {
     join_iid_evidence: Option<rtdb_query_operators::join_filters::JoinIidEvidence>,
     _reservation: Arc<MemoryReservation>,
 }
-enum ScanOpening {
+pub(crate) enum ScanOpening {
     Routed,
     Local,
 }
@@ -204,7 +207,7 @@ impl ScanCursor {
             ScanOpening::Routed, &SearchQueries::default(), restricted_iids).await
     }
 
-    async fn over_with_queries(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, opening: ScanOpening, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
+    pub(crate) async fn over_with_queries(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, opening: ScanOpening, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
         let ScanAdmission { scan, archive_history, virtual_metadata, fixed_iids } = ScanAdmission::normalize(
             scan, &execution.context.catalog, database_partitions, execution.parameters.evaluator(), restricted_iids.is_some(),
         )?;
@@ -244,7 +247,6 @@ impl ScanCursor {
         } else { None };
         let exact_admission = execution.context.catalog.read_admission(&scan.table.name.database)?.is_some();
         let fragmenter = if exact_admission || virtual_metadata || archive_history || !scan.nullness.is_empty() { None } else { execution.context.catalog.fragmenter.clone() };
-        use futures::TryStreamExt;
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
         let ranked_projection_memory = rank_source.then(|| {
             let memory = &execution.context.memory;
@@ -254,192 +256,50 @@ impl ScanCursor {
             scan: &scan, execution: &execution, constants: &constants, pushdowns: pushdowns.clone(), partition, storage, canonical_entity_iids, counts: Default::default(),
             ranked_projection_memory: ranked_projection_memory.as_ref(),
         }).collect();
-        let query_winners = Box::pin(async {
-            let Some(top) = scan.access.ranked() else { return Ok(None); };
-            if !rank_source || execution.context.indexes.is_empty() { return Ok(None); }
-            let Some(snapshot) = database_partitions.first() else { return Ok(None); };
-            let context = &execution.context;
-            let request = crate::ScanRequest { database: &name, scan: &scan, candidate_iids: None, snapshot, storage,
-                bounds: bounds(&scan, snapshot, &execution).await?, memory: &context.memory, current_time: context.current_time,
-                cancellation: &context.cancellation, constants: &constants, read: database, verifier: &verifiers[0] };
-            let Some(limit) = request.ranked_prefix_len(top).await.and_then(std::num::NonZeroUsize::new) else { return Ok(None); };
-            let ranking = rtdb_query_scan::QueryRanking::new(limit, database_partitions.len(), &context.memory)?;
-            let mut workers = FuturesOrdered::new();
-            for (partition, verifier) in verifiers.iter().enumerate() {
-                workers.push_back(Box::pin(rtdb_query_scan::run_rank_partition(&ranking, partition, async move {
-                    let snapshot = verifier.partition;
-                    let bounds = bounds(request.scan, snapshot, verifier.execution).await?;
-                    if !bounds.valid_time.is_point() || !bounds.system_time.is_point() { return Ok(None); }
-                    let request = crate::ScanRequest { snapshot, bounds, verifier, ..request };
-                    match context.indexes_for(request.database, request.snapshot)?.narrow(request, &IndexAsk::RankedText).await? {
-                        Some(Narrowing::Ranked(RankedNarrowing::Source(source))) => Ok(Some(source)),
-                        _ => Ok(None),
-                    }
-                }, &context.cancellation)));
-            }
-            while let Some(source) = workers.try_next().await? {
-                if source.is_none() { return Ok(None); }
-            }
-            drop(workers);
-            Ok::<_, Anomaly>(ranking.winners())
-        }).await;
-        // The search accelerators are RTDB's indexes over the scan XTDB runs; one the budget cannot afford leaves the query to that scan.
-        let mut winners = match query_winners {
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => None,
-            result => result?,
-        };
+        let mut winners = if rank_source {
+            AccessPathSelection::ranked(&verifiers, database).await?
+        } else { None };
         let mut parts = VecDeque::new();
         let mut verified_counts = ScanCounts::default();
         for (partition, verifier) in verifiers.iter().enumerate() {
             let snapshot = verifier.partition;
             let winners = winners.as_mut().map(|winners| winners.take_partition(partition));
-            let ranked_here = winners.is_some();
-            let (scan, execution, pushdowns, ranking, name, queries, slots, fragmenter, constants) =
-                (&scan, &execution, &pushdowns, &ranking, &name, &queries, &slots, &fragmenter, &constants);
-            let (partition, counts) = async move {
-                let mut parts = VecDeque::new();
-                let bounds = bounds(scan, snapshot, execution).await?;
-                let indexes = execution.context.indexes_for(name, snapshot)?;
-                let mut ranking = ranking.clone();
-                let mut candidate_iids = restricted_iids.filter(|_| scan.access.points().is_none()).cloned();
-                let mut verified = None;
-                if let Some(winners) = winners {
-                    let request = crate::ScanRequest { database: name, scan, candidate_iids: None, snapshot, storage, bounds, memory: &execution.context.memory,
-                        current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
-                        constants, verifier, read: database };
-                    match request.ranked_selection(winners).await {
-                        Ok(Some((iids, scores))) => {
-                            candidate_iids = Some(iids);
-                            if let Some(ranking) = &mut ranking { ranking.verified = Some(scores); }
-                            else { verified = Some(scores); }
-                        }
-                        Ok(None) => {}
-                        // An unaffordable ranked selection leaves the query to the plain scan, as above.
-                        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {}
-                        Err(error) => return Err(error),
-                    }
+            let bounds = bounds(&scan, snapshot, &execution).await?;
+            let promotion = if !accelerate { IndexSelection::Primary }
+                else if fixed_iids { IndexSelection::FixedScope }
+                else { IndexSelection::Nominate };
+            let choice = AccessPathSelection { verifier, database, promotion };
+            let chosen = choice.choose(bounds, ranking.clone(), &queries, winners, restricted_iids).await?;
+            let counts = *verifier.counts.lock();
+            let (candidate_iids, ranking, matches) = match chosen {
+                PartitionAccess::Rows(batch) => {
+                    if let Some(batch) = batch { parts.push_back(ScanPart::Resolved(Some(batch))); }
+                    verified_counts.add(counts);
+                    continue;
                 }
-                if accelerate && scan.access.is_plain() && pushdowns.is_none()
-                    && bounds.valid_time.is_point() && bounds.system_time.is_point()
-                    && let Some(iids) = scan.access.points().filter(|iids| (1..=128).contains(&iids.len())) {
-                    if let Some(batch) = verifier.point_batch(scan, bounds, database, iids).await? {
-                        if let Some(batch) = batch { parts.push_back(ScanPart::Resolved(Some(batch))); }
-                        return Ok((parts, *verifier.counts.lock()));
-                    }
-                }
-                let asks = [
-                    Some(IndexAsk::Match(MatchAsk::Candidates)),
-                    Some(IndexAsk::Ordered(OrderedAsk::Candidates)),
-                    scan.predicates.iter().find_map(|predicate| nearest_ask(scan, predicate)),
-                    scan.predicates.iter().find_map(|predicate| spatial_ask(scan, predicate)),
-                ];
-                for index in indexes.indexes.iter().filter(|_| accelerate && !fixed_iids && !ranked_here) {
-                    let Some(ask) = asks.iter().flatten().find(|ask| indexes.supports(index.as_ref(), ask)) else { continue; };
-                    let request = crate::ScanRequest { database: name, scan,
-                        candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
-                        current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
-                        verifier, read: database };
-                    let selection = {
-                        let mut selection = index.narrow(request, ask);
-                        std::future::poll_fn(|context| {
-                            stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || selection.as_mut().poll(context))
-                        }).await?
-                    };
-                    if let Some((mut candidates, scores)) = match selection {
-                        Some(Narrowing::Candidates(iids)) => Some((iids, None)),
-                        Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => Some((iids, Some(scores))),
-                        _ => None,
-                    } {
-                        if pushdowns.is_some() || scan.access.points().is_some() || candidate_iids.is_some() {
-                            candidates = match candidates.retain(|iid| {
-                                pushdowns.as_ref().is_none_or(|filters| filters.iid_matches(&scan.columns, iid, canonical_entity_iids))
-                                    && candidate_iids.as_ref().map_or_else(
-                                        || scan.access.points().is_none_or(|existing| existing.contains(&iid)),
-                                        |existing: &CandidateIids| existing.contains(iid))
-                            }, &execution.context.memory) {
-                                // An unaffordable candidate set leaves the query to the plain scan, as above.
-                                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => continue,
-                                result => result?,
-                            };
-                        }
-                        if let Some(ranking) = &mut ranking
-                            && scores.is_some()
-                        {
-                            ranking.verified = scores;
-                        }
-                        candidate_iids = Some(candidates);
-                    }
-                }
-                let verified_counts = *verifier.counts.lock();
-                if ranked_here && candidate_iids.as_ref().is_some_and(CandidateIids::is_empty) {
-                    return Ok((parts, verified_counts));
-                }
-                if bounds.valid_time.is_point() && bounds.system_time.is_point()
-                    && let Some(iids) = candidate_iids.as_ref()
-                    && let Some(scores) = ranking.as_ref().and_then(|rank| rank.verified.as_ref()).or(verified.as_ref()) {
-                    let score = ranking.as_ref().map(|rank| rank.output);
-                    match retained_ranked_batch(scan, score, iids, scores, &execution.context.memory) {
-                        Ok(Some(batch)) => {
-                            parts.push_back(ScanPart::Resolved(Some(batch)));
-                            return Ok::<_, Anomaly>((parts, verified_counts));
-                        }
-                        Ok(None) => {}
-                        // Unaffordable ranked rows leave the query to the plain scan, as above.
-                        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {
-                            if let Some(rank) = &mut ranking && let Some(scores) = &mut rank.verified { scores.release_rows(); }
-                            drop(verified.take());
-                        }
-                        Err(error) => return Err(error),
-                    }
-                }
-                let mut matches = Vec::with_capacity(scan.access.matches().len());
-                let request = crate::ScanRequest { database: name, scan, candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds,
-                    memory: &execution.context.memory, current_time: execution.context.current_time,
-                    cancellation: &execution.context.cancellation, constants, verifier, read: database };
-                let ranked_analyzer = ranking.as_ref().and_then(|ranking| ranking.scorer.as_ref()).map(|scorer| scorer.query().analyzer());
-                if accelerate && let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer {
-                    ranking.live = live_terms(indexes, request, &ranking.source, analyzer).await?;
-                }
-                for (evaluated, query) in scan.access.matches().iter().zip(queries) {
-                    let mut answers = None;
-                    let mut live = None;
-                    if accelerate && let Some(query) = query {
-                        live = ranking.as_ref().filter(|ranking| ranking.source == evaluated.column && ranked_analyzer == Some(evaluated.analyzer))
-                            .and_then(|ranking| ranking.live.clone());
-                        if live.is_none() { live = live_terms(indexes, request, &evaluated.column, evaluated.analyzer).await?; }
-                        if !ranked_here {
-                            let ask = IndexAsk::Match(MatchAsk::Answers { column: &evaluated.column, query });
-                            if let Some(Narrowing::Rows(RowNarrowing::Match(found))) = indexes.narrow(request, &ask).await? {
-                                answers = Some(found);
-                            }
-                        }
-                    }
-                    matches.push(ScanMatch { query: query.as_deref().map(PreparedSearchQuery::parsed), files: answers, live });
-                }
-                let mut local_scan = scan.clone();
-                if candidate_iids.is_some() { local_scan.access.clear_points(); }
-                let read = PartitionRead { snapshot: snapshot.clone(), storage: Arc::clone(storage), scan: local_scan, execution: execution.clone(), bounds,
-                    pushdowns: pushdowns.clone().map(PushdownFilters), canonical_entity_iids, confined: None };
-                let partition = |confined, matches| PartitionScan::new(PartitionRead { confined, ..read.clone() }).projected(
-                    matches, ranking.clone(), candidate_iids.clone(), slots.clone(), observe, observe_join_iids);
-                // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
-                let split = match (fragmenter, snapshot.tx_basis()) {
-                    (Some(fragmenter), Some(basis)) if candidate_iids.is_none() && scan.access.points().is_none() && scan.access.matches().is_empty() && ranking.is_none() && database_partitions.len() == 1 && !snapshot.has_overlays() =>
-                        fragmenter.depth(name, &scan.table.name.table, persisted_bytes(snapshot)).map(|depth| (depth, basis)),
-                    _ => None,
-                };
-                match split {
-                    Some((depth, basis)) => for prefix in depth.prefixes() {
-                        let fallback = partition(Some(prefix.range()), Vec::new());
-                        let origin = execution.context.catalog.fragment_origin.clone();
-                        let request = Arc::new(ScanFragment::of(scan, prefix, basis, origin, bounds, &execution.context.timezone));
-                        parts.push_back(ScanPart::fragment(request, fallback));
-                    },
-                    None => parts.push_back(ScanPart::Local(partition(None, matches))),
-                }
-                Ok::<_, Anomaly>((parts, verified_counts))
-            }.await?;
-            parts.extend(partition);
+                PartitionAccess::Primary { candidate_iids, ranking, matches } => (candidate_iids, ranking, matches),
+            };
+            let mut local_scan = scan.clone();
+            if candidate_iids.is_some() { local_scan.access.clear_points(); }
+            let read = PartitionRead { snapshot: snapshot.clone(), storage: Arc::clone(storage), scan: local_scan, execution: execution.clone(), bounds,
+                pushdowns: pushdowns.clone().map(PushdownFilters), canonical_entity_iids, confined: None };
+            let partition = |confined, matches| PartitionScan::new(PartitionRead { confined, ..read.clone() }).projected(
+                matches, ranking.clone(), candidate_iids.clone(), slots.clone(), observe, observe_join_iids);
+            // A scan narrowed to named IIDs reads a few pages wherever they are; only a whole scan of a single-partition database is split.
+            let split = match (&fragmenter, snapshot.tx_basis()) {
+                (Some(fragmenter), Some(basis)) if candidate_iids.is_none() && scan.access.points().is_none() && scan.access.matches().is_empty() && ranking.is_none() && database_partitions.len() == 1 && !snapshot.has_overlays() =>
+                    fragmenter.depth(&name, &scan.table.name.table, persisted_bytes(snapshot)).map(|depth| (depth, basis)),
+                _ => None,
+            };
+            match split {
+                Some((depth, basis)) => for prefix in depth.prefixes() {
+                    let fallback = partition(Some(prefix.range()), Vec::new());
+                    let origin = execution.context.catalog.fragment_origin.clone();
+                    let request = Arc::new(ScanFragment::of(&scan, prefix, basis, origin, bounds, &execution.context.timezone));
+                    parts.push_back(ScanPart::fragment(request, fallback));
+                },
+                None => parts.push_back(ScanPart::Local(partition(None, matches))),
+            }
             verified_counts.add(counts);
         }
         let restoring_indexes = if accelerate && !execution.context.indexes.is_empty() {
@@ -503,75 +363,6 @@ impl ScanCursor {
     fn front_partition_mut(&mut self) -> Option<&mut PartitionScan<Execution>> {
         self.parts.front_mut().and_then(ScanPart::partition_mut)
     }
-}
-
-fn nearest_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> {
-    match predicate {
-        Expr::Binary { op: BinaryOp::And, left, right } =>
-            nearest_ask(scan, left).or_else(|| nearest_ask(scan, right)),
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("approximate_nearest") => {
-            let [Expr::Column { id, .. }, probe, limit] = args.as_slice() else { return None; };
-            let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
-            Some(IndexAsk::Nearest { column, probe, limit })
-        }
-        _ => None,
-    }
-}
-
-fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> {
-    use rtdb_types::SpatialGeometryEncoding;
-
-    match predicate {
-        Expr::Binary { op: BinaryOp::And, left, right } =>
-            spatial_ask(scan, left).or_else(|| spatial_ask(scan, right)),
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("spatial_match") => {
-            let [Expr::Column { id, .. }, region, Expr::Literal(Value::Utf8(encoding)), Expr::Literal(Value::Utf8(operation))] =
-                args.as_slice() else { return None; };
-            if !matches!(operation.as_str(), "intersects" | "equals" | "covers" | "covered_by" | "contains" | "within" | "touches" | "crosses" | "overlaps") {
-                return None;
-            }
-            let encoding = SpatialGeometryEncoding::parse(encoding).ok()?;
-            let predicate = rtdb_expr::spatial::Predicate::parse(operation, None, false).ok()?;
-            let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
-            Some(IndexAsk::Spatial { column, encoding, predicate, region })
-        }
-        _ => None,
-    }
-}
-
-async fn live_terms(indexes: IndexSet<'_>, request: crate::ScanRequest<'_>, column: &str,
-    analyzer: rtdb_text::Analyzer) -> Result<Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>>> {
-    let ask = IndexAsk::Match(MatchAsk::LiveTerms { column, analyzer });
-    Ok(match indexes.narrow(request, &ask).await? {
-        Some(Narrowing::Rows(RowNarrowing::LiveTerms(terms))) => Some(terms),
-        _ => None,
-    })
-}
-
-fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: &CandidateIids,
-    scores: &rtdb_query_scan::CandidateScores, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-    if iids.is_empty() { return Ok(None); }
-    let position = match score {
-        Some(score) => {
-            let Some(position) = scan.columns.iter().position(|field| field.id == score) else { return Ok(None); };
-            Some(position)
-        }
-        None => None,
-    };
-    let Some(rows) = iids.iter().map(|iid| scores.row(iid).zip(scores.score(iid))).collect::<Option<Vec<_>>>() else { return Ok(None); };
-    let slots = (0..rows.len()).zip(rows.iter().map(|(row, _)| row.row)).collect::<Vec<_>>();
-    let sources: Vec<_> = rows.iter().map(|(row, _)| Arc::clone(&row.batch)).collect();
-    let columns: Vec<_> = (0..scan.columns.len() - usize::from(position.is_some())).collect();
-    let mut output = gather_rows(&sources, &slots, &columns, GatherCustody::Compact, memory)?;
-    let Some(position) = position else { return Ok(Some(output)); };
-    let reservation = memory.reserve(256 + rows.len() * 8)?;
-    output.append_column(rtdb_query_columnar::Column::Arrow {
-        array: Arc::new(arrow_array::Float64Array::from_iter_values(rows.into_iter().map(|(_, score)| score))),
-        field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
-        logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::F64).maybe()),
-    }, reservation, memory)?;
-    output.columns[position..].rotate_right(1);
-    Ok(Some(output))
 }
 
 async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usize>, projection: &[usize]) -> Result<Option<OrderedScan>> {
@@ -659,7 +450,7 @@ impl rtdb_query_columnar::BatchCursor for CoveredBatches {
     }
 }
 
-fn include_iid(scan: &mut Scan) -> Result<usize> {
+pub(crate) fn include_iid(scan: &mut Scan) -> Result<usize> {
     if let Some(position) = scan.columns.iter().position(|field| field.name == "_iid") {
         return Ok(position);
     }
@@ -736,7 +527,11 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
                     let verifier = ScanVerifier { scan, execution: &self.execution, constants, pushdowns: None,
                         partition: snapshot, storage: &database.storage, canonical_entity_iids: false,
                         counts: Default::default(), ranked_projection_memory: None };
-                    point = verifier.point_batch(scan, bounds, database, keys).await?;
+                    point = match PointRead(&verifier).read(scan, bounds, database, keys).await? {
+                        PointOutcome::Declined => None,
+                        PointOutcome::Empty => Some(None),
+                        PointOutcome::Batch(batch) => Some(Some(batch)),
+                    };
                 }
             }
             let mut batches = Vec::new();
@@ -818,543 +613,6 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
     }
 }
 
-/// Runs the scan itself over one partition, restricted to a batch of IIDs, its predicates applied as the scan's filter applies them; narrowing is skipped because the IIDs are fixed.
-struct ScanVerifier<'a> {
-    scan: &'a Scan,
-    execution: &'a Execution,
-    constants: &'a ExecutionConstants<'a>,
-    pushdowns: Option<Arc<rtdb_query_operators::join_filters::Pushdowns>>,
-    partition: &'a Snapshot,
-    storage: &'a Arc<BufferPool>,
-    canonical_entity_iids: bool,
-    counts: parking_lot::Mutex<ScanCounts>,
-    ranked_projection_memory: Option<&'a Arc<MemoryBudget>>,
-}
-
-struct RankedGather<'a> {
-    columns: &'a [rtdb_plan::ColumnId],
-    batches: &'a [rtdb_query_columnar::ColumnBatch],
-    rows: &'a [(usize, usize)],
-}
-
-impl RankedGather<'_> {
-    fn position(&self, id: rtdb_plan::ColumnId) -> Option<usize> {
-        self.columns.iter().position(|column| *column == id)
-    }
-}
-
-fn compact_ranked_projection(batch: &ColumnBatch, row: usize, positions: &[usize], memory: &Arc<MemoryBudget>) -> Result<Option<ColumnBatch>> {
-    const MAX_ROW_BYTES: usize = 64 * 1024;
-    let base = positions.len().saturating_mul(std::mem::size_of::<Column>()).saturating_add(256);
-    if base > MAX_ROW_BYTES { return Ok(None); }
-    let mut reservation = memory.reserve(base)?;
-    let lease = Arc::get_mut(&mut reservation).expect("A ranked projection owns its reservation");
-    let mut columns = Vec::with_capacity(positions.len());
-    for &position in positions {
-        let Some(Some((array, field, logical, offset))) = batch.columns[position].arrow_cell(row) else { return Ok(None); };
-        if !rtdb_query_columnar::flat(array.data_type()) { return Ok(None); }
-        let retained = lease.bytes();
-        let schema = field.size().saturating_add(logical.map_or(Ok(0), rtdb_types::LogicalType::retained_bytes)?);
-        let bound = rtdb_columnar::estimate_copy_cell_bytes(field, array, offset)?.saturating_mul(4)
-            .saturating_add(schema.saturating_mul(8)).saturating_add(4096);
-        if retained.saturating_add(bound) > MAX_ROW_BYTES { return Ok(None); }
-        lease.grow_to(retained + bound)?;
-        // A contiguous slice could keep the IPC allocation for the entire primary page alive.
-        let array = rtdb_columnar::copy_selected_cells(&[array], &[(0, offset)])?;
-        let bytes = retained.saturating_add(schema).saturating_add(array.get_array_memory_size());
-        lease.shrink_to(bytes)?;
-        columns.push(Column::Arrow { array, field: Arc::new(field.clone()), logical: logical.cloned() });
-    }
-    Ok(Some(ColumnBatch::sharing(columns, 1, reservation)))
-}
-
-fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> Result<Option<rtdb_query_scan::rank_cutoff::RankKey>> {
-    use rtdb_query_scan::rank_cutoff::RankKey;
-    use rtdb_columnar::EntityIdRef;
-
-    fn key(id: EntityIdRef<'_>, score: f64) -> Option<RankKey> {
-        match id {
-            EntityIdRef::Integer(id) => Some(RankKey::integer(score, Some(id))),
-            EntityIdRef::Uuid(id) => Some(RankKey::uuid(score, id)),
-            _ => None,
-        }
-    }
-    match column.arrow_cell(row) {
-        Some(Some((array, field, logical, offset))) => {
-            match rtdb_columnar::read_execution_entity_id_as(logical, field, array, offset) {
-                Ok(id) => Ok(id.and_then(|id| key(id, score))),
-                Err(error) if error.is(AnomalyKind::InvalidEntityId) => Ok(None),
-                Err(error) => Err(error),
-            }
-        }
-        Some(None) => Ok(None),
-        None => Ok(column.value(row)?.entity_id().ok().as_ref().and_then(|id| key(id.into(), score))),
-    }
-}
-
-
-impl ScanVerifier<'_> {
-    async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
-        iids: &BTreeSet<Iid>) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
-        let context = &self.execution.context;
-        let trace = storage_trace::trace();
-        let point_observer = trace.filter(|trace| {
-            iids.len() == 1 && trace.point_selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()))
-        });
-        let sample = point_observer.map(PointSample::start);
-        let point = self.resolve_point_batch(scan, bounds, read, iids, point_observer);
-        let result = if let Some(trace) = trace.filter(|trace| trace.authority_enabled()) {
-            let started_ns = trace.point_now_ns();
-            let (result, execution_wait_ns) = point_trace::observe_scheduling(self.storage.host_clock(), point).await;
-            trace.point_execution(started_ns, trace.point_now_ns(), execution_wait_ns);
-            result
-        } else {
-            point.await
-        };
-        if let Some(sample) = sample { sample.finish(QueryStage::Point); }
-        result
-    }
-
-    async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
-        iids: &BTreeSet<Iid>, trace: Option<&'static dyn StorageTrace>) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
-        let execution = self.execution;
-        let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
-            bounds, memory: &execution.context.memory, current_time: execution.context.current_time,
-            cancellation: &execution.context.cancellation, constants: self.constants,
-            verifier: self, read };
-        let pages = (iids.len() == 1 && !self.storage.shares_reads())
-            .then(|| PointPages::new(scan));
-        let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
-        if resolved.is_none() {
-            if let Some(pages) = &pages { pages.clear(); }
-            let indexes = execution.context.indexes_for(request.database, request.snapshot)?;
-            if let Some(Narrowing::Rows(RowNarrowing::Points(rows))) = indexes.narrow(request, &IndexAsk::Points(iids)).await? {
-                resolved = Some(rows);
-            }
-        }
-        let Some(mut rows) = resolved else { return Ok(None); };
-        if rows.iter().any(|row| self.maybe_revoked(row)) { return Ok(None); }
-        // Every version older than a visible erased one is erased too, so a visible version at or below its iid's `t_e`
-        // leaves the entity absent at this cut, whichever path resolved it.
-        rows.retain(|row| !self.erased(row));
-        if rows.is_empty() { return Ok(Some(None)); }
-        let gather = trace.map(PointSample::start);
-        let mut batch = match self.gather_search_rows(scan, &rows, None, pages.as_ref()).await {
-            Err(error) if error.is(AnomalyKind::ResourceExhausted) && pages.is_some() => {
-                pages.as_ref().expect("point reuse is active").clear();
-                self.gather_search_rows(scan, &rows, None, None).await?
-            }
-            result => result?,
-        };
-        if let Some(gather) = gather { gather.finish(QueryStage::Gather); }
-        if let Some(predicate) = scan.predicates.iter().cloned().reduce(|a, b| Expr::binary(rtdb_plan::BinaryOp::And, a, b)) {
-            let schema = Schema::new(scan.columns.clone())?;
-            let selection = rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &schema, &execution.expressions()).await?;
-            batch = batch.select_predicate(&selection, &execution.context.memory)?;
-        }
-        Ok(Some((batch.len != 0).then_some(batch)))
-    }
-}
-
-#[async_trait]
-impl crate::CandidateVerifier for ScanVerifier<'_> {
-    fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold::temporal::basis::Basis>> {
-        self.execution.context.catalog.read_admission(&self.scan.table.name.database)?
-            .map(|read| read.for_window(exclusive_cap)).transpose()
-    }
-
-    async fn score_visible(&self, mut iids: BTreeSet<Iid>, column: rtdb_plan::ColumnId, ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<rtdb_query_scan::CandidateScores> {
-        iids.retain(|&iid| self.within_pushdowns(iid));
-        self.score_iids(iids, column, ascending_id, scorer).await
-    }
-
-    async fn verify_ranked(&self, iids: &BTreeSet<Iid>, rows: Option<Vec<crate::ResolvedSearchRow>>, column: rtdb_plan::ColumnId,
-        ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> {
-        // Rows an index resolved against tries this snapshot no longer reads are re-read from the primary index;
-        // any error reading rows this snapshot does hold is a fault, and propagates.
-        if let Some(rows) = rows.filter(|rows| self.resolved_rows_resident(rows)) {
-            return self.verify_ranked_rows(rows, column, ascending_id, scorer).await;
-        }
-        let rows = self.primary_ranked_rows(iids).await?;
-        self.verify_ranked_rows(rows, column, ascending_id, scorer).await
-    }
-
-    async fn retain_visible(&self, iids: &CandidateIids) -> Result<Option<CandidateIids>> {
-        let memory = &self.execution.context.memory;
-        let iids = iids.clone().retain(|iid| self.within_pushdowns(iid), memory)?;
-        if iids.is_empty() { return Ok(Some(iids)); }
-        let mut scan = self.scan.clone();
-        let required: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
-        scan.columns.retain(|field| required.contains(&field.id));
-        if let Some(matches) = scan.access.matches_mut() { matches.retain(|evaluated| required.contains(&evaluated.id)); }
-        scan.access.unranked();
-        let iid_at = include_iid(&mut scan)?;
-        let schema = Schema::new(scan.columns.clone())?;
-        let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
-        scan.access.clear_points();
-        let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, ScanOpening::Local, self.constants.search_queries, Some(&iids))).await?;
-        let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
-        let mut visible = vec![false; iids.len()];
-        while let Some(batch) = cursor.next_batch().await? {
-            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
-                return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
-            };
-            let resolved = rtdb_columnar::IidView::new(array.as_ref())?;
-            let selection = match &predicate {
-                Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
-                None => None,
-            };
-            for row in 0..batch.len {
-                if selection.as_ref().is_some_and(|selection| !selection.contains(row)) { continue; }
-                let position = iids.position(resolved.get(row)?).ok_or_else(|| invalid("verifier-iid", "Verified scan returned an IID outside its candidate selection"))?;
-                visible[position] = true;
-            }
-        }
-        if let Some(counts) = cursor.scan_counts() { self.counts.lock().add(counts); }
-        drop(cursor);
-        Ok(Some(iids.select_visible(&visible, memory)?))
-    }
-
-    async fn gather_ranked(&self, rows: Vec<crate::VerifiedRankRow>) -> Result<BTreeMap<Iid, rtdb_query_scan::SnapshotRow>> {
-        if rows.is_empty() { return Ok(BTreeMap::new()); }
-        let mut scan = self.scan.clone();
-        if let Some(score) = scan.access.ranked().and_then(|top| top.score) {
-            scan.columns.retain(|field| field.id != score);
-        }
-        let Some(columns) = rows.iter().find_map(|row| row.projection.as_ref().map(|projection| Arc::clone(&projection.columns))) else {
-            let rows = rows.into_iter().map(|winner| winner.row).collect::<Vec<_>>();
-            return self.gather_ranked_group(&scan, &rows, None).await;
-        };
-        let _scratch = self.execution.context.memory.reserve(4096usize.saturating_add(rows.len().saturating_mul(256)))?;
-        let reusable = |row: &crate::VerifiedRankRow| {
-            row.projection.as_ref().is_some_and(|projection| projection.columns == columns)
-        };
-        let has_late_fields = scan.columns.iter().any(|field| !columns.contains(&field.id));
-        // Gather one projection per primary page, including pages shared by retained and uncopied winners.
-        let mut full_pages = BTreeMap::<_, BTreeSet<_>>::new();
-        for row in rows.iter().filter(|row| has_late_fields && !reusable(row)) {
-            if let Some((trie, page)) = row.row.location.persisted_page() {
-                full_pages.entry(trie.clone()).or_default().insert(page);
-            }
-        }
-        let mut full = Vec::new();
-        let mut reused = Vec::new();
-        let mut batches = Vec::new();
-        for winner in rows {
-            let uses_full_page = winner.row.location.persisted_page()
-                .is_some_and(|(trie, page)| full_pages.get(trie).is_some_and(|pages| pages.contains(&page)));
-            if reusable(&winner) && !uses_full_page {
-                batches.push(winner.projection.expect("A reusable winner has a projection").batch);
-                reused.push(winner.row);
-            } else {
-                full.push(winner.row);
-            }
-        }
-        let mut output = self.gather_ranked_group(&scan, &full, None).await?;
-        let picks = (0..reused.len()).map(|index| (index, 0)).collect::<Vec<_>>();
-        let projection = RankedGather { columns: &columns, batches: &batches, rows: &picks };
-        output.extend(self.gather_ranked_group(&scan, &reused, Some(&projection)).await?);
-        Ok(output)
-    }
-
-}
-
-impl ScanVerifier<'_> {
-    /// Whether an erase of the database's lineage hides `row`: a resolved version at or below its iid's `t_e` leaves
-    /// the entity absent at this cut, since every version older than it is erased too.
-    fn erased(&self, row: &crate::ResolvedSearchRow) -> bool {
-        self.partition.lineage_erasures().table(&self.scan.table.name.table)
-            .is_some_and(|masks| masks.erases(row.version.iid, row.version.system_from, row.version.ordinal()))
-    }
-
-    /// Whether a revoked custody group may have placed `row`'s version. A revocation hides that version alone, so the
-    /// entity's older version may be the visible one, which only the full scan resolves.
-    fn maybe_revoked(&self, row: &crate::ResolvedSearchRow) -> bool {
-        self.partition.lineage_erasures().table(&self.scan.table.name.table)
-            .is_some_and(|masks| masks.revokes_at(row.version.iid, row.version.system_from))
-    }
-
-    async fn gather_ranked_group(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>)
-        -> Result<BTreeMap<Iid, rtdb_query_scan::SnapshotRow>> {
-        if rows.is_empty() { return Ok(BTreeMap::new()); }
-        let batch = Arc::new(self.gather_search_rows(scan, rows, reuse, None).await?);
-        Ok(rows.iter().enumerate().map(|(row, resolved)| {
-            (resolved.version.iid, rtdb_query_scan::SnapshotRow { batch: Arc::clone(&batch), row })
-        }).collect())
-    }
-
-    async fn primary_ranked_rows(&self, iids: &BTreeSet<Iid>) -> Result<Vec<crate::ResolvedSearchRow>> {
-        use crate::{ResolvedSearchRow, SearchRowLocation};
-
-        let bounds = bounds(self.scan, self.partition, self.execution).await?;
-        let mut scan = self.scan.clone();
-        scan.access.restrict(iids.iter().copied().filter(|&iid| self.within_pushdowns(iid)).collect());
-        scan.access.unranked();
-        let mut scan = PartitionScan::new(PartitionRead { snapshot: self.partition.clone(), storage: Arc::clone(self.storage), scan, execution: self.execution.clone(),
-            bounds, pushdowns: self.pushdowns.clone().map(PushdownFilters), canonical_entity_iids: self.canonical_entity_iids, confined: None });
-        let mut resolved = Vec::new();
-        while let Some(task) = scan.next_resolved_task(None).await? {
-            for (group, rows) in task.groups.iter().enumerate() {
-                let source = &scan.pages()[task.selected[group]].source;
-                for row in rows {
-                    let (batch, index) = row.source;
-                    let batch = &task.batches[batch as usize];
-                    let header = batch.header(index as usize)?;
-                    let origin = batch.view().origin(index as usize)?;
-                    let location = match source {
-                        PageSource::File { trie, page, .. } => SearchRowLocation::Persisted {
-                            trie: (**trie).clone(), page: u32::try_from(*page).map_err(|error| invalid("search-row", error))?, row: index,
-                        },
-                        PageSource::Live { .. } => SearchRowLocation::Live(RowSource { batch: Arc::clone(batch), row: index as usize }),
-                    };
-                    resolved.push(ResolvedSearchRow { version: header.version(), origin, location,
-                        visibility: TemporalBounds { valid_time: row.valid_time, system_time: row.system_time } });
-                }
-            }
-        }
-        self.counts.lock().add(scan.counts);
-        Ok(resolved)
-    }
-
-    fn verification_scan(&self, column: rtdb_plan::ColumnId, ascending_id: Option<rtdb_plan::ColumnId>) -> Scan {
-        let mut scan = self.scan.clone();
-        let mut required = BTreeSet::from([column]);
-        required.extend(ascending_id);
-        for predicate in &scan.predicates { required.extend(predicate.referenced_columns()); }
-        scan.columns.retain(|field| required.contains(&field.id));
-        if let Some(matches) = scan.access.matches_mut() { matches.retain(|evaluated| required.contains(&evaluated.id)); }
-        scan.access.unranked();
-        scan
-    }
-
-    async fn verify_ranked_rows(&self, mut rows: Vec<crate::ResolvedSearchRow>, column: rtdb_plan::ColumnId,
-        ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> {
-        use rtdb_query_scan::rank_cutoff::RankKey;
-
-        if rows.iter().any(|row| self.maybe_revoked(row)) { return Ok(None); }
-        rows.retain(|row| self.within_pushdowns(row.version.iid) && !self.erased(row));
-        if rows.is_empty() { return Ok(Some(Vec::new())); }
-        let mut unique = BTreeSet::new();
-        if rows.iter().any(|row| !unique.insert(row.version.iid)) { return Ok(None); }
-        let memory = &self.execution.context.memory;
-        let scan = self.verification_scan(column, ascending_id);
-        let position = scan.columns.iter().position(|field| field.id == column)
-            .ok_or_else(|| invalid("verifier-column", "Verified column is not projected by the scan"))?;
-        let id = ascending_id.and_then(|id| scan.columns.iter().position(|field| field.id == id));
-        let batch = self.gather_search_rows(&scan, &rows, None, None).await?;
-        let reuse = self.ranked_projection_memory.filter(|_| rows.iter().any(|row| row.location.persisted_page().is_some())).and_then(|memory| {
-            let score = self.scan.access.ranked().and_then(|top| top.score);
-            let (positions, columns): (Vec<_>, Vec<_>) = scan.columns.iter().enumerate()
-                .filter(|(_, field)| Some(field.id) != score).map(|(position, field)| (position, field.id)).unzip();
-            (!positions.is_empty()).then(|| (memory, positions, Arc::<[_]>::from(columns)))
-        });
-        let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
-        let selection = match predicate {
-            Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, &predicate, &Schema::new(scan.columns)?, &self.execution.expressions()).await?),
-            None => None,
-        };
-        let mut verified = Vec::new();
-        let mut types = rtdb_query_functions::search::TextTypes::default();
-        for (position_in_batch, row) in rows.into_iter().enumerate() {
-            self.execution.context.check_cancelled_at(position_in_batch)?;
-            if selection.as_ref().is_some_and(|selection| !selection.contains(position_in_batch)) { continue; }
-            let PutText::Utf8(text) = types.text(&batch.columns[position], position_in_batch)? else { continue; };
-            let token_bytes = text.len().saturating_mul(32);
-            let scratch = memory.reserve(256usize.saturating_add(token_bytes))?;
-            let score = scorer.bm25_text(text);
-            drop(scratch);
-            let key = match id {
-                Some(id) => {
-                    let Some(key) = ranked_key(&batch.columns[id], position_in_batch, score)? else { return Ok(None); };
-                    key
-                }
-                None => RankKey::integer(score, None),
-            };
-            if !score.is_finite() || score < 0.0 { return Ok(None); }
-            let projection = reuse.as_ref().and_then(|(memory, positions, columns)| {
-                row.location.persisted_page()?;
-                let batch = compact_ranked_projection(&batch, position_in_batch, positions, memory).ok()??;
-                Some(crate::ranking::VerifiedRankProjection { columns: Arc::clone(columns), batch })
-            });
-            verified.push(crate::VerifiedRankRow { key, row, projection });
-        }
-        Ok(Some(verified))
-    }
-
-    fn within_pushdowns(&self, iid: Iid) -> bool {
-        self.pushdowns.as_ref().is_none_or(|pushdowns| pushdowns.iid_matches(&self.scan.columns, iid, self.canonical_entity_iids))
-    }
-
-    /// Whether this snapshot can read every resolved row where its location names it: a live row is held by its batch,
-    /// and a persisted row needs the scanned table's entry and a live trie of that table.
-    /// A search index may resolve rows against tries a later compaction replaced, which this decides before any read.
-    fn resolved_rows_resident(&self, rows: &[crate::ResolvedSearchRow]) -> bool {
-        let table = &self.scan.table.name.table;
-        let mut tries = rows.iter().filter_map(|row| row.location.persisted_page().map(|(trie, _)| trie)).peekable();
-        if tries.peek().is_none() { return true; }
-        let catalog = self.partition.trie_catalog();
-        self.partition.table_entry(table).is_some()
-            && tries.all(|trie| catalog.trie(table, trie).is_some_and(|entry| entry.state == TrieState::Live))
-    }
-
-    async fn score_iids(&self, iids: BTreeSet<Iid>, column: rtdb_plan::ColumnId, ascending_id: Option<rtdb_plan::ColumnId>,
-        scorer: &rtdb_text::Scorer) -> Result<rtdb_query_scan::CandidateScores> {
-        let memory = &self.execution.context.memory;
-        let mut reservation = memory.reserve(256)?;
-        let mut selected = FixedSizeBinaryBuilder::with_capacity(0, 16);
-        let mut scores = Float64Builder::with_capacity(0);
-        if iids.is_empty() { return Ok(rtdb_query_scan::CandidateScores::new(selected.finish(), scores.finish(), reservation)); }
-        let mut scan = self.verification_scan(column, ascending_id);
-        let iid_at = include_iid(&mut scan)?;
-        let position = scan.columns.iter().position(|field| field.id == column)
-            .ok_or_else(|| invalid("verifier-column", "Verified column is not projected by the scan"))?;
-        let id_position = ascending_id.and_then(|id| scan.columns.iter().position(|field| field.id == id));
-        let mut ranked_ids = id_position.map(|_| arrow_array::builder::Int64Builder::new());
-        let schema = Schema::new(scan.columns.clone())?;
-        let predicate = scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right));
-        scan.access.restrict(iids);
-        let mut cursor = Box::pin(ScanCursor::over_with_queries(scan, self.execution.clone(), self.pushdowns.clone(),
-            std::slice::from_ref(self.partition), self.storage, ScanOpening::Local, self.constants.search_queries, None)).await?;
-        let mut selected_rows = 0usize;
-        while let Some(batch) = cursor.next_batch().await? {
-            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
-                return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
-            };
-            let iids = rtdb_columnar::IidView::new(array.as_ref())?;
-            let selection = match &predicate {
-                Some(predicate) => Some(rtdb_query_operators::expressions::predicate_selection(&batch, predicate, &schema, &self.execution.expressions()).await?),
-                None => None,
-            };
-            let mut types = rtdb_query_functions::search::TextTypes::default();
-            for row in 0..batch.len {
-                if selection.as_ref().is_some_and(|selection| !selection.contains(row)) { continue; }
-                let PutText::Utf8(text) = types.text(&batch.columns[position], row)? else { continue; };
-                let _scratch = memory.reserve(256usize.saturating_add(text.len().saturating_mul(32)))?;
-                let score = scorer.bm25_text(text);
-                selected_rows += 1;
-                let lease = Arc::get_mut(&mut reservation).expect("Verification owns its output reservation");
-                lease.grow_to(256usize.saturating_add(selected_rows.saturating_mul(48)))?;
-                let iid = iids.get(row)?;
-                selected.append_value(iid.0).map_err(|error| invalid("verifier-iid", error))?;
-                scores.append_value(score);
-                if let Some((position, ids)) = id_position.zip(ranked_ids.as_mut()) {
-                    ids.append_option(ranked_key(&batch.columns[position], row, score)?.and_then(rtdb_query_scan::rank_cutoff::RankKey::integer_id));
-                }
-            }
-        }
-        if let Some(counts) = cursor.scan_counts() { self.counts.lock().add(counts); }
-        Ok(rtdb_query_scan::CandidateScores::new(selected.finish(), scores.finish(), reservation)
-            .with_ids(ranked_ids.map(|mut ids| ids.finish())))
-    }
-
-    async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>,
-        point_pages: Option<&PointPages>)
-        -> Result<rtdb_query_columnar::ColumnBatch> {
-        use crate::SearchRowLocation;
-        use futures::TryStreamExt;
-
-        let table = &scan.table.name.table;
-        let memory = &self.execution.context.memory;
-        let _scratch = memory.reserve(4096usize.saturating_add(rows.len().saturating_mul(768)))?;
-        let reused_position = |id| reuse.and_then(|reuse| reuse.position(id));
-        if let Some(reuse) = reuse
-            && let Some(positions) = scan.columns.iter().map(|field| reuse.position(field.id)).collect::<Option<Vec<_>>>() {
-            self.execution.context.check_cancelled()?;
-            return gather_rows(reuse.batches, reuse.rows, &positions, GatherCustody::Compact, memory);
-        }
-        let mut inputs = BTreeMap::<_, BTreeSet<u32>>::new();
-        for row in rows {
-            if let SearchRowLocation::Persisted { trie, page, .. } = &row.location {
-                inputs.entry(trie.clone()).or_default().insert(*page);
-            }
-        }
-        if let Some(point_pages) = point_pages { point_pages.keep_selected(&inputs); }
-        let put_columns: Vec<_> = scan.columns.iter().filter(|field| reused_position(field.id).is_none()).map(|field| field.name.clone())
-            .chain(scan.access.matches().iter().filter(|matched| reused_position(matched.id).is_none()).map(|matched| matched.column.clone())).collect();
-        let put_columns = put_columns.as_slice();
-        let entry = self.partition.table_entry(table);
-        let files = futures::stream::iter(inputs).map(|(trie, mut pages)| async move {
-            self.execution.context.check_cancelled()?;
-            let mut loaded = Vec::with_capacity(pages.len());
-            if let Some(point_pages) = point_pages {
-                let mut missing = BTreeSet::new();
-                for page in pages {
-                    match point_pages.take(&trie, page)? {
-                        Some(batch) => loaded.push(((trie.clone(), page), batch)),
-                        None => { missing.insert(page); }
-                    }
-                }
-                pages = missing;
-                if pages.is_empty() { return Ok(loaded); }
-            }
-            let entry = entry.ok_or_else(|| invalid("search-row", "Resolved search row has no table entry"))?;
-            let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
-                .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
-            let source = self.execution.context.catalog.database(&scan.table.name.database)?.source_for(self.storage);
-            source.point_rows(PointRowRead {
-                slug: &entry.slug, trie: record, pages: &pages, put_columns, memory,
-                check_cancelled: &|| self.execution.context.check_cancelled(),
-            }, &mut loaded).await?;
-            Ok::<_, Anomaly>(loaded)
-        }).buffered(8).try_collect::<Vec<_>>().await?;
-        let mut sources = Vec::new();
-        let mut located = BTreeMap::new();
-        for (key, batch) in files.into_iter().flatten() {
-            located.insert(key, sources.len() as u32);
-            sources.push(batch);
-        }
-        let pages_used = located.len();
-        let mut resolved = Vec::with_capacity(rows.len());
-        for row in rows {
-            let (batch, position) = match &row.location {
-                SearchRowLocation::Persisted { trie, page, row } => (located[&(trie.clone(), *page)], *row),
-                SearchRowLocation::Live(source) => {
-                    let batch = sources.len() as u32;
-                    sources.push(Arc::clone(&source.batch));
-                    (batch, u32::try_from(source.row).map_err(|error| invalid("search-row", error))?)
-                }
-            };
-            let source = &sources[batch as usize];
-            let header = source.header(position as usize)?;
-            if header.version() != row.version || header.op != EventOp::Put
-                || (row.origin.is_some() && source.view().origin(position as usize)? != row.origin) {
-                return Err(invalid("search-row", "Resolved search location names a different version"));
-            }
-            resolved.push(ResolvedRow { source: (batch, position), valid_time: row.visibility.valid_time, system_time: row.visibility.system_time });
-        }
-        let mut matches = BTreeMap::new();
-        let database = &scan.table.name.database;
-        let request = crate::ScanRequest { database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage, bounds: bounds(scan, self.partition, self.execution).await?, memory,
-            current_time: self.execution.context.current_time, cancellation: &self.execution.context.cancellation,
-            constants: self.constants, verifier: self, read: self.execution.context.catalog.database(database)? };
-        for evaluated in scan.access.matches() {
-            if reused_position(evaluated.id).is_some() { continue; }
-            let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
-            let live = if query.is_none() { None } else {
-                live_terms(self.execution.context.indexes_for(database, self.partition)?, request, &evaluated.column, evaluated.analyzer).await?
-            };
-            matches.insert(evaluated.id, (&evaluated.column, query, live));
-        }
-        let result = gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
-            let id = scan.columns[position].id;
-            if let Some(reuse) = reuse && let Some(position) = reuse.position(id) {
-                let (column, charge) = rtdb_query_columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
-                return Ok(Some((column, Some(charge))));
-            }
-            matches.get(&id).map(|(name, query, live)| {
-                resolved_match_column(name, query.as_deref().map(PreparedSearchQuery::query), &resolved, &sources, memory, |_, row, query| {
-                    live_match(live.as_deref(), row, &sources, query)
-                }).map(|column| (column, None))
-            }).transpose()
-        })?;
-        let mut counts = self.counts.lock();
-        counts.pages_used = counts.pages_used.saturating_add(pages_used as u64);
-        counts.rows_read = counts.rows_read.saturating_add(resolved.len() as u64);
-        Ok(result)
-    }
-}
-
 #[async_trait]
 impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
@@ -1390,7 +648,7 @@ impl BatchCursor for ScanCursor {
 
 
 #[derive(Clone)]
-pub(crate) struct PushdownFilters(Arc<rtdb_query_operators::join_filters::Pushdowns>);
+pub(crate) struct PushdownFilters(pub(crate) Arc<rtdb_query_operators::join_filters::Pushdowns>);
 struct SortedProbe<'a>(rtdb_query_operators::join_filters::SortedIidProbe<'a>);
 
 impl IidProbe for SortedProbe<'_> {
@@ -1699,6 +957,19 @@ use rtdb_query_operators::expression_execution::OuterRows;
             Some(IndexAsk::Spatial { encoding: rtdb_types::SpatialGeometryEncoding::TaggedWkb, region: found, .. }) if found == &region));
         assert!(spatial_ask(&scan, &matching("disjoint")).is_none());
         assert!(spatial_ask(&scan, &Expr::unary(UnaryOp::Not, intersects)).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_proven_empty_point_scope_has_no_rows() {
+        let (state, table, _) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let (mut scan, execution, _) = descriptor_scan(state.value().snapshot(), table, storage);
+        scan.access.restrict([Iid::MAX].into());
+        scan.valid_time = TemporalFilter::Default;
+        scan.system_time = TemporalFilter::Default;
+
+        let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
+        assert!(cursor.next_batch().await.unwrap().is_none());
     }
 
     #[test]
@@ -2798,8 +2069,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let at = Interval::at(Timestamp(150)).unwrap();
         let keys = [events[1].iid].into();
         for reads in 1..=2 {
-            let batch = verifier.point_batch(&scan, TemporalBounds { valid_time: at, system_time: at },
-                execution.context.catalog.database("xtdb").unwrap(), &keys).await.unwrap().unwrap().unwrap();
+            let PointOutcome::Batch(batch) = PointRead(&verifier).read(&scan, TemporalBounds { valid_time: at, system_time: at },
+                execution.context.catalog.database("xtdb").unwrap(), &keys).await.unwrap() else { panic!("Expected an admitted point batch"); };
             assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
             assert_eq!(observed.reads.lock().unwrap().len(), reads);
         }
