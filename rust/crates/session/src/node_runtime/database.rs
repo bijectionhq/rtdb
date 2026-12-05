@@ -110,12 +110,14 @@ impl CustodyAttachment for Database {
 impl crate::AdapterAttachment for Database {
     fn database_id(&self) -> [u8; 16] { self.database_id() }
 
-    fn adapter(&self) -> Option<&dyn crate::Adapter> {
-        Some(self.serving())
+    fn adapter(&self) -> &dyn crate::Adapter {
+        self.serving()
     }
+}
 
-    fn adapter_lifecycle(&self) -> Option<&dyn rtdb_cell::AdapterLifecycle> {
-        Some(self.serving())
+impl crate::AdapterLifecycleAttachment for Database {
+    fn lifecycle(&self) -> &dyn rtdb_cell::AdapterLifecycle {
+        self.serving()
     }
 }
 

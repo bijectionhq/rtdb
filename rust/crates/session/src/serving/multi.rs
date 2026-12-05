@@ -754,8 +754,7 @@ impl AdapterReader for Attachment {
 
 impl crate::AdapterAttachment for Attachment {
     fn database_id(&self) -> [u8; 16] { self.database_id }
-    fn adapter(&self) -> Option<&dyn Adapter> { Some(self) }
-    fn adapter_lifecycle(&self) -> Option<&dyn AdapterLifecycle> { None }
+    fn adapter(&self) -> &dyn Adapter { self }
 }
 
 #[async_trait]

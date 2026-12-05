@@ -1141,10 +1141,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
 
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
-        require_role = 'call.lifecycle("rtdb/erase", "This attachment has no erase entry point")?'
         self.check_rejected_replacements(
             "view-cache", "adapter erase requires the lifecycle role before calling it",
-            require_role, ("call.database",),
+            "let erased = call.lifecycle()", ("let erased = call.database",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "only a catalog write call can obtain the required lifecycle port",
+            "impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D>",
+            ("impl<D: AdapterLifecycleAttachment> AdapterReadCall<D>",),
         )
 
     def test_workload_feed_marks_progress_before_admitting_its_cut(self):

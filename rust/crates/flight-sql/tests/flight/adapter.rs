@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter_server::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
-use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterServer, AdapterSubmitRoute};
+use rtdb_adapter_server::{AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterReadCall, AdapterRoute, AdapterServer, AdapterSubmitRoute, AdapterWriteCall};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
 use rtdb_session::node_runtime::Database;
@@ -27,12 +27,12 @@ struct SurvivingRead;
 
 #[async_trait::async_trait]
 impl AdapterRoute<Database> for SurvivingRead {
-    fn database_id(&self, _: &AdapterCall<Database>) -> Option<DatabaseId> {
-        Some(TENANT)
+    fn database_id(&self, _: &AdapterReadCall<Database>) -> DatabaseId {
+        TENANT
     }
 
-    async fn read(&self, call: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
-        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
+    async fn read(&self, call: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+        assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
         assert_eq!(call.principal.user(), Some("xtdb"));
         assert_eq!(request.at, Some(11));
         Err(proto::refusal::Reason::LogRegressed(
@@ -187,11 +187,11 @@ struct HeldRead(std::sync::Mutex<Option<Arc<()>>>);
 
 #[async_trait::async_trait]
 impl AdapterRoute<Database> for HeldRead {
-    fn database_id(&self, _: &AdapterCall<Database>) -> Option<DatabaseId> {
-        Some(TENANT)
+    fn database_id(&self, _: &AdapterReadCall<Database>) -> DatabaseId {
+        TENANT
     }
 
-    async fn read(&self, _: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+    async fn read(&self, _: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
         use rtdb_unit_store::{HeldView, ReadLease, sealing::PlaintextView};
         let owner = self.0.lock().unwrap().take().unwrap();
         let held = HeldView::new(owner);
@@ -279,8 +279,8 @@ struct OrderedSubmit {
 
 #[async_trait::async_trait]
 impl AdapterSubmitRoute<Database> for OrderedSubmit {
-    async fn bind_writer(&self, call: &AdapterCall<Database>) -> Outcome<WriterBinding> {
-        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
+    async fn bind_writer(&self, call: &AdapterWriteCall<Database>) -> Outcome<WriterBinding> {
+        assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
         assert_eq!(call.principal.user(), Some("xtdb"));
         self.bindings.fetch_add(1, Ordering::Relaxed);
         Ok(WriterBinding {
@@ -292,12 +292,12 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
 
     async fn submit(
         &self,
-        call: &AdapterCall<Database>,
+        call: &AdapterWriteCall<Database>,
         writer: WriterBinding,
         request: proto::SubmitRequest,
         _: Rows,
     ) -> Outcome<SubmitResult> {
-        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
+        assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
         assert_eq!(writer.epoch, Epoch(9));
         let time = request.requested_micros.unwrap();
         self.submissions.lock().unwrap().push(time);
@@ -374,9 +374,15 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
     running.stop().await;
 }
 
-#[derive(Debug)]
 struct PoolRoute {
     writer: rtdb_flight_sql::ServerHandle,
+    readers: Arc<rtdb_testkit::placed::TestCell>,
+}
+
+impl std::fmt::Debug for PoolRoute {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("PoolRoute").field("writer", &self.writer).finish_non_exhaustive()
+    }
 }
 
 #[async_trait::async_trait]
@@ -385,33 +391,16 @@ impl rtdb_adapter_server::AdapterIngress for PoolRoute {
 
     async fn reader(&self, name: &str, _: &rtdb_auth::Principal) -> rtdb_types::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
-        Ok(Arc::new(ReadRoute([id; 16])))
+        let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
+        Ok(Arc::new(rtdb_session::serving::Attachment::new(
+            rtdb_cell::database_handle::DatabaseHandle::open(reader), Arc::clone(&self.readers.memory),
+        )))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> rtdb_types::Result<rtdb_adapter_server::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.certificate, origin.remote)?;
         Ok(rtdb_adapter_server::WriterTarget::Peer(Box::new(ingress)))
-    }
-}
-
-struct ReadRoute([u8; 16]);
-
-impl rtdb_session::AdapterAttachment for ReadRoute {
-    fn database_id(&self) -> [u8; 16] { self.0 }
-    fn adapter(&self) -> Option<&dyn rtdb_session::Adapter> { None }
-    fn adapter_lifecycle(&self) -> Option<&dyn rtdb_cell::AdapterLifecycle> { None }
-}
-
-#[derive(Debug)]
-struct LocalRead;
-
-#[async_trait::async_trait]
-impl AdapterRoute<Database> for LocalRead {
-    async fn read(&self, _: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
-        Err(proto::refusal::Reason::LogRegressed(proto::refusal::LogRegressed {
-            head: Some(proto::Cut { database_id: request.database_id.unwrap(), position: 7, time_micros: None }),
-        }))
     }
 }
 
@@ -426,10 +415,14 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
         adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
         ..Default::default()
     }, &["tenant"]).await;
+    let reader_ids = 1..=3;
+    for id in reader_ids.clone() {
+        writer.cell.create(uuid::Uuid::from_bytes([id; 16])).await;
+    }
     let receiver = Running::start(Some("secret"), FlightConfig {
         adapter: Some(Arc::new(AdapterServer {
-            ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone() })),
-            read: Some(Arc::new(LocalRead)),
+            ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) })),
+            read: Some(Arc::new(rtdb_adapter_server::NodeRead)),
             submit: Some(Arc::new(rtdb_adapter_server::NodeSubmit)),
             ..Default::default()
         })),
@@ -444,18 +437,21 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
         request
     };
     let mut client = FlightServiceClient::new(channel);
-    let reads = (1..=16).map(|id| {
+    let reads = reader_ids.map(|id| {
         let mut client = client.clone();
         let request = request(&format!("db-{id}"), adapter_request("rtdb.adapter.v1.read", [proto::ReadRequest {
-            database_id: Some(Bytes::from(vec![id; 16])), at: Some(11), ..Default::default()
+            database_id: Some(Bytes::from(vec![id; 16])), require_cut_evidence: true, ..Default::default()
         }]));
         async move {
             let reply: Vec<_> = client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
             let reply = proto::ReadReply::decode(reply[1].app_metadata.clone()).unwrap();
             assert_eq!(reply.database_id.as_ref(), &[id; 16]);
-            let Some(proto::read_reply::Outcome::Refusal(refused)) = reply.outcome else { panic!("expected local read") };
-            let Some(proto::refusal::Reason::LogRegressed(regressed)) = refused.reason else { panic!("expected local cut") };
-            assert_eq!(regressed.head.unwrap().database_id.as_ref(), &[id; 16]);
+            let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected local read") };
+            let cut = page.cut.unwrap();
+            assert_eq!(cut.database_id.as_ref(), &[id; 16]);
+            assert_eq!(cut.position, 0);
+            assert!(page.complete);
+            assert!(matches!(page.evidence.unwrap().anchor, Some(proto::read_cut_evidence::Anchor::Genesis(_))));
         }
     });
     futures::future::join_all(reads).await;
@@ -480,12 +476,12 @@ struct RecordedHold;
 
 #[async_trait::async_trait]
 impl AdapterHoldRoute<Database> for RecordedHold {
-    fn database_id(&self, _: &AdapterCall<Database>) -> Option<DatabaseId> {
-        Some(TENANT)
+    fn database_id(&self, _: &AdapterWriteCall<Database>) -> DatabaseId {
+        TENANT
     }
 
-    async fn hold(&self, call: &AdapterCall<Database>, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
-        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
+    async fn hold(&self, call: &AdapterWriteCall<Database>, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
+        assert_eq!(call.database_id(), DatabaseId(super::support::database_id("tenant")));
         Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
     }
 }
@@ -684,7 +680,7 @@ mod writer_scope {
 
     #[async_trait::async_trait]
     impl AdapterRoute<Database> for DelayedRead {
-        async fn read(&self, call: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+        async fn read(&self, call: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
             let mut read = NodeRead.read(call, request).await?;
             let ready = self.ready.clone();
             let release = self.release.clone();
@@ -725,7 +721,7 @@ mod writer_scope {
 
     #[async_trait::async_trait]
     impl AdapterRoute<Database> for DelayedGrant {
-        async fn read(&self, call: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+        async fn read(&self, call: &AdapterReadCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
             let read = NodeRead.read(call, request).await?;
             Ok(AdapterRead { delivery: Arc::new(PausedDelivery {
                 grant: read.delivery, ready: self.ready.clone(), release: self.release.clone(),

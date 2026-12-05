@@ -37,6 +37,10 @@ pub trait Adapter: AdapterReader {
 /// The attachment an adapter exchange is admitted against.
 pub trait AdapterAttachment: Send + Sync + 'static {
     fn database_id(&self) -> [u8; 16];
-    fn adapter(&self) -> Option<&dyn Adapter>;
-    fn adapter_lifecycle(&self) -> Option<&dyn AdapterLifecycle>;
+    fn adapter(&self) -> &dyn Adapter;
+}
+
+/// A catalog attachment that serves adapter erases and feed holds.
+pub trait AdapterLifecycleAttachment: AdapterAttachment {
+    fn lifecycle(&self) -> &dyn AdapterLifecycle;
 }

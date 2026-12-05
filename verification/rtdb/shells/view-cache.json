@@ -168,8 +168,8 @@
         "rust/crates/adapter-server/src/adapter.rs"
       ],
       "require": {
-        "adapter erase requires the lifecycle role before calling it": "let erased = call\\.lifecycle\\(\"rtdb/erase\", \"This attachment has no erase entry point\"\\)\\?\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
-        "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn AdapterLifecycle> \\{\\s*self\\.database\\.adapter_lifecycle\\(\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
+        "adapter erase requires the lifecycle role before calling it": "impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase \\{\\s*async fn erase\\(&self, call: &AdapterWriteCall<D>, request: EraseRequest\\)[\\s\\S]*?let erased = call\\.lifecycle\\(\\)\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
+        "only a catalog write call can obtain the required lifecycle port": "pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;[\\s\\S]*?impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> \\{\\s*fn lifecycle\\(&self\\) -> &dyn AdapterLifecycle \\{ self\\.database\\.lifecycle\\(\\) \\}\\s*\\}"
       }
     },
     {

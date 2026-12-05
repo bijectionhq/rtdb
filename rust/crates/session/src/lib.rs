@@ -37,7 +37,7 @@ mod scan_dispatch;
 pub use scan_dispatch::ScanDispatch;
 
 mod adapter;
-pub use adapter::{Adapter, AdapterAttachment};
+pub use adapter::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 
 
 mod inputs;

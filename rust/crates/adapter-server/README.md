@@ -176,6 +176,9 @@ The read never wakes or attaches a database.
 ## Server integration
 
 The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.
+Read and Changes bind either the catalog attachment or the pool's reader to the adapter port.
+Submit, Handoff, Erase and Hold bind a catalog attachment at the node that executes the command.
+The node's Erase and Hold routes require that attachment's lifecycle port.
 The router can register Read separately with `read_exchange` and an authenticated reader from the same route.
 The router can register Submit separately with `submit_exchange` and a `SubmitBackend` scoped to the admitted route.
 Use `Verb::from_frame` to validate the command schema before acquiring the writer binding.

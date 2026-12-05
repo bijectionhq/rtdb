@@ -661,7 +661,7 @@ impl Node {
     pub async fn adapter_read_at_head(&self, db: Db, writer_epoch: u64) -> Result<u64> {
         let name = catalog_name(LineageDbId(db.0));
         let database = self.server.node().catalog().database(&name)?;
-        let adapter = database.adapter().ok_or_else(|| Anomaly::fault("rtdb.e2e/adapter", "The database has no adapter"))?;
+        let adapter = database.adapter();
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;
         let (read, _) = adapter.adapter_read(Vec::new(), None, AdapterReadEvidence::None, &self.cancellation).await?;
         adapter.adapter_scope(writer_epoch, Some(&self.pool)).await?;

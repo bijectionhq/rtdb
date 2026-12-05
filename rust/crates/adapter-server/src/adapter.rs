@@ -1,6 +1,7 @@
 use rtdb_auth::GrantKind;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
+use std::ops::Deref;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -21,7 +22,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_session::feeds::retained_changes::{GroupAdmission, Retained, feed::{Effect, KeyRange, Poll, Wait}};
 use rtdb_cell::AdapterLifecycle;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
-use rtdb_session::{Adapter, AdapterAttachment};
+use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::feeds::{AdapterRow, AdapterWork};
 use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
@@ -119,19 +120,14 @@ impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryC
     }
 }
 
-/// The database a call's attachment serves: the id requests must name.
-fn attached_database<D: AdapterAttachment>(call: &AdapterCall<D>) -> Option<DatabaseId> {
-    Some(DatabaseId(call.database.database_id()))
-}
-
 #[async_trait::async_trait]
 pub trait AdapterRoute<D: AdapterAttachment>: Debug + Send + Sync {
     /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterCall<D>) -> Option<DatabaseId> {
-        attached_database(call)
+    fn database_id(&self, call: &AdapterReadCall<D>) -> DatabaseId {
+        call.database_id()
     }
 
-    async fn read(&self, call: &AdapterCall<D>, request: ReadRequest) -> Outcome<AdapterRead>;
+    async fn read(&self, call: &AdapterReadCall<D>, request: ReadRequest) -> Outcome<AdapterRead>;
 }
 
 /// The rows a bounded adapter read returns per range when the request names no limit.
@@ -154,8 +150,8 @@ pub struct NodeRead;
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
-    async fn read(&self, call: &AdapterCall<D>, request: ReadRequest) -> Outcome<AdapterRead> {
-        let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
+    async fn read(&self, call: &AdapterReadCall<D>, request: ReadRequest) -> Outcome<AdapterRead> {
+        let database = call.database_id();
         let ranges = request.ranges.iter().map(|read| {
             let range = read.range.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))?;
             let table = range.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
@@ -175,7 +171,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
             None => AdapterReadEvidence::None,
         };
-        let (read, view) = call.adapter("rtdb/adapter-read", "This attachment has no adapter read")?
+        let (read, view) = call.adapter()
             .adapter_read(ranges, request.at, read_evidence, &call.cancellation).await
             .map_err(|error| read_cut_refusal(database, request.at, &error))?;
         let position = read.cut.basis.position();
@@ -199,7 +195,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
                 let seal = if position == 0 { None } else { Some(sealed_exactly(read.exact_seal, &cut)?) };
                 Some(cut_evidence(read.frame_digest, seal))
             }
-            AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(call).await)),
+            AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(call.adapter(), &call.cancellation).await)),
             AdapterReadEvidence::None => None,
         };
         let origins = match request.require_row_origins {
@@ -299,9 +295,8 @@ fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEviden
 /// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
 /// that cut. None where the attachment does not write the database or could not seal its tip: a covering seal is the
 /// writer's to give, and its absence refuses nothing.
-async fn tip_evidence<D: AdapterAttachment>(call: &AdapterCall<D>) -> Option<proto::SealEvidence> {
-    let adapter = call.database.adapter()?;
-    let tip = adapter.adapter_tip_seal(&call.cancellation).await.ok()??;
+async fn tip_evidence(adapter: &dyn Adapter, cancellation: &CancellationToken) -> Option<proto::SealEvidence> {
+    let tip = adapter.adapter_tip_seal(cancellation).await.ok()??;
     Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
@@ -320,9 +315,8 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
 }
 
 /// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
-async fn exact_evidence<D: AdapterAttachment>(call: &AdapterCall<D>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
-    let adapter = call.adapter("rtdb/adapter-seal", "This attachment has no adapter writer")?;
-    let exact = adapter.adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| {
+async fn exact_evidence<D: AdapterAttachment>(call: &AdapterReadCall<D>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
+    let exact = call.adapter().adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| {
         if error.code == rtdb_types::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
     })?;
     sealed_exactly(exact, cut)
@@ -339,11 +333,11 @@ fn sealed_exactly(exact: Option<rtdb_types::writer_seal::WriterSeal>, cut: &prot
 #[async_trait::async_trait]
 pub trait AdapterEraseRoute<D: AdapterAttachment>: Debug + Send + Sync {
     /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterCall<D>) -> Option<DatabaseId> {
-        attached_database(call)
+    fn database_id(&self, call: &AdapterWriteCall<D>) -> DatabaseId {
+        call.database_id()
     }
 
-    async fn erase(&self, call: &AdapterCall<D>, request: EraseRequest) -> Outcome<EraseRecorded>;
+    async fn erase(&self, call: &AdapterWriteCall<D>, request: EraseRequest) -> Outcome<EraseRecorded>;
 }
 
 /// The erase route over the attachment's own database: one call into `AdapterLifecycle::erase_rows`.
@@ -352,8 +346,8 @@ pub trait AdapterEraseRoute<D: AdapterAttachment>: Debug + Send + Sync {
 pub struct NodeErase;
 
 #[async_trait::async_trait]
-impl<D: AdapterAttachment> AdapterEraseRoute<D> for NodeErase {
-    async fn erase(&self, call: &AdapterCall<D>, request: EraseRequest) -> Outcome<EraseRecorded> {
+impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
+    async fn erase(&self, call: &AdapterWriteCall<D>, request: EraseRequest) -> Outcome<EraseRecorded> {
         use proto::{EraseReach, erase_request::Selector};
 
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
@@ -387,7 +381,7 @@ impl<D: AdapterAttachment> AdapterEraseRoute<D> for NodeErase {
             selector,
             reach,
         };
-        let erased = call.lifecycle("rtdb/erase", "This attachment has no erase entry point")?
+        let erased = call.lifecycle()
             .erase_rows(erase, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
         let position = erased.basis.position();
@@ -461,11 +455,11 @@ pub trait AdapterHeadsRoute: Debug + Send + Sync {
 #[async_trait::async_trait]
 pub trait AdapterHoldRoute<D: AdapterAttachment>: Debug + Send + Sync {
     /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterCall<D>) -> Option<DatabaseId> {
-        attached_database(call)
+    fn database_id(&self, call: &AdapterWriteCall<D>) -> DatabaseId {
+        call.database_id()
     }
 
-    async fn hold(&self, call: &AdapterCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut>;
+    async fn hold(&self, call: &AdapterWriteCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut>;
 }
 
 /// The feed hold over the attachment's own database: a history pin from the cursor's batch until the hold's `until`,
@@ -474,15 +468,15 @@ pub trait AdapterHoldRoute<D: AdapterAttachment>: Debug + Send + Sync {
 pub struct NodeHold;
 
 #[async_trait::async_trait]
-impl<D: AdapterAttachment> AdapterHoldRoute<D> for NodeHold {
-    async fn hold(&self, call: &AdapterCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut> {
+impl<D: AdapterLifecycleAttachment> AdapterHoldRoute<D> for NodeHold {
+    async fn hold(&self, call: &AdapterWriteCall<D>, request: FeedHoldRequest) -> Outcome<proto::Cut> {
         let mut name = Sha256::new();
         name.update(b"rtdb.adapter.v1.hold\0");
         name.update(call.principal.user_id().unwrap_or_default().as_bytes());
         name.update(b"\0");
         name.update(request.client_id.to_be_bytes());
         let name = name.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        let recorded = call.lifecycle("rtdb/feed-hold", "This attachment holds no feed")?
+        let recorded = call.lifecycle()
             .hold_feed(name, request.after.0, request.until, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
         Ok(proto::Cut {
@@ -494,7 +488,7 @@ impl<D: AdapterAttachment> AdapterHoldRoute<D> for NodeHold {
 }
 
 struct AdmittedHold<D: AdapterAttachment> {
-    call: AdapterCall<D>,
+    call: AdapterWriteCall<D>,
     route: Arc<dyn AdapterHoldRoute<D>>,
 }
 
@@ -507,7 +501,7 @@ impl<D: AdapterAttachment> HoldBackend for AdmittedHold<D> {
 }
 
 struct AdmittedErase<D: AdapterAttachment> {
-    call: AdapterCall<D>,
+    call: AdapterWriteCall<D>,
     route: Arc<dyn AdapterEraseRoute<D>>,
 }
 
@@ -521,11 +515,11 @@ impl<D: AdapterAttachment> EraseBackend for AdmittedErase<D> {
 
 #[async_trait::async_trait]
 pub trait AdapterSubmitRoute<D: AdapterAttachment>: Debug + Send + Sync {
-    async fn bind_writer(&self, call: &AdapterCall<D>) -> Outcome<WriterBinding>;
+    async fn bind_writer(&self, call: &AdapterWriteCall<D>) -> Outcome<WriterBinding>;
 
     async fn submit(
         &self,
-        call: &AdapterCall<D>,
+        call: &AdapterWriteCall<D>,
         writer: WriterBinding,
         request: SubmitRequest,
         rows: Rows,
@@ -544,14 +538,14 @@ fn refusal_of(error: &Anomaly) -> Reason {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
-    async fn bind_writer(&self, call: &AdapterCall<D>) -> Outcome<WriterBinding> {
-        let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
-        let writer = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
+    async fn bind_writer(&self, call: &AdapterWriteCall<D>) -> Outcome<WriterBinding> {
+        let database = call.database_id();
+        let writer = call.adapter()
             .adapter_writer(&call.cancellation).await.map_err(|error| refusal_of(&error))?;
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: Epoch(writer.epoch) })
     }
 
-    async fn submit(&self, call: &AdapterCall<D>, writer: WriterBinding, request: SubmitRequest, rows: Rows) -> Outcome<SubmitResult> {
+    async fn submit(&self, call: &AdapterWriteCall<D>, writer: WriterBinding, request: SubmitRequest, rows: Rows) -> Outcome<SubmitResult> {
         let submit = lower_data_submit(&writer, &request, &rows).map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
@@ -562,7 +556,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             proto::SealKind::Covering => rtdb_types::adapter::SubmitSeal::ReceiptOnly,
             proto::SealKind::Exact => rtdb_types::adapter::SubmitSeal::Exact,
         };
-        let (receipt, exact) = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
+        let (receipt, exact) = call.adapter()
             .adapter_submit(writer.epoch.0, principal, submit, seal,
                 call.serving_admission.as_ref().map(ServingAdmission::expires_at), &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
@@ -570,7 +564,7 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
                 let sealed = match kind {
-                    proto::SealKind::Covering => tip_evidence(call).await,
+                    proto::SealKind::Covering => tip_evidence(call.adapter(), &call.cancellation).await,
                     proto::SealKind::Exact => Some(sealed_exactly(exact, &cut)?),
                 };
                 Ok(SubmitResult::Applied(proto::Applied { sealed, ..applied }))
@@ -584,11 +578,11 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
 #[async_trait::async_trait]
 pub trait AdapterHandoffRoute<D: AdapterAttachment>: Debug + Send + Sync {
     /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterCall<D>) -> Option<DatabaseId> {
-        attached_database(call)
+    fn database_id(&self, call: &AdapterWriteCall<D>) -> DatabaseId {
+        call.database_id()
     }
 
-    async fn handoff(&self, call: &AdapterCall<D>, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
+    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)>;
 }
 
 /// What a handoff on this node left for the successor's claim: the head version the departing writer's seat stood at,
@@ -633,8 +627,8 @@ impl NodeHandoff {
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
-    async fn handoff(&self, call: &AdapterCall<D>, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
-        let handed = call.adapter("rtdb/adapter-handoff", "This attachment has no adapter writer")?
+    async fn handoff(&self, call: &AdapterWriteCall<D>, request: HandoffRequest) -> Outcome<(Epoch, proto::Handoff)> {
+        let handed = call.adapter()
             .adapter_handoff(request.from_epoch, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         let successor = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
@@ -657,13 +651,13 @@ impl<D: AdapterAttachment> AdapterHandoffRoute<D> for NodeHandoff {
 #[async_trait::async_trait]
 pub trait AdapterChangesRoute<D: AdapterAttachment>: Debug + Send + Sync {
     /// The database the route binds the call to; a request naming another is refused `Gone{REBOUND}`.
-    fn database_id(&self, call: &AdapterCall<D>) -> Option<DatabaseId> {
-        attached_database(call)
+    fn database_id(&self, call: &AdapterReadCall<D>) -> DatabaseId {
+        call.database_id()
     }
 
-    async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll>;
+    async fn changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll>;
 
-    async fn wait_for_changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, observed: u64) -> Outcome<()>;
+    async fn wait_for_changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, observed: u64) -> Outcome<()>;
 }
 
 /// The groups one change page selects when the request names no smaller limit.
@@ -676,10 +670,10 @@ pub struct NodeChanges;
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
-    async fn changes(&self, call: &AdapterCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
+    async fn changes(&self, call: &AdapterReadCall<D>, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
         use rtdb_session::{feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest}};
 
-        let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
+        let database = call.database_id();
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
         let ranges = request.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect();
         // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
@@ -687,7 +681,7 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
         let read = AdapterChangesRequest {
             table: rtdb_types::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
         };
-        let changes = call.adapter("rtdb/adapter-changes", "This attachment has no adapter feed")?
+        let changes = call.adapter()
             .adapter_changes(read, &call.cancellation)
             .await
             .map_err(|error| refusal_of(&error))?;
@@ -748,15 +742,15 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
         if request.require_seal_evidence {
             let through = page.through.clone().ok_or_else(incomplete)?;
             page.sealed = match request.seal_evidence() {
-                proto::SealKind::Covering => tip_evidence(call).await,
+                proto::SealKind::Covering => tip_evidence(call.adapter(), &call.cancellation).await,
                 proto::SealKind::Exact => Some(exact_evidence(call, &through).await?),
             };
         }
         Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
     }
 
-    async fn wait_for_changes(&self, call: &AdapterCall<D>, _: &ChangesRequest, observed: u64) -> Outcome<()> {
-        call.adapter("rtdb/adapter-changes", "This attachment has no adapter feed")?
+    async fn wait_for_changes(&self, call: &AdapterReadCall<D>, _: &ChangesRequest, observed: u64) -> Outcome<()> {
+        call.adapter()
             .adapter_wait_applied(observed, &call.cancellation).await.map_err(|error| refusal_of(&error))
     }
 }
@@ -776,7 +770,7 @@ fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::feeds::E
 }
 
 struct AdmittedChanges<D: AdapterAttachment> {
-    call: AdapterCall<D>,
+    call: AdapterReadCall<D>,
     route: Arc<dyn AdapterChangesRoute<D>>,
     pool: bool,
 }
@@ -804,7 +798,7 @@ impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
 }
 
 struct AdmittedHandoff<D: AdapterAttachment> {
-    call: AdapterCall<D>,
+    call: AdapterWriteCall<D>,
     route: Arc<dyn AdapterHandoffRoute<D>>,
 }
 
@@ -817,7 +811,7 @@ impl<D: AdapterAttachment> HandoffBackend for AdmittedHandoff<D> {
 }
 
 struct AdmittedSubmit<D: AdapterAttachment> {
-    call: AdapterCall<D>,
+    call: AdapterWriteCall<D>,
     route: Arc<dyn AdapterSubmitRoute<D>>,
     binding: Outcome<WriterBinding>,
 }
@@ -840,26 +834,37 @@ impl<D: AdapterAttachment> SubmitBackend for AdmittedSubmit<D> {
 }
 
 enum RegisteredRoute<D: AdapterAttachment> {
+    Read(ReadRoute<D>),
+    Write(WriteRoute<D>),
+}
+
+enum ReadRoute<D: AdapterAttachment> {
     Read(Arc<dyn AdapterRoute<D>>),
+    Changes(Arc<dyn AdapterChangesRoute<D>>),
+}
+
+enum WriteRoute<D: AdapterAttachment> {
     Submit(Arc<dyn AdapterSubmitRoute<D>>),
     Erase(Arc<dyn AdapterEraseRoute<D>>),
     Hold(Arc<dyn AdapterHoldRoute<D>>),
     Handoff(Arc<dyn AdapterHandoffRoute<D>>),
-    Changes(Arc<dyn AdapterChangesRoute<D>>),
 }
 
 impl<D: AdapterAttachment> RegisteredRoute<D> {
     fn access(&self) -> DatabaseAccess {
         match self {
-            Self::Read(_) | Self::Changes(_) => DatabaseAccess::Read,
-            Self::Submit(_) | Self::Erase(_) | Self::Hold(_) | Self::Handoff(_) => DatabaseAccess::Write,
+            Self::Read(_) => DatabaseAccess::Read,
+            Self::Write(_) => DatabaseAccess::Write,
         }
     }
 }
 
-pub struct AdapterCall<D: AdapterAttachment> {
+pub type AdapterReadCall<D> = AdapterCall<ReadAttachment<D>>;
+pub type AdapterWriteCall<D> = AdapterCall<Arc<D>>;
+
+pub struct AdapterCall<A> {
     clock: &'static dyn rtdb_types::HostClock,
-    database: RequestDatabase<D>,
+    database: A,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
     serving_admission: Option<ServingAdmission>,
@@ -868,51 +873,70 @@ pub struct AdapterCall<D: AdapterAttachment> {
     pub writer_epoch: Option<u64>,
 }
 
-enum RequestDatabase<D> {
-    Attached(Arc<D>),
+pub enum ReadAttachment<D> {
+    Catalog(Arc<D>),
     Reader(Arc<dyn AdapterAttachment>),
 }
 
-impl<D: AdapterAttachment> Clone for RequestDatabase<D> {
+impl<D> Clone for ReadAttachment<D> {
     fn clone(&self) -> Self {
         match self {
-            Self::Attached(database) => Self::Attached(Arc::clone(database)),
+            Self::Catalog(database) => Self::Catalog(Arc::clone(database)),
             Self::Reader(database) => Self::Reader(Arc::clone(database)),
         }
     }
 }
 
-impl<D: AdapterAttachment> std::ops::Deref for RequestDatabase<D> {
+impl<D: AdapterAttachment> Deref for ReadAttachment<D> {
     type Target = dyn AdapterAttachment;
     fn deref(&self) -> &Self::Target {
         match self {
-            Self::Attached(database) => database.as_ref(),
+            Self::Catalog(database) => database.as_ref(),
             Self::Reader(database) => database.as_ref(),
         }
     }
 }
 
-impl<D: AdapterAttachment> RequestDatabase<D> {
+impl<D: AdapterAttachment> ReadAttachment<D> {
     fn check(&self, call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>) -> Result<(), Status> {
         match self {
-            Self::Attached(database) => call.check_attachment(database),
+            Self::Catalog(database) => call.check_attachment(database),
             Self::Reader(_) => Ok(()),
         }
     }
 }
 
-impl<D: AdapterAttachment> AdapterCall<D> {
-    pub fn catalog_attachment(&self) -> Option<&D> {
-        match &self.database {
-            RequestDatabase::Attached(database) => Some(database),
-            RequestDatabase::Reader(_) => None,
+impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> {
+    fn lifecycle(&self) -> &dyn AdapterLifecycle { self.database.lifecycle() }
+}
+
+impl AdapterCall<()> {
+    fn bind<A>(self, database: A) -> rtdb_types::Result<AdapterCall<A>>
+    where
+        A: Deref,
+        A::Target: AdapterAttachment,
+    {
+        let Self { clock, database: (), principal, cancellation, serving_admission, writer_epoch } = self;
+        if let Some(admission) = &serving_admission {
+            admission.check(database.database_id(), clock.now())?;
         }
+        Ok(AdapterCall { clock, database, principal, cancellation, serving_admission, writer_epoch })
     }
+}
+
+impl<A> AdapterCall<A>
+where
+    A: Deref + Sync,
+    A::Target: AdapterAttachment,
+{
+    pub fn database_id(&self) -> DatabaseId { DatabaseId(self.database.database_id()) }
+
+    fn adapter(&self) -> &dyn Adapter { self.database.adapter() }
 
     /// Checks the current scope for a call that names a writer epoch.
     async fn bound_scope(&self) -> Outcome<()> {
         let Some(epoch) = self.writer_epoch else { return Ok(()) };
-        self.adapter("rtdb/adapter-scope", "This attachment has no adapter writer")?
+        self.adapter()
             .adapter_scope(epoch, self.serving_admission.as_ref().map(ServingAdmission::pool)).await.map_err(|error| refusal_of(&error))?;
         if let Some(admission) = &self.serving_admission {
             admission.check(self.database.database_id(), self.clock.now()).map_err(|error| refusal_of(&error))?;
@@ -924,16 +948,6 @@ impl<D: AdapterAttachment> AdapterCall<D> {
         // The scope check can use a segment head lease. Its linearization point follows the captured data.
         assert!(snapshot <= self.clock.runtime_now(), "the data snapshot precedes the final scope check");
         self.bound_scope().await
-    }
-
-    fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn AdapterLifecycle> {
-        self.database.adapter_lifecycle()
-            .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
-    }
-
-    fn adapter(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Adapter> {
-        self.database.adapter()
-            .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
     }
 }
 
@@ -1018,22 +1032,22 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let route = match verb {
             Some(Verb::Read) => self.read
                 .clone()
-                .map(RegisteredRoute::Read),
+                .map(|route| RegisteredRoute::Read(ReadRoute::Read(route))),
             Some(Verb::Submit) => self.submit
                 .clone()
-                .map(RegisteredRoute::Submit),
+                .map(|route| RegisteredRoute::Write(WriteRoute::Submit(route))),
             Some(Verb::Erase) => self.erase
                 .clone()
-                .map(RegisteredRoute::Erase),
+                .map(|route| RegisteredRoute::Write(WriteRoute::Erase(route))),
             Some(Verb::Hold) => self.hold
                 .clone()
-                .map(RegisteredRoute::Hold),
+                .map(|route| RegisteredRoute::Write(WriteRoute::Hold(route))),
             Some(Verb::Handoff) => self.handoff
                 .clone()
-                .map(RegisteredRoute::Handoff),
+                .map(|route| RegisteredRoute::Write(WriteRoute::Handoff(route))),
             Some(Verb::Changes) => self.changes
                 .clone()
-                .map(RegisteredRoute::Changes),
+                .map(|route| RegisteredRoute::Read(ReadRoute::Changes(route))),
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
@@ -1042,8 +1056,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 .map_err(|error| call.error(status(error)))?;
         }
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
-        let mut hold = None;
-        let database = if let Some(ingress) = &self.ingress {
+        if let Some(ingress) = &self.ingress {
             Verb::from_frame(&first).map_err(|error| call.error(error))?;
             if !metadata.contains_key("x-xtdb-database") {
                 return Err(call.error(Status::invalid_argument("A pool adapter request requires x-xtdb-database")));
@@ -1051,88 +1064,72 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             if serving_admission.as_ref().is_some_and(|scope| scope.pool() != ingress.pool()) {
                 return Err(call.error(Status::permission_denied("The workload grant names another pool")));
             }
-            match &route {
-                RegisteredRoute::Read(_) | RegisteredRoute::Changes(_) => {
-                    let database = ingress.reader(call.database_name(), &principal).await
-                        .map_err(|error| call.error(status(error)))?;
-                    RequestDatabase::Reader(database)
-                }
-                _ => match ingress.writer(call.database_name(), &principal, call.origin()).await
-                    .map_err(|error| call.error(status(error)))?
-                {
-                    WriterTarget::Local { catalog, hold: request_hold } => {
-                        hold = Some(request_hold);
-                        RequestDatabase::Attached(call.attachment_named(&catalog)?)
-                    }
-                    WriterTarget::Peer(peer) => {
-                        return relay_exchange(call, peer, metadata, first, requests).await;
-                    }
-                }
-            }
-        } else {
-            RequestDatabase::Attached(call.attachment()?)
-        };
-        if let Some(admission) = &serving_admission {
-            admission.check(database.database_id(), call.runtime_clock().now())
-                .map_err(|error| call.error(status(error)))?;
         }
-        let admitted = AdapterCall {
+        let unbound = AdapterCall {
             clock: call.runtime_clock(),
-            database,
+            database: (),
             principal,
             cancellation: call.cancellation().clone(),
             serving_admission,
             writer_epoch,
         };
         let memory = call.memory().clone();
-        let requests: Output<FlightData> =
-            Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
-        let response = match route {
+        let retain_requests = |requests: Streaming<FlightData>| -> Output<FlightData> {
+            Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)))
+        };
+        match route {
             RegisteredRoute::Read(route) => {
-                self.adapter_read_exchange(call, route, admitted, first, requests)
-                    .await
+                let database = match &self.ingress {
+                    Some(ingress) => ReadAttachment::Reader(ingress.reader(call.database_name(), &unbound.principal).await
+                        .map_err(|error| call.error(status(error)))?),
+                    None => ReadAttachment::Catalog(call.attachment()?),
+                };
+                let admitted = unbound.bind(database).map_err(|error| call.error(status(error)))?;
+                let requests = retain_requests(requests);
+                match route {
+                    ReadRoute::Read(route) => self.adapter_read_exchange(call, route, admitted, first, requests).await,
+                    ReadRoute::Changes(route) => self.adapter_changes_exchange(call, route, admitted, first, requests).await,
+                }
             }
-            RegisteredRoute::Submit(route) => {
-                self.adapter_submit_exchange(call, route, admitted, first, requests)
-                    .await
+            RegisteredRoute::Write(route) => {
+                let (database, hold) = if let Some(ingress) = &self.ingress {
+                    match ingress.writer(call.database_name(), &unbound.principal, call.origin()).await
+                        .map_err(|error| call.error(status(error)))?
+                    {
+                        WriterTarget::Local { catalog, hold } => (call.attachment_named(&catalog)?, Some(hold)),
+                        WriterTarget::Peer(peer) => return relay_exchange(call, peer, metadata, first, requests).await,
+                    }
+                } else {
+                    (call.attachment()?, None)
+                };
+                let admitted = unbound.bind(database).map_err(|error| call.error(status(error)))?;
+                let requests = retain_requests(requests);
+                let response = match route {
+                    WriteRoute::Submit(route) => self.adapter_submit_exchange(call, route, admitted, first, requests).await,
+                    WriteRoute::Erase(route) => self.adapter_erase_exchange(call, route, admitted, first, requests).await,
+                    WriteRoute::Hold(route) => self.adapter_hold_exchange(call, route, admitted, first, requests).await,
+                    WriteRoute::Handoff(route) => self.adapter_handoff_exchange(call, route, admitted, first, requests).await,
+                }?;
+                Ok(response.map(|stream| -> Output<FlightData> {
+                    Box::pin(stream.map(move |frame| {
+                        let _hold = &hold;
+                        frame
+                    }))
+                }))
             }
-            RegisteredRoute::Erase(route) => {
-                self.adapter_erase_exchange(call, route, admitted, first, requests)
-                    .await
-            }
-            RegisteredRoute::Hold(route) => {
-                self.adapter_hold_exchange(call, route, admitted, first, requests)
-                    .await
-            }
-            RegisteredRoute::Handoff(route) => {
-                self.adapter_handoff_exchange(call, route, admitted, first, requests)
-                    .await
-            }
-            RegisteredRoute::Changes(route) => {
-                self.adapter_changes_exchange(call, route, admitted, first, requests)
-                    .await
-            }
-        }?;
-        Ok(response.map(|stream| -> Output<FlightData> {
-            Box::pin(stream.map(move |frame| {
-                let _hold = &hold;
-                frame
-            }))
-        }))
+        }
     }
 
     async fn adapter_read_exchange(
         &self,
         call: Call<D>,
         route: Arc<dyn AdapterRoute<D>>,
-        admitted: AdapterCall<D>,
+        admitted: AdapterReadCall<D>,
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = admitted.database.clone();
-        let bound = route.database_id(&admitted).ok_or_else(|| {
-            call.error(Status::unavailable("The adapter attachment names no database"))
-        })?;
+        let bound = route.database_id(&admitted);
         // The protocol encoder consumes one checked page per frame. Its custody view goes to the same frame.
         let delivery = Arc::new(Mutex::new(None));
         let published_delivery = delivery.clone();
@@ -1214,7 +1211,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         &self,
         call: Call<D>,
         route: Arc<dyn AdapterSubmitRoute<D>>,
-        admitted: AdapterCall<D>,
+        admitted: AdapterWriteCall<D>,
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
@@ -1240,18 +1237,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             route,
             binding,
         };
-        let mut frames =
+        let frames =
             submit_exchange(backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response_metadata()?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                database.check(call.as_ref())?;
-                yield retain_frame(frame, call.memory(), 1)?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
+        self.checked_response(call, move |call| call.check_attachment(&database), frames)
     }
 }
 
@@ -1260,27 +1248,16 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         &self,
         call: Call<D>,
         route: Arc<dyn AdapterEraseRoute<D>>,
-        admitted: AdapterCall<D>,
+        admitted: AdapterWriteCall<D>,
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = admitted.database.clone();
-        let bound = route.database_id(&admitted).ok_or_else(|| {
-            call.error(Status::unavailable("The adapter attachment names no database"))
-        })?;
+        let bound = route.database_id(&admitted);
         let backend = AdmittedErase { call: admitted, route };
-        let mut frames =
+        let frames =
             erase_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response_metadata()?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                database.check(call.as_ref())?;
-                yield retain_frame(frame, call.memory(), 1)?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
+        self.checked_response(call, move |call| call.check_attachment(&database), frames)
     }
 }
 
@@ -1380,27 +1357,16 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         &self,
         call: Call<D>,
         route: Arc<dyn AdapterHoldRoute<D>>,
-        admitted: AdapterCall<D>,
+        admitted: AdapterWriteCall<D>,
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = admitted.database.clone();
-        let bound = route.database_id(&admitted).ok_or_else(|| {
-            call.error(Status::unavailable("The adapter attachment names no database"))
-        })?;
+        let bound = route.database_id(&admitted);
         let backend = AdmittedHold { call: admitted, route };
-        let mut frames =
+        let frames =
             hold_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        let headers = call.response_metadata()?;
-        let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
-            while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                database.check(call.as_ref())?;
-                yield retain_frame(frame, call.memory(), 1)?;
-            }
-        });
-        let mut response = Response::new(stream);
-        *response.metadata_mut() = headers;
-        Ok(response)
+        self.checked_response(call, move |call| call.check_attachment(&database), frames)
     }
 }
 
@@ -1409,48 +1375,44 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         &self,
         call: Call<D>,
         route: Arc<dyn AdapterHandoffRoute<D>>,
-        admitted: AdapterCall<D>,
+        admitted: AdapterWriteCall<D>,
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = admitted.database.clone();
-        let bound = route.database_id(&admitted).ok_or_else(|| {
-            call.error(Status::unavailable("The adapter attachment names no database"))
-        })?;
+        let bound = route.database_id(&admitted);
         let backend = AdmittedHandoff { call: admitted, route };
         let frames =
             handoff_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        self.unary_response(call, database, frames)
+        self.checked_response(call, move |call| call.check_attachment(&database), frames)
     }
 
     async fn adapter_changes_exchange(
         &self,
         call: Call<D>,
         route: Arc<dyn AdapterChangesRoute<D>>,
-        admitted: AdapterCall<D>,
+        admitted: AdapterReadCall<D>,
         first: FlightData,
         requests: Output<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let database = admitted.database.clone();
-        let bound = route.database_id(&admitted).ok_or_else(|| {
-            call.error(Status::unavailable("The adapter attachment names no database"))
-        })?;
+        let bound = route.database_id(&admitted);
         let backend = AdmittedChanges { call: admitted, route, pool: self.ingress.is_some() };
         let frames =
             changes_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
-        self.unary_response(call, database, frames)
+        self.checked_response(call, move |call| database.check(call), frames)
     }
 
-    fn unary_response(
+    fn checked_response(
         &self,
         call: Call<D>,
-        database: RequestDatabase<D>,
+        check: impl Fn(&dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>) -> Result<(), Status> + Send + 'static,
         mut frames: futures::stream::BoxStream<'static, Result<FlightData, Status>>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                database.check(call.as_ref())?;
+                check(call.as_ref())?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
