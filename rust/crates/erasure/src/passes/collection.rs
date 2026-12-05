@@ -195,10 +195,8 @@ impl<'a> Reclamation<'a> {
         let store = self.storage.store().as_ref();
         match lineage_secrets::lineage_of(store, db_id).await {
             Ok(lineage) => {
-                let origin = if lineage == db_id
-                    && lineage::lineage(store, db_id).await?.edges.is_empty()
-                    && lineage::children(store, db_id).await?.is_empty()
-                {
+                let manifest = lineage::lineage(store, db_id).await?;
+                let origin = if lineage == db_id && !manifest.has_live_children() && manifest.edges.is_empty() {
                     self.discharge_family_destroys(lineage).await?;
                     None
                 } else {
@@ -542,7 +540,7 @@ impl Reclamation<'_> {
         }
         if released(store, db).await? {
             let lineage = lineage::lineage(store, db).await?;
-            if lineage::children(store, db).await?.is_empty() && lineage.edges.is_empty() {
+            if !lineage.has_live_children() && lineage.edges.is_empty() {
                 DisposalTombstone::write(store, db, lineage.parent()).await?;
                 return Ok(self.dispose_pass(db).await?.0);
             }
@@ -1096,7 +1094,8 @@ impl Reclamation<'_> {
 
     async fn has_lineage_holds(&self, database: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
-        Ok(!lineage::children(store, database).await?.is_empty() || !lineage::lineage(store, database).await?.edges.is_empty())
+        let manifest = lineage::lineage(store, database).await?;
+        Ok(manifest.has_live_children() || !manifest.edges.is_empty())
     }
 
     /// Deletes what lies under the ended `db_id`'s own prefixes and no current root of its lineage reaches,
@@ -1191,7 +1190,7 @@ impl Reclamation<'_> {
         let tombstones = DisposalTombstone::read(store, db_id).await?;
         let Some(tombstone) = tombstones.first() else { return Ok((0, DisposalProgress::Gone)) };
         let lineage = lineage::lineage(store, db_id).await?;
-        if !lineage::children(store, db_id).await?.is_empty() || !lineage.edges.is_empty() {
+        if lineage.has_live_children() || !lineage.edges.is_empty() {
             return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
         }
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
@@ -1215,7 +1214,7 @@ impl Reclamation<'_> {
         let mut deleted = 0;
         if let Some(parent) = parent && (released(store, parent).await? || disposed(store, parent).await?) {
             deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;
-            if lineage::children(store, parent).await?.is_empty()
+            if !lineage::lineage(store, parent).await?.has_live_children()
                 && (released(store, parent).await? || disposed(store, parent).await?)
             {
                 return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));

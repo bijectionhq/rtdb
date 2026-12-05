@@ -360,7 +360,7 @@ class ShellTests(unittest.TestCase):
                         "            .map(|(_, key)| key).collect())")
         for law, original, replacement in (
             ("closing the first fork edge leaves the separate reverse reference",
-             "edit(store, parent, |lineage| lineage.edges.remove(&child).is_some()).await",
+             "edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await",
              "release_birth_root(store, parent, child_id).await"),
             ("the archive encoder accepts a birth only in the first singleton batch",
              "if birth && seals[0].last != first { return Err(malformed()); }", ""),
@@ -565,7 +565,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
-        safety = "if lineage::children(store, db).await?.is_empty() && lineage.edges.is_empty() {"
+        safety = "if !lineage.has_live_children() && lineage.edges.is_empty() {"
         absent = "Disposal::Absent => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
@@ -592,9 +592,9 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
     def test_disposal_with_children_or_edges_cannot_check_the_entire_family(self):
-        edges = "&& lineage::lineage(store, db_id).await?.edges.is_empty()"
-        children = "&& lineage::children(store, db_id).await?.is_empty()"
-        guard = f"{edges}\n                    {children}"
+        edges = "&& manifest.edges.is_empty()"
+        children = "&& !manifest.has_live_children()"
+        guard = f"{children} {edges}"
         self.check_rejected_replacements(
             "custody-destroy", "the disposal gate checks its origin and a childless founder checks the family",
             guard, (edges, children),

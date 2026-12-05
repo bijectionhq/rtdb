@@ -413,7 +413,7 @@ impl<'a> ErasePlan<'a> {
             Disposal::Disposing => {}
         }
         let lineage = rtdb_unit_store::crypt::lineage::lineage(store, issuer).await?;
-        if rtdb_unit_store::crypt::lineage::children(store, issuer).await?.is_empty() && lineage.edges.is_empty() {
+        if !lineage.has_live_children() && lineage.edges.is_empty() {
             return Ok(());
         }
         let incident = ErasureIncident::IssuerUnresolved { issuer, positions };

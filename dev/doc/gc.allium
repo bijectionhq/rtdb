@@ -120,16 +120,19 @@ entity RootObject {
 enum ForkBirth { fork | declared_loss }
 
 entity LineageManifest {
-    -- One per database, `lineage/<database>/manifest`: its birth and its open fork edges.
-    -- Before writing the birth root, record the child's birth in its own manifest and append its key under the parent's paged `lineage/<database>/children/<child>` index.
-    -- A child's disposal appends a marker under the parent that excludes the child from the index's live view.
+    -- One per database, `lineage/<database>/manifest`: its birth, its open fork edges and its live-child count.
+    -- Before writing the birth root, record the child's birth in its own manifest, reserve its place in the parent's count and insert its key under the parent's paged `lineage/<database>/children/<child>` index.
+    -- A child's disposal deletes its entries in the parent's indexes before decrementing the count.
+    -- Each pending membership edit is recoverable from the parent manifest and keeps the count positive until the index edit settles.
+    -- A check for remaining live children reads the count from the manifest.
     -- A declared-loss link is visible through the parent's loss index once the general child index also names the successor and the successor's manifest confirms the birth.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
-    -- See: crypt/src/lineage.rs, fold-persisted/src/placed_roots.rs (put_birth_root)
+    -- See: unit-store/src/crypt/lineage.rs, fold-persisted/src/placed_roots.rs (put_birth_root)
     database: Bytes
     parent: Bytes?
     born_as: ForkBirth?
     edges: Set<ForkEdge>
+    live_children: Integer
 }
 
 entity BirthRecord {

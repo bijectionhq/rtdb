@@ -41,16 +41,32 @@ impl Versioned {
     }
 
     pub async fn read(&self, store: &dyn ObjectStore) -> Result<Observed> {
-        // A newer revision can replace the newest listed one, and pruning can delete it, between the list and the
-        // read; the next newest is then read instead, and its swap conflicts.
-        for revision in self.revisions(store).await?.into_iter().rev() {
+        loop {
+            let Some(revision) = self.revisions(store).await?.last().copied() else {
+                return Ok(Observed { revision: 0, bytes: None });
+            };
             match store.read_object(&self.key(revision)?, ObjectRead::Fresh).await {
                 Ok(bytes) => return Ok(Observed { revision, bytes: Some(bytes) }),
+                // Pruning may overtake the read of the revision the listing found.
                 Err(StorageError::MissingObject(_)) => continue,
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok(Observed { revision: 0, bytes: None })
+    }
+
+    /// Confirms the new revision is current before the caller acts on its contents.
+    pub(crate) async fn swap_current(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
+        if !self.swap(store, observed, bytes).await? { return Ok(false); }
+        // A suspended writer can fill a slot that has already been pruned.
+        Ok(Some(self.latest(store).await?) == observed.revision.checked_add(1))
+    }
+
+    pub(crate) async fn is_current(&self, store: &dyn ObjectStore, observed: &Observed) -> Result<bool> {
+        Ok(self.latest(store).await? == observed.revision)
+    }
+
+    async fn latest(&self, store: &dyn ObjectStore) -> Result<u64> {
+        Ok(self.revisions(store).await?.last().copied().unwrap_or(0))
     }
 
     /// Replaces `observed` with `bytes`; false if another writer replaced it first with other bytes.
@@ -145,6 +161,19 @@ mod tests {
         assert!(register.swap(&store, &observed, claim(first)).await.unwrap(), "the winner's retry");
         assert!(!register.swap(&store, &observed, claim(second)).await.unwrap(), "the loser's retry");
         assert_eq!(register.read(&store).await.unwrap().bytes, Some(claim(first)));
+    }
+
+    #[tokio::test]
+    async fn a_write_to_a_pruned_slot_cannot_supply_a_current_revision() {
+        let store = MemoryStore::default();
+        let register = register();
+        let stale = register.read(&store).await.unwrap();
+        for value in [b'a', b'b', b'c'] {
+            let observed = register.read(&store).await.unwrap();
+            assert!(register.swap(&store, &observed, Bytes::from(vec![value])).await.unwrap());
+        }
+        assert!(!register.swap_current(&store, &stale, Bytes::from_static(b"stale")).await.unwrap());
+        assert_eq!(register.read(&store).await.unwrap().bytes, Some(Bytes::from_static(b"c")));
     }
 
     #[test]

@@ -6,7 +6,7 @@
       ],
       "require": {
         "a sharing probe uses the birth catalog and historical erasure successors": "async fn shares\\([\\s\\S]*?self\\.reclamation\\.reach_catalogs\\(&\\[db_root\\(root\\.0, root\\.1, root\\.2\\)\\], &mut objects, true\\)\\.await\\?;[\\s\\S]*?!self\\.objects\\[&root\\]\\.is_disjoint\\(wanted\\)",
-        "disposal forgets the birth reference only after child and open edges leave": "pub\\(crate\\) async fn forget_ended\\([\\s\\S]*?if !lineage::children\\(store, db_id\\)\\.await\\?\\.is_empty\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{[\\s\\S]*?let reference = lineage::incoming_birth_catalog\\(store, db_id\\)\\.await\\?;[\\s\\S]*?lineage_secrets::forget_birth\\(store, db_id\\)\\.await\\?;\\s*if let Some\\(\\(owner, _\\)\\) = reference \\{\\s*lineage::release_birth_root\\(store, owner, db_id\\)\\.await\\?;",
+        "disposal forgets the birth reference only after child and open edges leave": "pub\\(crate\\) async fn forget_ended\\([\\s\\S]*?if lineage\\.has_live_children\\(\\) \\|\\| !lineage\\.edges\\.is_empty\\(\\) \\{[\\s\\S]*?let reference = lineage::incoming_birth_catalog\\(store, db_id\\)\\.await\\?;[\\s\\S]*?lineage_secrets::forget_birth\\(store, db_id\\)\\.await\\?;\\s*if let Some\\(\\(owner, _\\)\\) = reference \\{\\s*lineage::release_birth_root\\(store, owner, db_id\\)\\.await\\?;",
         "disposal sweeps the archive under the tombstone": "async fn sweep_disposed\\([\\s\\S]*?rtdb_unit_store::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\), db_id\\),[\\s\\S]*?for key in listed \\{\\s*family\\.refresh\\(db_id\\)\\.await\\?;[\\s\\S]*?if !rtdb_unit_store::disposal::disposed\\(store, db_id\\)\\.await\\? \\{[\\s\\S]*?self\\.puncture_then_delete\\(family, db_id, &key, seals\\.get\\(&key\\)\\.copied\\(\\)\\)\\.await\\?;",
         "orphan collection uses the committed archive floor or disposal": "let\\s+expired:\\s+BTreeSet<_>\\s+=\\s+match\\s+head\\s+\\{\\s+Some\\(head\\)\\s+=>\\s+archive\\.retired\\(RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.position\\)\\.await\\?\\s+\\.into_iter\\(\\)\\.collect\\(\\),\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\};(?:(?!\\n    \\})[\\s\\S])*?let\\s+kept\\s+=\\s+self\\.unrooted\\(db\\)\\.await\\?;\\s+let\\s+ended:\\s+Vec<_>\\s+=\\s+ended\\.into_iter\\(\\)\\.filter\\(\\|\\(key,\\s+_\\)\\|\\s+\\{\\s+expired\\.contains\\(\\*key\\)\\s+\\|\\|\\s+\\(!kept\\.contains\\(\\*key\\)\\s+\\&\\&\\s+\\(family\\.disposed\\s+\\|\\|\\s+!rtdb_unit_store::receipt_seals::owns\\(self\\.storage\\.domain_name\\(\\),\\s+db,\\s+key\\)\\)\\)\\s+\\}\\)\\.collect\\(\\);",
         "collection delegates its candidate check to reclaim": "rtdb_reclaim::collection::reach\\(\\&mut\\s+current,\\s+\\&mut\\s+self\\.probes,\\s+db,\\s+key,\\s+readers\\)\\.await",
@@ -45,7 +45,7 @@
         "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
-        "closing the first fork edge leaves the separate reverse reference": "pub async fn close_edge\\([^\\n]*\\n\\s*let child = edge_key\\(child\\);\\s*edit\\(store, parent, \\|lineage\\| lineage\\.edges\\.remove\\(&child\\)\\.is_some\\(\\)\\)\\.await\\s*\\}"
+        "closing the first fork edge leaves the separate reverse reference": "pub async fn close_edge\\([^\\n]*\\n\\s*let child = edge_key\\(child\\);\\s*edit\\(store, parent, \\|lineage\\| Ok\\(lineage\\.edges\\.remove\\(&child\\)\\.is_some\\(\\)\\)\\)\\.await\\s*\\}"
       }
     },
     {

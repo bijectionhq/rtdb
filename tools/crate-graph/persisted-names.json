@@ -1,5 +1,5 @@
 {
- "format_version": 158,
+ "format_version": 159,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1019,6 +1019,7 @@
    "rtdb/lineage-destroyed",
    "rtdb/lineage-manifest",
    "rtdb/lineage-manifest-format",
+   "rtdb/lineage-unlinked",
    "rtdb/lineage-unresolved",
    "rtdb/linearizable-barrier",
    "rtdb/list-offset-overflow",
@@ -4071,6 +4072,8 @@
    "Cell::TxBasis",
    "Cell::TxTime",
    "Cell::Value",
+   "ChildChange::Link",
+   "ChildChange::Unlink",
    "ClaimRegion::IndexRange",
    "ClaimRegion::Row",
    "ClaimRegion::Table",

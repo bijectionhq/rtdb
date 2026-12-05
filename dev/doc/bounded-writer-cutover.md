@@ -628,6 +628,7 @@ The register of formats:
 | 156 | A version 1 database evidence manifest indexes sealed packs by position and immutable object name. Readers refuse format 155 stores and unknown manifest encodings. |
 | 157 | Source watch uses envelope format 2 for the versioned stream index, observation checkpoints and generation-scoped waits. Readers refuse format 156 stores and format 1 checkpoints. |
 | 158 | Lifecycle retry records use format 4 and fork retry keys begin with their issuance time in big-endian Unix milliseconds. The version 1 pool watermark covers expired issuance times and replaces the retained expired fork records. Readers refuse format 157 stores and format 3 retry envelopes. |
+| 159 | Lineage manifests use format 4 with a live-child count and a recoverable membership edit. Disposal deletes the child's entries from the parent indexes. Readers refuse format 158 stores and format 3 lineage manifests. |
 
 For the source-watch cutover, stop the old nodes and retain the saved upstream offsets, including offsets already acknowledged to PostgreSQL.
 Rewrite each `source-watch/<pool>/observed/<source>` value as a format 2 checkpoint with its original `observed` offset, `generation` and `revision` zero, and `demand` set to `Vacant`.
@@ -715,8 +716,10 @@ A writer records, before each `RootPublish`, what the root retires relative to t
 `retired` holds the catalog pages, published objects and unit keys the predecessor reaches and the root does not, and the predecessor's top page; `added` holds the pages, published objects, top page and root object the root brings.
 A record is computed from the writer's committed catalog, so it is true whether or not its `RootPublish` lands.
 
-The lineage manifest `lineage/<db>/manifest` records the database's parent and open fork edges.
-Before a fork publishes its birth root, it records the child's birth and appends `lineage/<db>/children/<child>` to the parent's paged index.
+The lineage manifest `lineage/<db>/manifest` records the database's parent, open fork edges and live-child count.
+Before a fork publishes its birth root, it records the child's birth and inserts `lineage/<db>/children/<child>` in the parent's paged index.
+The parent reserves the count and records the pending index edit together, so a retry can finish an interrupted write without counting it again.
+Only operations that need child identities traverse the paged index.
 A pass over `db` reads its lineage up to the top ancestor and down through every descendant, ended ones included.
 Each member's current roots are its registered and pinned roots, the roots its open fork edges pin, and its newest root object, or for a child not yet rooted the parent's root its `ForkRoot` names.
 
@@ -739,7 +742,8 @@ A fork or restore anywhere in the restorable range finds a root at or below its 
 
 Disposal writes one more record, at position `u64::MAX`, retiring everything the ended database's roots reached and every object its log names beyond them, before its roots are deregistered.
 Its passes carry out its records once no fork child needs one of its pins, then sweep its own prefixes, keeping what a member of its lineage still reaches.
-Its lineage manifest stays while it has children; the last child's disposal removes it, and the swept database's name leaves its parent's children.
+Its lineage manifest stays while the live-child count is positive.
+Disposal deletes the swept database's entries in its parent's child and loss indexes before decrementing the parent's count.
 Each live ancestor is then collected, since what the ended database reached may have held its records.
 
 | Event | Collects |

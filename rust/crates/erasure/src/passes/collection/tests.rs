@@ -32,6 +32,22 @@ fn fixture() -> (TestCell, Arc<MemoryStore>) {
 }
 
 #[tokio::test]
+async fn collection_checks_for_children_without_listing_the_index() {
+    let (cell, store) = fixture();
+    let store = store.as_ref();
+    let key = ObjectKey::new(format!("lineage/{}/children/invalid", DATABASE.simple())).unwrap();
+    store.put(&key, Bytes::new()).await.unwrap();
+    let reclamation = Reclamation::over(cell.storage());
+
+    assert!(lineage::children(store, DATABASE).await.is_err());
+    assert!(!reclamation.has_lineage_holds(DATABASE).await.unwrap());
+    lineage::record_child(store, DATABASE, CHILD, lineage::Birth::Fork { at: 1, as_of: None }).await.unwrap();
+    assert!(reclamation.has_lineage_holds(DATABASE).await.unwrap());
+    lineage::forget_child(store, DATABASE, CHILD).await.unwrap();
+    assert!(!reclamation.has_lineage_holds(DATABASE).await.unwrap());
+}
+
+#[tokio::test]
 async fn the_disposal_custody_gate_only_reads_the_disposed_origins_debt() {
     let (cell, store) = fixture();
     lineage_secrets::write_birth(store.as_ref(), DATABASE, DATABASE).await.unwrap();
