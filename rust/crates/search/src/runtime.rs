@@ -904,7 +904,9 @@ impl SearchRuntime {
     }
 
     pub fn accelerator(self: &Arc<Self>) -> Arc<SearchAccelerator> { Arc::new(SearchAccelerator::with_runtime(Arc::clone(self))) }
-    pub fn artefacts(self: &Arc<Self>) -> Arc<SearchArtefacts> { Arc::new(SearchArtefacts::with_runtime(Arc::clone(self))) }
+    pub fn artefacts(self: &Arc<Self>, staging: rtdb_keys::storage::search_staging::SearchStaging) -> Arc<SearchArtefacts> {
+        Arc::new(SearchArtefacts::new(Arc::clone(self), staging))
+    }
 
     /// The definitions in force in a database's partitions, read once per committed basis.
     /// They are read as of the latest basis's own system time in valid time, as well as in system time, so the bases alone decide them; partitions carrying a transaction's own writes are read afresh, at `now`.

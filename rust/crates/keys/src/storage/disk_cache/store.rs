@@ -196,20 +196,11 @@ impl rtdb_store::ObjectStore for CachedStore {
 
 #[async_trait]
 impl ObjectStore for CachedStore {
-    fn search_staging(&self) -> Option<&dyn crate::storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
-}
-
-#[async_trait::async_trait]
-impl crate::storage::search_staging::SearchStaging for CachedStore {
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
-        crate::storage::search_staging::of(&*self.remote).search_staging_owner().await
-    }
-    fn requires_search_publication(&self) -> bool { crate::storage::search_staging::of(&*self.remote).requires_search_publication() }
 }
 
 #[async_trait::async_trait]

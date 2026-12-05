@@ -39,23 +39,28 @@ fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> boo
     left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
 }
 
+pub enum DerivedOutput<'a> {
+    Unit(&'a dyn ObjectStore),
+    Provider(&'a dyn rtdb_store::ObjectStore),
+}
+
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
 /// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
 /// version: a rebuild replaces the file it rebuilds.
 /// Returns the catalog's decision: on `InputNotLive` a trie was compacted away meanwhile, and the stored object is an orphan.
-pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
+pub async fn publish_derived_file(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
     table: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
 {
     let rebuilt = tries.iter().flat_map(|key| catalog.rebuilt_files(&table.table, key, &staged.record))
         .collect::<std::collections::BTreeSet<_>>();
-    publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect(), None).await
+    publish_derived_run(output, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect(), None).await
 }
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries` beside the files they
 /// already hold, retiring exactly the derived files named in `retires` in the same publication: a merge names its inputs. A rebuild that masks an erase names it as its witness.
 /// Returns the catalog's decision, as `publish_derived_file` does.
 #[allow(clippy::too_many_arguments)]
-pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
+pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
     entry: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>, erase: Option<Pos>) -> Result<Decision>
 {
     let table = &entry.table;
@@ -67,14 +72,15 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     }).collect::<Result<Vec<_>>>()?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
-    let (version, stored) = if rtdb_keys::storage::search_staging::of(store).requires_search_publication() {
-        let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
-        if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
-            return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
+    let (version, stored) = match output {
+        DerivedOutput::Unit(store) => (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?),
+        DerivedOutput::Provider(store) => {
+            let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
+            if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
+                return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
+            }
+            (version, rtdb_keys::storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
         }
-        (version, rtdb_keys::storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
-    } else {
-        (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?)
     };
     let file = publication::DerivedFile {
         object: Some(publication::PhysicalObject {
@@ -113,7 +119,6 @@ pub fn any_published(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[Tr
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
-    use std::path::Path;
 
     use rtdb_keys::storage::artefact_io::staged_file_sha256;
     use rtdb_store::ObjectRead;
@@ -124,7 +129,6 @@ mod tests {
     use rtdb_types::{kernel::Pos, Timestamp, kernel::ObjectName};
 
     use super::*;
-    use rtdb_keys::storage::ReservedReads;
     use crate::inventory::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
@@ -164,7 +168,7 @@ mod tests {
             length: file.metadata().unwrap().len(), record: record.clone() };
         assert_eq!(staged.length, 8);
 
-        assert_eq!(publish_derived_file(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
+        assert_eq!(publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.publication().outputs.is_empty());
         let derivation = &published.derivations()[0];
@@ -182,10 +186,10 @@ mod tests {
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_file(&store, &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged).await.unwrap();
+        publish_derived_file(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(&store, &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
+        publish_derived_run(DerivedOutput::Unit(&store), &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
         let keyed = TrieCatalog::default();
@@ -193,44 +197,6 @@ mod tests {
         assert!(any_published(&TriePublication(&catalog), &table, &[key]));
         std::fs::remove_file(&file).unwrap();
     }
-
-    #[derive(Default)]
-    struct PublicationRequired(MemoryStore);
-
-    #[async_trait::async_trait]
-    impl rtdb_store::ObjectStore for PublicationRequired {
-        async fn head(&self, key: &ObjectKey) -> rtdb_types::store::Result<rtdb_store::StoredObject> { self.0.head(key).await }
-        async fn read_object(&self, key: &ObjectKey, read: ObjectRead<'_>) -> rtdb_types::store::Result<bytes::Bytes> {
-            match read {
-                ObjectRead::Fresh => self.read_object(key, ObjectRead::Whole).await,
-                ObjectRead::FreshExact(length) => rtdb_store::read_fresh_exact(self, key, length).await,
-                read => self.0.read_object(key, read).await,
-            }
-        }
-        async fn get_tagged(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<(bytes::Bytes, rtdb_store::Tag)>> {
-            self.0.get_tagged(key).await
-        }
-        async fn put_if(&self, key: &ObjectKey, bytes: bytes::Bytes, precondition: rtdb_store::Condition) -> rtdb_types::store::Result<rtdb_store::PutOutcome> { self.0.put_if(key, bytes, precondition).await }
-        async fn put_file(&self, key: &ObjectKey, file: &Path) -> rtdb_types::store::Result<()> { self.0.put_file(key, file).await }
-        async fn list(&self, prefix: Option<&ObjectKey>) -> rtdb_types::store::Result<Vec<rtdb_store::StoredObject>> { self.0.list(prefix).await }
-        async fn delete(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> { self.0.delete(key).await }
-    }
-
-    #[async_trait::async_trait]
-    impl ObjectStore for PublicationRequired {
-        fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
-        fn reserved_reads(&self) -> &dyn ReservedReads { self }
-        fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.0.prefetch_sealed(key, expected).await }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
-    }
-
-    impl rtdb_keys::storage::search_staging::SearchStaging for PublicationRequired {
-        fn requires_search_publication(&self) -> bool { true }
-    }
-
-    impl ReservedReads for PublicationRequired {}
 
     #[tokio::test]
     async fn a_search_run_without_a_required_provider_publication_is_not_published() {
@@ -242,16 +208,16 @@ mod tests {
             .with_live_tries(table.clone(), [CatalogTrie::published(&descriptor).unwrap()], Timestamp(0)).unwrap();
         let file = std::env::temp_dir().join(format!("rtdb-index-derived-unpublished-{}", std::process::id()));
         std::fs::write(&file, b"postings").unwrap();
-        let store = PublicationRequired::default();
+        let store = MemoryStore::default();
         let publisher = Recording::default();
         let staged = |kind: &str| StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8,
             record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
 
-        let refused = publish_derived_run(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()],
+        let refused = publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()],
             staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new(), None).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.index/search-publication");
         assert!(publisher.0.lock().is_empty());
-        assert_eq!(publish_derived_run(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
+        assert_eq!(publish_derived_run(DerivedOutput::Provider(&store), &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
             Decision::Applied, "only search runs need a provider publication");
         std::fs::remove_file(&file).unwrap();
     }

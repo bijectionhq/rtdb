@@ -334,14 +334,6 @@ impl SearchPage for PostingPage<'_> {
 }
 
 impl SearchBuilder {
-    async fn can_stage_logical(&self) -> Result<bool> {
-        match rtdb_keys::storage::search_staging::of(&*self.store).search_staging_owner().await {
-            Ok(_) => Ok(true),
-            Err(error) if error.category == AnomalyCategory::Unsupported => Ok(false),
-            Err(error) => Err(error),
-        }
-    }
-
     async fn recover_from_history(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot,
         blocks: &[i64], expected: Option<&SearchRun>, cancellation: &CancellationToken) -> Result<Option<RecoveredRun>> {
         let Some(source) = &self.history else { return Ok(None); };
@@ -575,7 +567,7 @@ impl SearchBuilder {
     pub(super) async fn refresh_logical(&self, snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn ArtefactPublisher,
         cancellation: &CancellationToken) -> Result<()> {
         let definitions = self.search_definitions(&snapshots.snapshot(), cancellation).await?;
-        let can_stage = definitions.iter().any(LogicalIndex::supports) && self.can_stage_logical().await?;
+        let can_stage = definitions.iter().any(LogicalIndex::supports) && self.staging.admit().await?;
         if can_stage {
             self.repair_logical(snapshots, publisher, &definitions, cancellation).await?;
         }
@@ -945,7 +937,7 @@ impl SearchBuilder {
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(self.runtime.stager, file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
-        settle(rtdb_fold_persisted::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
+        settle(rtdb_fold_persisted::io::publish_derived_run(rtdb_fold_persisted::io::DerivedOutput::Unit(self.store.as_ref()), publisher, &rtdb_fold_persisted::io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
     }
 }
@@ -1303,7 +1295,7 @@ mod tests {
     }
 
     fn replay_builder(events: &[StoredOperation]) -> SearchBuilder {
-        builder(Arc::new(MemoryStore::default())).with_history(Some(Arc::new(TableReplay(replay_batches(events)))))
+        builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile).with_history(Some(Arc::new(TableReplay(replay_batches(events)))))
     }
 
     #[test]
@@ -1413,7 +1405,7 @@ mod tests {
     async fn unmergeable_mixed_pair_replays_once_while_active() {
         let events = ["repaired text", "sealed text"].map(|body| StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(body.into()))])));
         let source = Arc::new(RecordedReplay(TableReplay(replay_batches(&events)), Default::default()));
-        let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
+        let builder = builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile).with_history(Some(source.clone()));
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let prior = SourceReceipt { lineage: Some("native/another-log".into()), checkpoint_boundary: Some(-1), suffix_through: Some(5),
             table: Some(index.table.schema_and_table()), shard_range: Some(rtdb_format::search_manifest::FULL_SHARD_RANGE.to_vec()),
@@ -1440,7 +1432,7 @@ mod tests {
     #[tokio::test]
     async fn unmergeable_overflow_rotates_replays_across_ordered_sweeps() {
         let source = Arc::new(RecordedReplay(TableReplay(Vec::new()), Default::default()));
-        let builder = builder(Arc::new(MemoryStore::default())).with_history(Some(source.clone()));
+        let builder = builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile).with_history(Some(source.clone()));
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let last = MAX_UNMERGEABLE_PAIRS as i64 + 1;
         let mut inputs = (0..=last).map(|block| {
@@ -1522,7 +1514,7 @@ mod tests {
     async fn a_new_run_publishes_on_its_own_source_trie_under_a_fresh_object() {
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let published = published_partition(&BTreeSet::from([index.table.clone()]), &mut [], 1);
-        let builder = builder(Arc::new(MemoryStore::default()));
+        let builder = builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile);
         let planned = published.partition.value();
         let slug = planned.snapshot().table_entry(&index.table).unwrap().slug.clone();
         let cancellation = CancellationToken::new();
@@ -1545,6 +1537,7 @@ mod tests {
     use object_store::{ClientOptions, StaticCredentialProvider, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder,
         client::{HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService},
         gcp::{GcpCredential, GoogleCloudStorageBuilder}};
+    use rtdb_keys::storage::search_staging::SearchStaging;
     use rtdb_keys::storage::disk_cache::DiskCache;
     use rtdb_keys::storage::remote::RemoteStore;
 
@@ -1562,10 +1555,10 @@ mod tests {
         }
     }
 
-    fn builder(store: Arc<dyn ObjectStore>) -> SearchBuilder {
+    fn builder(store: Arc<dyn ObjectStore>, staging: SearchStaging) -> SearchBuilder {
         let budget = rtdb_types::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)), budget,
-            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager))
+            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager), staging)
     }
 
     async fn write_run(builder: &SearchBuilder, index: &LogicalIndex, slug: &TableSlug, source: i64) -> Result<PreparedLogicalRun> {
@@ -1596,7 +1589,7 @@ mod tests {
             let prefix = ObjectKey::new("v06").unwrap();
             let remote = RemoteStore::new_in(client, Some(prefix), IoRegion::new()).with_catalog_ledger().unwrap();
             let store = cache.scope(ObjectKey::new(backend).unwrap(), Arc::new(remote)).unwrap();
-            assert!(!builder(store).can_stage_logical().await.unwrap(), "{backend}");
+            assert!(!builder(store, SearchStaging::Unavailable).staging.admit().await.unwrap(), "{backend}");
         }
     }
 
@@ -1604,12 +1597,13 @@ mod tests {
     async fn logical_search_staging_retains_local_and_volatile_writers() {
         let directory = tempfile::tempdir().unwrap();
         let local = rtdb_testkit::filesystem::open(directory.path()).unwrap();
-        assert!(!builder(Arc::new(local)).can_stage_logical().await.unwrap());
-        let local = rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap();
+        let local = Arc::new(local);
+        assert!(!builder(local.clone(), SearchStaging::Durable(local)).staging.admit().await.unwrap());
+        let local = Arc::new(rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap());
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
-        for builder in [builder(Arc::new(local)), builder(Arc::new(MemoryStore::default()))] {
-            assert!(builder.can_stage_logical().await.unwrap());
+        for builder in [builder(local.clone(), SearchStaging::Durable(local)), builder(Arc::new(MemoryStore::default()), SearchStaging::Volatile)] {
+            assert!(builder.staging.admit().await.unwrap());
             let prepared = write_run(&builder, &index, &slug, 0).await.unwrap();
             let bytes = std::fs::read(&prepared.file.path).unwrap();
             assert_eq!(bytes.len() as i64, prepared.run.file_size());

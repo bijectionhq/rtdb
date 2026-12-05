@@ -101,7 +101,6 @@ macro_rules! memory_store_fixture {
 
         #[async_trait]
         impl ObjectStore for MemoryStore {
-            fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
             fn reserved_reads(&self) -> &dyn ReservedReads { self }
             fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
@@ -117,11 +116,6 @@ macro_rules! memory_store_fixture {
             }
             async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
             async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
-        }
-
-        #[async_trait::async_trait]
-        impl rtdb_keys::storage::search_staging::SearchStaging for MemoryStore {
-            async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> { Ok(None) }
         }
 
         impl ReservedReads for MemoryStore {

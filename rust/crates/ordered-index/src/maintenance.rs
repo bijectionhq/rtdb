@@ -284,7 +284,7 @@ impl OrderedIndexMaintenance {
         let head = value.head()?;
         let base = head.catalog.at();
         let erase = (span.after == -1).then(|| head.catalog.last_erase(&definition.table)).flatten();
-        settle(rtdb_fold_persisted::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(catalog.as_ref()), entry, base, &anchors,
+        settle(rtdb_fold_persisted::io::publish_derived_run(rtdb_fold_persisted::io::DerivedOutput::Unit(self.store.as_ref()), publisher, &rtdb_fold_persisted::io::TriePublication(catalog.as_ref()), entry, base, &anchors,
             StagedDerived { file: &path, sha256, length, record }, retires, erase).await)
     }
 }

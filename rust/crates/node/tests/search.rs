@@ -691,7 +691,7 @@ async fn verify_ranked_integer_ties(tree: bool) {
     let recording = Arc::new(Recording { inner: Arc::new(accelerator), sizes: Default::default(), retained: Default::default() });
     let mut services = services();
     services.node.indexes = vec![recording.clone()];
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     let placed = placed(settings, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -741,7 +741,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let runtime = rtdb_search::SearchRuntime::new(16 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.node.indexes = vec![runtime.accelerator()];
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     let placed = placed(settings, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -806,7 +806,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -866,7 +866,7 @@ async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page
     let options = options();
     let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     let placed = placed(options, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1203,7 +1203,7 @@ async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart
     let table = TableRef::new("public", "docs");
     let runtime = rtdb_search::SearchRuntime::with_search_packs(16 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     for restart in [false, true] {
@@ -1248,7 +1248,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
     let table = TableRef::new("public", "docs");
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     for restart in [false, true] {
@@ -1342,7 +1342,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -1401,7 +1401,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -1459,7 +1459,7 @@ async fn check_missing_logical_run_repair() {
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -1582,7 +1582,7 @@ async fn gap_nomination_charges_only_uncovered_directory_rows() {
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.artefacts = vec![runtime.artefacts()];
+    services.artefacts = vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)];
     services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));

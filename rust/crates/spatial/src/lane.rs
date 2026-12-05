@@ -86,7 +86,7 @@ impl ArtefactBuilder<PartitionValue> for Builder {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
         rtdb_fold_persisted::io::publish_derived_file(
-            self.database.store.as_ref(),
+            rtdb_fold_persisted::io::DerivedOutput::Unit(self.database.store.as_ref()),
             publisher,
             &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()),
             entry,

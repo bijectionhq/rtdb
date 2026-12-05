@@ -40,7 +40,7 @@ fn default_search(format: SearchFileFormat) -> SearchServices {
         SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
         SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
     };
-    SearchServices { artefact_kinds: vec![runtime.artefacts()], indexes: vec![runtime.accelerator()] }
+    SearchServices { artefact_kinds: vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)], indexes: vec![runtime.accelerator()] }
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_types::HostClock) -> NodeServices {

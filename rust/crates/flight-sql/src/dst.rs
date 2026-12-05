@@ -487,7 +487,6 @@ impl rtdb_store::ObjectStore for ScheduledObjects {
 
 #[async_trait]
 impl ObjectStore for ScheduledObjects {
-    fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
@@ -504,15 +503,6 @@ impl ObjectStore for ScheduledObjects {
         Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 
-}
-
-#[async_trait::async_trait]
-impl rtdb_keys::storage::search_staging::SearchStaging for ScheduledObjects {
-    async fn search_staging_owner(
-        &self,
-    ) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
-        rtdb_keys::storage::search_staging::of(&self.store).search_staging_owner().await
-    }
 }
 
 impl ReservedReads for ScheduledObjects {

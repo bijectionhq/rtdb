@@ -63,7 +63,7 @@ impl ArtefactBuilder<PartitionValue> for Builder {
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_fold_persisted::io::publish_derived_file(self.database.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_fold_persisted::io::publish_derived_file(rtdb_fold_persisted::io::DerivedOutput::Unit(self.database.store.as_ref()), publisher, &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256: staged.sha256, length: staged.length, record: staged.record }).await
     }
 }

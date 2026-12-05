@@ -735,7 +735,6 @@ impl rtdb_store::ObjectStore for LocalStore {
 
 #[async_trait]
 impl ObjectStore for LocalStore {
-    fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
@@ -764,12 +763,13 @@ impl ObjectStore for LocalStore {
 }
 
 #[async_trait::async_trait]
-impl rtdb_keys::storage::search_staging::SearchStaging for LocalStore {
-    async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
-        use rtdb_types::search_staging::SearchStagingOwner;
-        let ledger = self.catalog.clone().ok_or_else(rtdb_keys::storage::search_staging::unsupported_search_staging)?;
-        let attachment = self.io.read(ledger, (), |ledger, _| ledger.search_attachment()).await?;
-        Ok(Some(SearchStagingOwner::Local { attachment }))
+impl rtdb_keys::storage::search_staging::SearchStageOwner for LocalStore {
+    async fn admit_staging(&self) -> rtdb_types::Result<()> {
+        let ledger = self.catalog.clone().ok_or_else(|| {
+            rtdb_types::Anomaly::unsupported("rtdb.storage/search-staging-unsupported", "The local store has no catalog ledger")
+        })?;
+        self.io.read(ledger, (), |ledger, _| ledger.search_attachment().map(drop)).await?;
+        Ok(())
     }
 }
 

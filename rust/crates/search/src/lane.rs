@@ -27,6 +27,8 @@ use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artef
 use rtdb_fold_persisted::io::read_page;
 use rtdb_keys::storage::artefact_io::download;
 
+use rtdb_keys::storage::search_staging::SearchStaging;
+
 mod logical;
 mod forward;
 pub(crate) use forward::forward_id;
@@ -41,10 +43,10 @@ pub const GROUP_BYTES: i64 = 512 << 20;
 pub(crate) fn group_bytes(memory: &MemoryBudget) -> i64 { GROUP_BYTES.min(i64::try_from(memory.limit_bytes() / 4).unwrap_or(i64::MAX)) }
 
 /// The search artefact kind: install it in a node's services to build search files.
-pub struct SearchArtefacts { runtime: Arc<crate::SearchRuntime> }
+pub struct SearchArtefacts { runtime: Arc<crate::SearchRuntime>, staging: SearchStaging }
 
 impl SearchArtefacts {
-    pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { runtime } }
+    pub(crate) fn new(runtime: Arc<crate::SearchRuntime>, staging: SearchStaging) -> Self { Self { runtime, staging } }
 }
 
 impl rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue> for SearchArtefacts {
@@ -52,18 +54,19 @@ impl rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue> for S
     fn enables_event_history(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
     fn builder(&self, database: rtdb_fold_persisted::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         let clock = Arc::clone(&database.clock);
-        Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime)).with_history(database.history)))
+        Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime), self.staging.clone()).with_history(database.history)))
     }
 }
 
 /// Builds search files from the public and protected search catalogs of one database.
-pub struct SearchBuilder {
+pub(crate) struct SearchBuilder {
     database: String,
     store: Arc<dyn ObjectStore>,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>,
     runtime: Arc<crate::SearchRuntime>,
+    staging: SearchStaging,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
     columns: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
     history: Option<Arc<dyn rtdb_fold_persisted::table_history::TableHistorySource>>,
@@ -72,8 +75,8 @@ pub struct SearchBuilder {
 }
 
 impl SearchBuilder {
-    pub fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>) -> Self {
-        Self { database, store, storage, memory, clock, runtime, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
+    fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>, staging: SearchStaging) -> Self {
+        Self { database, store, storage, memory, clock, runtime, staging, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
     }
     fn with_history(mut self, history: Option<Arc<dyn rtdb_fold_persisted::table_history::TableHistorySource>>) -> Self {
         self.history = history;
@@ -254,7 +257,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
             self.stage(job, source, snapshot, cancellation).await?
         };
         let entry = snapshot.table_catalog().require_entry(&definition.table)?;
-        let decision = rtdb_fold_persisted::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
+        let decision = rtdb_fold_persisted::io::publish_derived_file(rtdb_fold_persisted::io::DerivedOutput::Unit(self.store.as_ref()), publisher, &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
         self.runtime.repairs().clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
             artefact_id: definition.id.clone(), version: definition.version });

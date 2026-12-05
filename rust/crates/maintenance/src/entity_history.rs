@@ -54,7 +54,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
         let sha256 = rtdb_keys::storage::artefact_io::staged_file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
         let entry = value.table_catalog().require_entry(&job.definition.table)?;
-        rtdb_fold_persisted::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_fold_persisted::io::publish_derived_file(rtdb_fold_persisted::io::DerivedOutput::Unit(self.store.as_ref()), publisher, &rtdb_fold_persisted::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256, length, record: staged.record }).await
     }
 }

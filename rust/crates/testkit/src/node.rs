@@ -22,7 +22,7 @@ pub fn local_services(
     catalog_metrics: Arc<dyn CatalogMetrics>,
 ) -> NodeServices {
     let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);
-    let write_event_origins = search.artefacts().enables_event_history();
+    let write_event_origins = search.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable).enables_event_history();
     let indexes: Vec<Arc<dyn IndexAccess>> = vec![
         search.accelerator(),
         Arc::new(rtdb_vector::VectorAccelerator::default()),
