@@ -110,65 +110,69 @@ impl PoolWatch {
         Ok(page)
     }
 
-    async fn poll_interval(
-        &self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest, database: Option<uuid::Uuid>,
-    ) -> Reply<proto::PoolWatchPage> {
-        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
-        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-        let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
-        let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
-        let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
-            .ok_or(Reason::Unavailable(Empty {}))?;
-        let prior = match request.position {
-            Some(prior) => {
-                if prior.cell != node.access.cell() || prior.pool != self.pool.as_str()
-                    || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
-                {
-                    return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch cursor does not cover the requested scope and intervals".into() }));
+    fn poll_interval<'a>(
+        &'a self, node: &'a NodeHeads, principal: &'a Principal, request: proto::PoolWatchRequest, database: Option<uuid::Uuid>,
+    ) -> futures::future::BoxFuture<'a, Reply<proto::PoolWatchPage>> {
+        Box::pin(async move {
+            let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
+            let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+            let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.as_bytes(), &ranges[0].start));
+            let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
+            let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
+                .ok_or(Reason::Unavailable(Empty {}))?;
+            let prior = match request.position {
+                Some(prior) => {
+                    if prior.cell != node.access.cell() || prior.pool != self.pool.as_str()
+                        || !ranges.iter().all(|range| prior.intervals.iter().any(|existing| interval(existing).covers(range)))
+                    {
+                        return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch cursor does not cover the requested scope and intervals".into() }));
+                    }
+                    prior
                 }
-                prior
-            }
-            None => proto::PoolWatchPosition::default(),
-        };
-        let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
-        let selection = database.map(|db| {
-            let state = states.get(db.as_bytes().as_slice());
-            (db, state)
-        });
-        let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
-        let mut changes = BTreeMap::new();
-        let offset = page::drain(&mut sources, prior.next_source, async |entry| {
-            if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
-                Ok(true)
-            } else {
-                self.apply(node, &log, grant, &capability, &ranges, entry, &mut states, &mut changes).await
-            }
-        }).await?.ok_or_else(incomplete)?;
-        let mut position = proto::PoolWatchPosition {
-            cell: node.access.cell().into(), pool: self.pool.as_str().into(),
-            intervals: request.intervals, next_source: offset, ..Default::default()
-        };
-        for source in sources {
-            match source.position() {
-                Some(Position::Head { shard, sequence, through }) => {
-                    position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+                None => proto::PoolWatchPosition::default(),
+            };
+            let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
+            let selection = database.map(|db| {
+                let state = states.get(db.as_bytes().as_slice());
+                (db, state)
+            });
+            let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
+            let mut changes = BTreeMap::new();
+            let mut context = (self, node, &log, grant, &capability, ranges.as_slice(), database, &mut states, &mut changes);
+            let offset = page::drain(&mut sources, prior.next_source, &mut context, |context, entry| Box::pin(async move {
+                let (watch, node, log, grant, capability, ranges, database, states, changes) = context;
+                if database.is_some_and(|db| db != rtdb_types::log_address::database(entry.address())) {
+                    Ok(true)
+                } else {
+                    watch.apply(node, log, grant, capability, ranges, entry, states, changes).await
                 }
-                Some(Position::Keeper { keeper, range, cursor }) => {
-                    position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
+            })).await?.ok_or_else(incomplete)?;
+            let mut position = proto::PoolWatchPosition {
+                cell: node.access.cell().into(), pool: self.pool.as_str().into(),
+                intervals: request.intervals, next_source: offset, ..Default::default()
+            };
+            for source in sources {
+                match source.position() {
+                    Some(Position::Head { shard, sequence, through }) => {
+                        position.head_shards.push(proto::HeadFeedCursor { shard, sequence, through });
+                    }
+                    Some(Position::Keeper { keeper, range, cursor }) => {
+                        position.keeper_streams.push(keeper_cursor(&Bytes::copy_from_slice(&keeper.to_be_bytes()), &range, &cursor));
+                    }
+                    None => {}
                 }
-                None => {}
             }
-        }
-        capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
-        let version = self.roots.version();
-        let pool_lifecycle = (database.is_none() && version > prior.root_set_version).then(|| proto::PoolWatchLifecycle {
-            kind: ChangeKind::RootsRotated as i32, head: None,
-            detail: Some(proto::pool_watch_lifecycle::Detail::RootsRotated(proto::PoolRootsRotated {
-                pool: self.pool.to_string(), root_set_version: version,
-            })),
-        }).into_iter().collect();
-        position.root_set_version = version;
-        Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle })
+            capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+            let version = self.roots.version();
+            let pool_lifecycle = (database.is_none() && version > prior.root_set_version).then(|| proto::PoolWatchLifecycle {
+                kind: ChangeKind::RootsRotated as i32, head: None,
+                detail: Some(proto::pool_watch_lifecycle::Detail::RootsRotated(proto::PoolRootsRotated {
+                    pool: self.pool.to_string(), root_set_version: version,
+                })),
+            }).into_iter().collect();
+            position.root_set_version = version;
+            Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle })
+        })
     }
 
     async fn sources(
@@ -269,7 +273,7 @@ impl PoolWatch {
                     let (placed, cut) = match detail {
                         Detail::Suspension(receipt) => (receipt.scope.clone(), receipt.fence_cut.as_ref()),
                         Detail::Resumption(receipt) => (receipt.successor.clone(), receipt.resumed_cut.as_ref()),
-                        Detail::Restored(_) | Detail::Due(_) | Detail::RootsRotated(_) => (None, None),
+                        Detail::Restored(_) | Detail::Due(_) | Detail::RootsRotated(_) | Detail::Forked(_) => (None, None),
                     };
                     scope = match detail { Detail::Resumption(_) => placed.or(scope), _ => scope.or(placed) };
                     if let Some(cut) = cut.filter(|cut| state.committed.as_ref().is_none_or(|before| cut.position >= before.position)) {

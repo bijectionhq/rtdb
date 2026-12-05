@@ -722,7 +722,8 @@ mod tests {
     use super::*;
     use crate::storage::memory_store::MemoryStore;
     use crate::storage::ledger::{CasOutcome, Ledger};
-    use rtdb_testkit::keyrings::ManualClock;
+    use crate as rtdb_keys;
+    rtdb_testkit::keyring_fixtures!();
 
     const LINEAGE: LineageId = LineageId([6; 16]);
 
@@ -744,7 +745,7 @@ mod tests {
     async fn store() -> (Arc<MemoryStore>, UnitStore, Arc<ManualClock>) {
         let raw = Arc::new(MemoryStore::default());
         let clock = Arc::new(ManualClock::default());
-        let keys = rtdb_testkit::keyrings::memory_keyrings(clock.clone()).await.unwrap();
+        let keys = memory_keyrings(clock.clone()).await.unwrap();
         (raw.clone(), UnitStore::new(raw, keys), clock)
     }
 
@@ -966,7 +967,7 @@ mod tests {
         assert_eq!(&store.read_object(&base, ObjectRead::Range(0..4)).await.unwrap()[..], &[1; 4], "the base's other pages open for everyone");
         assert!(matches!(store.read_object(&base, ObjectRead::Range(page as u64..page as u64 + 4)).await, Err(Error::KeyPunctured { .. })),
             "the patched page of the base opens for no one");
-        assert!(store.untagged_publication(LINEAGE).put_unit(&UnitName(view.clone()), ObjectForm::Opaque, Bytes::new()).await.is_err(),
+        assert!(UnitName::new(view).is_err(),
             "a view is read and never stored");
     }
 
@@ -1054,7 +1055,7 @@ mod tests {
         let unit = ObjectKey::new("~objects/f/0").unwrap();
         store.untagged_publication(LINEAGE).put_unit(&name(&unit), ObjectForm::Opaque, Bytes::from_static(b"forgettable")).await.unwrap();
         let pool = crate::storage::cache::BufferPool::new(Arc::new(store.clone()), 1 << 20, &rtdb_testkit::TestHostClock);
-        assert_eq!(pool.read_object(&unit, ObjectRead::Whole).await.unwrap().as_slice(), b"forgettable");
+        assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
 
         puncture(&store, &raw, &unit).await;
         assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");

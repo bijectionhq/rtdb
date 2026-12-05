@@ -915,7 +915,7 @@ impl Reclamation<'_> {
         let mut ancestor = parent;
         while let Some(live) = ancestor {
             if disposal(store, live).await? == Disposal::Undisposed && !released(store, live).await? {
-                collected.deleted += self.collect_retired(live).await?.deleted;
+                collected.deleted += self.collect_retired(live, None).await?.deleted;
             }
             ancestor = rtdb_keys::storage::crypt::lineage::lineage(store, live).await?.parent();
         }

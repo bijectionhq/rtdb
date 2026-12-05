@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use logkeeper_contract::Lsn;
 use tonic::Status;
 
-use crate::protocol::{Rows, proto};
+use crate::protocol::{Rows, proto, seal_evidence};
 
 fn require(valid: bool, message: &'static str) -> Result<(), Status> {
     valid

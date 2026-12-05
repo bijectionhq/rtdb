@@ -1173,7 +1173,7 @@ mod tests {
         let body = Bytes::from(vec![5; 3 * frame]);
         store.put(&key, body).await?;
         let mut ciphertext = raw.read_object(&key, ObjectRead::Whole).await?.to_vec();
-        let corrupt = object::SEALED_HEADER_BYTES + 2 * (frame + cipher::SEALED_OVERHEAD) + 32;
+        let corrupt = object::SEALED_HEADER_BYTES + 2 * (frame + crate::cipher::SEALED_OVERHEAD) + 32;
         ciphertext[corrupt] ^= 1;
         raw.delete(&key).await?;
         raw.put(&key, ciphertext.into()).await?;

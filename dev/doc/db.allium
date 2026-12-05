@@ -2781,7 +2781,9 @@ rule ForkReincarnatesCatalog {
     -- That projected catalog is materialized at birth and opens at depth zero with a closed active parent edge.
     -- Its birth root authenticates that catalog and carries the immutable parent checkpoint root bytes used by RootFetch.
     -- A filtered child's first wake and log recovery use the catalog its birth root names.
-    -- The child's first batch binds the child id, parent cut and selection in its birth header under the batch's Exact seal.
+    -- The child's first batch binds the child id, parent cut and a hiding digest of the selection in its birth header under the batch's Exact seal.
+    -- The staged selection and committed birth payload share one keyring leaf and digest salt.
+    -- The writer reads that leaf under a fresh lease and verifies the staged selection before sealing the payload.
     -- The fork receipt and its feed event follow the seal and expose the authenticated header with the original batch and genesis.
     -- Replay checks the first record against the immutable birth edge and the birth root's selection.
     -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
@@ -2824,7 +2826,8 @@ value RootObject {
 
 value ColdRoot {
     -- A `Cold` head's root bytes decode to an empty birth, a published root, or a fork birth with its parent publication, cut, depth and window.
-    -- A filtered fork birth also holds its exact cut, key selection, materialized catalog reference and the parent checkpoint root bytes.
+    -- A filtered fork birth holds its exact cut, the materialized catalog reference and the parent checkpoint root bytes.
+    -- The key selection lives in the encrypted birth payload.
     -- The parent root a `ForkRoot` inherits is named by the checkpoint its head's `RootBasis::Fork` holds, capped at that root's `through`, the one copy of the cap; the root object at that checkpoint holds the publication at `at` with top-page digest `root`.
     -- `window` is the history window the database keeps from its first cut, more than zero and at most 35 days; a create or fork asking for any other is refused `rtdb.multi/history-window` before anything is written.
     -- A declared-loss successor's `ForkRoot` keeps the lost database's window.

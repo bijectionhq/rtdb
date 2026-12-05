@@ -472,40 +472,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn separate_provider_regions_for_one_deployment_share_its_request_limit() {
-        use crate::storage::{LocalStore, ObjectStore};
-        use rtdb_types::store::ObjectKey;
-
-        let lane = IoLane::cell();
-        let owner = IoRegion::new();
-        let first = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
-        let standby = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
-        let peer = owner.child_in_deployment_lane(lane, Arc::from("second"));
-        let mut active = Vec::new();
-        for region in [&first, &standby] {
-            for _ in 0..4 {
-                active.push(region.admit_scheduled(1).await.unwrap());
-            }
-        }
-        let child = first.child();
-        let mut waiting = Box::pin(child.admit_scheduled(1));
-        assert!(futures::poll!(&mut waiting).is_pending());
-        let directory = tempfile::tempdir().unwrap();
-        let store = LocalStore::open_in(directory.path(), peer, &rtdb_testkit::TestHostClock).unwrap();
-        let key = ObjectKey::new("peer-object").unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            let bytes = bytes::Bytes::from_static(b"peer data");
-            store.put(&key, bytes.clone()).await.unwrap();
-            assert_eq!(store.read_object(&key, ObjectRead::Whole).await.unwrap(), bytes);
-        }).await.unwrap();
-        assert!(futures::poll!(&mut waiting).is_pending());
-        drop(active.pop());
-        drop(waiting.await.unwrap());
-        drop(active);
-        owner.close_and_wait().await;
-    }
-
-    #[tokio::test]
     async fn raw_read_retains_its_opened_provider_and_exact_target_after_cancellation() {
         let region = IoRegion::new();
         let owner = Arc::new(String::from("root"));

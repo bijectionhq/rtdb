@@ -72,9 +72,7 @@ impl RecordPayload {
     fn seal(&self, keyring: &impl SealingKeyring, seal: UnitSeal, name: &ObjectKey) -> Result<Bytes> {
         let length = u32::try_from(self.0.len()).map_err(|_| invalid_payload())?;
         let layout = PageLayout::new(vec![vec![Chunk { length, of: ChunkOf::Page }]])?;
-        unit::seal(keyring, seal, name, &layout, self.0.as_ref())?.map_err(|_| {
-            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/record-key-lease", "The log record key lease expired")
-        })
+        unit::seal(keyring, seal, name, &layout, self.0.as_ref())?.map_err(|_| expired_lease())
     }
 
     fn open(
@@ -92,6 +90,10 @@ impl RecordPayload {
         }
         Ok(Some(payload))
     }
+}
+
+fn expired_lease() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.log/record-key-lease", "The log record key lease expired")
 }
 
 fn invalid_payload() -> Anomaly {
@@ -254,11 +256,12 @@ impl RecordKeys {
     ) -> Result<(RecordPayload, Bytes)> {
         let name = self.name(position)?;
         let seal = self.unit_seal(&name, staged)?;
-        let keys = self.keys.fresh(&name, seal).await?;
-        let opening = Self::open_staged(&keys, &name, staged)?.ok_or_else(invalid_payload)?;
+        let assigned = self.keys.fresh_assignment(&name, seal).await?;
+        let keys = assigned.current().ok_or_else(expired_lease)?;
+        let opening = Self::open_staged(keys, &name, staged)?.ok_or_else(invalid_payload)?;
         if &opening.filter != filter { return Err(invalid_payload()); }
         let payload = RecordPayload::with_salt(&opening.salt, plain);
-        let sealed = payload.seal(&keys, seal, &name)?;
+        let sealed = payload.seal(&assigned, seal, &name)?;
         Ok((payload, sealed))
     }
 

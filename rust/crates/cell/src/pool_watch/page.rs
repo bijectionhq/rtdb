@@ -82,8 +82,11 @@ impl PageSource {
 }
 
 /// A rejected front stays in its source until a predecessor arrives through another source.
-pub async fn drain<E>(
-    sources: &mut [PageSource], start: u32, mut apply: impl AsyncFnMut(&Entry) -> Result<bool, E>,
+pub async fn drain<E, C: Send>(
+    sources: &mut [PageSource],
+    start: u32,
+    context: &mut C,
+    mut apply: impl for<'a> FnMut(&'a mut C, &'a Entry) -> futures::future::BoxFuture<'a, Result<bool, E>> + Send,
 ) -> Result<Option<u32>, E> {
     let mut traversed = 0;
     let mut offset = (start as usize).checked_rem(sources.len()).unwrap_or_default();
@@ -93,7 +96,7 @@ pub async fn drain<E>(
             let index = (offset + step) % sources.len();
             let source = &mut sources[index];
             let Some(entry) = source.entries.front() else { continue };
-            if apply(entry).await? {
+            if apply(context, entry).await? {
                 let sequence = entry.sequence();
                 source.advance(sequence);
                 progressed = true;

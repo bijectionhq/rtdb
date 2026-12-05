@@ -4,7 +4,7 @@ use logkeeper_contract::{DbRef, Head, Lsn, Refusal, Scope};
 use rtdb_log::{DatabaseLog, head_feed::HeadFeed};
 use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
-use rtdb_types::{Anomaly, Result, writer_seal::WriterSeal};
+use rtdb_types::{Anomaly, Result, sealed_frame::SealedFrames};
 use rtdb_types::frame_header::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
 use tokio::sync::Notify;
@@ -149,7 +149,7 @@ impl SealHistoryRead {
 
     pub async fn page(
         &self, history: &SealHistory, start: HistoryStart, through: Lsn, limit: usize,
-    ) -> std::result::Result<Vec<WriterSeal>, HistoryError> {
+    ) -> std::result::Result<Vec<SealedFrames>, HistoryError> {
         history.page(&self.0, start, through, limit).await
     }
 }

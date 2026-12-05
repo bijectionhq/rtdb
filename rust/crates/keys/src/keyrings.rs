@@ -216,6 +216,12 @@ impl UnitKeyrings {
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
     }
 
+    pub(crate) async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
+        let until = self.now() + L_KEY;
+        let keyring = Arc::new(self.fresh(object, seal).await?);
+        Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.clock()) })
+    }
+
     /// The successor a database reads in place of page `page` of the object `seal` names: the nearest of `lineage`'s
     /// (the reading database, then its ancestors nearest first).
     pub async fn successor(
@@ -408,9 +414,7 @@ impl PublicationKeys {
         if assigned.leased().is_some() {
             return Ok(assigned);
         }
-        let started = self.keyrings.now();
-        let keyring = Arc::new(self.keyrings.fresh(object, assigned.seal).await?);
-        Ok(AssignedKeyring { keyring, until: started + L_KEY, ..assigned })
+        self.keyrings.fresh_assignment(object, assigned.seal).await
     }
 
     /// Records the name of every object `assign` sealed under this keyring, in one keyring update. Its writer calls it

@@ -155,7 +155,9 @@ contract DomainCollection {
         -- The child starts with depth zero and a closed active parent edge.
         -- The request digest binds the selection to the caller's retry key.
         -- The birth root holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
-        -- Its staged selection is sealed under the same erasable key as the birth record, with the same salt for the signed filter digest.
+        -- Its staged selection is sealed under the same keyring leaf as the birth record, with the same salt for the signed filter digest.
+        -- The writer opens the staged selection under a fresh lease of that leaf before sealing the birth payload.
+        -- Puncturing the birth record's leaf also makes the staged selection unreadable.
         -- The child's writer commits the child id, parent cut and a hiding digest of the selection in the first batch's birth header.
         -- The selection and the salt that blinds its digest are inside the birth payload encrypted under the per-record key.
         -- Replay validates that first record against the fold's immutable birth edge.

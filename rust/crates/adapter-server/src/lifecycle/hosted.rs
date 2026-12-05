@@ -374,7 +374,7 @@ impl LifecycleApi {
     }
 
     /// Reads the first drop's reply only for its original authenticated request.
-    async fn dropped(&self, pool: &Pool, db: Db, origin: &rtdb_store::directory::registers::dropped::DropOrigin) -> Result<Option<Done>> {
+    async fn dropped(&self, pool: &Pool, db: Db, origin: &DropOrigin) -> Result<Option<Done>> {
         Ok(self.directory.dropped(pool, db, origin).await?.map(|record| Done::Dropped(proto::Dropped {
             database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros,
             caller_label: Some(record.origin.caller_label.into()),
