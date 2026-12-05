@@ -210,6 +210,13 @@ impl CellLifecycle {
         if self.storage.forks.close_fork_edge(parent, child).await.is_ok() {
             self.clear(&edge).await;
         }
+        if adopted.is_err() && self.registers.shared().named_records().fork_disposition(&self.options.pool, child).await?.is_some_and(|state| {
+            matches!(state.value, rtdb_store::directory::registers::named::ForkDisposition::Discarding { .. }
+                | rtdb_store::directory::registers::named::ForkDisposition::Discarded { .. })
+        }) {
+            let due = self.timer(DueKind::Fork, child, Duration::ZERO);
+            self.arm(&due, Some("discard-staging")).await?;
+        }
         unended(&db_name, adopted?)?;
         Ok(Outcome::Created { db: child })
     }

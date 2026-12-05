@@ -391,7 +391,9 @@ impl DueTimers {
                     let deadline = self.registers.timers().marker_deadline(marker).await?;
                     if time.lo.div_euclid(1_000) < deadline { return Ok(false); }
                 }
-                self.requests.end_unbound(db, name).await?;
+                if matches!(self.requests.end_unbound(db, name).await?, Outcome::Redirect { .. } | Outcome::Elsewhere { .. }) {
+                    return Ok(false);
+                }
             }
             DueKind::ForkEdge => {
                 let child = subject()?;

@@ -7,6 +7,7 @@ use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 
 use super::{CellLifecycle, Outcome};
+use crate::registers::due::DueKind;
 
 pub(crate) fn fork_discard_order(cell: &Cell, child: Db, named: &NamedRecord) -> Result<ForkDiscard> {
     let owner = named.provisioned.as_ref().filter(|provisioned| provisioned.is_fork)
@@ -31,6 +32,8 @@ impl CellLifecycle {
         let pool = &owner.pool;
         let mut state = records.fork_disposition(pool, child).await?;
         if state.is_none() {
+            let due = self.timer(DueKind::Fork, child, std::time::Duration::ZERO);
+            self.arm(&due, Some("discard")).await?;
             records.put_fork_disposition(pool, child, None, &ForkDisposition::Discarding { order, fence: None }).await?;
             state = records.fork_disposition(pool, child).await?;
         }
@@ -106,7 +109,24 @@ impl CellLifecycle {
             }
         };
 
-        let ended = match &fence {
+        if !self.reclaim_fork_discard(child, source, order, &fence).await? { return Err(pending()); }
+        let state = records.fork_disposition(pool, child).await?.ok_or_else(pending)?;
+        if state.value == (ForkDisposition::Discarded { order, fence: fence.clone() }) {
+            return Ok((Outcome::Done, Some(fence)));
+        }
+        if state.value != (ForkDisposition::Discarding { order, fence: Some(fence.clone()) }) { return Err(fork_conflict()); }
+        let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
+        if records.put_fork_disposition(pool, child, Some(&state.tag), &finished).await? == PutOutcome::Conflict {
+            return Err(pending());
+        }
+        Ok((Outcome::Done, Some(fence)))
+    }
+
+    pub(super) async fn reclaim_fork_discard(
+        &self, child: Db, source: rtdb_store::directory::registers::named::ForkSource, order: ForkDiscard, fence: &ForkDiscardFence,
+    ) -> Result<bool> {
+        let log = self.db_log(child);
+        let ended = match fence {
             ForkDiscardFence::Unborn(bytes) => {
                 let receipt = UnbornFenceReceipt::decode(bytes).ok_or_else(fork_conflict)?;
                 if receipt.child != log.db || receipt.reservation != order.reservation || receipt.decision != order.decision {
@@ -124,17 +144,7 @@ impl CellLifecycle {
             }
         };
         self.storage.forks.close_fork_edge(source.parent, child).await?;
-        if !self.storage.disposal.dispose_fork(ended).await? { return Err(pending()); }
-        let state = records.fork_disposition(pool, child).await?.ok_or_else(pending)?;
-        if state.value == (ForkDisposition::Discarded { order, fence: fence.clone() }) {
-            return Ok((Outcome::Done, Some(fence)));
-        }
-        if state.value != (ForkDisposition::Discarding { order, fence: Some(fence.clone()) }) { return Err(fork_conflict()); }
-        let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
-        if records.put_fork_disposition(pool, child, Some(&state.tag), &finished).await? == PutOutcome::Conflict {
-            return Err(pending());
-        }
-        Ok((Outcome::Done, Some(fence)))
+        self.storage.disposal.dispose_fork(ended).await
     }
 }
 

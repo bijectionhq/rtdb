@@ -140,7 +140,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | "deadline/<pool>/slots/<db>" | "deadline-receipt/<cell>/<db>/<operation>"
             | "source-watch/<pool>/waiting/<source>/<generation>/<cursor>/<db>/<epoch>"
             | "source-watch/<pool>/by-db/<db>/<source>/<generation>/<cursor>/<epoch>"
-            | "dropped/<pool>/<db>" | "named/<cell>/<db>" | "fork-attachment/<pool>/<db>"
+            | "dropped/<pool>/<db>" | "named/<cell>/<db>" | "fork-disposition/<pool>/<db>"
             | "parked-seal/<cell>/<db>" | "suspension/<cell>/<db>" | "quarantine/<cell>/<db>"
             | "terminal/<cell>/<db>" | "terminal-seal/<cell>/<db>" | "masking-mark/<domain>/<db>"
             | "placed-reclaim/<domain>/<db>" => {
