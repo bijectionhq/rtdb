@@ -4,15 +4,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::ack::may_acknowledge": "rust/crates/fold/src/ack.rs",
-    "proof::admission_bounds::published_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
-    "proof::admission_bounds::fold_matches": "rust/crates/fold/src/admission_bounds.rs",
-    "proof::admission_bounds::suffix_verdict": "rust/crates/fold/src/admission_bounds.rs",
-    "proof::cover::first_suffix_position": "rust/crates/fold/src/cover.rs",
-    "proof::cursor_decision::classify": "rust/crates/fold/src/cursor_decision.rs",
-    "proof::cursor_decision::classify_claim": "rust/crates/fold/src/cursor_decision.rs",
-    "proof::intake::advances_coordinate": "rust/crates/fold/src/intake.rs",
-    "proof::intake::next_ordinal": "rust/crates/fold/src/intake.rs",
+    "proof::ack::may_acknowledge": "rust/crates/fold-core/src/ack.rs",
+    "proof::admission_bounds::published_in_evidence": "rust/crates/fold-core/src/admission_bounds.rs",
+    "proof::admission_bounds::fold_matches": "rust/crates/fold-core/src/admission_bounds.rs",
+    "proof::admission_bounds::suffix_verdict": "rust/crates/fold-core/src/admission_bounds.rs",
+    "proof::cover::first_suffix_position": "rust/crates/fold-core/src/cover.rs",
+    "proof::cursor_decision::classify": "rust/crates/fold-core/src/cursor_decision.rs",
+    "proof::cursor_decision::classify_claim": "rust/crates/fold-core/src/cursor_decision.rs",
+    "proof::intake::advances_coordinate": "rust/crates/fold-core/src/intake.rs",
+    "proof::intake::next_ordinal": "rust/crates/fold-core/src/intake.rs",
     "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
     "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
     "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
@@ -25,27 +25,27 @@
     "proof::projections::claim_code_commutes": "verification/verus/fold/projections.rs",
     "proof::projections::decision_code_commutes": "verification/verus/fold/projections.rs",
     "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
-    "proof::ready::readiness": "rust/crates/fold/src/ready.rs",
+    "proof::ready::readiness": "rust/crates/fold-core/src/ready.rs",
     "proof::replay_order::admits_entry": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::admits_page_position": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_page": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::after_trim": "rust/crates/log/src/segment_log/replay_order.rs",
     "proof::replay_order::following": "rust/crates/log/src/segment_log/replay_order.rs",
-    "proof::select::eligible_position": "rust/crates/fold/src/select.rs"
+    "proof::select::eligible_position": "rust/crates/fold-core/src/select.rs"
   },
   "controls": {
     "skip_fold_check": {
       "defect": "The first differing digest byte is treated as a match.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "file": "rust/crates/fold-core/src/admission_bounds.rs",
           "find": "                assert(root_published@ != decoded@);\n            }\n            return false;",
           "replace": "                assert(root_published@ != decoded@);\n            }\n            return true;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "file": "rust/crates/fold-core/src/admission_bounds.rs",
           "function": "fold_matches",
           "category": "postcondition not satisfied"
         }
@@ -55,14 +55,14 @@
       "defect": "A Kafka claim based on a superseded tip can open a term.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "find": "        Decision::Apply => ClaimDecision::Inert,",
           "replace": "        Decision::Apply => ClaimDecision::Eligible,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "function": "classify_claim",
           "category": "postcondition not satisfied"
         }
@@ -72,14 +72,14 @@
       "defect": "A writer reports writable below the cut named by its own seal.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/ready.rs",
+          "file": "rust/crates/fold-core/src/ready.rs",
           "find": "matches!(sealed_mine, Some(sealed) if sealed == cut)",
           "replace": "matches!(sealed_mine, Some(sealed) if cut <= sealed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/ready.rs",
+          "file": "rust/crates/fold-core/src/ready.rs",
           "function": "readiness",
           "category": "postcondition not satisfied"
         }
@@ -89,14 +89,14 @@
       "defect": "A head without linearizable evidence can trigger regression.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/ready.rs",
+          "file": "rust/crates/fold-core/src/ready.rs",
           "find": "if linearizable && head < cut {\n        return Readiness::Regressed;",
           "replace": "if head < cut {\n        return Readiness::Regressed;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/ready.rs",
+          "file": "rust/crates/fold-core/src/ready.rs",
           "function": "readiness",
           "category": "postcondition not satisfied"
         }
@@ -106,14 +106,14 @@
       "defect": "A durable matching record can be acknowledged before it is applied.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/ack.rs",
+          "file": "rust/crates/fold-core/src/ack.rs",
           "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches",
           "replace": "    at > 0 && at <= durable_through && readback_matches"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/ack.rs",
+          "file": "rust/crates/fold-core/src/ack.rs",
           "function": "may_acknowledge",
           "category": "postcondition not satisfied"
         }
@@ -123,14 +123,14 @@
       "defect": "A rewritten retained position is accepted as a duplicate.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "find": "Some(false) => Decision::Regressed,",
           "replace": "Some(false) => Decision::Skip,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -140,14 +140,14 @@
       "defect": "A gap ahead of the installed cut is skipped.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "find": "return Decision::Gap;",
           "replace": "return Decision::Skip;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -157,14 +157,14 @@
       "defect": "An immediate successor bypasses its predecessor and replay bookmark.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "find": "\n    if extends_tip {",
           "replace": "\n    if true {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "file": "rust/crates/fold-core/src/cursor_decision.rs",
           "function": "classify",
           "category": "postcondition not satisfied"
         }
@@ -174,14 +174,14 @@
       "defect": "The replay interval starts at the covered position again.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "file": "rust/crates/fold-core/src/admission_bounds.rs",
           "find": "            } else if first == through + 1 && last == target {",
           "replace": "            } else if first == through && last == target {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "file": "rust/crates/fold-core/src/admission_bounds.rs",
           "function": "suffix_verdict",
           "category": "postcondition not satisfied"
         }
@@ -191,14 +191,14 @@
       "defect": "A duplicate source coordinate is accepted for a second logical application.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/intake.rs",
+          "file": "rust/crates/fold-core/src/intake.rs",
           "find": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal < next_ordinal)\n}",
           "replace": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal <= next_ordinal)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/intake.rs",
+          "file": "rust/crates/fold-core/src/intake.rs",
           "function": "advances_coordinate",
           "category": "postcondition not satisfied"
         }
@@ -208,14 +208,14 @@
       "defect": "An announcement whose suffix has already been trimmed is eligible.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/select.rs",
+          "file": "rust/crates/fold-core/src/select.rs",
           "find": "floor > 0 && floor - 1 <= through && through < at && at <= head",
           "replace": "floor > 0 && through < at && at <= head"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/select.rs",
+          "file": "rust/crates/fold-core/src/select.rs",
           "function": "eligible_position",
           "category": "postcondition not satisfied"
         }

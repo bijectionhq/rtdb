@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
         "root retirement excludes the restore basis at the floor": "let\\s+below_floor\\s+=\\s+\\|root:\\s+\\&ColdRoot\\|\\s+match\\s+root\\s+\\{\\s+ColdRoot::Root\\(root\\)\\s+=>\\s+root\\.through\\.0\\s+<=\\s+position\\s+\\&\\&\\s+root\\.root_publish\\.t_through\\s+<=\\s+floor,\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+true,\\s+\\};\\s+let\\s+floor_root\\s+=\\s+objects\\[\\.\\.=newest\\]\\.iter\\(\\)\\.enumerate\\(\\)\\.rev\\(\\)\\s+\\.find\\(\\|\\(index,\\s+\\(key,\\s+root\\)\\)\\|\\s+below_floor\\(root\\)\\s+\\&\\&\\s+match\\s+root\\s+\\{\\s+ColdRoot::Root\\(_\\)\\s+=>\\s+registered\\(root\\)\\s+\\|\\|\\s+\\(\\*index\\s+<\\s+oldest\\s+\\&\\&\\s+!tagged\\.contains\\(key\\)\\),\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+true,\\s+\\}\\)\\s+\\.map\\(\\|\\(index,\\s+_\\)\\|\\s+index\\);\\s+objects\\[\\.\\.kept\\]\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\.filter\\(\\|\\(index,\\s+\\(key,\\s+root\\)\\)\\|\\s+Some\\(\\*index\\)\\s+!=\\s+floor_root\\s+\\&\\&\\s+below_floor\\(root\\)\\s+\\&\\&\\s+!tagged\\.contains\\(key\\)\\s+\\&\\&\\s+match\\s+root\\s+\\{"

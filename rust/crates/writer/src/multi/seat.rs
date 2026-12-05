@@ -1,7 +1,7 @@
 //! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on a `Hot` head whose
 //! CAS it won, and appends only to that head's segment.
 
-use rtdb_fold::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk}};
+use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk}};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -297,10 +297,10 @@ impl SeatLifecycle<'_> {
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
-            rtdb_fold::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
+            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
-            rtdb_fold::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
+            rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         if !unwritten || matches!(cold, ColdRoot::Root(_)) {
             let floor = self.database.state().newest_root()
@@ -310,7 +310,7 @@ impl SeatLifecycle<'_> {
         }
         if let ColdRoot::Fork(fork) = &cold {
             let (position, time_micros) = match fork.cut {
-                rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),
+                rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time, .. } => (position, Some(time.0)),
                 _ => (fork.at, fork.as_of().map(|time| time.0)),
             };
             let child = self.database.options.database;
@@ -353,7 +353,7 @@ impl SeatLifecycle<'_> {
                 }
                 let image = match fork.checkpoint_image(parent)? {
                     Some(image) => image,
-                    None => rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?,
+                    None => rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?,
                 };
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
@@ -388,7 +388,7 @@ impl SeatLifecycle<'_> {
             return Ok(Roll::Fenced);
         }
         let from = seat.segment().id;
-        let checkpoint = rtdb_fold::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, from).await?;
+        let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, from).await?;
         match seat.writer.roll(from, checkpoint).await {
             Ok(end) => Ok(Roll::InPlace(end)),
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),

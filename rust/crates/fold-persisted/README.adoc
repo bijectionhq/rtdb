@@ -1,0 +1,5 @@
+= rtdb-fold-persisted
+
+Owns installed heads, catalog pages, live and persisted index state, and held snapshots.
+The catalog applies fold-core decisions through admitted storage ports.
+Readers access folded metadata through `FoldMetaView`.

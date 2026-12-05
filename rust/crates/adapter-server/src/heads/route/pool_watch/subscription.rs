@@ -242,7 +242,7 @@ mod tests {
         let storage = Arc::new(FakeStorage::default());
         let pool = Pool::new("pool");
         let host = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "host", key(1));
-        let Outcome::Created { db } = host.lifecycle.create("orders", rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap()
+        let Outcome::Created { db } = host.lifecycle.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap()
             else { panic!("expected birth") };
         assert!(matches!(host.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { .. }));
         let database_id = Bytes::copy_from_slice(db.0.as_bytes());

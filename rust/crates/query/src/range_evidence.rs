@@ -121,7 +121,7 @@ fn owned_row_revision_with_identity(
 }
 
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
-pub fn definition_ordinal(context: &QueryContext, key: &rtdb_fold::table_catalog::DefinitionKey) -> Result<Option<u32>> {
+pub fn definition_ordinal(context: &QueryContext, key: &rtdb_fold_persisted::table_catalog::DefinitionKey) -> Result<Option<u32>> {
     let database = context.catalog.database(context.catalog.default_database())?;
     Ok(database.partitions().iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
 }
@@ -171,13 +171,13 @@ pub async fn read_owned_fixed_range_rule(
     while let Some(batch) = cursor.next_batch().await? {
         let batch = batch.batch();
         for row in 0..batch.num_rows() {
-            if rule.is_some() { return Err(rtdb_fold::change_feed_uncovered()); }
+            if rule.is_some() { return Err(rtdb_fold_core::change_feed_uncovered()); }
             let (column, field) = batch.schema_ref().column_with_name("fixed_rule")
-                .ok_or_else(rtdb_fold::change_feed_uncovered)?;
+                .ok_or_else(rtdb_fold_core::change_feed_uncovered)?;
             let values = batch.column(column).as_ref();
             let bytes = rtdb_columnar::estimate_read_value_bytes(field, values, row)?;
             let _scratch = memory.reserve(bytes.checked_mul(2).and_then(|n| n.checked_add(1024))
-                .ok_or_else(rtdb_fold::change_feed_uncovered)?)?;
+                .ok_or_else(rtdb_fold_core::change_feed_uncovered)?)?;
             evidence_row_revision(batch, row, &id, &memory)?;
             rule = Some(rtdb_types::range_evidence::FixedRangeRule::from_value(&rtdb_columnar::read_value(field, values, row)?)?);
         }
@@ -189,7 +189,7 @@ pub async fn read_owned_change_entry(
     context: Arc<QueryContext>, owner: &str, relation: &RangeRelation, revision: i64,
 ) -> Result<OwnedChangeEntry> {
     try_read_owned_change_entry(context, owner, relation, revision).await?
-        .ok_or_else(rtdb_fold::change_feed_uncovered)
+        .ok_or_else(rtdb_fold_core::change_feed_uncovered)
 }
 
 pub async fn try_read_owned_change_entry(
@@ -202,7 +202,7 @@ pub async fn read_owned_fixed_range_changes(
     context: Arc<QueryContext>, owner: &str, relation: &RangeRelation, revision: i64,
 ) -> Result<OwnedChangeEntry> {
     read_owned_log_cell(context, owner, relation, revision, "fixed_assertion_keys").await?
-        .ok_or_else(rtdb_fold::change_feed_uncovered)
+        .ok_or_else(rtdb_fold_core::change_feed_uncovered)
 }
 
 async fn read_owned_log_cell(

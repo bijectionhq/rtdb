@@ -44,12 +44,12 @@ macro_rules! writer_case_helpers {
 
         /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
         pub(super) async fn present_at(writer: &MultiDatabase, cut: rtdb_types::applied_cut::Cut, column: &str) -> u64 {
-            use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-            use rtdb_fold::persisted::{CountRange, ReadKey};
+            use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+            use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
             let head = writer.head();
             let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
             let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-            let reads = rtdb_fold::persisted::prefetch(&head, &writer.buffers(), &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
+            let reads = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers(), &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
                 .await.unwrap();
             reads.count(&key).expect("the count was prefetched")
         }
@@ -230,12 +230,12 @@ macro_rules! writer_case_helpers {
 
         /// The store keys `db`'s head lists across the whole key space.
         pub(super) async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
-            use rtdb_fold::meta::{store_rows::StoreReads as _, store_rows::store_table};
-            use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
+            use rtdb_fold_persisted::meta::{store_rows::StoreReads as _, store_rows::store_table};
+            use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
             let head = db.head();
-            let key = rtdb_fold::persisted::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
+            let key = rtdb_fold_persisted::persisted::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
             let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-            let reads = rtdb_fold::persisted::prefetch(&head, &db.buffers(), &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
+            let reads = rtdb_fold_persisted::persisted::prefetch(&head, &db.buffers(), &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
             reads.range(&store_table(), &[], &[]).unwrap().iter().map(|(key, _)| key.clone()).collect()
         }
     };

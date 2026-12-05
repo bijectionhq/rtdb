@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/source.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/source.rs"
       ],
       "require": {
         "a running source is its binding owner's and has not been rewound": "self\\.binding\\.as_ref\\(\\)\\.filter\\(\\|binding\\| binding\\.owner == own && !binding\\.rewound\\)",
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/fork_child.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/fork_child.rs"
       ],
       "require": {
         "a fork inherits the parent's source owner": "source: source\\.clone\\(\\),\\s*\\.\\.fresh"
@@ -30,7 +30,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/restore.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
       ],
       "require": {
         "restoring rewinds the existing source binding": "let source = Source \\{ binding: source\\.binding\\.map\\(\\|binding\\| SourceBinding \\{ rewound: true, \\.\\.binding \\}\\), \\.\\.source \\};"

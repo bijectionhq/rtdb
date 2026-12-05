@@ -1,0 +1,4 @@
+= rtdb-fold-core
+
+Decides log application, temporal visibility, erase masks and Store writer fences from supplied inputs.
+Its workspace dependencies are confined to Foundation.

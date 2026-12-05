@@ -18,7 +18,7 @@ Use the applicable language, format, frontend, and provider conformance inventor
 
 The [temporal laws](../../verification/kernel/3-temporal.md#35-traceability-old--new) define the kernel obligations below.
 
-Sources include the [time semantics](../../docs/src/content/docs/about/time-in-xtdb.md), [temporal operator reference](../../docs/src/content/docs/reference/main/stdlib/temporal.mdx), [engine history fixture](xtdb-rust-rewrite.md#10-read-only-follower-acceptance-fixture), and [Rust temporal resolver](../../rust/crates/fold/src/temporal/mod.rs).
+Sources include the [time semantics](../../docs/src/content/docs/about/time-in-xtdb.md), [temporal operator reference](../../docs/src/content/docs/reference/main/stdlib/temporal.mdx), [engine history fixture](xtdb-rust-rewrite.md#10-read-only-follower-acceptance-fixture), and [Rust temporal resolver](../../rust/crates/fold-core/src/temporal/mod.rs).
 
 - **TIME01 · Two independent axes.** A query selects from a captured transaction prefix by system time and independently selects effective intervals by valid time (TR4 and TB7).
 - **TIME02 · Interval endpoints.** Point and range predicates respect the documented endpoint conventions, including coincident endpoints, empty intervals, and adjacent half-open ranges (TR1 and TB4).

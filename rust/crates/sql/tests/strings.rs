@@ -2,7 +2,7 @@ use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
-use rtdb_fold::PartitionState;
+use rtdb_fold_persisted::PartitionState;
 use rtdb_plan::Statement;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, prepare};

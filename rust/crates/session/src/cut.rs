@@ -126,9 +126,9 @@ impl Catalog for Lookups<'_> {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_fold::pages::PageCache;
-    use rtdb_fold::head::HeadState;
-    use rtdb_fold::meta::FoldMeta;
+    use rtdb_fold_persisted::pages::PageCache;
+    use rtdb_fold_persisted::head::HeadState;
+    use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};
     use rtdb_types::object_keys::legacy_database_id;

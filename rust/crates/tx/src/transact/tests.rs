@@ -1,4 +1,4 @@
-use rtdb_fold::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 
 use super::db_writer::{ReceiptRow, Version, visible};
 use super::*;
@@ -120,7 +120,7 @@ fn a_store_record_is_bound_to_the_request_it_carries() {
 #[test]
 fn only_a_store_record_writes_receiver_owned_address_state() {
     let (mut tx, meta) = store_record();
-    let owned = Effect::Erase { table: store_table(), id: EntityId::Binary(rtdb_fold::store::closure_fence::SCAN_ROUTES.to_vec()) };
+    let owned = Effect::Erase { table: store_table(), id: EntityId::Binary(rtdb_fold_persisted::store::closure_fence::SCAN_ROUTES.to_vec()) };
     tx.effects = vec![owned];
     state::check_store_binding(&meta, &tx).unwrap();
     tx.receipt.store_reading = None;
@@ -154,10 +154,10 @@ fn only_erasure_passes_a_suspension_and_only_its_effects_leave_it_unbroken() {
     assert!(!tx.writes_beyond_erasure(), "a record with no effect commits nothing");
     tx.effects = vec![Effect::Erase { table: store_table(), id: EntityId::Binary(vec![1]) }, Effect::EraseScope { table: store_table() }];
     assert!(!tx.writes_beyond_erasure());
-    tx.effects.push(Effect::Meta(rtdb_fold::meta::FoldMetaEffect::RevokeCustodyGroup { group: [1; 16] }));
+    tx.effects.push(Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { group: [1; 16] }));
     assert!(!tx.writes_beyond_erasure(), "a revocation is erasure");
     let mut created = tx.clone();
-    created.effects.push(Effect::Meta(rtdb_fold::meta::FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }));
+    created.effects.push(Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::CreateCustodyGroup { group: [3; 16] }));
     assert!(created.writes_beyond_erasure(), "a custody group's creation is an ordinary write");
     tx.effects.push(Effect::StoreKey(vec![1]));
     assert!(tx.writes_beyond_erasure());

@@ -1,4 +1,4 @@
-use rtdb_fold::store::StoreStamp;
+use rtdb_fold_persisted::store::StoreStamp;
 
 use crate::transact::state::View;
 use rtdb_types::Result;

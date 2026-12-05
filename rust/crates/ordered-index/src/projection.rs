@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, EventBatch, PageEvent};
-use rtdb_fold::temporal::HistoryResolver;
+use rtdb_fold_core::temporal::HistoryResolver;
 use rtdb_types::{Anomaly, AnomalyKind, EventHeader, EventOp, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -507,7 +507,7 @@ impl Changes {
 mod tests {
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_fold::live::IndexBatch;
+    use rtdb_fold_persisted::live::IndexBatch;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
     use crate::pack::PackPages;

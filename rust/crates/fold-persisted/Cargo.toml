@@ -1,0 +1,49 @@
+[package]
+name = "rtdb-fold-persisted"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rtdb-fold-core.workspace = true
+arrow-buffer.workspace = true
+arrow-ipc.workspace = true
+rtdb-keys.workspace = true
+tokio-util.workspace = true
+rtdb-observe.workspace = true
+rtdb-store.workspace = true
+arrow-select.workspace = true
+arrow-schema.workspace = true
+arrow-array.workspace = true
+rtdb-format.workspace = true
+rtdb-columnar.workspace = true
+parking_lot.workspace = true
+async-trait.workspace = true
+uuid.workspace = true
+imbl.workspace = true
+bytes.workspace = true
+rtdb-types.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+store.workspace = true
+tracing.workspace = true
+logkeeper-contract.workspace = true
+rtdb-log.workspace = true
+bincode.workspace = true
+ciborium.workspace = true
+chrono.workspace = true
+futures.workspace = true
+prost.workspace = true
+
+[dev-dependencies]
+store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
+rtdb-testkit.workspace = true
+arrow-array.workspace = true
+arrow-schema.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

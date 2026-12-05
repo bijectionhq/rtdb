@@ -118,7 +118,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
     It is only the value a create, fork or window change uses when its request gives none. The resolved value is always written to the item, so only an item written before the field reads `None` (and takes the default).
   - **Create, fork and restore.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`.
     A fork uses the request's window, else its parent's, else the default. A restore keeps the log's own window. A salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
-  - **Validated before any intent.** A window over `rtdb_fold::meta::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
+  - **Validated before any intent.** A window over `rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
   - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new database id.
     To apply it, the drive activates the database id and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
     A redirect sends the request to the new database id's writer. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
@@ -411,7 +411,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
   head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after
   `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.
-- A fork child's birth root is put (`rtdb_fold::placed_roots::put_birth_root`) before its `Log::create`, on the hot path, the cold
+- A fork child's birth root is put (`rtdb_fold_persisted::placed_roots::put_birth_root`) before its `Log::create`, on the hot path, the cold
   path and a restore's kept fork; `loss_successor_root` gets it from `fork_lost`.
 - A drain moves databases to their `rank` successors, most unflushed bytes first (§9 Q7,
   `MultiDatabase::unflushed_bytes`).
@@ -456,8 +456,8 @@ are back as acts.
 process writes.
 - `route/<cell>/v2/<hh>/<name>` holds `RouteRecord{pool, tier}` (`rtdb_cell::registers::route::Tier`, `free` or `standard`), register format 2. Every route is written with its `tier`, `standard` included: this is a hard cutover, so no reader that
   predates the field is kept. A route with no `tier` still decodes as `standard`, for robustness only.
-- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold::meta::MAX_HISTORY_WINDOW`) for
-  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_fold::meta::DEFAULT_HISTORY_WINDOW`).
+- Caps and defaults: `Tier::max_history_window()` is 1 day for `free` and 35 days (`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`) for
+  `standard`; `Tier::default_history_window()` is 1 day and 7 days (`rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW`).
 - A database is born with its history window: the window rides in its birth root (`Storage::empty_root(db, window)`
   for a create, `ForkRoot{.., window}` for a fork), so it holds from the first record. There is no second step: a
   create or fork either exists with its window or does not exist. Storage refuses a window of 0 or past 35 days
@@ -561,7 +561,7 @@ The operator API coordinates cross-pool moves and declared losses, repairs route
   after a flush), read as of the system time of the batch there, and refuses `rtdb/history-window` below the parent's
   restorable range, before the child exists.
 - **Restore marker.** `Writer::restore_to` and `Storage::cold_restore` answer the fold's newest restore as
-  `RestoreMark{cap, at}` (`rtdb_fold::meta::Restore{position, at}`), carried in `Acted.restored` to
+  `RestoreMark{cap, at}` (`rtdb_fold_persisted::meta::Restore{position, at}`), carried in `Acted.restored` to
   `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with
   `RestoreDone` and no marker.
 

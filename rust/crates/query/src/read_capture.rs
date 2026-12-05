@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use rtdb_fold::read::Read;
-use rtdb_fold::erase_mask::EraseMark;
-use rtdb_fold::temporal::basis::Basis;
+use rtdb_fold_persisted::read::Read;
+use rtdb_fold_core::erase_mask::EraseMark;
+use rtdb_fold_core::temporal::basis::Basis;
 use rtdb_types::{
     Iid, Result, TableRef,
     kernel::{Cut, Pos, Time},

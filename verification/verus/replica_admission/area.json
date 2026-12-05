@@ -10,9 +10,9 @@
     "kernel_laws"
   ],
   "required_functions": {
-    "proof::kernel::TermFence::admit": "rust/crates/fold/src/kafka.rs",
-    "proof::kernel::classify_sequence": "rust/crates/fold/src/kafka.rs",
-    "proof::kernel::confirm_barrier": "rust/crates/fold/src/kafka.rs",
+    "proof::kernel::TermFence::admit": "rust/crates/fold-core/src/kafka.rs",
+    "proof::kernel::classify_sequence": "rust/crates/fold-core/src/kafka.rs",
+    "proof::kernel::confirm_barrier": "rust/crates/fold-core/src/kafka.rs",
     "proof::kernel_laws::any_barrier_is_inert": "verification/verus/replica_admission/kernel_laws.rs",
     "proof::kernel_laws::claim_advances_the_fence": "verification/verus/replica_admission/kernel_laws.rs",
     "proof::kernel_laws::readback_confirms_only_the_assigned_barrier": "verification/verus/replica_admission/kernel_laws.rs",
@@ -24,14 +24,14 @@
       "defect": "A follower read barrier opens a writer term.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/kafka.rs",
+          "file": "rust/crates/fold-core/src/kafka.rs",
           "find": "                    verdict: Verdict::Discarded,",
           "replace": "                    verdict: Verdict::Apply,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/kafka.rs",
+          "file": "rust/crates/fold-core/src/kafka.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A record from a displaced epoch is applied by the term fence.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/kafka.rs",
+          "file": "rust/crates/fold-core/src/kafka.rs",
           "find": "(previous_term, self.position, Verdict::Fenced)",
           "replace": "(previous_term, self.position, Verdict::Apply)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/kafka.rs",
+          "file": "rust/crates/fold-core/src/kafka.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A record past a missing predecessor leaves the term live.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/kafka.rs",
+          "file": "rust/crates/fold-core/src/kafka.rs",
           "find": "Verdict::Voided => (term, TermPosition::Voided, Verdict::Voided),",
           "replace": "Verdict::Voided => (term, self.position, Verdict::Voided),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/kafka.rs",
+          "file": "rust/crates/fold-core/src/kafka.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }

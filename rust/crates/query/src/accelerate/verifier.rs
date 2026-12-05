@@ -3,7 +3,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use arrow_array::{Array, builder::{FixedSizeBinaryBuilder, Float64Builder}};
 use async_trait::async_trait;
 use futures::StreamExt;
-use rtdb_fold::{inventory::TrieState, live::RowSource, snapshot::Snapshot, temporal::ResolvedRow};
+use rtdb_fold_persisted::{inventory::TrieState, live::RowSource, snapshot::Snapshot};
+use rtdb_fold_core::{temporal::ResolvedRow};
 use rtdb_format::data::PutText;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
@@ -93,7 +94,7 @@ pub(crate) fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score
 
 #[async_trait]
 impl crate::CandidateVerifier for ScanVerifier<'_> {
-    fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold::temporal::basis::Basis>> {
+    fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
         self.execution.context.catalog.read_admission(&self.scan.table.name.database)?
             .map(|read| read.for_window(exclusive_cap)).transpose()
     }

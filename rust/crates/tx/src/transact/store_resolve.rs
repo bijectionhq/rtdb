@@ -10,7 +10,7 @@
 //! append's validation. A validation is recorded at its own position with no effects; that
 //! position is the version it validated its reads through.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use super::candidate::Candidate;
 use super::decide::Decision;
 use super::db_writer::Cut;

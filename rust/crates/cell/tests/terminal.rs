@@ -10,7 +10,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_a_register() {
     let storage = Arc::new(FakeStorage::default());
     let node = node(&registers, &storage, vec![(pool("p"), SharedLog::default().as_writer(key(1)))], "x", key(1));
     let lifecycle = &node.lifecycle;
-    let Outcome::Created { db } = lifecycle.create("orders", rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap() else {
+    let Outcome::Created { db } = lifecycle.create("orders", rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap() else {
         panic!("expected a newly created database");
     };
     assert_eq!(lifecycle.end(db).await.unwrap(), Outcome::Done);

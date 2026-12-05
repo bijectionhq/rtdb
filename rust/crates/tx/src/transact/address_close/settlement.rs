@@ -1,7 +1,7 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_types::store::read::{Projection, StoreRead};
 use rtdb_types::store::append::StoreWrite;
-use rtdb_fold::store::{StoreView, closure_fence::PendingClosure, closure_fence::SURVIVOR_REPORT, closure_fence::closure_ready_from_key, closure_fence::survivor_selection_key};
+use rtdb_fold_persisted::store::{StoreView, closure_fence::PendingClosure, closure_fence::SURVIVOR_REPORT, closure_fence::closure_ready_from_key, closure_fence::survivor_selection_key};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 
 use crate::transact::state::View;

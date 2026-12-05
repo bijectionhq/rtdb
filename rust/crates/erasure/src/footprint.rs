@@ -13,8 +13,8 @@ use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key}
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
-use rtdb_fold::sketch::SketchCatalog;
-use rtdb_fold::erase_mask::ErasedSubjects;
+use rtdb_fold_persisted::sketch::SketchCatalog;
+use rtdb_fold_core::erase_mask::ErasedSubjects;
 
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -1,4 +1,4 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
 use rtdb_types::seal_pack::{self, malformed as invalid_evidence};

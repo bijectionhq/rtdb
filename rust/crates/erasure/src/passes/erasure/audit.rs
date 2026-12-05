@@ -3,10 +3,10 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::TableSlug;
-use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::pages::NoSuccessors;
-use rtdb_fold::io::SearchAudit;
-use rtdb_fold::erase_mask::ErasedSubjects;
+use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::pages::NoSuccessors;
+use rtdb_fold_persisted::io::SearchAudit;
+use rtdb_fold_core::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::cache::BufferPool;
@@ -25,7 +25,7 @@ use super::super::erase_progress;
 use super::plan::family;
 #[cfg(test)]
 use crate::erasure_writer::domain;
-use rtdb_fold::ledger::erase_ledger;
+use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// What the audit after an erase pass (IDEAL §6.2 "Audit") found still read by the issuer or a descendant. Each
 /// retained root is walked as its database reads it, through its successors, and every file of an erased table it
@@ -151,7 +151,7 @@ impl<'a> ContentAudit<'a> {
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
         let cancellation = CancellationToken::new();
-        let read = |routed| rtdb_fold::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
+        let read = |routed| rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
             subjects, erased.t_e, routed);
         let found = match read(true).await {
             Err(error) if error.code == "rtdb/unit-unreadable" => read(false).await?,

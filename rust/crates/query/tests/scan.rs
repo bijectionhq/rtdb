@@ -8,10 +8,10 @@ use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
 use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
-use rtdb_fold::{PartitionState, PartitionValue};
-use rtdb_fold::live::TransactionBuffer;
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
+use rtdb_fold_persisted::{PartitionState, PartitionValue};
+use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
@@ -804,8 +804,8 @@ async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
     persist_with_blooms(state, store, false).await
 }
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
-    use rtdb_fold::pages::{BoundedCatalog, PageCache};
-    use rtdb_fold::meta::FoldMeta;
+    use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
+    use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_types::kernel::DatabaseId;
 
     let frozen = state.freeze().unwrap();

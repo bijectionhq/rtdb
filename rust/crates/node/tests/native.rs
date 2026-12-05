@@ -325,7 +325,7 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
     assert!(committed.committed(), "{:?}", committed.error());
 
     let table = TableRef::new("public", "invoices");
-    let declared = |head: rtdb_fold::head::HeadState| head.meta.table(&table).expect("the table is declared").schema.columns();
+    let declared = |head: rtdb_fold_persisted::head::HeadState| head.meta.table(&table).expect("the table is declared").schema.columns();
     let original = declared(placed.head("xtdb").await);
     use rtdb_types::{LogicalType, ScalarType, TimeUnit};
     let expected = [

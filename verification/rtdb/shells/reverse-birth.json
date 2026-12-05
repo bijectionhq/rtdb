@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
         "a sharing birth registers under its actual catalog owner before publishing the root": "if let ColdRoot::Fork\\(fork\\) = &root && fork\\.catalog_owner\\(\\) != child \\{\\s*rtdb_keys::storage::crypt::lineage::reference_birth_root\\(\\s*store, fork\\.catalog_owner\\(\\), child, fork\\.at, fork\\.catalog_root\\(\\)\\.digest,\\s*\\)\\.await\\?;\\s*\\}\\s*root_object\\(child, Lsn\\(0\\)\\)\\?\\.write\\(store, cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;",

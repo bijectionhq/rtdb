@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use rtdb_fold::{HeadState, read::Read, read::read};
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::pages::{BoundedCatalog, PageCache};
-use rtdb_fold::meta::FoldMeta;
+use rtdb_fold_persisted::{HeadState, read::Read, read::read};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
+use rtdb_fold_persisted::meta::FoldMeta;
 
 /// A read of `snapshot` alone, under an empty catalog and fold metadata: no floor, definition, cap or revocation of a
 /// real database applies beyond what the snapshot carries.

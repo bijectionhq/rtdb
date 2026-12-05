@@ -4,7 +4,7 @@ use arrow_array::{Array, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Schema};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_fold::{live::TransactionBuffer, snapshot::Snapshot};
+use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_tx::{ArrowDocuments, overflow, values::{IngestMode, plain_scalar_field}};
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, TimeUnit, Timestamp, Value};
@@ -133,7 +133,7 @@ fn assemble_mutation_put_batch(
     })?;
     let bound = content.fields().iter().try_fold(4096usize, |bytes, field| {
         bytes.checked_add(field.size().checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
-    })?.checked_add(rtdb_fold::live::IndexBatch::header_bytes(rows)?).ok_or_else(overflow)?;
+    })?.checked_add(rtdb_fold_persisted::live::IndexBatch::header_bytes(rows)?).ok_or_else(overflow)?;
     let _scratch = memory.reserve(bound)?;
     let mut headers = Vec::with_capacity(rows);
     let header_pages = std::iter::once(Ok(first_headers)).chain(
@@ -387,7 +387,7 @@ fn mutation_run_batch(
     input: &dyn Array, document: &arrow_array::StructArray, rows: std::ops::Range<usize>,
     read_header: impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<OwnedBatch>> {
-    let _headers = memory.reserve(rtdb_fold::live::IndexBatch::header_bytes(rows.len())?)?;
+    let _headers = memory.reserve(rtdb_fold_persisted::live::IndexBatch::header_bytes(rows.len())?)?;
     let mut headers = Vec::with_capacity(rows.len());
     for row in rows.clone() {
         // Invalid later headers must be ordered against the earlier rows' admission.

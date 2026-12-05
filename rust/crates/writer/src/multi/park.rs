@@ -2,7 +2,7 @@
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
 use rtdb_store::directory::obligations::Owing;
-use rtdb_fold::placed_roots::{ColdImage, RootRef, publication::put_cold};
+use rtdb_fold_persisted::placed_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
@@ -95,7 +95,7 @@ impl SeatLifecycle<'_> {
 
     /// The old writer's half of a planned move: fences this writer's own segment and withdraws, returning the end the
     /// fence recovered. The head still names the segment; the new writer seals it with its own key at once (a fence of
-    /// a fenced segment is admitted for anyone) and takes the segment as the tail above its root ([`rtdb_fold::placed_roots::recovery::Won::failover`]).
+    /// a fenced segment is admitted for anyone) and takes the segment as the tail above its root ([`rtdb_fold_persisted::placed_roots::recovery::Won::failover`]).
     pub async fn fence_for_move(&mut self) -> Result<Lsn> {
         self.database.refresh().await?;
         self.database.authority()?;
@@ -140,7 +140,7 @@ impl SeatLifecycle<'_> {
             Some(_) => return Ok(()),
             None => return Err(no_writer()),
         };
-        let covered = rtdb_fold::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
+        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|coverage| coverage.through >= rolled_end);
         if !covered {
             self.database.flush_writer().publish_current_root(writer_epoch).await?;

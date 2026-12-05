@@ -41,7 +41,7 @@ rtdb-store = { workspace = true, optional = true }
 rtdb-edge = { workspace = true, optional = true }
 rtdb-gcs = { workspace = true, optional = true }
 rtdb-log = { workspace = true, optional = true }
-rtdb-fold.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true

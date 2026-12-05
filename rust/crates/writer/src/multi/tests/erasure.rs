@@ -10,27 +10,27 @@ async fn a_chain_whose_ledgers_hold_more_than_the_erase_ledger_bytes_is_overload
     writer.writes().transact(&put(1, 1, "first")).await.unwrap();
     writer.writes().transact(&put(2, 2, "second")).await.unwrap();
     writer.writes().transact(&erase(3, 1)).await.unwrap();
-    writer.options.erase_ledger_bytes = rtdb_fold::ledger::erase_ledger::SUBJECT_BYTES;
+    writer.options.erase_ledger_bytes = rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
     let error = writer.writes().transact(&erase(4, 2)).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
         "two erased iids cost more than the bytes of one");
     let error = writer.erasure_work().refresh_ledgers().await.unwrap_err();
     assert_eq!(error.code.as_str(), rtdb_types::OverloadCause::Erase.code(), "and each refresh refuses alike");
-    writer.options.erase_ledger_bytes = 2 * rtdb_fold::ledger::erase_ledger::SUBJECT_BYTES;
+    writer.options.erase_ledger_bytes = 2 * rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES;
     writer.erasure_work().refresh_ledgers().await.expect("two erased iids fit the bytes of two");
 }
 
 #[tokio::test]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
-    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_fold::persisted::{CountRange, ReadKey};
+    use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
     child.erasure_work().refresh_ledgers().await.unwrap();
     let head = child.write_state.writer.as_ref().unwrap().pipeline.read_head(&put(9, 9, "probe")).unwrap();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_fold::persisted::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
+    let reads = rtdb_fold_persisted::persisted::prefetch(&head, &child.buffers, &std::collections::BTreeSet::from([key.clone()]), head.cut(), &mut admission)
         .await.unwrap();
     assert_eq!(reads.count(&key), Some(1), "a constraint resolved at the writer's head never counts the erased row");
 }
@@ -46,7 +46,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
         raw.delete(&entry.key).await.unwrap();
         raw.put(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await.unwrap();
     }
-    child.flush_cut.unrooted = Some(rtdb_fold::erase_mask::LedgerMark::default());
+    child.flush_cut.unrooted = Some(rtdb_fold_core::erase_mask::LedgerMark::default());
 
     assert!(child.erasure_work().cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
     assert!(due.at(DATABASE, rtdb_store::directory::obligations::ObligationReason::Erase).is_some(), "the parent's erase job is due again");
@@ -59,7 +59,7 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
     let (cell, mut parent, mut child) = erased_in_a_family().await;
     let outcome = Collector::over(cell.passes.storage()).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "{outcome:?}");
-    let position = rtdb_fold::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let position = rtdb_fold_persisted::ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let logged = |database: &MultiDatabase| database.state().records.iter()
         .any(|record| matches!(record, Record::Punctured { issuer, erase } if *issuer == DATABASE && *erase == position));
 
@@ -70,7 +70,7 @@ async fn a_puncture_reaches_the_log_of_the_issuer_and_of_a_descendant_as_a_maski
     child.forks().retained_root(None).await.unwrap();
     assert!(logged(&parent) && logged(&child), "each writer of the subtree logs the puncture at its next root");
     for database in [DATABASE, CHILD] {
-        assert!(rtdb_fold::ledger::erase_ledger::unlogged_punctures(cell.store.as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
+        assert!(rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(cell.store.as_ref(), "test", DATABASE, database).await.unwrap().is_empty(),
             "a logged puncture is not logged again");
     }
 }

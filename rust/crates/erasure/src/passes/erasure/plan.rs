@@ -1,19 +1,19 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_reclaim::collection::{BirthPages, BranchWalk, disposal::Disposal};
-use rtdb_fold::ledger::erase_ledger;
+use rtdb_fold_persisted::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
-use rtdb_fold::placed_roots::{ColdRoot, newest_cold};
+use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
 use rtdb_keys::storage::root_registry::{RegisteredRoot, read_registry};
-use rtdb_fold::pages::root_ref;
+use rtdb_fold_persisted::pages::root_ref;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::crypt::lineage::{self, lineage};
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
-use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::pages::{BoundedCatalog, NoSuccessors};
+use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::pages::{BoundedCatalog, NoSuccessors};
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
-use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
+use rtdb_fold_core::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::cache::BufferPool;
@@ -57,7 +57,7 @@ impl Erased<'_> {
     pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in self.subjects.tables.keys() {
-            let site = Site::Catalog { table, catalog, issuer: rtdb_fold::pages::database_id(self.issuer), position: Pos(self.position) };
+            let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::pages::database_id(self.issuer), position: Pos(self.position) };
             let reached = footprint(&site, self.subjects, &Unrouted).await?;
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
@@ -123,7 +123,7 @@ impl PageIndex for RootPages<'_> {
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
         let trie = CatalogTrie::published(file)?;
-        let found = rtdb_fold::persisted::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, subjects, erased.t_e, true).await?;
+        let found = rtdb_fold_persisted::persisted::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, subjects, erased.t_e, true).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
         Ok(Some(self.units.header_of(&key).await?.pages_covering(&key, &ranges)?))
     }
@@ -189,7 +189,7 @@ impl<'a> ErasePlan<'a> {
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;
-        let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.ancestors().iter()
+        let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
         let lost = lineage::loss_links(store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
@@ -280,7 +280,7 @@ impl<'a> ErasePlan<'a> {
         let predicate = self.open_predicate(issuer, position, request).await?;
         let table = erase_ledger::predicate_table(entry)?;
         for member in due {
-            let cut = member.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.head().system_time)
+            let cut = member.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| meta.head().system_time)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let iids = self.predicate_iids(member, table, &predicate, entry.t_e).await?;
             let resolver = Resolver::Root { through: member.through, cut };
@@ -302,7 +302,7 @@ impl<'a> ErasePlan<'a> {
             for descriptor in catalog.tries(table).await?.descriptors() {
                 if descriptor.data.is_none() { continue; }
                 let trie = CatalogTrie::published(descriptor)?;
-                match rtdb_fold::persisted::predicate_iids_of(&buffers, &self.storage.options().memory, &cancellation, &slug, &trie, predicate, t_e).await {
+                match rtdb_fold_persisted::persisted::predicate_iids_of(&buffers, &self.storage.options().memory, &cancellation, &slug, &trie, predicate, t_e).await {
                     Ok(found) => iids.extend(found),
                     // A punctured page holds only what an erase already names.
                     Err(error) if error.code == "rtdb/unit-unreadable" => {}
@@ -349,7 +349,7 @@ impl<'a> ErasePlan<'a> {
     /// Records the ended `database`'s resolution of `issuer`'s predicate erase at `position`, at its head.
     async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], database: Uuid) -> Result<()> {
         let own = self.member(issuer).await?;
-        let own_meta = own.as_ref().and_then(|own| own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>().transpose())
+        let own_meta = own.as_ref().and_then(|own| own.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),

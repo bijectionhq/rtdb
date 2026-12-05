@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_types::MemoryBudget;
-use rtdb_fold::placed_roots::{ColdImage};
+use rtdb_fold_persisted::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::{ByReachability, Collector};
@@ -50,7 +50,7 @@ use rtdb_host::config::NodeConfiguration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::keyrings::UnitKeyrings;
-use rtdb_fold::meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_session::cut::{QuerySource, Reads};
 use rtdb_session::{AdapterAttachment, AdapterReadEvidence};
@@ -430,8 +430,8 @@ impl Cell {
         let options = DomainOptions {
             runtime_clock: rtdb_host::process_runtime::process_clock(),
             drift_micros: 1_000,
-            limits: rtdb_fold::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_fold::meta::FoldMetaLimits::default(),
+            limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             // Every acknowledged batch is due a flush at once, so roots follow writes closely.
             flush_max_age: Duration::ZERO,
             cache_bytes: 16 << 20,
@@ -449,7 +449,7 @@ impl Cell {
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
+            erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
         };
         Ok((DomainStorage::new(domain, store, Arc::new(keys), Arc::clone(&keyrings), options, Arc::new(ByReachability))?, keyrings))
     }
@@ -790,7 +790,7 @@ impl Node {
 
     /// Creates the database `name`, born parked.
     pub async fn create(&self, name: &str) -> Result<Db> {
-        match self.lifecycle().create(name, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await? {
+        match self.lifecycle().create(name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await? {
             Outcome::Created { db } => Ok(db),
             other => Err(unexpected("create", &other)),
         }

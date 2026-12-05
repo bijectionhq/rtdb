@@ -1,7 +1,7 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
 //! - The floor it retires below is bounded by the committed head annex, live pins, scoped holds and the published reader lease floor.
-//!   Pins and scoped holds are judged against a keeper witness the collector fetched itself ([`rtdb_fold::meta::FoldMeta::live_pins`],
+//!   Pins and scoped holds are judged against a keeper witness the collector fetched itself ([`rtdb_fold_persisted::meta::FoldMeta::live_pins`],
 //!   `live_scoped_hold_floor`), so nothing need be written to let an idle or parked database's expired
 //!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
 //! - A root object is retired by [`placed_roots::retired`]: never the newest published root's nor the one before it, never
@@ -15,13 +15,13 @@
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
-use rtdb_fold::meta::FoldMetaView;
-use rtdb_fold::pages::{BoundedCatalog, PageCache};
+use rtdb_fold_persisted::meta::FoldMetaView;
+use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
 use rtdb_types::lineage::Digest;
 use rtdb_types::ObjectNameKey;
 
 use super::*;
-use rtdb_fold::placed_roots::{self, ColdRoot};
+use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
@@ -41,7 +41,7 @@ pub(crate) async fn retire_root_objects(
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
-    let meta = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?;
+    let meta = catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?;
     let floor = [
         Some(restorable.time_micros.map_or(Timestamp::MIN, Timestamp)),
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
@@ -71,7 +71,7 @@ pub(crate) async fn retire_root_objects(
 /// The read floor the newest root's `RootPublish` would have folded with no pin in force (`FoldImage::fold_publish`):
 /// a pin held `read_floor` down when it was folded, and the pins still live are lowered in again by the caller, so an
 /// expired one keeps nothing.
-fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_fold::meta::FoldMeta>) -> Timestamp {
+fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_fold_persisted::meta::FoldMeta>) -> Timestamp {
     let Some(meta) = meta else { return read_floor };
     let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
     read_floor.max(Timestamp(t_through.0.saturating_sub(window)))

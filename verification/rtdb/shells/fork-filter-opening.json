@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
         "the root codec serializes the filter digest and ciphertext": "bytes\\.put_slice\\(\\&image\\.filter_digest\\);\\s+let\\s+size\\s+=\\s+u32::try_from\\(image\\.sealed_filter\\.len\\(\\)\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\"a\\s+sealed\\s+fork\\s+filter\\s+is\\s+too\\s+large\"\\)\\)\\?;\\s+bytes\\.put_u32\\(size\\);\\s+bytes\\.put_slice\\(\\&image\\.sealed_filter\\);"

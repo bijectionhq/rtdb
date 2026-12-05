@@ -2,11 +2,11 @@
 
 use vstd::prelude::*;
 
-#[path = "../../../rust/crates/fold/src/store/stamp.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/stamp.rs"]
 mod stamp;
-#[path = "../../../rust/crates/fold/src/store/watch/decision.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/watch/decision.rs"]
 mod decision;
-#[path = "../../../rust/crates/fold/src/store/store_watch_window.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/store_watch_window.rs"]
 mod store_watch_window;
 
 use decision::{StoreTouch, range_minimum};

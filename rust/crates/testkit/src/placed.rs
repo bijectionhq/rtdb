@@ -9,9 +9,9 @@ use crate::{keyrings::ManualClock, log_cell::LogCell};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};
 
-use rtdb_fold::PartitionValue;
-use rtdb_fold::artefact_contracts::ArtefactKind;
-use rtdb_fold::table_catalog::Limits;
+use rtdb_fold_persisted::PartitionValue;
+use rtdb_fold_persisted::artefact_contracts::ArtefactKind;
+use rtdb_fold_persisted::table_catalog::Limits;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_keys::keyrings::L_KEY;
 use crate::memory_store::MemoryStore;
@@ -71,7 +71,7 @@ impl TestCell {
             runtime_clock: &crate::TestHostClock,
             drift_micros: 1,
             limits: Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 },
-            fold_meta_limits: rtdb_fold::meta::FoldMetaLimits::default(),
+            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
@@ -88,7 +88,7 @@ impl TestCell {
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
+            erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
         };
         let lease = Arc::new(ManualClock::default());
         let keyrings = futures::executor::block_on(crate::keyrings::memory_keyrings(lease.clone())).expect("a key home in memory opens");
@@ -100,7 +100,7 @@ impl TestCell {
     }
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
-    pub fn with_erase_inflight(&self, erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight) -> Self {
+    pub fn with_erase_inflight(&self, erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight) -> Self {
         let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
         Self { memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, lease: Arc::clone(&self.lease) }
     }

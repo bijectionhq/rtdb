@@ -753,8 +753,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_label_scoped_view_reads_only_the_rows_its_scope_reads() {
-        use rtdb_fold::PartitionState;
-        use rtdb_fold::live::TransactionBuffer;
+        use rtdb_fold_persisted::PartitionState;
+        use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId};
         use tokio_util::sync::CancellationToken;

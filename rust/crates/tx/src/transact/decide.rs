@@ -1,6 +1,6 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use super::candidate::Candidate;
 use rtdb_format::data::StoredEvent;
 
@@ -511,6 +511,6 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };
-    let events = rtdb_fold::meta::store_rows::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
-    Ok(rtdb_fold::meta::scoped_publication_version(hold, events, cut.system_time, &visibility, labels).cloned())
+    let events = rtdb_fold_persisted::meta::store_rows::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
+    Ok(rtdb_fold_persisted::meta::scoped_publication_version(hold, events, cut.system_time, &visibility, labels).cloned())
 }

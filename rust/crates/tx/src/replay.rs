@@ -5,10 +5,10 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 use futures::StreamExt;
 
 use rtdb_format::log_record::Record;
-use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
-use rtdb_fold::head::HeadState;
+use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
+use rtdb_fold_persisted::head::HeadState;
 use rtdb_types::store::read::KeyRange;
-use rtdb_fold::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
+use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
@@ -18,7 +18,7 @@ use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublis
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_fold::catalog::roots::{Catalogs, ForkPin};
+use rtdb_fold_persisted::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::segment_log::{Entry, Retained};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
@@ -211,11 +211,11 @@ impl Committed {
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
     /// root's `through`, and replay continues above it.
-    pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold::placed_roots::ColdRoot) -> Result<Self> {
-        use rtdb_fold::placed_roots::ColdRoot;
+    pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<Self> {
+        use rtdb_fold_persisted::placed_roots::ColdRoot;
         match cold {
             ColdRoot::Empty { window, lost } => {
-                let mut head = rtdb_fold::catalog::roots::empty(database, catalogs);
+                let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
                 if let Some(lost) = lost {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
@@ -224,8 +224,8 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Root(root) => {
-                let object = rtdb_fold::catalog::roots::root(database, &root.root_publish);
-                let head = rtdb_fold::catalog::roots::open(object, &root.root_publish, catalogs).await?;
+                let object = rtdb_fold_persisted::catalog::roots::root(database, &root.root_publish);
+                let head = rtdb_fold_persisted::catalog::roots::open(object, &root.root_publish, catalogs).await?;
                 let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
                 let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published));
                 // As `open` folds the `RootPublish` it opened from.
@@ -237,8 +237,8 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
-                let mut head = rtdb_fold::catalog::roots::open_fork_birth(database, fork, catalogs).await?;
-                if let rtdb_fold::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
+                let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(database, fork, catalogs).await?;
+                if let rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None);
@@ -260,7 +260,7 @@ impl Committed {
     }
 
     /// The root and fold agree on the depth of shared ancestry.
-    fn require_depth(&self, cold: &rtdb_fold::placed_roots::ColdRoot) -> Result<()> {
+    fn require_depth(&self, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<()> {
         if self.transactions.head().meta.fork_depth() != cold.depth() {
             return Err(Anomaly::fault("rtdb/fork-depth-mismatch", "A root's fork depth is not the one its fold carries"));
         }
@@ -373,7 +373,7 @@ impl Committed {
             Record::RootPublish(root_publish) => Some(RootPublished {
                 at: decoded.at,
                 root_publish: root_publish.clone(),
-                root: rtdb_fold::catalog::roots::root(db_log.database, root_publish),
+                root: rtdb_fold_persisted::catalog::roots::root(db_log.database, root_publish),
             }),
             _ => None,
         });
@@ -393,12 +393,12 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
         let (head, expected_fork_filter_digest) = match (&root, forked) {
-            (Some(root), _) => (rtdb_fold::catalog::roots::open(root.root, &root.root_publish, catalogs).await
+            (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
             (None, Some((parent, pin))) => {
-                let cold = rtdb_fold::placed_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
+                let cold = rtdb_fold_persisted::placed_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
                     .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
-                if !matches!(&cold, rtdb_fold::placed_roots::ColdRoot::Fork(fork)
+                if !matches!(&cold, rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork)
                     if fork.parent == parent && fork.at == pin.at && fork.root == pin.root && fork.as_of() == pin.cap)
                 {
                     return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
@@ -407,7 +407,7 @@ impl Committed {
                     .map_err(|error| ReplayError::failed(error, None))?;
                 (birth.transactions.head().clone(), birth.expected_fork_filter_digest)
             }
-            (None, None) => (rtdb_fold::catalog::roots::empty(db_log.database, catalogs), None),
+            (None, None) => (rtdb_fold_persisted::catalog::roots::empty(db_log.database, catalogs), None),
         };
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root);
         state.expected_fork_filter_digest = expected_fork_filter_digest;
@@ -552,7 +552,7 @@ impl Committed {
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
             _ => matches!(catalog.step(Pos(self.coordinates.position(lsn)?), event),
-                Err(rtdb_fold::pages::CatalogRefusal(rtdb_fold::table_catalog::Decision::AlreadyApplied))),
+                Err(rtdb_fold_persisted::pages::CatalogRefusal(rtdb_fold_persisted::table_catalog::Decision::AlreadyApplied))),
         })
     }
 
@@ -560,7 +560,7 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        if let Some(event) = rtdb_fold::catalog::roots::catalog_event(&entry.record) {
+        if let Some(event) = rtdb_fold_persisted::catalog::roots::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
@@ -578,7 +578,7 @@ impl Committed {
         }
         if let Record::RootPublish(root_publish) = &entry.record && self.transactions.head().catalog.adopts_sketches() {
             let head = self.transactions.head();
-            let root = ObjectRef { name: rtdb_fold::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
+            let root = ObjectRef { name: rtdb_fold_persisted::pages::root_name(head.catalog.database_id(), root_publish.through), digest: root_publish.root };
             let adopted = head.with_adopted_sketches(root).await?;
             self.transactions.rebase(adopted)?;
         }
@@ -624,7 +624,7 @@ impl Committed {
             Record::Forked { parent, at, root, cap, .. } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
-                        database_id: rtdb_fold::pages::database_id(*parent),
+                        database_id: rtdb_fold_persisted::pages::database_id(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,
@@ -648,7 +648,7 @@ impl Committed {
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.
             Record::FormatFloor { version } => {
-                rtdb_fold::catalog::roots::FormatFloor::require(*version)?;
+                rtdb_fold_persisted::catalog::roots::FormatFloor::require(*version)?;
                 let mut head = self.transactions.head().clone();
                 head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
                 self.transactions.rebase(head)?;
@@ -830,7 +830,7 @@ impl Committed {
                     let newest = RootPublished {
                         at: lsn,
                         root_publish: root_publish.clone(),
-                        root: ObjectRef { name: rtdb_fold::pages::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
+                        root: ObjectRef { name: rtdb_fold_persisted::pages::root_name(image.database_id(), root_publish.through), digest: root_publish.root },
                     };
                     // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
                     // with the root's own publication folded into it.

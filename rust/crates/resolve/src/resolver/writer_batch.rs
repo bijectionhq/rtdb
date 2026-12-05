@@ -1,12 +1,12 @@
-use rtdb_fold::meta::FoldMetaView;
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::meta::FoldMetaView;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_fold::live::TransactionBuffer;
-use rtdb_fold::read::Read;
-use rtdb_fold::live::StagedWrite;
+use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::read::Read;
+use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_query::ClaimReads;
-use rtdb_fold::table_catalog::Admission;
+use rtdb_fold_persisted::table_catalog::Admission;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, TransactionKey, TxId, rtdb_v1::{ClaimEvidence, claim_scope}};
 
@@ -50,7 +50,7 @@ impl WriterBatch {
 
     /// The read with the batch's writes so far: what its next operation reads.
     pub fn read(&self) -> Result<Read> {
-        rtdb_fold::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
+        rtdb_fold_persisted::read::with_own_writes(&self.base, self.buffer.as_ref().ok_or_else(failed)?)
     }
 
     /// The system time standing in for the writer's, which its reads take as their clock.
@@ -83,7 +83,7 @@ impl WriterBatch {
         for (table, iids) in unnamed_entities(&staged)? {
             reads.record_iids(&table, &iids);
             let mut admission = Admission::read(memory)?;
-            let found = rtdb_fold::persisted::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
+            let found = rtdb_fold_persisted::persisted::entities_ever(base.head(), storage, &table, None, &iids, &mut admission).await?;
             ids.insert(table, found);
         }
         let meta = &base.head().meta;

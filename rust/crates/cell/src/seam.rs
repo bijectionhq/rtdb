@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
-use rtdb_fold::placed_roots::recovery::Withdrawn;
+use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_types::source::CredentialRef;
 use rtdb_types::lineage::ForkFilter;
@@ -126,7 +126,7 @@ pub struct RestorePoints {
 }
 
 /// The marker a restore leaves for every change feed that crosses it (the adapter's `ChangesRestored`, from the fold's
-/// `rtdb_fold::meta::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
+/// `rtdb_fold_persisted::meta::Restore`): `cap`, the last commit position visible after the restore; `at`, the position
 /// of the restore's own record; and the system time of the batch at `cap`, when storage reports it.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]

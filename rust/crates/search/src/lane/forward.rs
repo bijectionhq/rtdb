@@ -1,7 +1,7 @@
 use std::{io::BufWriter, sync::Arc};
 
 use rtdb_format::entity_history::{HistoryRoot, HistoryWriter, forward_owner};
-use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_keys::storage::artefact_io::StagingFile;
 
 use super::*;

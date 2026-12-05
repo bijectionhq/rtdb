@@ -1,4 +1,4 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use crate::read_capture::CapturedHead;

@@ -31,13 +31,13 @@
 //! effects that will not publish. None of them can have been appended (the hole blocked them), so
 //! the pipeline drops them and returns their requests' keys to be decided again: their outcome is
 //! not unknown, and the caller completes or reuses their reservations.
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::{BTreeMap, VecDeque};
 
-use rtdb_fold::live::StagedWrite;
+use rtdb_fold_persisted::live::StagedWrite;
 
 use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
-use rtdb_fold::persisted::{ReadKey, ReadSet};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::state::{Input, Resolved, Settlement, refused_terminal};
 use super::*;
 
@@ -138,7 +138,7 @@ pub struct TransactPipeline {
     staging_room: u64,
     /// The erases of the database's lineage chain, which every head a decision reads applies, so that a constraint
     /// or a predecessor never counts a version an erase hides.
-    erasures: Arc<rtdb_fold::erase_mask::LineageErasures>,
+    erasures: Arc<rtdb_fold_core::erase_mask::LineageErasures>,
 }
 
 impl TransactPipeline {
@@ -159,12 +159,12 @@ impl TransactPipeline {
             timed: BTreeMap::new(),
             max_in_flight: max_in_flight.max(1),
             staging_room: u64::MAX,
-            erasures: rtdb_fold::erase_mask::LineageErasures::none(),
+            erasures: rtdb_fold_core::erase_mask::LineageErasures::none(),
         })
     }
 
     /// Reads every later decision under `erasures`, the lineage chain's erases as its database last read them.
-    pub fn set_lineage_erasures(&mut self, erasures: Arc<rtdb_fold::erase_mask::LineageErasures>) {
+    pub fn set_lineage_erasures(&mut self, erasures: Arc<rtdb_fold_core::erase_mask::LineageErasures>) {
         self.erasures = erasures;
     }
 
@@ -257,7 +257,7 @@ impl TransactPipeline {
     /// The durable head through the read law: what a validation and a maintenance decision read.
     fn durable_read(&self) -> Result<HeadState> {
         let root = self.root();
-        Ok(rtdb_fold::read::read(&root, None, root.cut())?.into_head())
+        Ok(rtdb_fold_persisted::read::read(&root, None, root.cut())?.into_head())
     }
 
     /// The durable root and the staged suffix above it through the read law: what a decision reads.
@@ -265,8 +265,8 @@ impl TransactPipeline {
         if self.staged.is_empty() { return self.durable_read(); }
         let root = self.root();
         let staged = self.staged.iter().map(|(_, write)| Arc::clone(write)).collect::<Vec<_>>();
-        let suffix = rtdb_fold::read::Suffix { writes: &staged, meta: &self.meta };
-        Ok(rtdb_fold::read::read(&root, Some(suffix), root.cut())?.into_head())
+        let suffix = rtdb_fold_persisted::read::Suffix { writes: &staged, meta: &self.meta };
+        Ok(rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head())
     }
 
     pub fn next_closure_scan_route(&self, reads: &ReadSet, after: Option<ClosureRoute>) -> Result<Lookup<Option<ClosureRoute>>> {
@@ -449,8 +449,8 @@ impl TransactPipeline {
             return Err(timed_store_shape());
         }
         let root = self.root();
-        let suffix = rtdb_fold::read::Suffix { writes: std::slice::from_ref(&write), meta: &prepared.meta };
-        let after = rtdb_fold::read::read(&root, Some(suffix), root.cut())?.into_head();
+        let suffix = rtdb_fold_persisted::read::Suffix { writes: std::slice::from_ref(&write), meta: &prepared.meta };
+        let after = rtdb_fold_persisted::read::read(&root, Some(suffix), root.cut())?.into_head();
         let effect_position = position.checked_add(1).ok_or_else(exhausted)?;
         let effect_decision = match resolve(effect, &after, effect_position, Some(cutoff.into()))? {
             Ok((decision, _, _)) => decision,
@@ -724,7 +724,7 @@ fn exhausted() -> Anomaly { order_error("The log position space is exhausted") }
 #[cfg(test)]
 mod reclaim_tests {
     use rtdb_store::ObjectStore as _;
-    use rtdb_fold::pages::PageCache;
+    use rtdb_fold_persisted::pages::PageCache;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};
     use rtdb_types::{MemoryBudget, kernel::DatabaseId};
@@ -775,14 +775,14 @@ mod reclaim_tests {
     {
         let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::clone(store), 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let head = pipeline.read_head(request)?;
         let keys = pipeline.read_keys(request, None);
-        let mut reads = rtdb_fold::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
+        let mut reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
         loop {
             match pipeline.decide(frame, request, &reads, Timestamp(1_000), &[], &NoClaims)? {
                 Decision::NeedReads(more) =>
-                    reads.merge(rtdb_fold::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
+                    reads.merge(rtdb_fold_persisted::persisted::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
                 decided => return Ok(decided),
             }
         }
@@ -811,9 +811,9 @@ mod reclaim_tests {
         let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
         let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let prefetched =
-            rtdb_fold::persisted::prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
+            rtdb_fold_persisted::persisted::prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
 
         let Lookup::Found(found) = pipeline.tx_status(&prefetched, &key, None)? else {
             panic!("the receipt was already prefetched");
@@ -841,7 +841,7 @@ mod reclaim_tests {
                 basis: basis(position),
                 system_time: Timestamp(time),
             };
-            let write = rtdb_fold::live::TransactionBuffer::new(
+            let write = rtdb_fold_persisted::live::TransactionBuffer::new(
                 head.snapshot.clone(),
                 db_writer::tx_key(cut)?,
                 Arc::clone(&budget),
@@ -863,8 +863,8 @@ mod reclaim_tests {
             ReadKey::BatchTime { pos: 7 },
         ]);
         let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
-        let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
-        let prefetched = rtdb_fold::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
+        let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
         let reads = db_writer::Reads::new(&prefetched, &head);
 
         assert_eq!(
@@ -938,18 +938,18 @@ mod reclaim_tests {
         }
         assert_eq!(encoded_len(&pipeline.meta), declared, "a thousand groups add nothing to fold metadata");
 
-        let table = rtdb_fold::meta::group_counts_table();
+        let table = rtdb_fold_persisted::meta::group_counts_table();
         let head = pipeline.read_head(&declare).unwrap();
-        let group = rtdb_fold::meta::CountedGroup::keyed(head.snapshot.lineage_keys(), &seats(), "per_room", 1, &7u32.to_be_bytes());
+        let group = rtdb_fold_persisted::meta::CountedGroup::keyed(head.snapshot.lineage_keys(), &seats(), "per_room", 1, &7u32.to_be_bytes());
         let iid = head.snapshot.iids(&table).of(&group.id());
         let storage = Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20, &rtdb_testkit::TestHostClock));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_fold::table_catalog::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
-        let reads = rtdb_fold::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let events = rtdb_fold::meta::store_rows::StoreReads::point(&reads, &table, iid).unwrap();
+        let reads = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+        let events = rtdb_fold_persisted::meta::store_rows::StoreReads::point(&reads, &table, iid).unwrap();
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
-        assert_eq!(rtdb_fold::meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
+        assert_eq!(rtdb_fold_persisted::meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
             "the group's count is read back from its row");
     }
 
@@ -964,8 +964,8 @@ mod reclaim_tests {
         assert!(matches!(pipeline.acknowledge(2).unwrap().as_slice(),
             [Receipt { outcome: Outcome::Refused { error }, .. }] if error.code == "rtdb/already-present"));
         let iid = pipeline.durable().head().snapshot.iids(&seats()).of(&EntityId::Integer(1));
-        let mut erased = rtdb_fold::erase_mask::LineageErasures::default();
-        erased.add(&rtdb_fold::erase_mask::ErasedSubjects {
+        let mut erased = rtdb_fold_core::erase_mask::LineageErasures::default();
+        erased.add(&rtdb_fold_core::erase_mask::ErasedSubjects {
             t_e: pipeline.durable().cut().system_time, tables: BTreeMap::from([(seats(), BTreeMap::from([(iid, u64::MAX)]))]),
         });
         pipeline.set_lineage_erasures(Arc::new(erased));

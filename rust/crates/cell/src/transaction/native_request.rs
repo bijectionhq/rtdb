@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_types::MemoryReservation;
-use rtdb_fold::meta;
+use rtdb_fold_persisted::meta;
 use rtdb_tx::transact as tx;
 use rtdb_types::transaction_api::request as wire;
 

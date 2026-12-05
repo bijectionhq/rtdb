@@ -18,7 +18,7 @@ use logkeeper_contract::{
     WriteError,
 };
 use rtdb_types::lost_end::LostEnd;
-use rtdb_fold::placed_roots::{ColdRoot, ForkCut, ForkRoot};
+use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LOSS_SUCCESSOR_UNROOTED, Reclamation};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::seam::ChildWindow;
@@ -35,7 +35,7 @@ async fn head(node: &Node, db: Db) -> Head {
     node.lifecycle().log().database(db.0).head().await.expect("the database has a head").value
 }
 
-const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_fold::meta::MAX_HISTORY_WINDOW };
+const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M4 joint end-to-end plan (RTDB + Logkeeper, IDEAL §0).
@@ -1768,7 +1768,7 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
 async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_contract::Checkpoint {
     let store: Arc<dyn ObjectStore> = cell.objects().clone();
     for _ in 0..200 {
-        if let Some(checkpoint) = rtdb_fold::placed_roots::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
+        if let Some(checkpoint) = rtdb_fold_persisted::placed_roots::newest_checkpoint(store.as_ref(), db.0).await.unwrap()
             && checkpoint.through >= through
         {
             return checkpoint;
@@ -2074,7 +2074,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let bytes = header.encode().unwrap();
     let canonical = filter.split_bytes().unwrap();
     let log = node.lifecycle().log().database(child.0);
-    let initial_root = rtdb_fold::placed_roots::birth_object(node.storage().buffers().object_store().as_ref(), child.0)
+    let initial_root = rtdb_fold_persisted::placed_roots::birth_object(node.storage().buffers().object_store().as_ref(), child.0)
         .await.unwrap().unwrap().root;
     for public in [&bytes[..], initial_root.as_ref()] {
         for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {

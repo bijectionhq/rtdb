@@ -5,9 +5,9 @@ use std::{
 };
 
 use rtdb_types::MemoryBudget;
-use rtdb_fold::PartitionState;
-use rtdb_fold::live::TransactionBuffer;
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::PartitionState;
+use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, LabelFilter, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
@@ -91,7 +91,7 @@ async fn label_visibility_precedes_expression_errors_and_refuses_ranking() -> Re
 
 #[tokio::test]
 async fn visibility_native_nearest_does_not_refuse_an_admitted_erasure() -> Result<()> {
-    use rtdb_fold::meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
+    use rtdb_fold_persisted::meta::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
     use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
     use rtdb_vector::{HeldVectorOverlay, NativeNearest, NearestQuery};
     use rtdb_types::kernel::{Cut, DatabaseId, Pos};

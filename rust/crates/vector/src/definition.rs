@@ -6,7 +6,7 @@ use arrow_array::{Float32Array, Float64Array, RecordBatch};
 use rtdb_columnar::{ArrowCell, estimate_read_value_bytes, read_execution_value};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::ArtefactId;
-use rtdb_fold::artefact_contracts::ArtefactDefinition;
+use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
 use rtdb_types::Instant;
@@ -234,7 +234,7 @@ async fn visit_sql_rows(
                 let bytes = estimate_read_value_bytes(cell.field, cell.array, cell.row)?;
                 charge.grow_to(charge.bytes().saturating_add(bytes.saturating_mul(2)))
             })?;
-            let key = rtdb_fold::table_catalog::DefinitionKey { scope: "xt".into(), id: definition.row_id.clone().into_owned(), version: definition.generation };
+            let key = rtdb_fold_persisted::table_catalog::DefinitionKey { scope: "xt".into(), id: definition.row_id.clone().into_owned(), version: definition.generation };
             definition.ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(|| malformed("ordinal"))?;
             visit(definition, allocation)?;
         }

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_fold::artefact_contracts::ArtefactKind;
+use rtdb_fold_persisted::artefact_contracts::ArtefactKind;
 use rtdb_keys::storage::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
 use rtdb_ordered_index::{

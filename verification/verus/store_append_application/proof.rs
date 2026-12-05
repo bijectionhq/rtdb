@@ -52,10 +52,10 @@ mod append_decode;
 #[path = "../../../rust/crates/types/src/store/scope/prefix.rs"]
 mod prefix;
 
-#[path = "../../../rust/crates/fold/src/writer_fence.rs"]
+#[path = "../../../rust/crates/fold-core/src/writer_fence.rs"]
 mod writer_fence;
 
-#[path = "../../../rust/crates/fold/src/store/stamp.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/stamp.rs"]
 mod stamp;
 
 #[path = "../../../rust/crates/types/src/store/read/range.rs"]

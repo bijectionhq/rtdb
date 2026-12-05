@@ -118,14 +118,14 @@
       "defect": "Stale fence: ignore writer generation equality in FoldMeta::require_store_writer (writer_fence.rs).",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/writer_fence.rs",
+          "file": "rust/crates/fold-core/src/writer_fence.rs",
           "find": "            if cur.epoch != req.epoch || req.generation != cur.generation {",
           "replace": "            if cur.epoch != req.epoch {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/writer_fence.rs",
+          "file": "rust/crates/fold-core/src/writer_fence.rs",
           "function": "admits_store_writer",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "Stale fence: skip 16-byte writer claim equality in FoldMeta::require_store_writer (writer_fence.rs).",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/writer_fence.rs",
+          "file": "rust/crates/fold-core/src/writer_fence.rs",
           "find": "            eq_bytes_16(&cur_claim, &req.claim)",
           "replace": "            true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/writer_fence.rs",
+          "file": "rust/crates/fold-core/src/writer_fence.rs",
           "function": "admits_store_writer",
           "category": "postcondition not satisfied"
         }
@@ -259,14 +259,14 @@
       "defect": "Wrong stamp: zero out the low version byte in stamp::encode so tied-clock versions collide.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/store/stamp.rs",
+          "file": "rust/crates/fold-persisted/src/store/stamp.rs",
           "find": "        (position >> 24u64) as u8, (position >> 16u64) as u8, (position >> 8u64) as u8, position as u8,",
           "replace": "        (position >> 24u64) as u8, (position >> 16u64) as u8, (position >> 8u64) as u8, 0u8,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/store/stamp.rs",
+          "file": "rust/crates/fold-persisted/src/store/stamp.rs",
           "function": "encode",
           "category": "assertion failed"
         }

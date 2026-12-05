@@ -1,7 +1,7 @@
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use async_trait::async_trait;
 use rtdb_plan::{Scan, TemporalFilter};
-use rtdb_fold::temporal::basis::{Selector, window};
+use rtdb_fold_core::temporal::basis::{Selector, window};
 use rtdb_types::{Instant, Interval, Result, TemporalBounds, Timestamp};
 
 pub enum SystemBasis {

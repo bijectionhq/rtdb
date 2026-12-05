@@ -1,7 +1,7 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
-use rtdb_fold::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
+use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use crate::read_files::DatabaseFiles;
 use rtdb_types::{
     Anomaly, AnomalyCategory, LogicalType, OverloadCause, Result, StructFields, TableRef,
@@ -90,7 +90,7 @@ impl EraseBasis for CapturedHead {
         self.0.erase_position()
     }
 
-    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold::erase_mask::LineageErasures> {
+    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold_core::erase_mask::LineageErasures> {
         self.0.erase_masks()
     }
 }
@@ -137,7 +137,7 @@ impl EraseBasis for DatabaseRead {
         self.0.erase_position()
     }
 
-    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold::erase_mask::LineageErasures> {
+    fn erase_masks(&self) -> std::sync::Arc<rtdb_fold_core::erase_mask::LineageErasures> {
         self.0.erase_masks()
     }
 }
@@ -182,7 +182,7 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 /// `Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<Cut> {
     let cut = select(head, storage, at).await?;
-    rtdb_fold::read::within_floor(cut, head.history_floor())?;
+    rtdb_fold_persisted::read::within_floor(cut, head.history_floor())?;
     Ok(cut)
 }
 
@@ -213,7 +213,7 @@ pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -
 
 /// Opens a captured cut with the requested tables resident.
 pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
-    rtdb_fold::read::read(&head.make_resident(tables).await?, None, cut).map(DatabaseRead::from)
+    rtdb_fold_persisted::read::read(&head.make_resident(tables).await?, None, cut).map(DatabaseRead::from)
 }
 
 /// `read`'s partition with `tables` resident.

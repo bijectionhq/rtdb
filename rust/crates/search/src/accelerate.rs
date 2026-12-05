@@ -12,8 +12,8 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::inventory::TrieState;
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as IndexNarrowing, RankedNarrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
@@ -325,9 +325,9 @@ enum Judged { Hidden, Visible { exact: bool } }
 struct Cutter<'a> {
     files: &'a [TrieFile],
     skipped: &'a [rtdb_types::object_keys::TrieKey],
-    segments: Vec<&'a Arc<rtdb_fold::live::LiveTable>>,
+    segments: Vec<&'a Arc<rtdb_fold_persisted::live::LiveTable>>,
     /// The read's erases of the table: a document's versions they erase are no version of it.
-    erased: Option<&'a rtdb_fold::erase_mask::ErasedIids>,
+    erased: Option<&'a rtdb_fold_core::erase_mask::ErasedIids>,
     bounds: TemporalBounds,
     memory: &'a Arc<MemoryBudget>,
     cancellation: &'a CancellationToken,
@@ -423,7 +423,7 @@ impl SearchAccelerator {
     }
 
     /// Where a trie's recorded search file is, if it has one: its key, the trie or partition group it was built over, and which member of it the trie is.
-    fn recorded_key(snapshot: &Snapshot, table: &rtdb_types::TableRef, trie: &rtdb_fold::inventory::CatalogTrie,
+    fn recorded_key(snapshot: &Snapshot, table: &rtdb_types::TableRef, trie: &rtdb_fold_persisted::inventory::CatalogTrie,
         definition: &SearchDefinition, prefer_paged: bool) -> Result<Option<Recorded>> {
         let Some(entry) = snapshot.table_entry(table) else { return Ok(None) };
         let formats = [crate::file::PACKED_FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::FORMAT_VERSION];
@@ -509,7 +509,7 @@ impl SearchAccelerator {
         let mut unbuilt = Vec::new();
         let mut unindexed = 0i64;
         let earliest = bounds.valid_time.lower().0.min(bounds.system_time.lower().0);
-        let visible = |trie: &&rtdb_fold::inventory::CatalogTrie| trie.key.recency().is_none_or(|date| date.epoch_day().saturating_mul(86_400_000_000) > earliest);
+        let visible = |trie: &&rtdb_fold_persisted::inventory::CatalogTrie| trie.key.recency().is_none_or(|date| date.epoch_day().saturating_mul(86_400_000_000) > earliest);
         for trie in snapshot.trie_catalog().current_tries(table).into_iter().filter(|trie| trie.state == TrieState::Live).filter(visible) {
             if exclude.is_some_and(|keys| keys.contains(&trie.key)) { continue; }
             let prefer_paged = matches!(load, LoadSearch::Rank { prefer_paged: true });

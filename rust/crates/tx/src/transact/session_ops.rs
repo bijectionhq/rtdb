@@ -1,13 +1,13 @@
 //! The operations a session transaction's resolved writes stand for, decided by the database's writer as one
 //! [`Transact`](super::Transact) like any other (`rtdb_resolve::WriterBatch`).
 
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::live::{StagedWrite, TableWrite};
-use rtdb_fold::live::RowSource;
+use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
+use rtdb_fold_persisted::live::RowSource;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::{ValidTime, ValidTimeBound},
@@ -182,8 +182,8 @@ fn catalog_row(catalog: &TableRef) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold::PartitionState;
-    use rtdb_fold::live::TransactionBuffer;
+    use rtdb_fold_persisted::PartitionState;
+    use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_types::{TransactionKey, TxId};
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {

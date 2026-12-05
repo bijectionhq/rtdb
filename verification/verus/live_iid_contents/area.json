@@ -2,9 +2,9 @@
   "summary": "The production live-row addressing operations preserve the exact IID at retained rows under ordered payload concatenation.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "contents", "--rlimit", "40"],
   "required_functions": {
-    "proof::production::last_started_chunk": "rust/crates/fold/src/row_address.rs",
-    "proof::production::append_chunk": "rust/crates/fold/src/row_address.rs",
-    "proof::production::replace_last_two": "rust/crates/fold/src/row_address.rs",
+    "proof::production::last_started_chunk": "rust/crates/fold-persisted/src/row_address.rs",
+    "proof::production::append_chunk": "rust/crates/fold-persisted/src/row_address.rs",
+    "proof::production::replace_last_two": "rust/crates/fold-persisted/src/row_address.rs",
     "proof::contents::locate_iid": "verification/verus/live_iid_contents/contents.rs",
     "proof::contents::append_keeps_a_retained_iid": "verification/verus/live_iid_contents/contents.rs",
     "proof::contents::joining_tail_keeps_a_retained_iid": "verification/verus/live_iid_contents/contents.rs"

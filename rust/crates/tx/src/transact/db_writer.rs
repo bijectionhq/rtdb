@@ -6,25 +6,25 @@
 //! [`need_reads`], and [`super::TransactState::resolve`] reports the misses as
 //! [`super::Resolved::NeedReads`] for the writer to prefetch and re-run.
 
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-pub(crate) use rtdb_fold::meta::{FoldMeta, FoldMetaEffect};
-use rtdb_fold::meta::{FoldMetaView, CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
-pub use rtdb_fold::head::HeadState;
+pub(crate) use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
+use rtdb_fold_persisted::meta::{FoldMetaView, CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
+pub use rtdb_fold_persisted::head::HeadState;
 pub(crate) use rtdb_types::applied_cut::Cut;
-use rtdb_fold::live::TransactionBuffer;
-use rtdb_fold::live::StagedWrite;
-use rtdb_fold::table_catalog::TableCatalog;
-use rtdb_fold::erase_mask::LineageErasures;
-use rtdb_fold::meta::{store_rows::StoreReads, store_rows::store_key_iid, store_rows::store_keys_table, store_rows::store_table};
-use rtdb_fold::store::StoreView;
-use rtdb_fold::store::{sizes::SIZE_COLUMNS, sizes::SizeBalance, sizes::SizeBucket, sizes::store_sizes_table};
-use rtdb_fold::persisted::{ReadKey, ReadSet};
-use rtdb_fold::persisted::CountRange as CountKey;
-use rtdb_fold::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
-use rtdb_fold::temporal::time_map::receipts_table;
+use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_fold_persisted::table_catalog::TableCatalog;
+use rtdb_fold_core::erase_mask::LineageErasures;
+use rtdb_fold_persisted::meta::{store_rows::StoreReads, store_rows::store_key_iid, store_rows::store_keys_table, store_rows::store_table};
+use rtdb_fold_persisted::store::StoreView;
+use rtdb_fold_persisted::store::{sizes::SIZE_COLUMNS, sizes::SizeBalance, sizes::SizeBucket, sizes::store_sizes_table};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
+use rtdb_fold_persisted::persisted::CountRange as CountKey;
+use rtdb_fold_core::temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
+use rtdb_fold_core::temporal::time_map::receipts_table;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, LineageKeys, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
@@ -326,7 +326,7 @@ pub(crate) fn stage(
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, effects: &[Effect], receipt: Option<ReceiptRow>, memory: &Arc<MemoryBudget>, adapter_batch: bool,
 ) -> Result<Staged> {
-    let addresses = rtdb_fold::meta::Addresses::new(catalog, base.snapshot.lineage_keys());
+    let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, base.snapshot.lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot.clone(), tx_key(cut)?, Arc::clone(memory))?;
     let before = &*base.meta;
     let mut meta = before.advance(cut)?;
@@ -465,4 +465,4 @@ impl ReceiptRow {
     }
 }
 
-pub(crate) use rtdb_fold::meta::index_key;
+pub(crate) use rtdb_fold_persisted::meta::index_key;

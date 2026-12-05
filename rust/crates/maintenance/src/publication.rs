@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_format::PublishRecord;
-use rtdb_fold::pages::BoundedCatalog;
-use rtdb_fold::table_catalog::Decision;
+use rtdb_fold_persisted::pages::BoundedCatalog;
+use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_types::Result;
 
 /// The database's current bounded catalog, which compaction plans over.

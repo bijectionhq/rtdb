@@ -7,11 +7,11 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_columnar::{BufferIdentity, arrow_flow};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_fold::{inventory::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
-use rtdb_fold::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
+use rtdb_fold_persisted::{inventory::{CatalogTrie, TrieState}, live::{IndexBatch, LiveTable, LocatedRows, RowSource}};
+use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
@@ -729,16 +729,16 @@ impl<W: ScanEvaluator> PartitionScan<W> {
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
     pub async fn load(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
         match self.load_page(index, wire, filter).await {
-            Err(error) if error.code == rtdb_fold::meta::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_fold_persisted::meta::UNIT_UNREADABLE => {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
                 let Some(temporal) = page.summary.temporal else { return Err(error) };
-                let missing = rtdb_fold::erase_mask::MissingPage {
+                let missing = rtdb_fold_core::erase_mask::MissingPage {
                     iids: page.summary.iid_range.unwrap_or((page.lower, page.upper)),
                     system_from: (temporal.min_system_from, temporal.max_system_from),
                     valid: (temporal.min_valid_from, temporal.max_valid_to),
                 };
-                rtdb_fold::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
+                rtdb_fold_persisted::read::explain_missing_page_remasked(&self.read.snapshot, &self.read.scan.table.name.table, &missing).await?;
                 let reservation = self.read.evaluator.memory().reserve(std::mem::size_of::<LoadedPage>() + 256)?;
                 self.loaded.insert(index, LoadedPage { rows: ActiveRows::Absent, deferred: false, _reservation: reservation, _charge: None });
                 Ok(())
@@ -1055,7 +1055,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 resolver.resolve_fragments(&header, emit)?;
                 if covers_history(head.header, self.read.bounds)
                     && admitted.is_none_or(|basis| basis.admit(head.header.system_from, head.header.op == EventOp::Erase, false)
-                        == rtdb_fold::temporal::basis::Admission::Apply)
+                        == rtdb_fold_core::temporal::basis::Admission::Apply)
                 {
                     next = skip_entity(next, &mut heads, &active, head.header.iid, range_upper)?;
                 }

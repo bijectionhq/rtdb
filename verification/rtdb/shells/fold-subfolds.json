@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/custody.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/custody.rs"
       ],
       "require": {
         "custody creation refuses zero and already-used group ids": "if\\s+id\\s+==\\s+\\[0;\\s+16\\]\\s+\\|\\|\\s+self\\.groups\\.contains_key\\(\\&id\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::fault\\(\"rtdb/custody\\-fold\",\\s+\"Invalid\\s+resolved\\s+custody\\s+group\\s+creation\"\\)\\);\\s+\\}\\s+self\\.groups\\.insert\\(id,\\s+Arc::new\\(CustodyGroup\\s+\\{\\s+origin:\\s+head\\.basis\\.database_id\\(\\),\\s+created:\\s+Some\\(head\\.basis\\),\\s+created_at:\\s+Some\\(head\\.system_time\\),",
@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/erasure.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/erasure.rs"
       ],
       "require": {
         "closed erasure positions never regress and open coalescing can only tighten": "if\\s+deadline\\s+>=\\s+now\\s+\\{\\s+break;\\s+\\}\\s+self\\.deadlines\\.remove\\(\\&oldest\\);\\s+self\\.closed_through\\s+=\\s+Some\\(self\\.closed_through\\.map_or\\(oldest,\\s+\\|closed\\|\\s+closed\\.max\\(oldest\\)\\)\\);\\s+\\}\\s+let\\s+deadline\\s+=\\s+Timestamp\\(now\\.0\\.saturating_add\\(i64::try_from\\(LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\);\\s+if\\s+self\\.deadlines\\.len\\(\\)\\s+>=\\s+OPEN_ERASURES\\s+\\&\\&\\s+let\\s+Some\\(newest\\)\\s+=\\s+self\\.deadlines\\.get_max\\(\\)\\.map\\(\\|\\(at,\\s+_\\)\\|\\s+\\*at\\)\\s+\\{\\s+self\\.deadlines\\s+=\\s+self\\.deadlines\\.clone\\(\\)\\.update_with\\(newest,\\s+deadline,\\s+std::cmp::min\\);"
@@ -22,7 +22,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/pins.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/pins.rs"
       ],
       "require": {
         "a pin holds strictly before the witnessed lower bound reaches expiry": "witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)",
@@ -58,7 +58,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/definitions.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/definitions.rs"
       ],
       "require": {
         "definition queries read only definitions set through their cut": "self\\.tables\\.get\\(table\\)\\?\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|defined\\|\\s+defined\\.set_by\\(time\\)\\)\\.map\\(\\|defined\\|\\s+\\&defined\\.definition\\)",
@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/source.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/source.rs"
       ],
       "require": {
         "only the non-rewound binding owner runs the source": "self\\.binding\\.as_ref\\(\\)\\.filter\\(\\|binding\\|\\s+binding\\.owner\\s+==\\s+own\\s+\\&\\&\\s+!binding\\.rewound\\)",
@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/lineage.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/lineage.rs"
       ],
       "require": {
         "materialization retires only caps covered through its position": "fn\\s+clear_caps\\(\\&mut\\s+self,\\s+at:\\s+u64\\)\\s+\\{\\s+self\\.caps\\.retain\\(\\|cap\\|\\s+cap\\.at\\s+>\\s+at\\);\\s+\\}",
@@ -93,7 +93,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
         "lineage records the parent pinned root ahead of its ancestors": "self\\.lineage\\.ancestors\\s+=\\s+std::iter::once\\(Ancestor\\s+\\{\\s+database_id:\\s+parent,\\s+forked_at:\\s+at\\s+\\}\\)\\s+\\.chain\\(parent_meta\\.lineage\\.ancestors\\.iter\\(\\)\\.copied\\(\\)\\)\\s+\\.collect\\(\\);",
@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/fork_child.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/fork_child.rs"
       ],
       "require": {
         "fork visibility names the selected cut while keeping the pinned basis": "let\\s+cap\\s+=\\s+cut\\.filter\\(\\|cut\\|\\s+cut\\.system_time\\s+<\\s+head\\.system_time\\)\\s+\\.map\\(\\|cut\\|\\s+ForkCap\\s+\\{\\s+at,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+system_time:\\s+cut\\.system_time\\s+\\}\\);",
@@ -114,7 +114,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/restore.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
       ],
       "require": {
         "restoration folds the kept fork pin before reconstructing metadata": "let\\s+mut\\s+pinned\\s+=\\s+self\\.clone\\(\\);\\s+if\\s+let\\s+Some\\(kept\\)\\s+=\\s+\\&kept\\s+\\{\\s+pinned\\.retention\\.pin_fork\\(kept\\.child,\\s+super::PinnedRoot\\s+\\{\\s+at:\\s+through,\\s+root\\s+\\}\\)\\?;\\s+\\}",
@@ -125,7 +125,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/store_writer.rs"
+        "rust/crates/fold-core/src/store_writer.rs"
       ],
       "require": {
         "ordinary writer fences only close a later epoch or claim a closed one": "let\\s+closes_later_epoch\\s+=\\s+requested\\.writer\\.is_none\\(\\)\\s+\\&\\&\\s+requested\\.epoch\\s+>\\s+current\\.epoch;\\s+let\\s+claims_closed_epoch\\s+=\\s+current\\.writer\\.is_none\\(\\)\\s+\\&\\&\\s+requested\\.writer\\.is_some\\(\\)\\s+\\&\\&\\s+requested\\.epoch\\s+==\\s+current\\.epoch;\\s+if\\s+closes_later_epoch\\s+\\|\\|\\s+claims_closed_epoch\\s+\\{\\s+Ok\\(true\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(stale_writer\\(\\)\\)\\s+\\}",
@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/retention.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/retention.rs"
       ],
       "require": {
         "the folded history window is bounded before changing it": "if\\s+Duration::from_micros\\(micros\\)\\s+>\\s+MAX_HISTORY_WINDOW\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(\"rtdb\\.multi/history\\-window\",\\s+\"A\\s+database's\\s+history\\s+window\\s+is\\s+at\\s+most\\s+35\\s+days\"\\)\\);\\s+\\}\\s+self\\.window_micros\\s+=\\s+micros;"
@@ -143,7 +143,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/scoped_hold.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/scoped_hold.rs"
       ],
       "require": {
         "scoped holds expire at the observation and release by owner and id": "let\\s+expired\\s+=\\s+self\\.scoped\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+held\\.hold\\.expires_at\\s+<=\\s+observed_at\\)\\s+\\.map\\(\\|\\(\\&id,\\s+_\\)\\|\\s+id\\)\\.collect::<Vec<_>>\\(\\);\\s+for\\s+id\\s+in\\s+expired\\s+\\{\\s+self\\.scoped\\.remove\\(\\&id\\);\\s+\\}"

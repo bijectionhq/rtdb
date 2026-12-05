@@ -1,11 +1,11 @@
 //! A source transaction that failed for a reason other than the caller's, with what the reference's `CrashLogger.withCrashLog`
 //! is given when the failure came from a put, delete or erase.
 
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use std::sync::Arc;
 
-use rtdb_fold::live::TransactionBuffer;
-use rtdb_fold::live::LiveTable;
+use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::live::LiveTable;
 use rtdb_types::{Anomaly, Result, TableRef};
 
 use crate::TxOp;
@@ -70,7 +70,7 @@ mod tests {
     #[test]
     fn a_failed_document_write_names_its_table_message_and_the_transactions_own_rows() {
         let memory = MemoryBudget::new(1 << 24);
-        let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "docs");
         let mut buffer = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();

@@ -55,7 +55,8 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-tx.workspace = true
-rtdb-fold.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
 rtdb-writer.workspace = true
 bytes.workspace = true

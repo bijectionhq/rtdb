@@ -4,11 +4,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_types::MemoryBudget;
 use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_fold::pages::{CatalogEvent, PageCache};
-use rtdb_fold::head::HeadState;
-use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
-use rtdb_fold::live::IndexBatch;
-use rtdb_fold::meta::FoldMeta;
+use rtdb_fold_persisted::pages::{CatalogEvent, PageCache};
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
+use rtdb_fold_persisted::live::IndexBatch;
+use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_query::StatementResidency;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::{ObjectStore};
@@ -25,7 +25,7 @@ use crate::{ChangeImages, ChangeOrder, Changes};
 
 fn docs() -> TableRef { TableRef::new("public", "docs") }
 fn other() -> TableRef { TableRef::new("public", "other") }
-fn registry() -> rtdb_fold::table_catalog::TableCatalog {
+fn registry() -> rtdb_fold_persisted::table_catalog::TableCatalog {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)), TrieConfig::default(),
         rtdb_testkit::keys::lineage_keys()).catalog.table_catalog().with_entries_for([docs(), other()]).unwrap()

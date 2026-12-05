@@ -61,7 +61,7 @@ check incarnation '[A-Za-z0-9_]*incarnation[A-Za-z0-9_]*' '' -i
 check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.allium' \
   --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**' --glob '!rust/crates/java-date/src/java_regex/java_unicode_data.rs'
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
-  --glob '!rust/crates/fold/src/kafka.rs' --glob '!dev/doc/control-plane-cutover.md'
+  --glob '!rust/crates/fold-core/src/kafka.rs' --glob '!dev/doc/control-plane-cutover.md'
 check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'
 # residence -> writer (IDEAL §12). The writer meaning: `rtdb_multi::residence` -> `rtdb_multi::databases`,
 # `Residences` -> `WriterDatabases`, `residence(db)`/`scratch(db)` -> `writer_database(db)`/`reader_database(db)`,
@@ -142,7 +142,7 @@ fi
 # node's clock. In the erasure, collection and hold code, any read of the node's clock must be one of the reads below,
 # each of which only orders or paces work, so a new read anywhere fails.
 clock_files=(
-  rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/fold/src/ledger/erase_ledger.rs
+  rust/crates/erasure/src/passes/erasure.rs rust/crates/erasure/src/passes/collection.rs rust/crates/erasure/src/passes/collector.rs rust/crates/fold-persisted/src/ledger/erase_ledger.rs
   rust/crates/erasure/src/passes/erase_progress.rs rust/crates/erasure/src/passes/erasure/*.rs
   rust/crates/writer/src/multi/reclaim.rs rust/crates/writer/src/multi/obligations.rs
   rust/crates/writer/src/multi/store_hold.rs rust/crates/writer/src/multi/park.rs rust/crates/writer/src/multi/erasure.rs
@@ -179,13 +179,13 @@ fi
 # a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx types columnar format plan sql query spatial expr keys metrics fold maintenance)
+positional_crates=(tx types columnar format plan sql query spatial expr keys metrics fold-core fold-persisted maintenance)
 self_describing_skips=(
-  'rust/crates/fold/src/ledger/erase_ledger.rs:source_cursor'
+  'rust/crates/fold-persisted/src/ledger/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'
-  'rust/crates/fold/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_writer_fences|succeeds_loss|witnessed_lo)'
-  'rust/crates/fold/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
-  'rust/crates/fold/src/store_writer.rs:claim'
+  'rust/crates/fold-persisted/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_writer_fences|succeeds_loss|witnessed_lo)'
+  'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
+  'rust/crates/fold-core/src/store_writer.rs:claim'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The binary record writes a receipt through `record_receipt`, which leaves these two out.
@@ -194,7 +194,6 @@ self_describing_skips=(
   'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|timed_store|workload|workload_digest)'
   'rust/crates/types/src/transaction_api/workload.rs:authoring_controls'
   'rust/crates/types/src/transaction_api/workload.rs:clear_source_tables'
-  'rust/crates/fold/src/owned_schema.rs:(lifetime_micros|validity|version)'
 )
 skip_roots=("${positional_crates[@]/#/rust/crates/}")
 skip_roots=("${skip_roots[@]/%//src}")

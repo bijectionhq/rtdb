@@ -1,7 +1,7 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use super::*;
 use super::state::View;
-use rtdb_fold::meta::Addresses;
+use rtdb_fold_persisted::meta::Addresses;
 use rtdb_types::transaction_api::workload::{Applied, Authority, Evidence, Family, Fence, FundedAppointmentScope, Placement, Point, Predecessor, PredecessorEvidence, Previous, Writer, denied};
 #[cfg(test)]
 use rtdb_types::transaction_api::workload::LineProvision;

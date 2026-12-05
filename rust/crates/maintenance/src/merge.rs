@@ -25,15 +25,15 @@ use rtdb_columnar::{OwnedBatch, from_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_fold::PartitionValue;
+use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
-use rtdb_fold::artefact_contracts::SnapshotSource;
-use rtdb_fold::io::{open_input, read_page};
+use rtdb_fold_persisted::artefact_contracts::SnapshotSource;
+use rtdb_fold_persisted::io::{open_input, read_page};
 use rtdb_keys::storage::artefact_io::{download_to, read_input_bytes, try_reserve_input_read};
 use rtdb_keys::storage::spill::{LocalSpillStorage, SpillRegion, SpillWriter, SpilledFile};
 use compact::key::same_time_key;
@@ -916,7 +916,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_fold::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -970,7 +970,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_fold::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -1011,7 +1011,7 @@ mod tests {
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_fold::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_fold_persisted::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -2135,10 +2135,10 @@ mod tests {
 
     #[test]
     fn compaction_heap_keeps_put_after_same_transaction_erase() {
-        use rtdb_fold::PartitionState;
+        use rtdb_fold_persisted::PartitionState;
         use rtdb_format::data::StoredOperation;
-        use rtdb_fold::live::TransactionBuffer;
-        use rtdb_fold::temporal::HistoryResolver;
+        use rtdb_fold_persisted::live::TransactionBuffer;
+        use rtdb_fold_core::temporal::HistoryResolver;
         use rtdb_types::{EntityId, TemporalBounds, TransactionKey, TxId, Value};
 
         let table = TableRef::new("public", "docs");

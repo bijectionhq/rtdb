@@ -5,14 +5,14 @@
 //! immutable predecessor the prefetched view gives it, and its writes are lowered to ordinary puts and deletes. Its
 //! record carries its submit frame, which a follower checks the record against instead of resolving it again.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::kernel::{Cut as KernelCut, Pos};
 
 use super::candidate::Candidate;
 use super::decide::Decision;
 use super::db_writer::{Cut, Effect, Version, point, visible};
-use rtdb_fold::persisted::ReadKey;
+use rtdb_fold_persisted::persisted::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{BatchOutcome, Resolution, SubmitFrame, resolve};
@@ -196,7 +196,7 @@ fn table_changes(
     let mut seen = BTreeSet::new();
     for range in ranges {
         let (start, end) = range.bounds();
-        for (key, events) in rtdb_fold::meta::store_rows::StoreReads::range(view.reads, table, start, end.unwrap_or_default())? {
+        for (key, events) in rtdb_fold_persisted::meta::store_rows::StoreReads::range(view.reads, table, start, end.unwrap_or_default())? {
             if !seen.insert(key.clone()) { continue; }
             for event in events.iter().filter(|event| event.system_from > after) {
                 changes.push(event_change(key, event, latest));

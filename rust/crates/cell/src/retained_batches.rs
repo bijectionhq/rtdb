@@ -5,14 +5,14 @@ use crate::read_capture::CapturedHead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::head::HeadState;
-use rtdb_fold::meta::{FoldMetaView, store_rows::StoreReads, store_rows::store_key};
-use rtdb_fold::store::watch::StoreWatchIndex;
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::StoreReads, store_rows::store_key};
+use rtdb_fold_persisted::store::watch::StoreWatchIndex;
 use rtdb_types::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
-use rtdb_fold::persisted::ReadKey;
+use rtdb_fold_persisted::persisted::ReadKey;
 use crate::{read_capture, read_files::DatabaseFiles};
-use rtdb_fold::temporal::time_map;
+use rtdb_fold_core::temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
@@ -62,15 +62,15 @@ impl<'a> FeedHistory<'a> {
 
     pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
         match self.0.fold().meta.feed_restore(after, upper) {
-            rtdb_fold::meta::FeedRestore::Marker(mark) => Some(mark),
-            rtdb_fold::meta::FeedRestore::Through(_) => None,
+            rtdb_fold_persisted::meta::FeedRestore::Marker(mark) => Some(mark),
+            rtdb_fold_persisted::meta::FeedRestore::Through(_) => None,
         }
     }
 
     pub fn coverage(&self, floor: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
         match self.0.fold().meta.restore_coverage(floor) {
-            rtdb_fold::meta::RestoreCoverage::Last(mark) => Some(mark),
-            rtdb_fold::meta::RestoreCoverage::None => None,
+            rtdb_fold_persisted::meta::RestoreCoverage::Last(mark) => Some(mark),
+            rtdb_fold_persisted::meta::RestoreCoverage::None => None,
         }
     }
 
@@ -112,13 +112,13 @@ pub async fn read_applied_batches(
     let snapshot = read_capture::read(head.fold(), current, &tables).await?;
     let snapshot = snapshot.engine_read();
     let erased = snapshot.lineage_erasures();
-    let mut admission = rtdb_fold::persisted::read_admission(CHANGE_READ_BYTES)?;
+    let mut admission = rtdb_fold_persisted::persisted::read_admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
-            if rtdb_fold::snapshot::hides_stored_event(erased, &table, &event) { return Ok(()); }
+            if rtdb_fold_persisted::snapshot::hides_stored_event(erased, &table, &event) { return Ok(()); }
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),

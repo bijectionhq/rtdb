@@ -22,7 +22,8 @@ repository = "https://github.com/bijectionhq/rtdb"
 store = { package = "bijection-store", git = "https://github.com/bijectionhq/bijection", rev = "c7aecef5b4a983228893ff908c13f3e91cb97bd1" }
 stacker = "0.1.25"
 rtdb-adapter-server = { path = "crates/adapter-server" }
-rtdb-fold = { path = "crates/fold" }
+rtdb-fold-core = { path = "crates/fold-core" }
+rtdb-fold-persisted = { path = "crates/fold-persisted" }
 rtdb-types = { path = "crates/types" }
 rtdb-java-date = { path = "crates/java-date" }
 rtdb-columnar = { path = "crates/columnar" }

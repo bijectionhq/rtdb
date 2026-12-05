@@ -31,8 +31,8 @@ use logkeeper_contract::{
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
-use rtdb_fold::placed_roots::recovery::Withdrawn;
-use rtdb_fold::meta::Restore;
+use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
+use rtdb_fold_persisted::meta::Restore;
 use rtdb_types::applied_cut::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::writer_seal::WriterSeal;
 use rtdb_writer::{RecordedRestore, Roll};
@@ -195,7 +195,7 @@ impl RootFetch for FakeRoots {
 
 /// Storage's birth-window check: a window of zero or past 35 days is refused before anything is written.
 fn birth_window(window: Duration) -> Result<Duration> {
-    if window.is_zero() || window > rtdb_fold::meta::MAX_HISTORY_WINDOW {
+    if window.is_zero() || window > rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW {
         return Err(Anomaly::incorrect("rtdb.multi/history-window", "birth window out of bounds"));
     }
     Ok(window)
@@ -229,18 +229,18 @@ async fn born_child(
     let cap = from.through;
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
     let filtered = selection.map(|selection| {
-        Ok::<_, Anomaly>(rtdb_fold::placed_roots::FilteredFork {
+        Ok::<_, Anomaly>(rtdb_fold_persisted::placed_roots::FilteredFork {
             owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_types::Timestamp(selection.time_micros),
             filter_digest: rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?,
             sealed_filter: Bytes::from_static(b"fixture ciphertext"), parent_root: root_at(cap),
         })
     }).transpose()?;
-    let root = rtdb_fold::placed_roots::ColdRoot::Fork(rtdb_fold::placed_roots::ForkRoot {
-        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold::placed_roots::ForkCut::Head, depth: 1, window: resolved,
+    let root = rtdb_fold_persisted::placed_roots::ColdRoot::Fork(rtdb_fold_persisted::placed_roots::ForkRoot {
+        parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold_persisted::placed_roots::ForkCut::Head, depth: 1, window: resolved,
         filtered,
     });
-    let cold = rtdb_fold::placed_roots::ColdImage::of(&root, basis.clone())?;
-    rtdb_fold::placed_roots::put_birth_root(objects, child.0, &cold).await?;
+    let cold = rtdb_fold_persisted::placed_roots::ColdImage::of(&root, basis.clone())?;
+    rtdb_fold_persisted::placed_roots::put_birth_root(objects, child.0, &cold).await?;
     Ok(ForkPoint { fork_root: cold.root, basis })
 }
 
@@ -364,7 +364,7 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
-                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW)
+                self.born.lock().get(&self.db).copied().unwrap_or(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW)
             } else {
                 set
             };
@@ -584,8 +584,8 @@ impl Storage for FakeStorage {
         let window = birth_window(window);
         if let Ok(window) = window { self.born.lock().insert(db, window); }
         Box::pin(async move {
-            let cold = rtdb_fold::placed_roots::ColdImage::empty(window?)?;
-            rtdb_fold::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
+            let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(window?)?;
+            rtdb_fold_persisted::placed_roots::put_birth_root(self.objects.as_ref(), db.0, &cold).await?;
             Ok(cold.root)
         })
     }
@@ -596,8 +596,8 @@ impl Storage for FakeStorage {
         self.admissions.lock().insert(db, admission);
         Box::pin(async move {
             let tail = held_tail(&log, &won.value).await;
-            if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&previous)
-                && let rtdb_fold::placed_roots::ColdRoot::Fork(root) = cold.decode()?
+            if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&previous)
+                && let rtdb_fold_persisted::placed_roots::ColdRoot::Fork(root) = cold.decode()?
             {
                 use rtdb_types::frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening};
                 let selected = root.filtered_child(root.parent, db.0);
@@ -635,7 +635,7 @@ impl Storage for FakeStorage {
     /// `DeclaredLoss` names it as its parent (or, for the fake's checkpointed successors, a `loss:` root); the successor
     /// serves once that parent's checked lost `End` names it.
     fn may_serve(&self, db: Db, root: &Bytes) -> Fut<'_, bool> {
-        let parent = match rtdb_fold::placed_roots::ColdRoot::decode(root) {
+        let parent = match rtdb_fold_persisted::placed_roots::ColdRoot::decode(root) {
             Ok(root) if root.lost().is_some() => root.lost().map(Db),
             _ => std::str::from_utf8(root).ok().and_then(|root| root.strip_prefix(LOSS))
                 .and_then(|parent| uuid::Uuid::try_parse(parent).ok()).map(Db),
@@ -699,7 +699,7 @@ impl Storage for FakeStorage {
                 let seal = log.reads.seal_holding(&segment, position).await.map_err(log_error)?;
                 let page = log.reads.read(&segment, position, 1).await.map_err(log_error)?;
                 RestoreCutProof::Exact(RestoredCutSeal {
-                    frame_digest: rtdb_fold::digest::stored_frame_digest(&page.records[0].1.bytes),
+                    frame_digest: rtdb_fold_core::digest::stored_frame_digest(&page.records[0].1.bytes),
                     sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap(),
                 })
             } else { RestoreCutProof::Genesis });
@@ -708,7 +708,7 @@ impl Storage for FakeStorage {
             let bytes = rtdb_format::log_record::Record::Restored {
                 position: to.position, cap: cap.0, at: through.0, root, kept: None, scope_change: Some(scope_change.clone()),
             }.encode()?;
-            let frame_digest = rtdb_fold::digest::stored_frame_digest(&bytes);
+            let frame_digest = rtdb_fold_core::digest::stored_frame_digest(&bytes);
             let (hot, writer) = log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.map_err(write_error)?.into_parts();
             let writer = writer.expect("the restore's writer");
             assert_eq!(hot.version.0, scope_change.successor_epoch);
@@ -735,7 +735,7 @@ impl Storage for FakeStorage {
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW);
+            let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
             birth_window(window.of(parent_window))?;
             let Some(from) = self.newest(parent).await? else {
                 return Err(Anomaly::unsupported("rtdb/fork-unrooted", format!("{parent} has no root of its own to fork from")));
@@ -746,7 +746,7 @@ impl Storage for FakeStorage {
 
     fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>> {
         Box::pin(async move {
-            use rtdb_fold::placed_roots::{ColdRoot, birth_object};
+            use rtdb_fold_persisted::placed_roots::{ColdRoot, birth_object};
             let Some(birth) = birth_object(self.objects.as_ref(), child.0).await? else { return Ok(None); };
             let filter_digest = rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?;
             if matches!(birth.decode()?, ColdRoot::Fork(fork) if fork.parent == parent.0
@@ -771,7 +771,7 @@ impl Storage for FakeStorage {
             if let Some(flushed) = self.newest(db).await? {
                 return Ok(Some(Durable { point: DurablePoint::Checkpoint(Box::new(flushed.checkpoint)), root: flushed.root }));
             }
-            Ok(rtdb_fold::placed_roots::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
+            Ok(rtdb_fold_persisted::placed_roots::durable_point(self.objects.as_ref(), db.0).await?.map(|(point, root)| Durable { point, root }))
         })
     }
 
@@ -784,7 +784,7 @@ impl Storage for FakeStorage {
                 let cap = durable.through;
                 return Ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")), basis: RootBasis::Fork { parent: durable, cap } });
             }
-            let (cold, basis) = rtdb_fold::placed_roots::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
+            let (cold, basis) = rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(self.objects.as_ref(), lost.0, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
@@ -1166,7 +1166,7 @@ pub async fn head(log: &PoolLog, db: Db) -> Versioned<Head> { log.database(db.0)
 
 #[cfg(test)]
 async fn created(node: &Node, name: &str) -> Db {
-    match node.lifecycle.create(name, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.expect("create") {
+    match node.lifecycle.create(name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create") {
         Outcome::Created { db } => db,
         other => panic!("create answered {other:?}"),
     }

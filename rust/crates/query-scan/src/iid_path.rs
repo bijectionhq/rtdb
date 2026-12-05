@@ -1,4 +1,4 @@
-use rtdb_fold::inventory::CatalogTrie;
+use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
 use rtdb_types::{Iid, Result};
 

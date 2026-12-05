@@ -5,14 +5,14 @@ use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_fold::PartitionValue;
-use rtdb_fold::table_catalog::Decision;
-use rtdb_fold::artefact_contracts::DerivedPublisher;
-use rtdb_fold::artefact_contracts::StagedDerived;
+use rtdb_fold_persisted::PartitionValue;
+use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
+use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
-use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind};
-use rtdb_fold::artefact::ArtefactDatabase;
-use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
+use rtdb_fold_persisted::artefact::ArtefactDatabase;
+use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -63,7 +63,7 @@ impl ArtefactBuilder<PartitionValue> for Builder {
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_fold::io::publish_derived_file(self.database.store.as_ref(), publisher, &rtdb_fold::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_fold_persisted::io::publish_derived_file(self.database.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256: staged.sha256, length: staged.length, record: staged.record }).await
     }
 }
@@ -170,7 +170,7 @@ pub fn stage_native_generation<W: Write>(
 /// Appends the indexable puts of a stored trie file in page order.
 fn read_indexed_rows(source: impl Read + Seek + Send + 'static, definition: &VectorDefinition, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken, output: &mut IndexedRows, staging: &mut MemoryReservation) -> Result<()> {
-    let (mut reader, _metadata) = rtdb_fold::io::open_input(source, memory)?;
+    let (mut reader, _metadata) = rtdb_fold_persisted::io::open_input(source, memory)?;
     let columns = definition.put_columns();
     for page in 0..reader.page_count() {
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }

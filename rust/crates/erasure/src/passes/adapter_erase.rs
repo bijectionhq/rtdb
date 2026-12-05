@@ -27,14 +27,14 @@
 //! log holds every record since the first attempt with none under its key. Otherwise it is refused [`KEY_EXPIRED`], so
 //! an erase never commits twice.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
-use rtdb_fold::meta::store_rows::StoreReads as _;
-use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
+use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_reclaim::erase::receipt::{armed_deadline, open_deadline};
-use rtdb_fold::persisted::ReadKey;
+use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_types::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Op, Transact, Window};
 use rtdb_types::transaction_api::settlement::Outcome;
@@ -243,7 +243,7 @@ impl AdapterErase<'_> {
         if fresh && seal == EraseSeal::Unavailable {
             return Err(Anomaly::fault("rtdb.adapter/erase-unsealed", "An erase did not end its own batch, so its writer cannot seal it"));
         }
-        let entry = rtdb_fold::ledger::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
+        let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(self.site.store.as_ref(), &self.site.domain, self.site.database, receipt.basis.position())
             .await?;
         Ok(ErasedRows {
             basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
@@ -281,7 +281,7 @@ impl AdapterErase<'_> {
         let store = self.site.store.as_ref();
         let (domain, database) = (self.site.domain.as_str(), self.site.database);
         let mut waiting = 0;
-        for position in rtdb_fold::ledger::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
+        for position in rtdb_fold_persisted::ledger::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
             if super::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
                 break;
             }
@@ -304,7 +304,7 @@ impl AdapterErase<'_> {
 impl AdapterErase<'_> {
     /// Whether this database holds its lineage family's root authority: it has no ancestor, or every ancestor it has
     /// was declared lost and succeeded, through the losses, by this database.
-    async fn is_lineage_root(&self, meta: &rtdb_fold::meta::FoldMeta) -> Result<bool> {
+    async fn is_lineage_root(&self, meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<bool> {
         let ancestors: Vec<uuid::Uuid> = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
         let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
@@ -363,7 +363,7 @@ impl AdapterErase<'_> {
         let points: BTreeSet<Iid> = keys.iter().flat_map(named_ids).map(|id| iids.of(&id)).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_fold::persisted::entities_ever(&head, &self.site.buffers, table, None, &points, &mut admission).await?;
+        let held = rtdb_fold_persisted::persisted::entities_ever(&head, &self.site.buffers, table, None, &points, &mut admission).await?;
         let unmatched = keys.iter()
             .filter(|key| !named_ids(key).iter().any(|id| held.contains_key(&iids.of(id))))
             .cloned().collect();
@@ -377,7 +377,7 @@ impl AdapterErase<'_> {
         let reads: BTreeSet<ReadKey> = iids.iter().map(|iid| ReadKey::Point { table: table.clone(), iid: *iid }).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let read = rtdb_fold::persisted::prefetch(&head, &self.site.buffers, &reads, head.cut(), &mut admission).await?;
+        let read = rtdb_fold_persisted::persisted::prefetch(&head, &self.site.buffers, &reads, head.cut(), &mut admission).await?;
         iids.iter().map(|iid| entity_id(read.point(table, *iid)?)).collect()
     }
 
@@ -387,7 +387,7 @@ impl AdapterErase<'_> {
         let head = self.db.head();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
-        let held = rtdb_fold::persisted::entities_ever(&head, &self.site.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
+        let held = rtdb_fold_persisted::persisted::entities_ever(&head, &self.site.buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?;
         Ok(held.into_values().collect())
     }
 }

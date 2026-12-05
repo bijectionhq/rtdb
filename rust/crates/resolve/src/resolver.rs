@@ -9,10 +9,10 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::decision_clock::DecisionObservation;
 use rtdb_format::transit::{self, TransitValue as T};
-use rtdb_fold::live::TransactionBuffer;
-use rtdb_fold::read::Read;
-use rtdb_fold::live::StagedWrite;
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::live::TransactionBuffer;
+use rtdb_fold_persisted::read::Read;
+use rtdb_fold_persisted::live::StagedWrite;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, Interval, Result, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -790,7 +790,7 @@ mod tests {
             },
             cursor: None,
         };
-        let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let cut = CatalogCut { through: ReplicaPosition(0), ..writer.proposed_floor };
         state.publish_catalog_cut(cut, rtdb_types::CatalogCheckpoint { boundary: cut.through, root: [1; 32] }).unwrap();
         let memory = MemoryBudget::new(1 << 24);
@@ -841,7 +841,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let port = Arc::new(SqlResolve::new(resolve));
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &memory, port.clone()).unwrap();
         let mut position = 0;
@@ -904,7 +904,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let port = SqlResolve::new(context);
         let resolve = async || {
             let options = SubmitOptions { system_time: Some(Timestamp(900)), ..SubmitOptions::default() };
@@ -936,7 +936,7 @@ mod tests {
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) }, &options, &resolve).unwrap();
         let baseline = memory.used_bytes();
@@ -1050,7 +1050,7 @@ mod tests {
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
@@ -1086,7 +1086,7 @@ mod tests {
         };
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let table = TableRef::new("public", "items");
-        let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         tx.writes.append_arrow_deletes(&table, (0u8..64).map(|id| Ok(EntityIdRef::Uuid([id; 16]))))?;

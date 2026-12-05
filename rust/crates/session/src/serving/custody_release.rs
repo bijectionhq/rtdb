@@ -360,7 +360,7 @@ pub(super) async fn check_release_cut(
 #[cfg(test)]
 mod tests {
     use rtdb_cell::transaction::OrderedTransaction;
-    use rtdb_fold::{HeadState, meta::{FoldMeta, FoldMetaView}};
+    use rtdb_fold_persisted::{HeadState, meta::{FoldMeta, FoldMetaView}};
     use rtdb_cell::custody_retirement::{
         OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
         RegisteredCustodyResponse, original_writer_commitment,
@@ -393,7 +393,7 @@ mod tests {
 
     fn head(store: &Arc<dyn rtdb_keys::storage::ObjectStore>) -> HeadState {
         HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
-            rtdb_fold::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
+            rtdb_fold_persisted::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
 
     struct TestClock;
@@ -429,8 +429,8 @@ mod tests {
 
         async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<OrderedReceipt> {
             let state = self.state.lock().await;
-            let keys = BTreeSet::from([rtdb_fold::persisted::ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
-            let mut admission = rtdb_fold::table_catalog::Admission::read(&self.memory)?;
+            let keys = BTreeSet::from([rtdb_fold_persisted::persisted::ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
+            let mut admission = rtdb_fold_persisted::table_catalog::Admission::read(&self.memory)?;
             let (receipt, _) = cancellation.run_until_cancelled(rtdb_tx::transact::read_until(
                 state.head(), self.storage.engine_files(), &mut admission, keys, |reads| state.tx_status(reads, key, None),
             )).await.ok_or_else(release_unavailable)??;

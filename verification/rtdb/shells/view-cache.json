@@ -86,12 +86,12 @@
       ],
       "require": {
         "statement residency retains a typed read at the captured cut": "(?s)async fn resident\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*let resident = self::read\\(head, cut, tables\\)\\.await\\?;(?:(?!\\n\\}).)*?let cap = resident\\.tx_basis\\(\\)\\.map\\(\\|_\\| cut\\.system_time\\);\\s*resident\\.with_system_time_cap\\(cap\\)\\s*\\}",
-        "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_fold::read::read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)"
+        "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_fold_persisted::read::read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/fold/src/read.rs"
+        "rust/crates/fold-persisted/src/read.rs"
       ],
       "require": {
         "the index read applies the captured head history floor": "(?s)pub fn read\\(root: &HeadState, suffix: Option<Suffix<\\x27_>>, cut: Cut\\) -> Result<Read> \\{\\s*let floor = root\\.catalog\\.fold\\(\\)\\.read_floor\\(\\);\\s*within_floor\\(cut, floor\\)\\?;\\s*let snapshot = root\\.snapshot\\.clone\\(\\)\\.with_read_floor\\(floor\\);"

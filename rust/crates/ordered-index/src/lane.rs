@@ -6,9 +6,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_keys::storage::artefact_io::ArtefactStager;
-use rtdb_fold::{PartitionValue, artefact::ArtefactDatabase};
-use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
-use rtdb_fold::artefact_contracts::ArtefactDefinition;
+use rtdb_fold_persisted::{PartitionValue, artefact::ArtefactDatabase};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
+use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, Timestamp};
 use tokio_util::sync::CancellationToken;
 

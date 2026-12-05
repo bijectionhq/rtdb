@@ -5,12 +5,12 @@
   "controls": {
     "drop_a_matching_candidate": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/page.rs",
+        "file": "rust/crates/fold-persisted/src/store/page.rs",
         "find": "        entries.push(entry);",
         "replace": "        if entries.len() != 0 { entries.push(entry); }"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/page.rs",
+        "file": "rust/crates/fold-persisted/src/store/page.rs",
         "function": "collect_page",
         "category": "invariant not satisfied at end of loop body"
       }],
@@ -18,12 +18,12 @@
     },
     "hide_a_successful_lookahead": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/page.rs",
+        "file": "rust/crates/fold-persisted/src/store/page.rs",
         "find": "            return Ok((entries, true));",
         "replace": "            return Ok((entries, false));"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/page.rs",
+        "file": "rust/crates/fold-persisted/src/store/page.rs",
         "function": "collect_page",
         "category": "postcondition not satisfied"
       }],
@@ -31,12 +31,12 @@
     },
     "treat_a_full_final_page_as_continued": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/page.rs",
+        "file": "rust/crates/fold-persisted/src/store/page.rs",
         "find": "            return Ok((entries, false));",
         "replace": "            let full = entries.len() == limit;\n            return Ok((entries, full));"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/page.rs",
+        "file": "rust/crates/fold-persisted/src/store/page.rs",
         "function": "collect_page",
         "category": "postcondition not satisfied"
       }],
@@ -58,14 +58,14 @@
     "ignore_the_physical_basis": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/meta/visibility/winner.rs",
+          "file": "rust/crates/fold-persisted/src/meta/visibility/winner.rs",
           "find": "event.generation == generation && event.basis_applies && event.lower",
           "replace": "event.generation == generation && event.lower"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/meta/visibility/winner.rs",
+          "file": "rust/crates/fold-persisted/src/meta/visibility/winner.rs",
           "function": "first_at",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
     "skip_a_winning_tombstone": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/meta/visibility/winner.rs",
+          "file": "rust/crates/fold-persisted/src/meta/visibility/winner.rs",
           "find": "&& event.lower <= at && at < event.upper {",
           "replace": "&& event.lower <= at && at < event.upper && event.image.is_some() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/meta/visibility/winner.rs",
+          "file": "rust/crates/fold-persisted/src/meta/visibility/winner.rs",
           "function": "first_at",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -92,14 +92,14 @@
     "admit_the_exclusive_upper_time": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/meta/visibility/winner.rs",
+          "file": "rust/crates/fold-persisted/src/meta/visibility/winner.rs",
           "find": "&& event.lower <= at && at < event.upper {",
           "replace": "&& event.lower <= at && at <= event.upper {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/meta/visibility/winner.rs",
+          "file": "rust/crates/fold-persisted/src/meta/visibility/winner.rs",
           "function": "first_at",
           "category": "postcondition not satisfied"
         }

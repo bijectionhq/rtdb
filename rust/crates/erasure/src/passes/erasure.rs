@@ -16,14 +16,14 @@ pub(crate) mod plan;
 mod page_values;
 mod swap;
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::{TableSlug, published_object_key};
-use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::pages::Successors;
+use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::pages::Successors;
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::unit_store::UnitStore;
@@ -41,7 +41,7 @@ use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
 use super::{collector::Collector, erase_progress};
-use rtdb_fold::ledger::erase_ledger;
+use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
 const SUCCESSOR_CHAIN: usize = 64;
@@ -120,7 +120,7 @@ pub(crate) struct LineageSuccessors {
 impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
-    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold::meta::FoldMeta) -> Self {
+    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold_persisted::meta::FoldMeta) -> Self {
         let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
     }
@@ -219,8 +219,8 @@ impl LineageScope {
     }
 }
 
-impl rtdb_fold::catalog::roots::FollowedSuccessors for LineageScope {
-    fn of(&self, meta: &rtdb_fold::meta::FoldMeta) -> Arc<dyn Successors> {
+impl rtdb_fold_persisted::catalog::roots::FollowedSuccessors for LineageScope {
+    fn of(&self, meta: &rtdb_fold_persisted::meta::FoldMeta) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, meta))
     }
 }
@@ -257,7 +257,7 @@ impl Successors for LineageSuccessors {
                 let view = PageView::new(key, overlay)?;
                 let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
                 let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
-                sealed.overlay = Some(rtdb_fold::inventory::page_overlay(&view));
+                sealed.overlay = Some(rtdb_fold_persisted::inventory::page_overlay(&view));
             }
         }
         Ok(followed.map_or_else(|| Arc::clone(file), Arc::new))
@@ -564,7 +564,7 @@ impl Collector {
         let writer_epoch = rtdb_keys::storage::root_registry::registered_epoch(self.storage.store().as_ref(), issuer).await?;
         let members = plan.members(issuer).await?;
         let resolved = match members.iter().find(|member| member.database == issuer) {
-            Some(own) => own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| (own, meta)),
+            Some(own) => own.catalog.fold_meta::<rtdb_fold_persisted::meta::FoldMeta>()?.map(|meta| (own, meta)),
             None => None,
         };
         let Some((own, own_meta)) = resolved else {

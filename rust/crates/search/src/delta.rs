@@ -7,9 +7,9 @@ use arrow_ipc::writer::FileWriter;
 use arrow_schema::{ArrowError, DataType, Field, Schema};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_fold::search::PreparedSearchDelta;
+use rtdb_fold_persisted::search::PreparedSearchDelta;
 use rtdb_format::data::PutText;
-use rtdb_fold::live::StagedWrite;
+use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio_util::sync::CancellationToken;
 
@@ -259,8 +259,8 @@ mod tests {
     use super::*;
     use arrow_array::StringArray;
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_fold::live::TableWrite;
-    use rtdb_fold::live::IndexBatch;
+    use rtdb_fold_persisted::live::TableWrite;
+    use rtdb_fold_persisted::live::IndexBatch;
     use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};
 
     #[test]

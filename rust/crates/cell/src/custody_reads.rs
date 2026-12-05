@@ -2,12 +2,12 @@ mod inventory;
 pub use inventory::HeldOccurrence;
 pub mod settlement;
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_types::custody_release::erased_under_view;
 use crate::read_capture::CapturedHead;
-use rtdb_fold::{meta::FoldMeta, snapshot::Snapshot};
+use rtdb_fold_persisted::{meta::FoldMeta, snapshot::Snapshot};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_types::{Anomaly, Result, StructFields, Value, custody_release::CustodyGroupId};

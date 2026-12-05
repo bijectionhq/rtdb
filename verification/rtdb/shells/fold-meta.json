@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
         "Define routes only to definitions": "^ {12}FoldMetaEffect::Define\\s+\\{\\s+table,\\s+definition\\s+\\}\\s+=>\\s+\\{\\s+self\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+self\\.limits\\.definitions_per_table\\)\\?;\\s+\\}$",
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/pins.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/pins.rs"
       ],
       "require": {
         "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)\\s*\\}",

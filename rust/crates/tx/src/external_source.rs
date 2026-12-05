@@ -1,10 +1,10 @@
 //! The handoff between a database writer and an upstream source driver.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_fold::meta::FoldMeta;
+use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
@@ -110,7 +110,7 @@ impl SourceStart {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold::meta::FoldMetaEffect;
+    use rtdb_fold_persisted::meta::FoldMetaEffect;
     use rtdb_types::{applied_cut::Cut, rtdb_v1::Basis, source::CredentialRef};
 
     use super::*;

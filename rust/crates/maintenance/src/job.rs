@@ -1,16 +1,16 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{CustodyIndex, PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::pages::{BoundedCatalog, TableTries};
-use rtdb_fold::meta::FoldMeta;
+use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::pages::{BoundedCatalog, TableTries};
+use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_store::ExpectedObject;
 use rtdb_types::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
-use rtdb_fold::erase_mask::{ErasedSource, NoErasures};
+use rtdb_fold_core::erase_mask::{ErasedSource, NoErasures};
 use crate::erase_mask::{EraseMask, ScopedErase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -504,7 +504,7 @@ pub(crate) mod tests {
 
     #[test]
     fn an_ordered_index_only_tables_cap_rewrite_ranks_before_compaction() {
-        use rtdb_fold::meta::{BranchTable, FoldMetaEffect, IndexDefinition};
+        use rtdb_fold_persisted::meta::{BranchTable, FoldMetaEffect, IndexDefinition};
         let (ordered, plain) = (TableRef::new("public", "ordered"), TableRef::new("public", "plain"));
         let index = IndexDefinition { name: "by_v".into(), column: "v".into(), additional_columns: Vec::new() };
         let definition = BranchTable { indexes: BTreeMap::from([(index.name.clone(), index)]), ..BranchTable::default() };

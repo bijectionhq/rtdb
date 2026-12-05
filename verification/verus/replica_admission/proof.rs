@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 mod kernel_laws;
-#[path = "../../../rust/crates/fold/src/kafka.rs"]
+#[path = "../../../rust/crates/fold-core/src/kafka.rs"]
 mod kernel;
 #[path = "../../../rust/crates/types/src/term.rs"]
 mod term_types;

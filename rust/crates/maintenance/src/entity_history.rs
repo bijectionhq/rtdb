@@ -4,22 +4,22 @@ use async_trait::async_trait;
 use rtdb_types::MemoryBudget;
 use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::PartitionValue;
-use rtdb_fold::table_catalog::Decision;
-use rtdb_fold::artefact_contracts::DerivedPublisher;
-use rtdb_fold::artefact_contracts::StagedDerived;
+use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_persisted::PartitionValue;
+use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
+use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::spill::LocalSpillStorage;
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_fold::io::read_page;
+use rtdb_fold_persisted::io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
-use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind};
-use rtdb_fold::artefact::ArtefactDatabase;
-use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
+use rtdb_fold_persisted::artefact::ArtefactDatabase;
+use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 pub struct EntityHistoryArtefacts;
 
@@ -54,7 +54,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
         let sha256 = rtdb_keys::storage::artefact_io::staged_file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
         let entry = value.table_catalog().require_entry(&job.definition.table)?;
-        rtdb_fold::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_fold::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_fold_persisted::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_fold_persisted::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256, length, record: staged.record }).await
     }
 }

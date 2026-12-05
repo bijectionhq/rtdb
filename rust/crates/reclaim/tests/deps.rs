@@ -23,7 +23,6 @@ fn deps_stay_within_the_kernel_dag() {
         .map(|package| (package["name"].as_str().unwrap(), package))
         .collect();
     let allowed: BTreeMap<&str, &[&str]> = BTreeMap::from([
-        ("rtdb-fold", &["rtdb-types", "rtdb-reclaim"][..]),
         ("rtdb-reclaim", &["rtdb-types"][..]),
         ("rtdb-types", &[][..]),
     ]);

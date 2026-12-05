@@ -1,4 +1,4 @@
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_query_scan::{has_retained_metadata, id_selection, projects_archive_history, projects_retained_metadata};
 use rtdb_types::{Anomaly, Result};

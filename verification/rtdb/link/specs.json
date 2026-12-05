@@ -1,19 +1,19 @@
 {
   "fold": {
-    "rust/crates/fold/src/ack.rs": {
+    "rust/crates/fold-core/src/ack.rs": {
       "may_acknowledge": "RTDB.Read.Ack.mayAcknowledge"
     },
-    "rust/crates/fold/src/admission_bounds.rs": {
+    "rust/crates/fold-core/src/admission_bounds.rs": {
       "announced_in_evidence": "RTDB.Recovery.Install.announcedInEvidence"
     },
-    "rust/crates/fold/src/cover.rs": {
+    "rust/crates/fold-core/src/cover.rs": {
       "first_suffix_position": "RTDB.Recovery.Cover.firstPosition"
     },
-    "rust/crates/fold/src/intake.rs": {
+    "rust/crates/fold-core/src/intake.rs": {
       "advances_coordinate_order": "RTDB.Core.Intake.admit",
       "next_ordinal": "RTDB.Core.Intake.resumePoint"
     },
-    "rust/crates/fold/src/select.rs": {
+    "rust/crates/fold-core/src/select.rs": {
       "eligible_position": "RTDB.Recovery.Select.eligible"
     },
     "verification/verus/fold/projections.rs": {
@@ -23,12 +23,12 @@
     }
   },
   "codec": {
-    "rust/crates/fold/src/codec.rs": {
+    "rust/crates/fold-core/src/codec.rs": {
       "supported_codec": "RTDB.Recovery.Image.supported"
     }
   },
   "replica_admission": {
-    "rust/crates/fold/src/kafka.rs": {
+    "rust/crates/fold-core/src/kafka.rs": {
       "confirm_barrier": "RTDB.Read.Fresh.confirmBarrier"
     },
     "verification/verus/replica_admission/kernel_laws.rs": {
@@ -130,7 +130,7 @@
     }
   },
   "label_projection": {
-    "rust/crates/fold/src/meta/visibility.rs": {
+    "rust/crates/fold-persisted/src/meta/visibility.rs": {
       "project": "RTDB.Read.Visibility.project"
     }
   },
@@ -160,7 +160,7 @@
     }
   },
   "catalog_publish": {
-    "rust/crates/fold/src/catalog/publish_step.rs": {
+    "rust/crates/fold-core/src/catalog/publish_step.rs": {
       "erase_covers_input": "RTDB.Repr.Catalog.eraseCoversInput",
       "erase_is_between": "RTDB.Repr.Catalog.eraseBetween",
       "erase_position_matches": "RTDB.Repr.Catalog.Bounded.acceptsErasePosition",
@@ -209,7 +209,7 @@
     }
   },
   "live_row_address": {
-    "rust/crates/fold/src/row_address.rs": {
+    "rust/crates/fold-persisted/src/row_address.rs": {
       "ordered_starts": "RTDB.Repr.Layout.LiveRowAddress.startsAreOrdered"
     }
   },

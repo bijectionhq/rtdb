@@ -11,7 +11,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
-use rtdb_fold::meta::{RankedIndexDefinition, RankedIndexKind};
+use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Receipt, Row, ValidTime};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
@@ -36,7 +36,7 @@ impl CatalogUsers for CatalogFixtures {
 impl CatalogMetrics for CatalogFixtures { fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> { Ok(CatalogRows::new(Vec::new(), Arc::new(()))) } }
 struct SearchServices {
     node: NodeServices,
-    artefacts: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<rtdb_fold::PartitionValue>>>,
+    artefacts: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<rtdb_fold_persisted::PartitionValue>>>,
 }
 
 fn services() -> SearchServices {
@@ -799,8 +799,8 @@ fn a_ranked_snapshot_combines_a_tree_and_an_older_search_format() {
 }
 
 async fn verify_ranked_snapshot_with_mixed_search_formats() {
-    use rtdb_fold::snapshot::Snapshot;
-    use rtdb_fold::live::LiveIndex;
+    use rtdb_fold_persisted::snapshot::Snapshot;
+    use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
 
     let settings = options();
@@ -931,7 +931,7 @@ impl IndexAccess for FrontierProbe {
 }
 
 async fn partition_search(
-    partitions: &[rtdb_fold::snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
+    partitions: &[rtdb_fold_persisted::snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
     sql: &str, accelerator: Option<Arc<dyn rtdb_query::IndexAccess>>,
 ) -> Vec<Vec<Value>> {
     let memory = rtdb_types::MemoryBudget::new(1 << 30);
@@ -1104,7 +1104,7 @@ async fn an_index_without_history_answers_past_queries_as_scanning_does_with_no_
     let docs = TableRef::new("public", "docs");
     let catalog = placed.trie_catalog("xtdb").await;
     let tries = catalog.current_tries(&docs);
-    let recorded = |trie: &&rtdb_fold::inventory::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
+    let recorded = |trie: &&rtdb_fold_persisted::inventory::CatalogTrie| trie.artefacts.iter().any(|record| record.kind() == "search");
     assert!(tries.iter().any(|trie| trie.key.recency().is_some()), "compaction wrote history to test against");
     assert!(tries.iter().filter(|trie| trie.key.recency().is_some()).all(|trie| !recorded(trie)), "no historical trie has a search file");
     assert!(tries.iter().any(|trie| trie.key.recency().is_none() && recorded(trie)), "the current side has search files");
@@ -1359,7 +1359,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     let entry = snapshot.table_entry(&table).unwrap();
     let removed = snapshot.trie_catalog().l0_source(&table, Pos(0), Pos(u64::MAX))
         .map(|trie| {
-            assert!(matches!(trie.state, rtdb_fold::inventory::TrieState::Garbage { .. }));
+            assert!(matches!(trie.state, rtdb_fold_persisted::inventory::TrieState::Garbage { .. }));
             trie.key.clone()
         }).collect::<Vec<_>>();
     assert!(!removed.is_empty());

@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_fold::cow_tree::{AllocatedPageStore, PageReader};
+use rtdb_fold_persisted::cow_tree::{AllocatedPageStore, PageReader};
 use rtdb_format::cow_page::{PageAddress, RootRef, page_children};
 use rtdb_types::object_keys::PhysicalObjectName;
 use crate::{Edges, Position};
@@ -96,7 +96,7 @@ mod tests {
     use rtdb_types::store::ObjectKey;
     use rtdb_keys::storage::{ObjectStore, ledger::Ledger};
     use rtdb_keys::Cipher;
-    use rtdb_fold::cow_tree::{self, DigestPageStore, Edit, NoSummary};
+    use rtdb_fold_persisted::cow_tree::{self, DigestPageStore, Edit, NoSummary};
     use rtdb_format::cow_page::{MAX_LEAF_ROWS, PageDigest, Row, page_key};
     use super::super::ReclamationLedger;
     use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};

@@ -5,10 +5,10 @@ use arrow_array::{ArrayRef, StructArray, make_array};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{estimate_read_cell_bytes, read_execution_value, read_execution_value_as, validate_readable_cell};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::live::IndexBatch;
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-use rtdb_fold::temporal::ResolvedRow;
+use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
 use rtdb_query_columnar::{BoxBatchCursor, Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};

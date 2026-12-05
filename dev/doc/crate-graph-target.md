@@ -51,16 +51,17 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 
 ## 3. Index
 
-**Crates.** `rtdb-fold`.
+**Crates.** `rtdb-fold-core`, `rtdb-fold-persisted`.
 
-**Owns.** The live index, catalog and lineage folds, persisted index access and the snapshot and visibility contracts shared by readers and writers.
-The fold calculates state and visibility from supplied inputs.
-`rtdb-fold` owns copy-on-write tree traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
-Persisted access runs through the lower-layer ports.
+**Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility, erase-mask and writer-fence decisions from supplied inputs.
+`rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
+It applies fold decisions to captured heads and exposes metadata observations through `FoldMetaView`.
+It owns copy-on-write traversal and editing, with separate ports for reading pages and publishing each addressing scheme.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
-**Allowed dependencies.** Foundation and the non-leaf crates of Storage and log.
+**Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
+`rtdb-fold-persisted` may use Foundation, the non-leaf crates of Storage and log, and `rtdb-fold-core`.
 
 ## 4. Write path
 
@@ -151,7 +152,7 @@ The cell owns the route, name, membership and due register records and the lifec
 These registers use the byte-store CAS and tagged-read operations through the same register envelope used by the writer and fold.
 The cell confirms database heads and owns the pool change feed’s source positions, scheduling and continuity checks.
 `rtdb-cell` is the only crate that hands out database handles.
-Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold` and `rtdb-keys` only through those handles.
+Session, protocols and edge access `rtdb-writer`, `rtdb-tx`, `rtdb-log`, `rtdb-fold-persisted` and `rtdb-keys` only through those handles.
 A placed handle owns confirmed heads, ordered writes, applied progress, retention turns and the placement’s source and maintenance loops.
 The cell supplies file reads, token and custody key checks, and protected delivery grants to the session.
 The cell admits custody inspections and confirms derivative retirement against the authority of the original carrier.

@@ -7,8 +7,8 @@ use rtdb_format::log::proto::publication;
 use super::page_values::{blooming_blocks, patch_block, patch_metadata};
 use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_fold::inventory::CatalogTrie;
-use rtdb_fold::erase_mask::ErasedSubjects;
+use rtdb_fold_persisted::inventory::CatalogTrie;
+use rtdb_fold_core::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::UnitName;
@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
 use crate::erasure_writer::domain::DomainStorage;
-use rtdb_fold::ledger::erase_ledger;
+use rtdb_fold_persisted::ledger::erase_ledger;
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
 /// replace the metadata a successor names it on, and that of a file holding only the derived files of the view the

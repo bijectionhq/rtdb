@@ -4,7 +4,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::codec::supported_codec": "rust/crates/fold/src/codec.rs",
+    "proof::codec::supported_codec": "rust/crates/fold-core/src/codec.rs",
     "proof::laws::future_codec_refuses": "verification/verus/codec/laws.rs",
     "proof::laws::window_includes_current_and_previous": "verification/verus/codec/laws.rs"
   },
@@ -13,14 +13,14 @@
       "defect": "The codec considers every past version supported.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/codec.rs",
+          "file": "rust/crates/fold-core/src/codec.rs",
           "find": "observed == current || (observed < current && current - observed == 1)",
           "replace": "observed <= current"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/codec.rs",
+          "file": "rust/crates/fold-core/src/codec.rs",
           "function": "supported_codec",
           "category": "postcondition not satisfied"
         }

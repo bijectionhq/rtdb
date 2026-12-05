@@ -3,7 +3,7 @@ use std::sync::Arc;
 use futures::stream::BoxStream;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::{MetadataFile, OpenedPointDirectory};
-use rtdb_fold::live::IndexBatch;
+use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Schema;
 use rtdb_keys::storage::cache::CacheLease;
 use rtdb_types::{Result, store};

@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
-use rtdb_fold::table_catalog::Decision;
+use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_host::node_assembly::SearchFileFormat;
 use rtdb_session::node_runtime::{Node, NodeServices};
@@ -194,7 +194,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         (at, root)
     };
-    placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     let serving = Arc::new(Attachment::new(rtdb_cell::database_handle::DatabaseHandle::open(placed.cell.writer(child_id, 1).await), Arc::clone(&placed.cell.memory)));
     let permit = placed.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
     let placement = PlacementAt { database: child_id, version: 1_000, segment: 0 };

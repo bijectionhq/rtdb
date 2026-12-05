@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/meta/fold_meta/restore.rs"
+        "rust/crates/fold-persisted/src/meta/fold_meta/restore.rs"
       ],
       "require": {
         "rewind keeps the existing birth edge caps and erasure state": "fork_caps\\.push\\(ForkCap\\s+\\{\\s+at,\\s+position,\\s+system_time:\\s+cap\\s+\\}\\);\\s+Ok\\(Self\\s+\\{\\s+head:\\s+Head\\s+\\{\\s+cut:\\s+head,\\s+witnessed_lo\\s+\\},\\s+lineage:\\s+Lineage\\s+\\{\\s+id:\\s+lineage,\\s+edge,\\s+depth:\\s+fork_depth,\\s+succeeds_loss,\\s+ancestors,\\s+caps:\\s+fork_caps,\\s+restores,\\s+evicted_restore,\\s+kept_names\\s+\\},\\s+store,\\s+definitions:\\s+Definitions\\s+\\{\\s+tables:\\s+definitions,\\s+changed:\\s+Some\\(head\\.basis\\)\\s+\\},\\s+custody:\\s+Custody\\s+\\{\\s+groups:\\s+custody,\\s+latest_revocation:\\s+latest_custody_revocation,\\s+placement_floor\\s+\\},\\s+retention,\\s+format_floor,\\s+erasure,"

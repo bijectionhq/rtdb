@@ -20,7 +20,7 @@ use rtdb_keys::storage::disk_cache::DiskCache;
 use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_keys::storage::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
 use rtdb_erasure::ByReachability;
-use rtdb_fold::meta::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
+use rtdb_fold_persisted::meta::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_store_fs::LocalStore;
 use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
 use rtdb_types::store::ObjectKey;

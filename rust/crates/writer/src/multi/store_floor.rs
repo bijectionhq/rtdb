@@ -1,12 +1,12 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_log::no_writer;
 use rtdb_format::log_record::{Record, StorePurgeClock};
 use rtdb_types::store::read::KeyRange;
-use rtdb_fold::store::{StoreView};
-use rtdb_fold::meta::store_rows::store_table;
-use rtdb_fold::table_catalog::Admission;
+use rtdb_fold_persisted::store::{StoreView};
+use rtdb_fold_persisted::meta::store_rows::store_table;
+use rtdb_fold_persisted::table_catalog::Admission;
 use rtdb_types::store::writer::StoreWriterClaim;
-use rtdb_fold::persisted::{ReadKey, prefetch};
+use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 use super::store_hold::StoreRetention;
@@ -91,7 +91,7 @@ impl StoreRetention<'_> {
         for (_, pin) in head.meta.live_pins(None) {
             let held = match pin.after {
                 Some(after) => after,
-                None => rtdb_fold::persisted::batch_at(&head, &self.database.buffers, pin.time).await?,
+                None => rtdb_fold_persisted::persisted::batch_at(&head, &self.database.buffers, pin.time).await?,
             };
             if keep_from > held {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));

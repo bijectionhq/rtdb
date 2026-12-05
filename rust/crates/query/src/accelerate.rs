@@ -10,8 +10,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::live::RowSource;
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::live::RowSource;
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};
 use rtdb_keys::storage::cache::BufferPool;
@@ -106,7 +106,7 @@ impl<'a> ScanRequest<'a> {
 #[async_trait]
 pub trait CandidateVerifier: Send + Sync {
     #[doc(hidden)]
-    fn temporal_basis(&self, _exclusive_cap: rtdb_types::Timestamp) -> Result<Option<rtdb_fold::temporal::basis::Basis>> {
+    fn temporal_basis(&self, _exclusive_cap: rtdb_types::Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
         Ok(None)
     }
 
@@ -160,7 +160,7 @@ pub fn resolve_located_point<W: Copy>(history: BTreeMap<Iid, Vec<LocatedHistoryE
 }
 
 fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
-    clamp_valid_time: bool, basis: Option<rtdb_fold::temporal::basis::Basis>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
+    clamp_valid_time: bool, basis: Option<rtdb_fold_core::temporal::basis::Basis>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
     let Some(mut resolver) = rtdb_query_scan::point_resolver(bounds, clamp_valid_time, basis)? else { return Ok(None); };
     let mut visible = Vec::new();
     for events in history.values_mut() {

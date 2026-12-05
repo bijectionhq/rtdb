@@ -8,12 +8,12 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch}, ipc::{ArrowFile, inspect_file_reserved}};
-use rtdb_fold::inventory::{CatalogTrie, TrieState};
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::meta::RankedIndexDeclaration;
+use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};
 use rtdb_query_scan::{CandidateIids, IidScope, OrderedIidBuffer};
-use rtdb_fold::persisted::visit_projected_data_events;
+use rtdb_fold_persisted::persisted::visit_projected_data_events;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, TemporalBounds};
@@ -522,7 +522,7 @@ mod tests {
 
     #[test]
     fn cluster_fanout_leaves_room_for_range_and_decode_bytes() -> Result<()> {
-        let snapshot = rtdb_fold::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
+        let snapshot = rtdb_fold_persisted::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 0, &rtdb_testkit::TestHostClock));
         let memory = MemoryBudget::new(65_536);
         let cancellation = CancellationToken::new();
@@ -689,7 +689,7 @@ mod tests {
         assert_eq!(scores.by_iid.len(), 70);
         assert_eq!(scores.by_iid[&iid(64)], 64.0);
 
-        let snapshot = rtdb_fold::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
+        let snapshot = rtdb_fold_persisted::PartitionValue::loaded(Default::default(), Default::default(), None, Default::default(), rtdb_testkit::keys::lineage_keys()).snapshot();
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 0, &rtdb_testkit::TestHostClock));
         let cancellation = CancellationToken::new();
         let point = Interval::at(Timestamp(10))?;

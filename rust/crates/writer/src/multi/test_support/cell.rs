@@ -1,5 +1,5 @@
 use rtdb_erasure::{Collected, Reclamation};
-use rtdb_fold::{catalog::roots::FollowedSuccessors, pages::Successors};
+use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors};
 use rtdb_keys::storage::{ObjectStore, unit_store::UnitStore};
 use rtdb_testkit::WriterCollectionStorage;
 use rtdb_types::adapter_erase::{EraseRows, ErasedRows};

@@ -1,4 +1,4 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use futures::TryStreamExt;
 use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectStore as _;
@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use rtdb_erasure::{Collected, Collector, DisposalProgress, Reclamation};
-use rtdb_fold::placed_roots::ForkCut;
+use rtdb_fold_persisted::placed_roots::ForkCut;
 use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
 rtdb_testkit::writer_case_helpers!();
@@ -73,7 +73,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         tx_id: rtdb_types::TxId(1),
         system_time: Timestamp(10),
     };
-    let staged = rtdb_fold::live::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
+    let staged = rtdb_fold_persisted::live::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
         .unwrap();
     let live = head.live().apply(&staged).unwrap();
     let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot.lineage_keys().clone()).unwrap();
@@ -322,7 +322,7 @@ async fn a_fork_child_born_with_a_narrower_window_than_its_parents_publishes_und
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    parent.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
     parent.writes().transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     let floor = parent.history_floor();
@@ -358,11 +358,11 @@ async fn a_database_born_with_a_one_day_window_has_a_one_day_floor_from_its_firs
 #[tokio::test]
 async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     let cell = Cell::new();
-    for window in [Duration::ZERO, rtdb_fold::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+    for window in [Duration::ZERO, rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
-        assert!(rtdb_fold::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
+        assert!(rtdb_fold_persisted::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
 }
 
@@ -576,7 +576,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
 
     parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
-    let database_id: String = rtdb_fold::pages::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_fold_persisted::pages::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
         async move { store.list(Some(&rtdb_types::store::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
@@ -700,7 +700,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let rollup = cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().remove(0);
     let built = worker.build(&rollup, &cancellation).await.unwrap().expect("the L0 roll-up is offered");
     let rollup_keyrings = output_keyrings(&built);
-    assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&rollup, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
 
     let erased = writer.writes().transact(&request(3, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap().basis.position();
     writer.writes().transact(&put(4, 4, "after")).await.unwrap();
@@ -722,7 +722,7 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     let keyrings = output_keyrings(&built);
     assert_eq!(keyrings.len(), 1, "the rewrite seals its outputs under its own publication's keyring");
     assert!(keyrings.is_disjoint(&rollup_keyrings), "no output of the rewrite is sealed under the tainted file's keyring");
-    assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&rewrite, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
     assert_eq!(tainted(&writer).await, 0);
     assert!(writer.writes().tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
 }
@@ -1003,7 +1003,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let requests = cell.storage.compaction_requests(DATABASE, root).await.unwrap();
     let request = requests.first().expect("the files the restore caps are offered for rewrite");
     let built = worker.build(request, &cancellation).await.unwrap().expect("a job planned on the new root builds");
-    assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied),
+    assert_eq!(writer.flush_writer().accept_job(request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied),
         "a job planned at the restore's record read the files under its cap");
     let table = |request: &rtdb_maintenance::jobs::JobRequest| match &request.job {
         rtdb_maintenance::jobs::JobKind::Compaction { table, .. } => table.clone(),
@@ -1015,7 +1015,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
         let root = writer.flush_read().job_root().unwrap();
         let Some(request) = cell.storage.compaction_requests(DATABASE, root).await.unwrap().into_iter().next() else { break };
         let built = worker.build(&request, &cancellation).await.unwrap().expect("a job planned at the newest root builds");
-        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+        assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
         applied.insert(table(&request));
     }
     assert!(cell.storage.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
@@ -1083,7 +1083,7 @@ async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
     }
     assert!(cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(),
         "the child's compaction runs out: {decisions:?}");
-    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_fold::table_catalog::Decision::Applied)), "{decisions:?}");
+    assert!(decisions.iter().all(|(_, _, decision)| *decision == Some(rtdb_fold_persisted::table_catalog::Decision::Applied)), "{decisions:?}");
     assert!(!child.forks().settle_fork_caps().await.unwrap(), "no file the cap names remains");
     assert_eq!(visible_docs(&child).await, 1);
 }
@@ -1124,7 +1124,7 @@ async fn a_fork_childs_cap_rewrite_of_an_inherited_file_is_offered_once_and_then
         for request in requests {
             let JobKind::Compaction { table, output } = &request.job else { continue };
             let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
-            assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+            assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
             offered.push((table.table.clone(), output.clone()));
         }
     }
@@ -1186,7 +1186,7 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
 
 /// The latest expiry a pin at `time` may take.
 fn longest(time: Timestamp) -> Timestamp {
-    Timestamp(time.0 + i64::try_from(rtdb_fold::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap())
+    Timestamp(time.0 + i64::try_from(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap())
 }
 
 /// A database whose one-microsecond window has passed the first of three flushed writes, a second apart, with a pin
@@ -1226,7 +1226,7 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     let raised = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
     assert!(raised.position > held.position);
     assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code, "rtdb/basis-retired");
-    writer.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    writer.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), raised);
     writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     cell.at(4_000_000);
@@ -1323,13 +1323,13 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
 
 #[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
-    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_fold::persisted::{CountRange, ReadKey};
+    use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::{CountRange, ReadKey};
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
-    let oldest = rtdb_fold::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
+    let oldest = rtdb_fold_persisted::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
@@ -1345,7 +1345,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
 
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let refused = rtdb_fold::persisted::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
+    let refused = rtdb_fold_persisted::persisted::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
         .err().expect("a read of a collected file never answers");
     assert!(refused.is(rtdb_types::AnomalyKind::MissingObject), "it refuses as a missing object: {refused:?}");
 }
@@ -1762,8 +1762,8 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let prefix: Vec<_> = writer.db_log.records(Lsn(1)..=Lsn(cut.through())).try_collect().await.unwrap();
     assert_eq!(prefix.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.iter().fold(
-        rtdb_fold::digest::chain_seed(rtdb_fold::pages::database_id(DATABASE)),
-        |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
+        rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::pages::database_id(DATABASE)),
+        |chain, (_, bytes)| rtdb_fold_core::digest::chain_link(chain, rtdb_fold_core::digest::stored_frame_digest(bytes)),
     );
 
     writer.writes().transact(&put(2, 2, "during the upload")).await.expect("a write commits while the cut uploads");
@@ -1829,7 +1829,7 @@ async fn a_derived_publication_waits_for_the_cut_in_progress_and_lands_after_its
     assert_eq!(writer.flush_writer().publish_derived(record.clone(), request.ledger.clone()).await.unwrap_err().code, "rtdb/cut-in-progress");
     let uploaded = upload.upload().await.unwrap();
     writer.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut is published");
-    assert_eq!(writer.flush_writer().publish_derived(record, request.ledger.clone()).await.unwrap(), rtdb_fold::table_catalog::Decision::Applied);
+    assert_eq!(writer.flush_writer().publish_derived(record, request.ledger.clone()).await.unwrap(), rtdb_fold_persisted::table_catalog::Decision::Applied);
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
@@ -1976,7 +1976,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     gate.add_permits(2);
     let decision = tokio::time::timeout(Duration::from_secs(10), submitted).await
         .expect("the compaction lands once the cut is published").unwrap().unwrap();
-    assert_eq!(decision, rtdb_fold::table_catalog::Decision::Applied);
+    assert_eq!(decision, rtdb_fold_persisted::table_catalog::Decision::Applied);
     assert_eq!(held.load(Ordering::SeqCst), 0, "the gap after the RootPublish empties the slot");
     assert!(published(&*database.lock().await).await, "the compaction's outputs are in the catalog");
     let root_published = database.lock().await.state().root_publishes.clone().unwrap().1.root_publish.through.0;
@@ -2143,7 +2143,7 @@ async fn writer_and_worker_publish_a_compaction_under_the_horizon_the_writer_pla
     let planned = |record: &rtdb_format::PublishRecord| rtdb_types::kernel::Publication { outputs: Vec::new(), ..record.publication().clone() };
     assert_eq!(planned(&built), planned(&again), "two builds of one request differ only in their fresh output names");
     assert_eq!(built.publication().horizon, root.compaction_horizon(), "the publication records the horizon it was planned under");
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
     assert_eq!(cell.reader(DATABASE).await.state().compaction_horizon(), writer.state().compaction_horizon(),
         "a follower folds the same horizon its writer checked the publication against");
 }
@@ -2174,9 +2174,9 @@ async fn a_worker_builds_a_compaction_at_the_writers_root_and_a_lost_build_is_co
     let (published, abandoned) = (objects(&built), objects(&lost));
     assert!(published.iter().all(|key| !abandoned.contains(key)), "each build writes under fresh names");
 
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
     let stale = writer.flush_writer().accept_job(&request, JobReply::Built(lost.clone())).await.unwrap();
-    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_fold::table_catalog::Decision::Applied),
+    assert!(stale.as_ref().is_some_and(|decision| *decision != rtdb_fold_persisted::table_catalog::Decision::Applied),
         "the same job's second result is an outcome, not a second publication: {stale:?}");
     assert_eq!(writer.flush_writer().accept_job(&request, JobReply::NotOffered).await.unwrap(), None);
 
@@ -2217,7 +2217,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
         .expect("the inherited L0 file is offered for compaction");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
-    assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+    assert_eq!(parent.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
     for key in 2..=3 {
         publish_root(&mut parent, key).await;
     }
@@ -2279,7 +2279,7 @@ async fn current_files(writer: &MultiDatabase) -> Vec<rtdb_types::store::ObjectK
 }
 
 /// The files `catalog` names.
-async fn catalog_files(catalog: &rtdb_fold::pages::BoundedCatalog) -> Vec<rtdb_types::store::ObjectKey> {
+async fn catalog_files(catalog: &rtdb_fold_persisted::pages::BoundedCatalog) -> Vec<rtdb_types::store::ObjectKey> {
     let mut files = Vec::new();
     let tables: Vec<_> = catalog.tables().cloned().collect();
     for table in tables {
@@ -2289,7 +2289,7 @@ async fn catalog_files(catalog: &rtdb_fold::pages::BoundedCatalog) -> Vec<rtdb_t
 }
 
 /// The files `catalog` names for `table`.
-async fn table_files(catalog: &rtdb_fold::pages::BoundedCatalog, table: &TableRef) -> Vec<rtdb_types::store::ObjectKey> {
+async fn table_files(catalog: &rtdb_fold_persisted::pages::BoundedCatalog, table: &TableRef) -> Vec<rtdb_types::store::ObjectKey> {
     let mut files = Vec::new();
     for descriptor in catalog.tries(table).await.unwrap().descriptors() {
         for name in descriptor.object_names() {
@@ -2348,7 +2348,7 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
         flushed_through.push(writer.state().root_publishes.clone().unwrap().1.root_publish.t_through);
     }
     assert!(flushed_through[0] < flushed_through[1]);
-    let window = i64::try_from(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
+    let window = i64::try_from(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
     let floor = Timestamp(flushed_through[1].0 - window);
     assert_eq!(writer.history_floor(), floor);
     assert_eq!(cell.reader(DATABASE).await.history_floor(), floor, "a follower reads the same floor");
@@ -2362,7 +2362,7 @@ async fn publish_root(writer: &mut MultiDatabase, key: u8) {
 
 #[tokio::test]
 async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_lowers_it() {
-    let limits = rtdb_fold::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let limits = rtdb_fold_persisted::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2385,7 +2385,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     assert_eq!(writer.head().meta.definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
-    writer.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    writer.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
     publish_root(&mut writer, 14).await;
     assert_eq!(writer.history_floor(), narrow, "widening the window does not lower the floor");
 
@@ -2400,10 +2400,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
-    assert_eq!(first.history_window(), rtdb_fold::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
-    let refused = first.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
+    assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
+    let refused = first.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
-    assert_eq!(first.history_window(), rtdb_fold::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
+    assert_eq!(first.history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
     first.set_history_window(window).await.unwrap();
@@ -2418,10 +2418,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
 
     let mut second = cell.writer(DATABASE, 2).await;
     assert_eq!(second.history_window(), window, "the root carries the window across the failover");
-    second.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    second.set_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     follower.refresh().await.unwrap();
-    assert_eq!(follower.history_window(), rtdb_fold::meta::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
+    assert_eq!(follower.history_window(), rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
 }
 
 #[tokio::test]
@@ -2456,7 +2456,7 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
 /// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_types::store::ObjectKey> {
-    let database_id: String = rtdb_fold::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_fold_persisted::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("roots/{}", db_id.simple()), format!("catalog/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()),
         format!("db/{db_id}")]
@@ -3648,11 +3648,11 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
 #[test]
 fn a_log_format_floor_above_this_node_redirects() {
     let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
-    let refusal = rtdb_fold::catalog::roots::FormatFloor::require(above).unwrap_err();
-    assert_eq!(rtdb_fold::catalog::roots::InstallRefusal::of(&refusal).map(rtdb_fold::catalog::roots::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
+    let refusal = rtdb_fold_persisted::catalog::roots::FormatFloor::require(above).unwrap_err();
+    assert_eq!(rtdb_fold_persisted::catalog::roots::InstallRefusal::of(&refusal).map(rtdb_fold_persisted::catalog::roots::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
     assert_eq!(refusal.context.get("format-floor"), Some(&above.into()));
-    assert!(rtdb_fold::catalog::roots::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
-    assert!(rtdb_fold::catalog::roots::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
+    assert!(rtdb_fold_persisted::catalog::roots::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
+    assert!(rtdb_fold_persisted::catalog::roots::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
 }
 
 #[tokio::test]
@@ -3674,7 +3674,7 @@ fn ttl(key: u8, micros: u64) -> Transact {
 
 #[tokio::test]
 async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
-    let limits = rtdb_fold::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let limits = rtdb_fold_persisted::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3745,7 +3745,7 @@ async fn a_writer_reaches_a_worker_over_mutual_tls_and_a_peer_of_another_cell_is
     });
     let request = JobRequest {
         database_id: *DATABASE.as_bytes(), root: JobRoot { through: 1, digest: [0; 32], horizon: Timestamp::MIN, epoch: 1 },
-        ledger: rtdb_fold::erase_mask::LedgerMark::default(), job: JobKind::Compaction { table: table(), output: "unplanned".into() },
+        ledger: rtdb_fold_core::erase_mask::LedgerMark::default(), job: JobKind::Compaction { table: table(), output: "unplanned".into() },
     };
     assert!(matches!(writer_jobs.dispatch(request.clone()).await.unwrap(), Some(JobReply::NotOffered)),
         "the worker answers a writer of its cell");
@@ -3772,9 +3772,9 @@ async fn a_worker_builds_a_derived_artefact_at_the_writers_root_and_the_writer_r
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap()
         .expect("the root offers the artefact");
     assert!(built.is_derived(), "an artefact job publishes a derived file");
-    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_fold::table_catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built.clone())).await.unwrap(), Some(rtdb_fold_persisted::table_catalog::Decision::Applied));
     let again = writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_fold::table_catalog::Decision::Applied), "{again:?}");
+    assert!(again.as_ref().is_some_and(|decision| *decision != rtdb_fold_persisted::table_catalog::Decision::Applied), "{again:?}");
 }
 
 #[tokio::test]
@@ -3849,12 +3849,12 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 
 #[tokio::test]
 async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
-    use rtdb_fold::placed_roots::{ColdRoot, ForkCut, ForkRoot};
+    use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 
     let cell = Cell::new();
     let fork = ForkRoot {
         parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
-        window: rtdb_fold::meta::DEFAULT_HISTORY_WINDOW,
+        window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
         filtered: None,
     };
     let ordinary = ColdRoot::Fork(fork.clone());
@@ -3957,11 +3957,11 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     writer.flush_writer().flush().await.unwrap();
     let current = current_files(&writer).await;
 
-    let newest = rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
-    cell.store.delete(&rtdb_fold::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
+    let newest = rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    cell.store.delete(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, newest.through).unwrap()).await.unwrap();
     let epoch = writer.authority().unwrap().epoch;
     rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), DATABASE, epoch.0, [], None, Vec::new(), 0).await.unwrap();
-    assert!(rtdb_fold::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
+    assert!(rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
 
     for key in current {
@@ -4042,13 +4042,13 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         rtdb_keys::storage::root_registry::register_roots(cell.store.as_ref(), db_id, epoch.0, vec![(root_publish.through.0, root_publish.root)], None, Vec::new(), 0)
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
-            name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
+            name: rtdb_fold_persisted::pages::root_name(rtdb_fold_persisted::pages::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
             digest: root_publish.root,
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
-        tops.push(rtdb_fold::pages::root_key(&root, &names).unwrap());
-        let pages: Vec<rtdb_types::store::ObjectKey> = rtdb_fold::pages::reachable_pages(
-            root, store.clone(), names, rtdb_fold::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        tops.push(rtdb_fold_persisted::pages::root_key(&root, &names).unwrap());
+        let pages: Vec<rtdb_types::store::ObjectKey> = rtdb_fold_persisted::pages::reachable_pages(
+            root, store.clone(), names, rtdb_fold_persisted::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).try_collect().await.unwrap();
         reached.extend(pages);
     }
@@ -4068,8 +4068,8 @@ mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
 async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_types::store::ObjectKey, u64, [u8; 32])> {
-    rtdb_fold::placed_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
-        rtdb_fold::placed_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
+    rtdb_fold_persisted::placed_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+        rtdb_fold_persisted::placed_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
         _ => None,
     }).collect()
 }
@@ -4162,7 +4162,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
 
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_types::store::ObjectKey> {
-    let database_id: String = rtdb_fold::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_fold_persisted::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut objects = std::collections::BTreeSet::new();
     for prefix in [format!("catalog/{database_id}"), format!("db/{db}"), format!("roots/{}", db.simple()),
         format!("tags/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]
@@ -4203,7 +4203,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = rtdb_fold::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
+    let unlanded = rtdb_fold_persisted::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
     rtdb_keys::storage::upload_tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
     let record = rtdb_keys::storage::retirements::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
     rtdb_keys::storage::retirements::record(cell.store.as_ref(), DATABASE, &record).await.unwrap();
@@ -4213,7 +4213,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     collect_all(&cell).await;
     let tags = rtdb_keys::storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's tag");
-    assert!(!tags.contains_key(&rtdb_fold::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
+    assert!(!tags.contains_key(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
         "the landed root a later cut superseded is governed by reachability");
 }
 
@@ -4246,7 +4246,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_types::store::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.store.put(&record, bytes::Bytes::from_static(b"not a record")).await.unwrap();
-        let root = rtdb_fold::placed_roots::root_key(idle, Lsn(1)).unwrap();
+        let root = rtdb_fold_persisted::placed_roots::root_key(idle, Lsn(1)).unwrap();
         cell.store.put(&root, bytes::Bytes::from_static(b"not a root")).await.unwrap();
     }
 
@@ -4401,9 +4401,9 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
 
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
-    use rtdb_fold::meta::store_rows::StoreReads as _;
-    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_fold::persisted::ReadKey;
+    use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
+    use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::ReadKey;
     use rtdb_types::EntityId;
     use std::collections::BTreeSet;
 
@@ -4430,13 +4430,13 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
     let keys = (1..=12).map(|id| ReadKey::Point { table: table.clone(), iid: point(id) }).collect::<BTreeSet<_>>();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
-    let read = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let read = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
     let mut separate_bytes = 0;
     for key in keys {
         let ReadKey::Point { iid, .. } = &key else { unreachable!() };
         let iid = *iid;
         let mut admission = budget.admit(0, 0).unwrap();
-        let individual = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
+        let individual = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
             .await.unwrap();
         separate_bytes += individual.bytes();
         assert_eq!(read.point(&table, iid).unwrap(), individual.point(&table, iid).unwrap(), "point {iid:?}");
@@ -4456,9 +4456,9 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
-    use rtdb_fold::meta::store_rows::StoreReads as _;
-    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_fold::persisted::ReadKey;
+    use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
+    use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
+    use rtdb_fold_persisted::persisted::ReadKey;
     use std::collections::BTreeSet;
 
     let cell = Cell::new();
@@ -4476,13 +4476,13 @@ async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
     let head = writer.head();
     let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
     let mut admission = budget.admit(0, 0).unwrap();
-    let shared = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from(keys.clone()), head.cut(), &mut admission)
+    let shared = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from(keys.clone()), head.cut(), &mut admission)
         .await.unwrap();
 
     let mut separate_bytes = 0;
     for ((lo, hi), key) in ranges.into_iter().zip(keys) {
         let mut admission = budget.admit(0, 0).unwrap();
-        let separate = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
+        let separate = rtdb_fold_persisted::persisted::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
             .await.unwrap();
         separate_bytes += separate.bytes();
         assert_eq!(shared.range(&table, lo, hi).unwrap(), separate.range(&table, lo, hi).unwrap());

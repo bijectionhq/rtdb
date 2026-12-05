@@ -94,7 +94,7 @@ The new allocation retains catalog entries with recorded slugs and looks for a f
 Names-only blocks retain their historical resolution rule.
 Lean proves that distinct positive decimal suffixes give distinct keys and that at most one more candidate than the number of occupied slugs is enough.
 The preservation theorem assumes the existing registry has distinct slugs.
-The runner rejects selecting occupied slugs, dropping recorded entries, and reducing the candidate count to the number of occupied slugs. [Table slug theorems](../../verification/lean/TableSlugs.lean) · [Rust catalog regression](../../rust/crates/fold/tests/catalogs.rs) · [JVM catalog regression](../../core/src/test/kotlin/xtdb/catalog/TableCatalogTest.kt) · [Native SQL regression](../../rust/crates/node/tests/native.rs)
+The runner rejects selecting occupied slugs, dropping recorded entries, and reducing the candidate count to the number of occupied slugs. [Table slug theorems](../../verification/lean/TableSlugs.lean) · [Rust catalog regression](../../rust/crates/fold-persisted/tests/catalogs.rs) · [JVM catalog regression](../../core/src/test/kotlin/xtdb/catalog/TableCatalogTest.kt) · [Native SQL regression](../../rust/crates/node/tests/native.rs)
 
 The Logkeeper theorems assume that seal replies represent recorded promises for the same log identities in a fixed ensemble and that later promise events replay with `max`.
 The rank theorem assumes a same-epoch seal reply covers the commit slot and proves a rank bound, leaving payload identity and completeness as separate obligations.
@@ -173,7 +173,7 @@ The native regressions reject reversed predecessors and a wrong block in `with_s
 They check that moving an applied head out of the queue preserves the resolver basis and that captured readers cannot see staged data.
 A separate regression reads the predecessor's staged write and then the previous argument row's write within the current transaction.
 The proof takes one table's list of logical effects as input and assumes the segment and publication layers preserve that history.
-The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Native overlay tests](../../rust/crates/resolve/tests/resolution.rs) · [Snapshot construction](../../rust/crates/fold/src/snapshot/snapshot.rs)
+The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Native overlay tests](../../rust/crates/resolve/tests/resolution.rs) · [Snapshot construction](../../rust/crates/fold-persisted/src/snapshot/snapshot.rs)
 
 ### Ordered apply produces the same leader and follower prefix
 
@@ -423,7 +423,7 @@ The join model assumes the Arrow concatenation produces the original rows in the
 The native tests check chunk boundaries, repeated starts, retained reads after actual chunk coalescing, and trie reads from snapshots retained through discard and block rollover.
 Lean 4.35.0 audited five theorems and rejected both mutations.
 Verus 0.2026.11.05.31e44e6 checked nine functions and rejected five mutations.
-The native run passed 503 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Lean model](../../verification/lean/LiveRowAddress.lean) · [Verus study](../../verification/verus/live_row_address/area.json) · [Snapshot regression](../../rust/crates/fold/tests/live_index.rs)
+The native run passed 503 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-fold -p rtdb-query`. [Lean model](../../verification/lean/LiveRowAddress.lean) · [Verus study](../../verification/verus/live_row_address/area.json) · [Snapshot regression](../../rust/crates/fold-persisted/tests/live_index.rs)
 
 ### Retained IID contents in native chunks
 
@@ -432,7 +432,7 @@ The checked reader returns the value at the unique owning cell of every in-range
 Appending a chunk preserves that value for every retained ordinal, including when an overflowing append returns an error.
 Replacing the tail pair preserves the same value when the replacement's cells equal the earlier payload followed by the later payload.
 The study rejects reading the first cell instead of the located cell, ignoring the appended length, and reversing the two payloads while preserving their combined extent.
-The payload premise still needs to be established by Arrow concatenation and the live table's cached header reader. [Typed IID correspondence](../../verification/verus/live_iid_contents/contents.rs) · [Production row-address operations](../../rust/crates/fold/src/row_address.rs) · [Live table and header reader](../../rust/crates/fold/src/live/state.rs)
+The payload premise still needs to be established by Arrow concatenation and the live table's cached header reader. [Typed IID correspondence](../../verification/verus/live_iid_contents/contents.rs) · [Production row-address operations](../../rust/crates/fold-persisted/src/row_address.rs) · [Live table and header reader](../../rust/crates/fold-persisted/src/live/state.rs)
 
 ### JVM shared snapshot ownership
 

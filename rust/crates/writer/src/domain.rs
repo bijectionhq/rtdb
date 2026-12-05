@@ -4,7 +4,7 @@
 //! database id that wrote it, so a fork child reads its parent's objects in place.
 
 
-use rtdb_fold::PartitionValue;
+use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
@@ -23,14 +23,14 @@ use uuid::Uuid;
 use rtdb_log::segment_log::SegmentLog;
 
 use crate::{MultiDatabase, MultiOptions};
-use rtdb_fold::catalog::roots::FollowedSuccessors;
+use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_keys::storage::crypt::lineage::{self, LossLinks};
 use rtdb_keys::storage::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
-use rtdb_fold::pages::Successors;
+use rtdb_fold_persisted::pages::Successors;
 
 use rtdb_keys::storage::custody_due;
 mod dispatch;
-use rtdb_fold::ledger::erase_ledger;
+use rtdb_fold_persisted::ledger::erase_ledger;
 mod jobs;
 
 pub(crate) use jobs::DomainJobs;
@@ -44,8 +44,8 @@ pub struct DomainOptions {
     /// Each database's `MultiOptions::drift_micros`: an ordering hint for the Store ordering clock only.
     /// Visibility, expiry, deletion and admission take keeper-witnessed time (`Log::witness`), never this bound.
     pub drift_micros: i64,
-    pub limits: rtdb_fold::table_catalog::Limits,
-    pub fold_meta_limits: rtdb_fold::meta::FoldMetaLimits,
+    pub limits: rtdb_fold_persisted::table_catalog::Limits,
+    pub fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
     pub flush_max_age: Duration,
     /// The catalog page cache shared by the domain's opens and job reads on this node.
     pub cache_bytes: u64,
@@ -57,8 +57,8 @@ pub struct DomainOptions {
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>,
-    pub search_audit: Arc<dyn rtdb_fold::io::SearchAudit>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
     pub read_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
@@ -80,7 +80,7 @@ pub struct DomainOptions {
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
     /// Each database's `MultiOptions::erase_inflight`.
-    pub erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
 }
 
 pub struct PlacedDomainInputs {
@@ -88,13 +88,13 @@ pub struct PlacedDomainInputs {
     pub memory: Arc<rtdb_types::MemoryBudget>,
     pub clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     pub disposal_pace: Duration,
-    pub artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>,
-    pub search_audit: Arc<dyn rtdb_fold::io::SearchAudit>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    pub search_audit: Arc<dyn rtdb_fold_persisted::io::SearchAudit>,
     pub read_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
     pub plaintext_cache: Option<Arc<rtdb_keys::storage::plaintext_cache::PlaintextCache>>,
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
     pub adapter_erasure: Arc<dyn AdapterErasure>,
-    pub erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
 }
 
 impl DomainOptions {
@@ -102,8 +102,8 @@ impl DomainOptions {
         Self {
             runtime_clock: inputs.runtime_clock,
             drift_micros: 250_000,
-            limits: rtdb_fold::table_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
-            fold_meta_limits: rtdb_fold::meta::FoldMetaLimits::default(),
+            limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 },
+            fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 64 << 20,
             memory: inputs.memory,
@@ -137,7 +137,7 @@ pub struct DomainStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     buffers: Arc<BufferPool>,
-    page_cache: Arc<rtdb_fold::pages::PageCache>,
+    page_cache: Arc<rtdb_fold_persisted::pages::PageCache>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
@@ -227,7 +227,7 @@ impl DomainStorage {
 
     /// The same domain, whose databases opened from here on record `erase_inflight` on each erase: a changed cell bound,
     /// which an erase recorded before it keeps its own.
-    pub fn with_erase_inflight(self, erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight) -> Self {
+    pub fn with_erase_inflight(self, erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight) -> Self {
         Self { options: DomainOptions { erase_inflight, ..self.options.clone() }, ..self }
     }
 
@@ -317,7 +317,7 @@ impl DomainStorage {
         &self.units
     }
 
-    pub fn page_cache(&self) -> &Arc<rtdb_fold::pages::PageCache> { &self.page_cache }
+    pub fn page_cache(&self) -> &Arc<rtdb_fold_persisted::pages::PageCache> { &self.page_cache }
 
     pub fn options(&self) -> &DomainOptions {
         &self.options
@@ -373,7 +373,7 @@ impl DomainStorage {
             format_gate: self.format_gate.clone(),
             domain_storage: self.clone(),
             lineage_keys: self.lineage_keys(db_id).await?,
-            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold::pages::database_id(db_id)),
+            token_key_service: DatabaseKeys::new(Arc::clone(&self.keys), db_id, rtdb_fold_persisted::pages::database_id(db_id)),
             custody_keys: self.families.custody_keys(db_id),
             erase_backlog: self.options.erase_backlog,
             erase_ledger_bytes: self.options.erase_ledger_bytes,
@@ -412,7 +412,7 @@ impl DomainStorage {
     }
 
     pub async fn open_staged_fork_filter(
-        &self, database: Uuid, fork: &rtdb_fold::placed_roots::ForkRoot,
+        &self, database: Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
     ) -> Result<Option<rtdb_types::lineage::ForkFilter>> {
         use rtdb_types::frame_header::fork_filter_digest;
 
@@ -446,7 +446,7 @@ impl DomainStorage {
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &dyn ObjectStore, opening: Option<rtdb_fold::placed_roots::ColdRoot>,
+        root_store: &dyn ObjectStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
     ) -> Result<MultiDatabase> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_database(log.database()).await?;
@@ -470,8 +470,8 @@ impl DomainStorage {
     }
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
-    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold::placed_roots::ColdImage>> {
-        rtdb_fold::placed_roots::newest_object(self.store.as_ref(), db).await
+    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold_persisted::placed_roots::ColdImage>> {
+        rtdb_fold_persisted::placed_roots::newest_object(self.store.as_ref(), db).await
     }
 
     /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].
@@ -481,8 +481,8 @@ impl DomainStorage {
     }
 
     /// A declared-loss successor can wake only once the checked `End` of the database it succeeds
-    /// ([`rtdb_fold::placed_roots::ColdRoot::lost`]) names `database` as its successor.
-    pub fn admits_cold_root(&self, database: Uuid, root: &rtdb_fold::placed_roots::ColdRoot, lost_end: Option<Uuid>) -> bool {
+    /// ([`rtdb_fold_persisted::placed_roots::ColdRoot::lost`]) names `database` as its successor.
+    pub fn admits_cold_root(&self, database: Uuid, root: &rtdb_fold_persisted::placed_roots::ColdRoot, lost_end: Option<Uuid>) -> bool {
         root.lost().is_none() || lost_end == Some(database)
     }
 

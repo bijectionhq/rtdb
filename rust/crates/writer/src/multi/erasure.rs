@@ -1,4 +1,4 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result};
@@ -29,7 +29,7 @@ impl MultiDatabase {
 
 impl ErasureWork<'_> {
     /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
-    pub(crate) fn masked_under(&mut self, mark: &rtdb_fold::erase_mask::LedgerMark) {
+    pub(crate) fn masked_under(&mut self, mark: &rtdb_fold_core::erase_mask::LedgerMark) {
         self.database.flush_cut.unrooted = Some(match self.database.flush_cut.unrooted.take() {
             Some(unrooted) => unrooted.earliest(mark),
             None => mark.clone(),
@@ -56,7 +56,7 @@ impl ErasureWork<'_> {
         let mut failed = None;
         for issuer in chain {
             let ran = async {
-                let newest = rtdb_fold::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
+                let newest = rtdb_fold_persisted::ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await?.last().copied();
                 if rtdb_reclaim::erase::inherit::needs_masking(newest, mark.newest(*issuer.as_bytes())) {
                     self.database.options.domain_storage.run_erasures(issuer).await?;
                 }
@@ -76,16 +76,16 @@ impl ErasureWork<'_> {
     /// it succeeds, whose entries issued after the fork still cover it: what a fresh read and a flush cut start from.
     /// An ancestor's masking reaches it within [`rtdb_keys::keyrings::L_KEY`].
     pub(crate) async fn refresh_ledgers(&mut self) -> Result<()> {
-        self.refresh_ledgers_reading(rtdb_fold::ledger::erase_ledger::AncestorMarks::Leased).await
+        self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Leased).await
     }
 
     /// [`Self::refresh_ledgers`], reading every ancestor's masking mark afresh: what a flush cut, a root and a due
     /// item's pass read, so that no object written holds a version an acknowledged erase hides.
     pub(crate) async fn refresh_ledgers_now(&mut self) -> Result<()> {
-        self.refresh_ledgers_reading(rtdb_fold::ledger::erase_ledger::AncestorMarks::Fresh).await
+        self.refresh_ledgers_reading(rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh).await
     }
 
-    async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold::ledger::erase_ledger::AncestorMarks) -> Result<()> {
+    async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
         let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
@@ -93,7 +93,7 @@ impl ErasureWork<'_> {
         let resolver = self.database.erasure().predicate_resolver();
         let erasures = self.database.ledger_reads.refresh(
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, &chain, self.database.options.erase_ledger_bytes, marks.as_ref(),
-            ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn rtdb_fold::ledger::erase_ledger::PredicateResolver),
+            ancestor_marks, resolver.as_ref().map(|resolver| resolver as &dyn rtdb_fold_persisted::ledger::erase_ledger::PredicateResolver),
         ).await?;
         if let Some(writer) = self.database.write_state.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
@@ -106,17 +106,17 @@ impl ErasureWork<'_> {
 impl ErasureView<'_> {
     /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
     /// which an erase records when its entry is written, and the keeper witnesses its deadlines are judged by.
-    pub fn erase_inflight(&self) -> (rtdb_fold::meta::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
+    pub fn erase_inflight(&self) -> (rtdb_fold_persisted::meta::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
         (self.database.options.erase_inflight, Arc::clone(&self.database.seat.time_witnesses))
     }
 
     /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now
     /// for one whose entry is not written yet, which has answered no receipt.
-    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_fold::meta::erase_inflight::EraseInflight> {
+    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_fold_persisted::meta::erase_inflight::EraseInflight> {
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         // A timed erase's receipt follows its record by one position.
         for at in [position, position.saturating_sub(1)] {
-            if let Some(entry) = rtdb_fold::ledger::erase_ledger::written_entry(store, domain, database, at).await? {
+            if let Some(entry) = rtdb_fold_persisted::ledger::erase_ledger::written_entry(store, domain, database, at).await? {
                 return entry.inflight();
             }
         }
@@ -130,7 +130,7 @@ impl ErasureView<'_> {
         let (Some(marks), Some(ledgers), Some(revocations)) =
             (self.database.options.domain_storage.masking_marks(), self.database.ledger_reads.read_mark(), self.database.ledger_reads.revocation_mark())
         else { return head };
-        head.with_remask(Arc::new(rtdb_fold::ledger::erase_ledger::AncestorRemask {
+        head.with_remask(Arc::new(rtdb_fold_persisted::ledger::erase_ledger::AncestorRemask {
             store: Arc::clone(&self.database.store), marks, own: self.database.options.database, ledgers, revocations,
             limit: self.database.options.erase_ledger_bytes,
         }))

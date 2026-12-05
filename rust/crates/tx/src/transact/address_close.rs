@@ -1,9 +1,9 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, fmt};
 
 use rtdb_types::store::append::StoreWrite;
-use rtdb_fold::store::{StoreStamp, StoreView, closure_fence::CLOSED, closure_fence::EPOCH, closure_fence::EPOCH_CLOSE_ROUTES, closure_fence::EPOCH_CLOSE_WINDOW, closure_fence::FACT_CLOSED, closure_fence::FACT_CLOSE_LOG, closure_fence::FACT_CLOSE_POLICY, closure_fence::FACT_CLOSE_ROUTES, closure_fence::PendingClosure, closure_fence::QUEUE, closure_fence::SCAN_ROUTES, closure_fence::is_contribution_key, closure_fence::owns_address_key};
-use rtdb_fold::meta::store_rows::store_table;
+use rtdb_fold_persisted::store::{StoreStamp, StoreView, closure_fence::CLOSED, closure_fence::EPOCH, closure_fence::EPOCH_CLOSE_ROUTES, closure_fence::EPOCH_CLOSE_WINDOW, closure_fence::FACT_CLOSED, closure_fence::FACT_CLOSE_LOG, closure_fence::FACT_CLOSE_POLICY, closure_fence::FACT_CLOSE_ROUTES, closure_fence::PendingClosure, closure_fence::QUEUE, closure_fence::SCAN_ROUTES, closure_fence::is_contribution_key, closure_fence::owns_address_key};
+use rtdb_fold_persisted::meta::store_rows::store_table;
 
 use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
@@ -518,7 +518,7 @@ pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
             write.value.as_deref().and_then(|value| pointer.carrier(value)).is_some()
         });
         if original_stamp.is_none() || write.key_stamp != original_stamp || write.value_stamp.is_some()
-            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_fold::store::BACKFILL_CARRIER]))
+            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_fold_persisted::store::BACKFILL_CARRIER]))
             || !carrier_matches
         {
             return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "Closure inventory entries need immutable original publications"));

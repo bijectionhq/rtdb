@@ -19,15 +19,15 @@ use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
 };
 use rtdb_types::transaction_api::settlement::Erasure;
-use rtdb_fold::{PartitionValue, head::HeadState};
-use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
+use rtdb_fold_persisted::{PartitionValue, head::HeadState};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_types::store::read::KeyRange;
-use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
-use rtdb_fold::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
+use rtdb_fold_persisted::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
+use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
-use rtdb_fold::persisted::{ReadKey, ReadSet, prefetch};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
@@ -509,18 +509,18 @@ impl IngestPort for WritePipeline {
 /// against them: the writer refuses it once a ledger holds a newer entry.
 pub(crate) struct Derived {
     pub(crate) record: PublishRecord,
-    pub(crate) planned: rtdb_fold::erase_mask::LedgerMark,
+    pub(crate) planned: rtdb_fold_core::erase_mask::LedgerMark,
 }
 
 impl WritePipeline {
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
-    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold::erase_mask::LedgerMark) -> Result<CatalogDecision> {
+    pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_fold_core::erase_mask::LedgerMark) -> Result<CatalogDecision> {
         self.request(|reply| Command::PublishDerived(Box::new(Derived { record, planned }), reply)).await
     }
 
     /// A publisher of what a builder makes over files it read under `planned`.
-    pub fn planned(&self, planned: rtdb_fold::erase_mask::LedgerMark) -> PlannedPublisher<'_> {
+    pub fn planned(&self, planned: rtdb_fold_core::erase_mask::LedgerMark) -> PlannedPublisher<'_> {
         PlannedPublisher { pipeline: self, planned }
     }
 }
@@ -529,11 +529,11 @@ impl WritePipeline {
 /// `planned` records them, so the writer refuses one an erase overtook while it was built.
 pub struct PlannedPublisher<'a> {
     pipeline: &'a WritePipeline,
-    planned: rtdb_fold::erase_mask::LedgerMark,
+    planned: rtdb_fold_core::erase_mask::LedgerMark,
 }
 
 #[async_trait::async_trait]
-impl rtdb_fold::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_fold_persisted::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }
@@ -2178,7 +2178,7 @@ impl Writes<'_> {
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
         let planned = match self.decide_one(request, scope, &claims).await {
-            Err(error) if error.code == rtdb_fold::meta::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_fold_persisted::meta::UNIT_UNREADABLE => {
                 self.database.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.database.erasure_work().refresh_ledgers_now().await?;
@@ -2524,11 +2524,11 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.
 async fn project_scoped_receipt(
-    head: &rtdb_fold::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
+    head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_types::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };
-    let position = rtdb_fold::persisted::projected_basis(head, storage, memory, cut, labels).await?;
+    let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
     receipt.basis = rtdb_types::rtdb_v1::Basis::new(receipt.basis.database_id(), position);
     Ok(receipt)
 }
@@ -2582,7 +2582,7 @@ mod waiting_tests {
 
     fn offer_rewrite(waiting: &mut Waiting, record: Box<PublishRecord>, deadline: Option<Timestamp>, rewrite: Option<CapRewrite>) {
         let class = DerivedClass::of(&record, |_| deadline.ok_or_else(|| Anomaly::fault("test/unknown-deadline", "unknown")), rewrite);
-        assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: rtdb_fold::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_ok());
+        assert!(waiting.offer(class, Box::new(Derived { record: *record, planned: rtdb_fold_core::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_ok());
     }
 
     #[test]
@@ -2645,7 +2645,7 @@ mod waiting_tests {
         for _ in 0..WAITING_CAPACITY {
             offer(&mut waiting, record(2, None), None);
         }
-        assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: rtdb_fold::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_err());
+        assert!(waiting.offer(DerivedClass::Compaction, Box::new(Derived { record: *record(2, None), planned: rtdb_fold_core::erase_mask::LedgerMark::default() }), oneshot::channel().0).is_err());
     }
 }
 

@@ -4,7 +4,7 @@ use rtdb_types::transaction_api::branches_retired;
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
 use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
-use rtdb_fold::meta::{FoldMetaView, store_rows::store_keys_table, store_rows::store_table};
+use rtdb_fold_persisted::meta::{FoldMetaView, store_rows::store_keys_table, store_rows::store_table};
 use super::*;
 
 mod tally;
@@ -31,13 +31,13 @@ pub(super) struct Candidate<'a> {
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
     /// The store balances this arm moved, as they stand after its writes; written as rows by [`Self::into_effects`].
-    sizes: BTreeMap<rtdb_fold::store::sizes::SizeBucket, rtdb_fold::store::sizes::SizeBalance>,
+    sizes: BTreeMap<rtdb_fold_persisted::store::sizes::SizeBucket, rtdb_fold_persisted::store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
-    counts: BTreeMap<rtdb_fold::meta::CountedGroup, rtdb_fold::meta::GroupCount>,
+    counts: BTreeMap<rtdb_fold_persisted::meta::CountedGroup, rtdb_fold_persisted::meta::GroupCount>,
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head
     /// does not hold yet, assigned as the arm first names it.
     /// Staging the record assigns the oids it folds; these only keep the arm's own checks consistent.
-    provisional: Option<rtdb_fold::table_catalog::TableCatalog>,
+    provisional: Option<rtdb_fold_persisted::table_catalog::TableCatalog>,
 }
 
 impl Rows for Candidate<'_> {
@@ -114,7 +114,7 @@ impl<'a> Candidate<'a> {
         if let Some(table) = effect.addressed_table() { self.provision(table)?; }
         let snapshot = &self.view.head.snapshot;
         let catalog = self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog());
-        let addresses = rtdb_fold::meta::Addresses::new(catalog, snapshot.lineage_keys());
+        let addresses = rtdb_fold_persisted::meta::Addresses::new(catalog, snapshot.lineage_keys());
         self.meta = self.meta.apply_above(effect.clone(), self.view.head.catalog.fold().read_floor(), &addresses)?;
         self.effects.push(Effect::Meta(effect));
         Ok(())
@@ -129,9 +129,9 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn addresses(&self) -> rtdb_fold::meta::Addresses<'_> {
+    fn addresses(&self) -> rtdb_fold_persisted::meta::Addresses<'_> {
         let snapshot = &self.view.head.snapshot;
-        rtdb_fold::meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
+        rtdb_fold_persisted::meta::Addresses::new(self.provisional.as_ref().unwrap_or_else(|| snapshot.table_catalog()), snapshot.lineage_keys())
     }
 
     fn own(&mut self, table: &TableRef, id: &EntityId) -> &mut Own {

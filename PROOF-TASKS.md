@@ -384,7 +384,7 @@ No prover runs until the final pass: a written task names its checker command in
   An existing decision remains recoverable or replayable through the terminal register.
 - mutation control (already-ended order): In `rust/crates/cell/src/lifecycle/terminal.rs`, replace `Place::Ended { moved: None } => TerminalMode::Recover` with `Place::Ended { moved: None } => TerminalMode::Order` to route the ended head through `Begin::Decide`.
   `a_plain_drop_refuses_a_terminal_seal_without_creating_a_register` must fail its absent-register assertion.
-- files (successor and expected-time checks): `rust/crates/cell/src/decide.rs` (`successor_fork`, `expected_time_holds`), `rust/crates/keys/src/storage/crypt/lineage.rs` (`child_birth`, `record_child`), `rust/crates/fold/src/persisted/batch_times.rs` (`recorded_time`); callers for context: `rust/crates/cell/src/lifecycle/terminal.rs` (`CellLifecycle::{seal_terminal, not_forked_at}`), `rust/crates/cell/src/lifecycle/terminal/order.rs` (`seal_terminal`), `rust/crates/fold/src/placed_roots.rs` (`put_birth_root`).
+- files (successor and expected-time checks): `rust/crates/cell/src/decide.rs` (`successor_fork`, `expected_time_holds`), `rust/crates/keys/src/storage/crypt/lineage.rs` (`child_birth`, `record_child`), `rust/crates/fold-persisted/src/persisted/batch_times.rs` (`recorded_time`); callers for context: `rust/crates/cell/src/lifecycle/terminal.rs` (`CellLifecycle::{seal_terminal, not_forked_at}`), `rust/crates/cell/src/lifecycle/terminal/order.rs` (`seal_terminal`), `rust/crates/fold-persisted/src/placed_roots.rs` (`put_birth_root`).
 - obligation (already-ended order): An order from `Place::Ended { moved: None }` cannot take `Begin::Decide`.
   An absent register yields `Gone` without a write, and an existing decision can be recovered or replayed.
 - obligation (successor): (1) `child_birth(parent, child)` is `Forked { at, as_of }` exactly when `parent`'s manifest lists `child` and `child`'s manifest records `born_of = Parent { parent, Fork { at, as_of } }`, `NotForked` when `parent` does not list it or `child` records another parent or a `DeclaredLoss` birth, and `Unrecorded` exactly when `parent` lists it and `child` records no parent; (2) since `put_birth_root` records the child's side before the parent's, and the fork's `at` and `as_of` are those of the `ForkRoot` it writes, `Forked` names the cut the child was born at; (3) `successor_fork` is `At` exactly on `Forked { at, as_of }` with `at = expected.position` and `as_of` absent, or not before the expected time where that is present; `NotAt` carries the fork's own cut for any other `Forked`, none for `NotForked`; `Unrecorded` maps to the retryable refusal and never to `At`; (4) a successor order can take `Begin::Decide` only after `successor_fork` answered `At`, and reads no head of the successor, so the answer is independent of the successor's pool and of whether it is awake.
@@ -835,11 +835,11 @@ No prover runs until the final pass: a written task names its checker command in
 ## Store writer fence mount after fold consolidation
 
 - status: written 18478022e1
-- Move `rust/crates/index-writer/src/writer_fence.rs` to `rust/crates/fold/src/writer_fence.rs` with its contents intact.
-- In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace `rust/crates/index-writer/src/writer_fence.rs` with `rust/crates/fold/src/writer_fence.rs`.
+- Move `rust/crates/index-writer/src/writer_fence.rs` to `rust/crates/fold-core/src/writer_fence.rs` with its contents intact.
+- In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace `rust/crates/index-writer/src/writer_fence.rs` with `rust/crates/fold-core/src/writer_fence.rs`.
 - In `verification/verus/store_append_application/{proof.rs,laws.rs}`, replace `index-writer/src/writer_fence.rs` with `fold/src/writer_fence.rs`.
 - Make the same path update in `verification/rtdb/{OWNERS,inventory}.tsv`.
-- Remove `#[path = "../../index-writer/src/writer_fence.rs"]` from `rust/crates/fold/src/lib.rs` and `"crates/index-writer"` from the workspace exclusions in `rust/Cargo.toml`.
+- Remove `#[path = "../../index-writer/src/writer_fence.rs"]` from `rust/crates/fold-persisted/src/lib.rs` and `"crates/index-writer"` from the workspace exclusions in `rust/Cargo.toml`.
 - Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
 
 ## Open product items
@@ -882,8 +882,8 @@ No prover runs until the final pass: a written task names its checker command in
 ## Catalog publication decisions after the paged catalog split
 
 - status: moved dc272556f3
-- The catalog publication decisions now compile in `rtdb-fold` from `rust/crates/fold/src/catalog/publish_step.rs`.
-- The paged catalog calls the Fold decision functions through `rtdb_fold::publish_step`.
+- The catalog publication decisions now compile in `rtdb-fold` from `rust/crates/fold-core/src/catalog/publish_step.rs`.
+- The paged catalog calls the Fold decision functions through `rtdb_fold_core::publish_step`.
 - The existing verification bindings and their mutation controls follow the new source paths.
 
 ## Captured snapshot source after the index split

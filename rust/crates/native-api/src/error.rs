@@ -313,10 +313,10 @@ mod tests {
         assert_eq!(detail.category, Category::Conflict as i32);
     }
 
-    #[cfg(feature = "multi")]
     #[test]
     fn timed_append_preserves_derivation_work_bound_code() {
-        let status = map_status(timed_append(rtdb_fold::store::derivation_work_bound()));
+        let refusal = Anomaly::new(Native::Busy, "rtdb.store/derivation-work-bound", "Derivation work exceeded its bound");
+        let status = map_status(timed_append(refusal));
         let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
         assert_eq!(status.code(), Code::ResourceExhausted);
         assert_eq!(Error::decode(bytes).unwrap().code, "rtdb.store/derivation-work-bound");

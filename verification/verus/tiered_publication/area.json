@@ -8,7 +8,7 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::can_publish": "rust/crates/fold/src/inventory/tiered_publication.rs",
+    "proof::production::can_publish": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
     "proof::laws::an_absent_bucket_keeps_the_parent": "verification/verus/tiered_publication/laws.rs",
     "proof::laws::another_generation_keeps_the_parent": "verification/verus/tiered_publication/laws.rs",
     "proof::laws::a_garbage_member_keeps_the_parent": "verification/verus/tiered_publication/laws.rs",
@@ -19,14 +19,14 @@
       "defect": "Count three buckets as a complete group.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "\n        && is_usable(members[3], block)",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "function": "can_publish",
           "category": "postcondition not satisfied"
         }
@@ -36,12 +36,12 @@
       "defect": "The published group and its specification both omit bucket three.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "\n        && is_usable(members[3], block)",
           "replace": ""
         },
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "0 <= bucket < 4",
           "replace": "0 <= bucket < 3"
         }
@@ -58,14 +58,14 @@
       "defect": "Use a usable output from a later block.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "actual == block && usable",
           "replace": "actual >= block && usable"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "function": "is_usable",
           "category": "postcondition not satisfied"
         }
@@ -75,12 +75,12 @@
       "defect": "Both membership checks admit a usable output from a later block.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "actual == block && usable",
           "replace": "actual >= block && usable"
         },
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "candidate == Some((block, true))",
           "replace": "match candidate { Some((actual, usable)) => actual >= block && usable, None => false }"
         }
@@ -97,14 +97,14 @@
       "defect": "Count a garbage trie as a serving member.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "actual == block && usable",
           "replace": "actual == block"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "function": "is_usable",
           "category": "postcondition not satisfied"
         }
@@ -114,12 +114,12 @@
       "defect": "Both checks count garbage tries as serving members.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "actual == block && usable",
           "replace": "actual == block"
         },
         {
-          "file": "rust/crates/fold/src/inventory/tiered_publication.rs",
+          "file": "rust/crates/fold-persisted/src/inventory/tiered_publication.rs",
           "find": "candidate == Some((block, true))",
           "replace": "match candidate { Some((actual, _)) => actual == block, None => false }"
         }

@@ -537,7 +537,7 @@ Today's crate graph, rebuilt from references, has no cycle.
   The timers a parked database owes are the cell's (`rtdb_cell::due`), decided from the `Owing` its writer reads, so the writer no longer reaches the cell.
   The log edge is gone: `signed_time` and `db_log` moved down into `rtdb-log`, which depends on nothing above the log band.
   The log frames record bytes, and the writer's `log_entry` encodes each `Record` and classifies it masking; the witness port (`WitnessSource`, `SignedTime`) is the log's, and `tx`'s decision clock reads it.
-  `rtdb-fold::catalog::roots` opens a `HeadState` from a root.
+  `rtdb-fold-core::catalog::roots` opens a `HeadState` from a root.
   Its `Catalogs` reads successors through `FollowedSuccessors`, which the erasure band implements.
   The erase ledger is the writer's too: its writer writes each entry and its revocation, predicate, resolution and puncture records, and every read applies them, so `domain::erase_ledger` is in the writer band and the erasure band reads it from below.
   What the erase job and an adapter erase record of their own progress (coverage, audits, unjudged landings, and a request's selector, selection, attempt and frame) is `domain::erase_progress`, in the erasure band; the writer reads none of it.

@@ -2,18 +2,18 @@
   "summary": "The winning version enters the label-scoped result exactly when the scope can read it.",
   "flags": ["--edition=2024", "--no-external-by-default", "--verify-module", "production"],
   "required_functions": {
-    "proof::production::project": "rust/crates/fold/src/meta/visibility.rs"
+    "proof::production::project": "rust/crates/fold-persisted/src/meta/visibility.rs"
   },
   "controls": {
     "pass_hidden_winner_to_evaluation": {
       "defect": "A hidden winner enters the result supplied to query and change evaluation.",
       "mutate": [{
-        "file": "rust/crates/fold/src/meta/visibility.rs",
+        "file": "rust/crates/fold-persisted/src/meta/visibility.rs",
         "find": "if can_read {\n        Some(winner)",
         "replace": "if true {\n        Some(winner)"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/meta/visibility.rs",
+        "file": "rust/crates/fold-persisted/src/meta/visibility.rs",
         "function": "project",
         "category": "postcondition not satisfied"
       }]

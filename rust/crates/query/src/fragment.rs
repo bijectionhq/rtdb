@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Scan, TemporalFilter};
 use rtdb_query_columnar::{FragmentBytes, encode_batch};
 use rtdb_query_scan::ScanFragment;

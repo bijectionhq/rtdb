@@ -1,4 +1,4 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_tx::transact::{ScopedTransact, prepare_custody};
 use rtdb_types::transaction_api::ROW_CUSTODY;
 use rtdb_types::{

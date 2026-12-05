@@ -1129,7 +1129,7 @@ impl MultiFollower {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
+    use rtdb_fold_persisted::meta::erase_inflight::ERASED_SINCE_BASIS;
     use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase};
@@ -1280,7 +1280,7 @@ mod tests {
     #[tokio::test]
     async fn store_close_fences_delivery_until_the_writer_tick_scans_every_route() {
         use rtdb_types::store::read::Projection;
-        use rtdb_fold::store::{closure_fence::SCAN_PROGRESS};
+        use rtdb_fold_persisted::store::{closure_fence::SCAN_PROGRESS};
         use rtdb_types::store::writer::StoreWriterFence;
         use rtdb_types::store::append::StoreWrite;
         use rtdb_tx::transact::{
@@ -1395,7 +1395,7 @@ mod tests {
 
     async fn scanned(writer: &Attachment, route: rtdb_tx::transact::ClosureRoute) -> bool {
         use rtdb_types::store::read::Projection;
-        use rtdb_fold::store::{closure_fence::SCAN_PROGRESS};
+        use rtdb_fold_persisted::store::{closure_fence::SCAN_PROGRESS};
 
         let key = [SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat();
         let read = StoreRead { range: KeyRange { start: key.clone(), end: Some([&key[..], &[0]].concat()) },
@@ -1809,7 +1809,7 @@ mod tests {
     async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
         use rtdb_tx::transact::{Declaration, Guard, Version};
         use rtdb_types::transaction_api::REQUIREMENT_FAILED;
-        use rtdb_fold::meta::Visibility;
+        use rtdb_fold_persisted::meta::Visibility;
         use rtdb_types::rtdb_v1::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
@@ -2187,7 +2187,7 @@ mod tests {
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         cut::require_erasures_masked(&head, below, &reads).await.unwrap();
-        let unread = writer.database().lock().await.head().with_lineage_erasures(rtdb_fold::erase_mask::LineageErasures::none());
+        let unread = writer.database().lock().await.head().with_lineage_erasures(rtdb_fold_core::erase_mask::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
         cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads).await.unwrap();
     }
@@ -2219,7 +2219,7 @@ mod tests {
         writer.query().check_erased_since(&basis, &cancellation).await.unwrap();
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -2246,11 +2246,11 @@ mod tests {
         let opened = writer.query().open(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
         let predecessor = opened.tx_basis().unwrap();
         let own = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
-        let buffer = rtdb_fold::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
-        let basis = InflightBasis::of(&rtdb_fold::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
+        let buffer = rtdb_fold_persisted::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
+        let basis = InflightBasis::of(&rtdb_fold_persisted::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
 
         let t_e = writer.write().transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.query().check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -2260,7 +2260,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
-        use rtdb_fold::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
+        use rtdb_fold_persisted::meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),
@@ -2325,7 +2325,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
@@ -2364,7 +2364,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2407,7 +2407,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
@@ -2449,7 +2449,7 @@ mod tests {
         parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let own = child.write().transact(note(5, 3, "own").into(), &cancellation).await.unwrap().basis;
 
@@ -2497,7 +2497,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap();
@@ -2520,7 +2520,7 @@ mod tests {
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
@@ -2560,7 +2560,7 @@ mod tests {
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.database().lock().await.forks().retained_root(None).await.unwrap();
         parent.database().lock().await.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
-        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
         let child = Attachment::new(DatabaseHandle::open(if custody { child.with_row_custody().unwrap() } else { child }), Arc::clone(&cell.memory));
         if custody {
@@ -2653,7 +2653,7 @@ mod tests {
         parent.database().lock().await.token_authority().custody_vault().revoke([5; 16]).await.unwrap();
         cell.advance_lease(L_KEY / 2);
         let view = child.query().open(latest(), false, Timestamp(10), &cancellation).await.unwrap();
-        assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_fold::meta::UNIT_UNREADABLE);
+        assert_eq!(opened_titles(view, &cell).await.unwrap_err().code, rtdb_fold_persisted::meta::UNIT_UNREADABLE);
     }
 
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
@@ -2739,7 +2739,7 @@ mod tests {
     #[tokio::test]
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
-        use rtdb_fold::meta::Visibility;
+        use rtdb_fold_persisted::meta::Visibility;
         use rtdb_types::rtdb_v1::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));

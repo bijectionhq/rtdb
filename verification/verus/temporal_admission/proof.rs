@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 mod laws;
-#[path = "../../../rust/crates/fold/src/temporal/event_step.rs"]
+#[path = "../../../rust/crates/fold-core/src/temporal/event_step.rs"]
 mod production;
 
 fn main() {}

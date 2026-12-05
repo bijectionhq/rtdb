@@ -7,13 +7,13 @@ macro_rules! writer_cell_fixture {
 
         use logkeeper_contract::Lsn;
         use rtdb_keys::storage::crypt::StorageDomain;
-        use rtdb_fold::table_catalog::Limits;
+        use rtdb_fold_persisted::table_catalog::Limits;
         use rtdb_keys::keyrings::UnitKeyrings;
         use $crate::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
         use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
         use uuid::Uuid;
 
-        use rtdb_fold::placed_roots::{ForkCut};
+        use rtdb_fold_persisted::placed_roots::{ForkCut};
         use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 
         type LogCell = $log_cell;
@@ -113,7 +113,7 @@ macro_rules! writer_cell_fixture {
 
             pub fn ledger_lists(&self) -> u64 {
                 [DATABASE, CHILD].into_iter().map(|issuer| {
-                    let [entries, revocations, ..] = rtdb_fold::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
+                    let [entries, revocations, ..] = rtdb_fold_persisted::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);
                     self.store.list_count(&entries) + self.store.list_count(&revocations)
                 }).sum()
             }
@@ -128,10 +128,10 @@ macro_rules! writer_cell_fixture {
             }
 
             pub fn with_limits(limits: Limits) -> Self {
-                Self::with_fold_meta_limits(limits, rtdb_fold::meta::FoldMetaLimits::default())
+                Self::with_fold_meta_limits(limits, rtdb_fold_persisted::meta::FoldMetaLimits::default())
             }
 
-            pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold::meta::FoldMetaLimits) -> Self {
+            pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits) -> Self {
                 let lease = Arc::new(ManualClock::default());
                 Self::with_secrets(limits, fold_meta_limits, Arc::new($crate::keys::TestLineageSecret), leased_keyrings(&lease), lease)
             }
@@ -140,14 +140,14 @@ macro_rules! writer_cell_fixture {
             pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
                 let lease = Arc::new(ManualClock::default());
                 Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-                    rtdb_fold::meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
+                    rtdb_fold_persisted::meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
             }
 
             /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
             /// move.
             pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
                 Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-                    rtdb_fold::meta::FoldMetaLimits::default(), Arc::new($crate::keys::TestLineageSecret), keyrings, Arc::default())
+                    rtdb_fold_persisted::meta::FoldMetaLimits::default(), Arc::new($crate::keys::TestLineageSecret), keyrings, Arc::default())
             }
 
             /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
@@ -156,7 +156,7 @@ macro_rules! writer_cell_fixture {
             }
 
             fn with_secrets(
-                limits: Limits, fold_meta_limits: rtdb_fold::meta::FoldMetaLimits,
+                limits: Limits, fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
                 lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
             ) -> Self {
                 let store = Arc::new(MemoryStore::default());
@@ -185,7 +185,7 @@ macro_rules! writer_cell_fixture {
                     erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
                     erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
                     adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-                    erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
+                    erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
                 };
                 let marks = Arc::new(Marks {
                     inner: $crate::memory_store::MemoryStore::default(), failing: Default::default(),
@@ -223,16 +223,16 @@ macro_rules! writer_cell_fixture {
 
             /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
             pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-                self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+                self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
             }
 
             pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-                self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+                self.logs.bear_fork(child, parent, at, root, ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
             }
 
             /// Creates `child` parked on `parent`'s root read as of `cap`.
             pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-                self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+                self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
             }
 
             /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.

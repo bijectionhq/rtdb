@@ -1,7 +1,7 @@
 use std::{fmt::Debug, str::FromStr};
 
 use rtdb_types::MemoryBudget;
-use rtdb_fold::temporal::AdmittedPolygonCalculator;
+use rtdb_fold_core::temporal::AdmittedPolygonCalculator;
 use rtdb_types::{EventHeader, EventOp, EventPosition, Iid, Interval, Timestamp, TxId};
 
 use super::{Disposition, KeyAdvance, advance, emission, erase_masks, retains_cell};

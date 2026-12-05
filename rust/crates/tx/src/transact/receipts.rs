@@ -1,8 +1,8 @@
 //! Receipts as rows of `rtdb$receipts` (`dev/doc/bounded-writer-cutover.md` §2.6): written in
 //! the same staged write as their transaction, read back through the decision's read set.
 
-use rtdb_fold::table_catalog::Admission;
-use rtdb_fold::persisted::prefetch;
+use rtdb_fold_persisted::table_catalog::Admission;
+use rtdb_fold_persisted::persisted::prefetch;
 use rtdb_keys::storage::cache::BufferPool;
 
 use super::db_writer::{ReceiptRow, Reads};
@@ -110,7 +110,7 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
 /// A read-only query's answer, or the keys to prefetch before asking again.
 pub enum Lookup<T> {
     Found(T),
-    NeedReads(BTreeSet<rtdb_fold::persisted::ReadKey>),
+    NeedReads(BTreeSet<rtdb_fold_persisted::persisted::ReadKey>),
 }
 
 /// Answers a read-only query at `head`, prefetching `first` and then each set of keys the query names, and returns the reads it answered over.
@@ -128,7 +128,7 @@ pub async fn read_until<T>(
     }
 }
 
-fn lookup<T>(set: &rtdb_fold::persisted::ReadSet, head: &HeadState, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
+fn lookup<T>(set: &rtdb_fold_persisted::persisted::ReadSet, head: &HeadState, read: impl FnOnce(&Reads<'_>) -> Result<T>) -> Result<Lookup<T>> {
     let reads = Reads::new(set, head);
     let result = read(&reads);
     let misses = reads.misses();
@@ -144,13 +144,13 @@ pub(crate) fn lookup_view<T>(
 
 impl TransactState {
     /// The read a `TxStatus` for `key` needs.
-    pub fn receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>) -> rtdb_fold::persisted::ReadKey {
+    pub fn receipt_read_key(key: &[u8], namespace: Option<[u8; 32]>) -> rtdb_fold_persisted::persisted::ReadKey {
         ReceiptRow::read_key(namespace, key)
     }
 
     /// `TxStatus`: the receipt under `key` in this history. A key whose timed write is still
     /// pending yields a pending error.
-    pub fn tx_status(&self, set: &rtdb_fold::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
+    pub fn tx_status(&self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
         if self.pending.as_ref().is_some_and(|pending| {
             pending.tx.receipt_namespace == namespace && pending.tx.receipt.key == key
         }) {
@@ -164,7 +164,7 @@ impl TransactState {
 
     /// Compare a retry to an already applied admission without resolving it or recording a new write.
     pub fn recover_exact(
-        &self, set: &rtdb_fold::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, fingerprint: [u8; 32],
+        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, fingerprint: [u8; 32],
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), |reads| {
             let stored = find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?;
@@ -178,20 +178,20 @@ impl TransactState {
 
     /// The original applied receipt of a custody command, at exactly `basis`.
     pub fn original_custody_receipt(
-        &self, set: &rtdb_fold::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
+        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
     ) -> Result<Lookup<Receipt>> {
         self.original_receipt(set, key, namespace, basis, decide::original_custody_family)
     }
 
     pub fn original_writer_receipt(
-        &self, set: &rtdb_fold::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
+        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
     ) -> Result<Lookup<Receipt>> {
         self.original_receipt(set, key, namespace, basis, |family| matches!(family,
             WorkloadFamily::CustodyWrite | WorkloadFamily::ClaimWriter))
     }
 
     fn original_receipt(
-        &self, set: &rtdb_fold::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
+        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, basis: Basis,
         allows_family: impl Fn(WorkloadFamily) -> bool,
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), |reads| {

@@ -1,4 +1,4 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use super::*;
 
 pub(super) mod close_cut;
@@ -41,7 +41,7 @@ impl Transact {
 
 impl TransactState {
     /// Confirm the exact retained receipt while its handoff still governs the writer.
-    pub fn store_writer_handoff_receipt(&self, set: &rtdb_fold::persisted::ReadSet, handoff: StoreWriterHandoff) -> Result<Lookup<Receipt>> {
+    pub fn store_writer_handoff_receipt(&self, set: &rtdb_fold_persisted::persisted::ReadSet, handoff: StoreWriterHandoff) -> Result<Lookup<Receipt>> {
         let request = Transact::handoff_store_writer(self.cut().basis.database_id(), handoff);
         let meta = &self.head().meta;
         let found = self.tx_status(set, &request.key, Some(receipt_namespace()))?;

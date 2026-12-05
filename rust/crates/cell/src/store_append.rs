@@ -42,7 +42,7 @@ pub(super) fn append_receipt(receipt: Receipt) -> AppendReceipt {
 
 use std::sync::Arc;
 
-use rtdb_fold::store::{check_bounds, check_derives, check_placeholders, closure_fence::{EPOCH_INDEX_BACKFILL, PRESENCE_FOLD_REQUEST}};
+use rtdb_fold_persisted::store::{check_bounds, check_derives, check_placeholders, closure_fence::{EPOCH_INDEX_BACKFILL, PRESENCE_FOLD_REQUEST}};
 use rtdb_tx::transact::{
     ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, ReadmissionEpochPart, ReadmissionEpochSeed,
     ReadmissionEpochSeeds, StoreAddressClose, StoreAppend, StoreClose, StoreFactClose, Transact, Window,

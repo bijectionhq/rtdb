@@ -12,12 +12,12 @@
   "controls": {
     "stop_at_the_first_key": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "find": "        if stop {",
         "replace": "        if stop || minimum == position {"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "function": "first_in_range",
         "category": "assertion failed"
       }],
@@ -25,12 +25,12 @@
     },
     "skip_later_ranges": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "find": "        ordinal += 1;",
         "replace": "        ordinal += 1;\n        if ordinal == 1 { return Ok(first); }"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "function": "first_across_ranges",
         "category": "postcondition not satisfied"
       }],
@@ -38,12 +38,12 @@
     },
     "renumber_past_empty_ranges": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "find": "        ordinal += 1;",
         "replace": "        ordinal += if position.is_some() { 1 } else { 0 };"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "function": "first_across_ranges",
         "category": "invariant not satisfied at end of loop body"
       }],
@@ -51,12 +51,12 @@
     },
     "discard_equal_position_range": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "find": "                    touch.record_ordinal(position, ordinal);",
         "replace": "                    if position != touch.position { touch.record_ordinal(position, ordinal); }"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "function": "first_across_ranges",
         "category": "assertion failed"
       }],
@@ -64,12 +64,12 @@
     },
     "ignore_invalid_range_after_a_touch": {
       "mutate": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "find": "                return Err(error);",
         "replace": "                return Ok(first);"
       }],
       "expect": [{
-        "file": "rust/crates/fold/src/store/watch/scan.rs",
+        "file": "rust/crates/fold-persisted/src/store/watch/scan.rs",
         "function": "first_across_ranges",
         "category": "postcondition not satisfied"
       }],

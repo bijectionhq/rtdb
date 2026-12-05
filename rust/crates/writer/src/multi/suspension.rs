@@ -2,7 +2,7 @@
 //! before the seal that won its seat: while the database is suspended it commits nothing but an erase, and admits no
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::log_record::Record;

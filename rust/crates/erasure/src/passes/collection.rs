@@ -31,7 +31,7 @@ use std::{
 use bytes::Bytes;
 use logkeeper_contract::{Head, Versioned};
 use futures::StreamExt;
-use rtdb_fold::pages::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
+use rtdb_fold_persisted::pages::{BoundedCatalog, Successors, reachable_index_pages, reachable_pages};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_types::store::Error as StorageError;
@@ -45,7 +45,7 @@ use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_keys::storage::disposal::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
 use rtdb_keys::storage::versioned::delete_missing_ok;
 use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
-use rtdb_fold::catalog::roots::FollowedSuccessors;
+use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 use rtdb_keys::storage::disposal::{loss_released, released};
 
 mod retirement_seals;
@@ -53,7 +53,7 @@ mod root_objects;
 
 use rtdb_keys::storage::retirements::{self, Retirement};
 use rtdb_keys::storage::root_registry::{Registry, deregister_roots, has_registered_root, read_registry, registered_root, registry};
-use rtdb_fold::pages::root_ref;
+use rtdb_fold_persisted::pages::root_ref;
 
 
 const PAGES: &str = "catalog";
@@ -109,7 +109,7 @@ pub(crate) async fn disposal(store: &dyn ObjectStore, db_id: Uuid) -> Result<Dis
     if rtdb_keys::storage::disposal::disposed(store, db_id).await? {
         return Ok(Disposal::Disposing);
     }
-    let rooted = !store.list(Some(&rtdb_fold::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
+    let rooted = !store.list(Some(&rtdb_fold_persisted::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
     Ok(if rooted || released(store, db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
 }
 
@@ -235,14 +235,14 @@ impl<'a> Reclamation<'a> {
 
     async fn discharge_destroys(&self, owed: Vec<rtdb_keys::storage::custody_due::Owed>) -> Result<Vec<rtdb_keys::storage::custody_due::OwedDestroy>> {
         let store = self.storage.store().as_ref();
-        let mut masked = std::collections::BTreeMap::<Uuid, rtdb_fold::ledger::erase_ledger::MaskedThrough>::new();
+        let mut masked = std::collections::BTreeMap::<Uuid, rtdb_fold_persisted::ledger::erase_ledger::MaskedThrough>::new();
         let mut discharged = Vec::new();
         for owed in owed {
             let origin = owed.destroy.origin;
             let through = match masked.get(&origin) {
                 Some(through) => *through,
                 None => *masked.entry(origin).or_insert(
-                    rtdb_fold::ledger::erase_ledger::MaskedThrough::of(self.storage.collection_masking_marks(), store, self.storage.domain_name(), origin).await?),
+                    rtdb_fold_persisted::ledger::erase_ledger::MaskedThrough::of(self.storage.collection_masking_marks(), store, self.storage.domain_name(), origin).await?),
             };
             if !through.covers(origin, owed.revocation) { continue; }
             self.storage.destroy_custody(&owed, &through).await?;
@@ -397,14 +397,14 @@ async fn current_roots(store: &dyn ObjectStore, member: Uuid, disposed: bool) ->
         roots.extend(registry.walked().map(|(through, digest)| (member, *through, *digest)));
     }
     if !disposed && !released(store, member).await? {
-        match rtdb_fold::placed_roots::newest_cold(store, member).await? {
-            Some(rtdb_fold::placed_roots::ColdRoot::Fork(fork)) => {
+        match rtdb_fold_persisted::placed_roots::newest_cold(store, member).await? {
+            Some(rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork)) => {
                 roots.insert((fork.catalog_owner(), fork.at, fork.catalog_root().digest));
             }
-            Some(rtdb_fold::placed_roots::ColdRoot::Root(root)) => {
+            Some(rtdb_fold_persisted::placed_roots::ColdRoot::Root(root)) => {
                 roots.insert((member, root.root_publish.through.0, root.root_publish.root));
             }
-            Some(rtdb_fold::placed_roots::ColdRoot::Empty { .. }) | None => {}
+            Some(rtdb_fold_persisted::placed_roots::ColdRoot::Empty { .. }) | None => {}
         }
     }
     Ok(roots)
@@ -452,7 +452,7 @@ impl Reclamation<'_> {
         let db = log.database();
         log.check_head(&observed.head.value).map_err(rtdb_log::log_error)?;
         let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
-        if rtdb_fold::placed_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
+        if rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
             && let Some(witnessed) = self.witnessed_lower(db).await
         {
             let database = self.storage.reader_at_head(log.clone(), observed.head.clone(), self.storage.store().as_ref(), None).await?;
@@ -609,7 +609,7 @@ impl Reclamation<'_> {
             .flat_map(|(_, record)| record.retired.iter().map(String::as_str)).collect();
         let names = self.storage.object_names(db).await?;
         for (_, record) in records.iter().filter(|(_, record)| record.at != retirements::DISPOSED_AT) {
-            let top = rtdb_fold::pages::root_key(&root_ref(db, record.at, record.root), &names)?;
+            let top = rtdb_fold_persisted::pages::root_key(&root_ref(db, record.at, record.root), &names)?;
             if superseded.contains(top.as_str()) {
                 landed.insert((record.at, record.root));
             }
@@ -812,9 +812,9 @@ impl Reclamation<'_> {
             Err(rtdb_types::store::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        Ok(match rtdb_fold::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
-            rtdb_fold::placed_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
-            rtdb_fold::placed_roots::ColdRoot::Fork(_) | rtdb_fold::placed_roots::ColdRoot::Empty { .. } => true,
+        Ok(match rtdb_fold_persisted::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
+            rtdb_fold_persisted::placed_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
+            rtdb_fold_persisted::placed_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::placed_roots::ColdRoot::Empty { .. } => true,
         })
     }
 
@@ -823,7 +823,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let registered = read_registry(store, db).await?
             .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
-        let cut = rtdb_fold::placed_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
+        let cut = rtdb_fold_persisted::placed_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         let newest = registered.max(cut);
         let entries = rtdb_keys::storage::unrooted::entries(store, db).await?;
         if let Some(through) = newest && entries.iter().any(|entry| entry.at <= through) {
@@ -918,7 +918,7 @@ impl Reclamation<'_> {
         if let Some(registry) = read_registry(store, db_id).await? {
             roots.extend(registry.live.iter().copied());
         }
-        if let Some(root) = rtdb_fold::placed_roots::newest_root(store, db_id).await? {
+        if let Some(root) = rtdb_fold_persisted::placed_roots::newest_root(store, db_id).await? {
             roots.insert((root.root_publish.through.0, root.root_publish.root));
         }
         let mut retired = BTreeSet::new();
@@ -988,7 +988,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         if !retirements::pending(store, db_id).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
             let mut retired = self.ended_reach(db_id).await?;
-            retired.extend(rtdb_fold::placed_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
+            retired.extend(rtdb_fold_persisted::placed_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
             retirements::record(store, db_id, &Retirement::new(retirements::DISPOSED_AT, [0; 32], retired, BTreeSet::new())).await?;
         }
         loss_released(db_id)?.write(store, Bytes::new()).await?;
@@ -1030,7 +1030,7 @@ impl Reclamation<'_> {
     /// [`super::erasure::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
-        let database_id: String = rtdb_fold::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_fold_persisted::pages::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             rtdb_keys::storage::unrooted::manifest_prefix(db_id),
@@ -1247,7 +1247,7 @@ impl Reclamation<'_> {
         if !unreadable.is_empty() {
             return Ok((Vec::new(), unreadable));
         }
-        let database_id: String = rtdb_fold::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_fold_persisted::pages::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
         prefixes.insert(format!("{PAGES}/{database_id}"));
         let mut candidates = BTreeSet::new();
         for prefix in prefixes {

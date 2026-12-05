@@ -1,4 +1,4 @@
-use rtdb_fold::{meta::{FoldMetaView, Visibility, scoped_publication_version}, persisted::visible_to_labels};
+use rtdb_fold_persisted::{meta::{FoldMetaView, Visibility, scoped_publication_version}, persisted::visible_to_labels};
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, applied_cut::Cut, rtdb_v1::{Basis, LabelScope}, scoped_hold::ScopedHold};
 

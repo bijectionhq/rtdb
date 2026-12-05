@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_core::{OwnedChange, OWNED_CHANGE_PAGE_GROUPS};
 use rtdb_types::range_evidence::{
     EntityRegion, FixedRangeEvidence, FixedRangeKey, FIXED_RANGE_MAX_GROUPS, FIXED_RANGE_MAX_IDS,
 };
@@ -75,7 +75,7 @@ pub async fn verify_owned_fixed_range(
         let Value::List(touches) = entry.value else {
             return Ok(false);
         };
-        let events = i64::try_from(touches.len()).map_err(|_| rtdb_fold::change_feed_uncovered())?;
+        let events = i64::try_from(touches.len()).map_err(|_| rtdb_fold_core::change_feed_uncovered())?;
         if events == 0 || !ordered_group(previous, entry.publication, head_publication)
             || through.checked_add(events) != Some(entry.through_events)
         {
@@ -177,7 +177,7 @@ pub async fn verify_owned_entity_region(
         context.check_cancelled()?;
         let entry = crate::range_evidence::read_owned_change_entry(Arc::clone(context), owner, relation, revision).await?;
         let Value::List(touches) = entry.value else { return Ok(false); };
-        let count = i64::try_from(touches.len()).map_err(|_| rtdb_fold::change_feed_uncovered())?;
+        let count = i64::try_from(touches.len()).map_err(|_| rtdb_fold_core::change_feed_uncovered())?;
         if count == 0 || !ordered_group(previous, entry.publication, head_publication)
             || through.checked_add(count) != Some(entry.through_events)
         {

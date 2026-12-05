@@ -1,6 +1,6 @@
 //! An external source ingested by the database's writer: each batch's rows and cursor commit in one record.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_types::source::CredentialRef;
 use rtdb_types::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
 use rtdb_types::transaction_api::settlement::Outcome;

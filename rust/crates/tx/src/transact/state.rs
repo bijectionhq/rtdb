@@ -3,15 +3,15 @@
 
 use rtdb_types::transaction_api::LATE_DURABILITY;
 use rtdb_types::MemoryBudget;
-use rtdb_fold::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
-use rtdb_fold::store::StoreView;
-use rtdb_fold::live::StagedWrite;
+use rtdb_fold_persisted::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
+use rtdb_fold_persisted::store::StoreView;
+use rtdb_fold_persisted::live::StagedWrite;
 
 use super::db_writer::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,
     Version, head_cut, point, stage, store_point, visible, whole_table,
 };
-use rtdb_fold::persisted::{ReadKey, ReadSet};
+use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
 use super::*;
 
 /// The outcome of one resolve round.

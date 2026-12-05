@@ -1,6 +1,6 @@
 //! The obligations computed from the current folded head.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, Owing};
 use rtdb_types::Result;
 

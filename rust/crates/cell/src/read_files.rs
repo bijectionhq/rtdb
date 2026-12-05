@@ -2,7 +2,7 @@ use crate::read_capture::CapturedHead;
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold::{
+use rtdb_fold_persisted::{
     HeadState,
     inventory::CatalogTrie,
     meta::store_rows::StoreReads,

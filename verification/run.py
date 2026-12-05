@@ -733,7 +733,7 @@ def verify_trie_naming_epoch(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
     }
     test = "a_delayed_notice_removes_or_adopts_only_its_named_incarnation"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-fold", "--test", "catalogs", test, "--", "--exact"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-fold-persisted", "--test", "catalogs", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-naming-epoch-baseline", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("the trie catalog did not preserve its naming epoch under delayed notices")
@@ -748,7 +748,7 @@ def verify_trie_naming_epoch(args, source):
                         "a delayed retirement must preserve the replacement"),
     }
     for name, (file, before, after, failure) in controls.items():
-        path = source / "rust/crates/fold/src" / file
+        path = source / "rust/crates/fold-persisted/src" / file
         original = path.read_bytes()
         try:
             replace_once(path, before, after)
@@ -926,7 +926,7 @@ def verify_native_transaction_catalog_hold(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
         raise ValueError("a transaction cursor must keep its catalog until drop")
 
-    path = source / "rust/crates/fold/src/snapshot/snapshot.rs"
+    path = source / "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
     original = path.read_bytes()
     try:
         marker = "        for (table, segment) in segments { next.layered"
@@ -947,7 +947,7 @@ def verify_catalog_replay(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
         "CARGO_INCREMENTAL": "0",
     }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-fold", "--test", "catalogs"]
+    command = ["cargo", "test", "--locked", "-p", "rtdb-fold-persisted", "--test", "catalogs"]
     historical = "a_checkpoint_preserves_pending_historical_promotion_for_each_block"
     complete = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
     overlap = "checkpoint_replay_preserves_overlapping_group_publication"
@@ -975,7 +975,7 @@ def verify_catalog_replay(args, source):
         ),
     )
     for name, file, find, test, expected in controls:
-        path = source / "rust/crates/fold/src" / file
+        path = source / "rust/crates/fold-persisted/src" / file
         original = path.read_bytes()
         try:
             replace_once(path, find, "")
@@ -1202,7 +1202,7 @@ def replay_rust_trace(args):
         "CARGO_INCREMENTAL": "0",
     }
     log = run_case(
-        ["cargo", "test", "--locked", "-p", "rtdb-fold", "--test", "visibility",
+        ["cargo", "test", "--locked", "-p", "rtdb-fold-core", "--test", "visibility",
          "the_production_resolver_agrees_with_the_reference_trace", "--", "--exact"],
         ROOT / "rust", args.evidence, "rust-generated-trace", env,
     )
@@ -1319,13 +1319,13 @@ def main():
         "rust/crates/expr/src/evaluate.rs",
         "rust/crates/query/src/accelerate.rs",
         "rust/crates/types/src/object_keys.rs",
-        "rust/crates/fold/src/inventory/trie_catalog.rs",
-        "rust/crates/fold/tests/catalogs.rs",
+        "rust/crates/fold-persisted/src/inventory/trie_catalog.rs",
+        "rust/crates/fold-persisted/tests/catalogs.rs",
         "rust/crates/maintenance/src/gc.rs",
         "rust/crates/format/src/reset_retirement_step.rs",
         "rust/crates/format/src/trie_retirement_step.rs",
-        "rust/crates/fold/src/partition.rs",
-        "rust/crates/fold/src/snapshot/snapshot.rs",
+        "rust/crates/fold-persisted/src/partition.rs",
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
         "rust/crates/query/src/cursor.rs",
         "rust/crates/query/src/fragment.rs",
         "rust/crates/query/src/scan.rs",

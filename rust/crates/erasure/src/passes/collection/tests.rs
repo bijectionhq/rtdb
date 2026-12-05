@@ -149,7 +149,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     let birth = lineage::Birth::Fork { at: 1, as_of: None };
     lineage::record_child(store.as_ref(), DATABASE, CHILD, birth).await.unwrap();
     lineage::record_child(store.as_ref(), DATABASE, sibling, birth).await.unwrap();
-    let corrupt = rtdb_fold::placed_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
+    let corrupt = rtdb_fold_persisted::placed_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
     store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
     let upload = Passthrough::collection("isolated-retirement/object").unwrap();

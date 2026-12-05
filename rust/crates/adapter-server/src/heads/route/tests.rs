@@ -216,7 +216,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 
 #[tokio::test]
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
-    use rtdb_fold::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
     use rtdb_testkit::placed::TestCell;
     use rtdb_types::{applied_cut::Cut, lineage::ForkFilter, Timestamp};
 
@@ -362,7 +362,7 @@ async fn grant_roots_verifies_a_pool_grant_using_only_the_observed_cache() {
 async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
     use logkeeper::{Condition, RegisterError, RegisterStore, Tag};
     use logkeeper_contract::{BoxFuture, Refusal};
-    use rtdb_fold::placed_roots::{ColdImage, recovery::Won};
+    use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_store::directory::registers::terminal::TerminalCut;
     use rtdb_testkit::placed::TestCell;
@@ -411,7 +411,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
         PoolLog::new(log, memory.identities(), Some(limits), scope.clone()).with_scoped_heads(registers.clone()).database(db)
     };
     let log: DatabaseLog = connect(1);
-    let birth = ColdImage::empty(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
     let cold = log.heads.create(&log.db, birth.root.clone()).await.unwrap();
     let (hot, writer) = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
     let mut database = storage.writer_database(db).await.unwrap();

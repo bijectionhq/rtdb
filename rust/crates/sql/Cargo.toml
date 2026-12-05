@@ -23,7 +23,7 @@ serde_json.workspace = true
 [dev-dependencies]
 arrow-schema.workspace = true
 rtdb-query-functions.workspace = true
-rtdb-fold.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-session.workspace = true

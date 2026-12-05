@@ -1,7 +1,7 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold::{
+use rtdb_fold_persisted::{
     meta::store_rows::{StoreReads, store_table},
     persisted::{ReadKey, ReadSet},
     store::{
@@ -107,7 +107,7 @@ impl StoreReads for WholeStore<'_> {
     }
 }
 
-/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_fold::meta::FoldMetaView::feed_bound`] allows: a
+/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_fold_persisted::meta::FoldMetaView::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub async fn store_touches(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
@@ -130,7 +130,7 @@ pub fn require_unlabelled_store(head: &CapturedHead) -> Result<()> {
     Ok(())
 }
 /// The store keys each batch of a feed's page touched, the position the page reads through, and the restore marker
-/// [`rtdb_fold::meta::FoldMetaView::feed_bound`] reports for it.
+/// [`rtdb_fold_persisted::meta::FoldMetaView::feed_bound`] reports for it.
 pub struct StoreTouches {
     index: StoreWatchIndex,
     pub through: Basis,
@@ -210,7 +210,7 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
         AppliedBatch {
             cut, previous: cut,
             writes: vec![crate::retained_batches::BatchWrite {
-                table: rtdb_fold::meta::store_rows::store_table(),
+                table: rtdb_fold_persisted::meta::store_rows::store_table(),
                 id: rtdb_types::EntityId::Binary(b"a".to_vec()),
                 event: rtdb_format::data::StoredEvent {
                     iid: rtdb_types::Iid::MIN, entity_key: None, position: None, origin: None,

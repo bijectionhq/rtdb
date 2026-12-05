@@ -19,7 +19,8 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-store`](../../rust/crates/store/README.adoc) | store | Defines byte transport and conditional register operations. |
 | [`rtdb-keys`](../../rust/crates/keys/README.adoc) | keys | Owns lineage keyrings, sealing, admitted byte access and caches. |
 | [`rtdb-expr`](../../rust/crates/expr/README.adoc) | fold | Evaluates typed scalar expressions and SQL values. |
-| [`rtdb-fold`](../../rust/crates/fold/README.adoc) | fold | Owns the installed index, catalog folds, held snapshots and persisted reads. |
+| [`rtdb-fold-core`](../../rust/crates/fold-core/README.adoc) | fold | Decides log application, temporal visibility, erase masks and writer fences. |
+| [`rtdb-fold-persisted`](../../rust/crates/fold-persisted/README.adoc) | fold | Owns the installed index, catalog folds, held snapshots and persisted reads. |
 | [`rtdb-ordered-index`](../../rust/crates/ordered-index/README.adoc) | fold | Maintains and reads ordered secondary-index runs. |
 | [`rtdb-plan`](../../rust/crates/plan/README.adoc) | fold | Owns logical plans, relational rewrites and funded cursor contracts. |
 | [`rtdb-query`](../../rust/crates/query/README.adoc) | fold | Prepares and executes funded query plans and installs scan sources. |

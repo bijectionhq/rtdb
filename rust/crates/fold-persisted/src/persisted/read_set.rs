@@ -1,0 +1,1124 @@
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use crate::inventory::CatalogTrie;
+use crate::snapshot::Snapshot;
+use super::{StoredEvent, StoredOperation};
+use crate::snapshot::{ReadBasis, hides_stored_event};
+use crate::meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
+use crate::table_catalog::Admission;
+use rtdb_types::applied_cut::Cut;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_fold_core::temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
+use rtdb_types::{
+    Anomaly, AnomalyKind, EntityId, ErasePredicate, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef,
+    Timestamp, TypedRange, Value, rtdb_v1::LabelScope,
+};
+use rtdb_types::lineage::ForkFilter;
+use tokio_util::sync::CancellationToken;
+
+/// One read a resolve may make, fetched before it runs.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ReadKey {
+    /// Every version of one entity.
+    Point { table: TableRef, iid: Iid },
+    /// Every version of the entities whose `_id` key lies in `lo..hi`; an empty `hi` leaves the range unbounded above.
+    Range { table: TableRef, lo: Vec<u8>, hi: Vec<u8> },
+    /// How many visible rows a count constraint sees: an aggregate, not rows.
+    Count { table: TableRef, range: CountRange },
+    Receipt { namespace: Option<[u8; 32]>, key: Vec<u8> },
+    /// The system time of the last batch at or below `pos`.
+    BatchTime { pos: u64 },
+}
+
+impl ReadKey {
+    /// The table whose files the key reads.
+    pub fn table(&self) -> TableRef {
+        match self {
+            Self::Point { table, .. } | Self::Range { table, .. } | Self::Count { table, .. } => table.clone(),
+            Self::Receipt { .. } => receipts_table(),
+            Self::BatchTime { .. } => batches_table(),
+        }
+    }
+}
+
+/// The rows a count constraint counts, each evaluated on the row version visible at `valid_at`, or at the cut's system time.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum CountRange {
+    /// Rows whose `column` holds an index key in `lower..upper`.
+    Keys { column: String, lower: Option<Vec<u8>>, upper: Option<Vec<u8>>, valid_at: Option<Timestamp> },
+    /// Rows where every column holds a value: an unbounded compound index.
+    Present { columns: Vec<String>, valid_at: Option<Timestamp> },
+    /// The size of the largest group of rows matching `equals`, grouped by a prefix of the binary `column`.
+    LargestGroup { column: String, prefix_bytes: Option<u32>, equals: BTreeMap<String, Vec<u8>>, valid_at: Option<Timestamp> },
+}
+
+impl CountRange {
+    fn valid_at(&self) -> Option<Timestamp> {
+        match self {
+            Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
+        }
+    }
+
+    fn matches(&self, cells: &StructFields<Value>) -> bool {
+        match self {
+            Self::Keys { column, lower, upper, .. } => cells.get(column).and_then(key_bytes).is_some_and(|key| {
+                lower.as_deref().is_none_or(|lower| key >= lower) && upper.as_deref().is_none_or(|upper| key < upper)
+            }),
+            Self::Present { columns, .. } => columns.iter().all(|column| {
+                cells.get(column).is_some_and(|value| !matches!(value, Value::Null | Value::Undefined))
+            }),
+            Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
+                binary_cell(cells.get(column)) == Some(expected.as_slice())
+            }),
+        }
+    }
+
+    fn group<'c>(&self, cells: &'c StructFields<Value>) -> Result<Option<&'c [u8]>> {
+        let Self::LargestGroup { column, prefix_bytes, .. } = self else { return Ok(None); };
+        let invalid = || Anomaly::incorrect("rtdb/constraint-key", "A qualifying row needs a binary group key of the declared width");
+        let key = binary_cell(cells.get(column)).ok_or_else(invalid)?;
+        let width = prefix_bytes.map_or(key.len(), |width| width as usize);
+        key.get(..width).map(Some).ok_or_else(invalid)
+    }
+}
+
+/// What a resolve reads, fetched at one cut and charged to the batch's admission until it is applied.
+#[derive(Debug)]
+pub struct ReadSet {
+    cut: Cut,
+    points: BTreeMap<(TableRef, Iid), Vec<StoredEvent>>,
+    ranges: BTreeMap<(TableRef, Vec<u8>, Vec<u8>), Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    counts: BTreeMap<(TableRef, CountRange), u64>,
+    receipts: BTreeMap<(Option<[u8; 32]>, Vec<u8>), Option<StructFields<Value>>>,
+    batch_times: BTreeMap<u64, Option<Timestamp>>,
+    bytes: usize,
+}
+
+impl ReadSet {
+    fn new(cut: Cut) -> Self {
+        Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
+            batch_times: BTreeMap::new(), bytes: 0 }
+    }
+
+    pub fn cut(&self) -> Cut { self.cut }
+
+    /// The bytes this read set charged to its admission.
+    pub fn bytes(&self) -> usize { self.bytes }
+
+    pub fn contains(&self, key: &ReadKey) -> bool {
+        match key {
+            ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
+            ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
+            ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
+            ReadKey::Receipt { namespace, key } => self.receipts.contains_key(&(*namespace, key.clone())),
+            ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
+        }
+    }
+
+    /// Adds a later round's reads, fetched at the same cut.
+    pub fn merge(&mut self, other: ReadSet) -> Result<()> {
+        if other.cut != self.cut {
+            return Err(Anomaly::fault("rtdb/read-set-cut", "A read round was fetched at a different cut"));
+        }
+        self.points.extend(other.points);
+        self.ranges.extend(other.ranges);
+        self.counts.extend(other.counts);
+        self.receipts.extend(other.receipts);
+        self.batch_times.extend(other.batch_times);
+        self.bytes = self.bytes.saturating_add(other.bytes);
+        Ok(())
+    }
+
+    /// `None` when `key` is not a prefetched `Count`.
+    pub fn count(&self, key: &ReadKey) -> Option<u64> {
+        let ReadKey::Count { table, range } = key else { return None; };
+        self.counts.get(&(table.clone(), range.clone())).copied()
+    }
+
+    /// The receipt row visible at the cut, or `None` where there is none.
+    pub fn receipt(&self, namespace: Option<&[u8; 32]>, key: &[u8]) -> Result<Option<&StructFields<Value>>> {
+        self.receipts.get(&(namespace.copied(), key.to_vec())).map(Option::as_ref).ok_or_else(miss)
+    }
+
+    pub fn batch_time(&self, pos: u64) -> Result<Option<Timestamp>> {
+        self.batch_times.get(&pos).copied().ok_or_else(miss)
+    }
+}
+
+impl StoreReads for ReadSet {
+    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
+    }
+
+    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)
+    }
+}
+
+fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a key its read set does not hold") }
+
+/// Fetches `keys` at `at`, charging every retained event to `admission`.
+/// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
+/// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.
+/// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
+/// installed from a root reads only the tables its reads name.
+pub async fn prefetch(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
+) -> Result<ReadSet> {
+    let mut named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
+    // A store range nominates its keys from the key index.
+    if keys.iter().any(|key| matches!(key, ReadKey::Range { table, .. } if *table == store_table())) { named.insert(store_keys_table()); }
+    let missing = head.unresident(&named);
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let memory = Arc::clone(admission.reservation_mut().budget());
+    let reader = Reader::new(head, storage, at, memory)?;
+    let mut set = ReadSet::new(at);
+    let mut charge = Charge { admission, bytes: 0 };
+    let mut keys = keys.iter().peekable();
+    while let Some(key) = keys.next() {
+        match key {
+            ReadKey::Point { table, iid } => {
+                let mut iids = vec![*iid];
+                while let Some(ReadKey::Point { table: next, iid }) = keys.peek().copied() {
+                    if next != table { break; }
+                    iids.push(*iid);
+                    keys.next();
+                }
+                let histories = reader.point_histories(table, &iids, &mut |event| charge.event(event)).await?;
+                for (iid, events) in iids.into_iter().zip(histories) {
+                    set.points.insert((table.clone(), iid), events);
+                }
+            }
+            ReadKey::Range { table, lo, hi } if *table == store_table() => {
+                let entries = reader.store_range(lo, hi, &mut |event| charge.event(event)).await?;
+                set.ranges.insert((table.clone(), lo.clone(), hi.clone()), entries);
+            }
+            ReadKey::Range { table, lo, hi } => {
+                // Range keys are ordered by table, so one identity scan can
+                // nominate each range at this cut.
+                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
+                while let Some(ReadKey::Range { table: next, lo, hi }) = keys.peek().copied() {
+                    if next != table { break; }
+                    bounds.push((lo.as_slice(), hi.as_slice()));
+                    keys.next();
+                }
+                let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
+                for ((lo, hi), entries) in bounds.into_iter().zip(results) {
+                    set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+                }
+            }
+            ReadKey::Count { table, range } => {
+                set.counts.insert((table.clone(), range.clone()), reader.count(table, range).await?);
+            }
+            ReadKey::Receipt { namespace, key } => {
+                let table = receipts_table();
+                let iid = reader.snapshot.iids(&table).of(&receipt_id(*namespace, key));
+                let events = reader.events(&table, (iid, iid), &mut |event| charge.event(event)).await?;
+                set.receipts.insert((*namespace, key.clone()), visible_at(&events, at.system_time).cloned());
+            }
+            ReadKey::BatchTime { pos } => {
+                let time = reader.batch_time(head, *pos, &mut |event| charge.event(event)).await?;
+                set.batch_times.insert(*pos, time);
+            }
+        }
+    }
+    set.bytes = charge.bytes;
+    Ok(set)
+}
+
+/// Every entity of `table` that some version at or below `head`'s cut put under an `_id` `predicate` matches, or under
+/// one of `iids`, at any system or valid time: deleted entities and those only a historical file holds included, those
+/// the lineage's erasures already hide excepted. Every event matched is charged to `admission`.
+pub async fn entities_ever(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, predicate: Option<&ErasePredicate>, iids: &BTreeSet<Iid>,
+    admission: &mut Admission,
+) -> Result<BTreeMap<Iid, EntityId>> {
+    let named = BTreeSet::from([table.clone()]);
+    let missing = head.unresident(&named);
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let reader = Reader::history(head, storage, Arc::clone(admission.reservation_mut().budget()))?;
+    let mut charge = Charge { admission, bytes: 0 };
+    let mut found = BTreeMap::<Iid, EntityId>::new();
+    let identity_column = ["_id".to_owned()];
+    if let Some(predicate) = predicate {
+        reader.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if found.contains_key(&event.iid) { return Ok(()); }
+            let id = id.owned_entity_id()?;
+            if predicate.matches(&id) {
+                charge.event(&event)?;
+                found.insert(event.iid, id);
+            }
+            Ok(())
+        }).await?;
+    }
+    for iid in iids {
+        reader.visit_selected(table, EventSelection::Span(*iid, *iid), Some(&identity_column), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            if !found.contains_key(&event.iid) {
+                charge.event(&event)?;
+                found.insert(event.iid, id.owned_entity_id()?);
+            }
+            Ok(())
+        }).await?;
+    }
+    Ok(found)
+}
+
+/// The physical population a complete scan of `table` at `at` reads, from the catalog alone: every version of every
+/// file and live segment the read sees, whatever its bounds, page limit or continuation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableWork {
+    pub files: u64,
+    /// The versions those files and segments hold, obsolete ones included. `None` when a file's catalog entry records
+    /// no row count.
+    pub versions: Option<u64>,
+}
+
+/// The [`TableWork`] of a [`ReadKey::Range`] over `table` at `at`, read off `head`, which has to hold `table` resident.
+/// `None` for the store table, whose ranges route through its key index instead.
+pub fn range_work(head: &impl ReadBasis, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
+    if *table == store_table() { return Ok(None); }
+    if !head.unresident([table]).is_empty() {
+        return Err(Anomaly::fault("rtdb/range-work-unresident", "A range's work is read off a head that holds its table"));
+    }
+    let (snapshot, _, at_head) = view_at(head, at)?;
+    let files = files_at(&snapshot, at_head, table, None);
+    let segments = snapshot.iter_segments(table).map(|segment| u64::from(segment.row_count())).sum::<u64>();
+    let versions = files.iter().try_fold(segments, |total, trie| {
+        let rows = u64::try_from(trie.metadata.as_ref()?.row_count?).ok()?;
+        total.checked_add(rows)
+    });
+    Ok(Some(TableWork { files: files.len() as u64, versions }))
+}
+
+/// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
+/// entries count, or to its end without.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeySeek<'a> {
+    pub range: &'a TypedRange,
+    pub reverse: bool,
+    pub wanted: Option<usize>,
+}
+
+impl KeySeek<'_> {
+    /// The range as payload bounds `[lo, hi)` within one type whose ids are bytes, string or binary, an empty `hi`
+    /// unbounded within it: the bounds the pages' raw `_id` byte bounds are compared with. `None` for a range across
+    /// types, which those bounds cannot order.
+    fn payload(&self) -> Option<(&[u8], &[u8])> {
+        let (&tag, lo) = self.range.start().split_first()?;
+        let tag_of = |id: EntityId| id.handle_parts(&mut [0; 8]).0;
+        let (string, binary) = (tag_of(EntityId::String(String::new())), tag_of(EntityId::Binary(Vec::new())));
+        if tag != string && tag != binary { return None; }
+        let hi: &[u8] = match self.range.end().map(<[u8]>::split_first) {
+            None if tag == binary => &[],
+            Some(Some((&end, hi))) if end == tag && !hi.is_empty() => hi,
+            Some(Some((&end, []))) if end == tag + 1 => &[],
+            _ => return None,
+        };
+        Some((lo, hi))
+    }
+
+    /// The typed key and entity a put with `id` nominates in this range, if any. An id outside it that is not bytes
+    /// refuses [`UNORDERED_ID`]: a byte range does not order it.
+    fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
+        let id = id.owned_entity_id()?;
+        if self.range.contains(&id) { return Ok(Some((id.handle_bytes(), iid))); }
+        match id {
+            EntityId::String(_) | EntityId::Binary(_) => Ok(None),
+            _ => Err(unordered_id(table)),
+        }
+    }
+
+    fn meets(&self, keys: Option<&(Vec<u8>, Vec<u8>)>) -> bool {
+        let Some((lo, hi)) = self.payload() else { return true };
+        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), lo, hi))
+    }
+
+    /// Pages in the order the walk reads them: those without bounds first, then by the bound the walk approaches from.
+    fn page_order(&self, left: Option<&(Vec<u8>, Vec<u8>)>, right: Option<&(Vec<u8>, Vec<u8>)>) -> std::cmp::Ordering {
+        match (left, right) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some((left_min, left_max)), Some((right_min, right_max))) =>
+                if self.reverse { right_max.cmp(left_max) } else { left_min.cmp(right_min) },
+        }
+    }
+
+    /// Whether no page from `following` on can hold a key at or before the typed `key` in the walk's direction.
+    /// Page bounds are prefixes of payloads, so they are compared against the key payload's own prefix; a range across
+    /// types settles nothing before its last page.
+    fn settled(&self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>) -> bool {
+        if self.payload().is_none() { return following.is_none(); }
+        let payload = key.get(1..).unwrap_or_default();
+        let key = &payload[..payload.len().min(rtdb_format::metadata::BYTE_BOUND_PREFIX)];
+        match following {
+            None => true,
+            Some(None) => false,
+            Some(Some((min, max))) => if self.reverse { max.as_slice() < key } else { min.as_slice() > key },
+        }
+    }
+}
+
+/// What a seek decoded of one table: the distinct data pages it read, and the versions those pages and the table's live
+/// segments hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OrderedWork {
+    pub pages: u64,
+    pub versions: u64,
+}
+
+/// Each seek's entries in its direction, the uncounted ones included, and what reading them decoded.
+#[derive(Debug)]
+pub struct RangeSeek {
+    pub entries: Vec<Vec<(EntityId, Vec<StoredEvent>)>>,
+    pub work: OrderedWork,
+}
+
+/// Walks each of `seeks` over `table` at `at` in id order, reading off `head`, which has to hold `table` resident.
+/// The live segments are read whole; of each file only the pages whose `_id` byte bounds meet a range nominate keys, in
+/// the order of those bounds, where the range lies within one type of byte ids, and every page otherwise. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
+/// once no page left unread can hold a key before it; a seek stops once `wanted` of its resolved histories `count`.
+/// Every event of a resolved history is charged to `admission`.
+pub async fn seek_ranges(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
+) -> Result<RangeSeek> {
+    if !head.unresident([table]).is_empty() {
+        return Err(Anomaly::fault("rtdb/range-seek-unresident", "A range is sought on a head that holds its table"));
+    }
+    let reader = Reader::new(head, storage, at, Arc::clone(admission.reservation_mut().budget()))?;
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.seek(table, seeks, counts, &mut |event| charge.event(event)).await
+}
+
+/// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
+fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64, bool)> {
+    let position = i64::try_from(cut.basis.position())
+        .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this log position"))?;
+    let at_head = head.snapshot().tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
+    let snapshot = if at_head { head.snapshot().clone() } else { head.snapshot().clone().with_system_time_cap(Some(cut.system_time))? };
+    Ok((snapshot, position, at_head))
+}
+
+/// The live files holding `iid`, or all of them: at the head a historical file holds no version with an open system time,
+/// unless a fork's cap hides the version that closed it.
+fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
+    snapshot.trie_entries(table).into_iter().filter(|trie| {
+        (!at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
+            && iid.is_none_or(|iid| rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid))
+    }).collect()
+}
+
+/// The projected basis of `cut` under `scope`: how many batches at or below it wrote a label the scope reads.
+pub async fn projected_basis(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
+) -> Result<u64> {
+    let reader = Reader::new(head, storage, cut, Arc::clone(memory))?;
+    let mut visible = 0u64;
+    reader.visit(&batches_table(), (Iid::MIN, batch_iid(cut.basis.position())), &mut |event| {
+        if let StoredOperation::Put(cells) = &event.operation
+            && labels_meet(cells.get("labels"), &scope.read)
+        {
+            visible = visible.saturating_add(1);
+        }
+        Ok(())
+    }).await?;
+    Ok(visible)
+}
+
+struct Charge<'a> {
+    admission: &'a mut Admission,
+    bytes: usize,
+}
+
+impl Charge<'_> {
+    fn event(&mut self, event: &StoredEvent) -> Result<()> {
+        let more = event_bytes(event)?;
+        let reservation = self.admission.reservation_mut();
+        let target = reservation.bytes().checked_add(more).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
+        reservation.grow_to(target).map_err(|error| {
+            if error.is(AnomalyKind::ResourceExhausted) { Anomaly::overloaded(OverloadCause::UnpublishedBytes) } else { error }
+        })?;
+        self.bytes = self.bytes.saturating_add(more);
+        Ok(())
+    }
+}
+
+const EVENT_OVERHEAD: usize = 128;
+
+fn event_bytes(event: &StoredEvent) -> Result<usize> {
+    let document = match &event.operation {
+        StoredOperation::Put(cells) => Value::document_retained_bytes(cells)?,
+        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => 0,
+    };
+    Ok(document.saturating_add(event.entity_key.as_ref().map_or(0, |key| key.len())).saturating_add(EVENT_OVERHEAD))
+}
+
+type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
+type ChargeEvent<'v> = dyn FnMut(&StoredEvent) -> Result<()> + Send + 'v;
+type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
+
+/// Rebuilds one table's inherited events at the exact cut.
+pub async fn filtered_fork_rows(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, filter: &ForkFilter, position: u64, time: Timestamp,
+) -> Result<crate::live::LiveTable> {
+    use crate::live::{IndexBatch, LiveTable, TableWrite};
+    use rtdb_format::trie::TrieConfig;
+
+    let resident = head.make_resident(std::slice::from_ref(table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let span = EventSelection::Span(Iid::MIN, Iid::MAX);
+    let at_cut = |event: &StoredEvent| {
+        event.system_from <= time && event.position.is_none_or(|event| u64::try_from(event.transaction.0).is_ok_and(|at| at <= position))
+    };
+    let mut scratch = memory.reserve(4096)?;
+    let mut held = 4096_usize;
+    let mut iids = BTreeSet::new();
+    let batch_times = *table == batches_table();
+    if !batch_times {
+        reader.visit_selected(table, span, Some(&["_id".to_owned()]), &mut |event| {
+            if at_cut(&event)
+                && let StoredOperation::Put(cells) = &event.operation
+                && binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(key))
+                && !iids.contains(&event.iid)
+            {
+                held = held.saturating_add(64);
+                grow(&mut scratch, held)?;
+                iids.insert(event.iid);
+            }
+            Ok(())
+        }).await?;
+        if iids.is_empty() {
+            return Ok(LiveTable::new(table.clone(), TrieConfig::default()));
+        }
+    }
+
+    grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
+    let iids = iids.into_iter().collect::<Vec<_>>();
+    let selected = if batch_times { span } else { EventSelection::Selected(&iids) };
+    let mut events = Vec::new();
+    reader.visit_selected(table, selected, None, &mut |mut event| {
+        if at_cut(&event) {
+            held = held.saturating_add(event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            event.recency = None;
+            events.push(event);
+        }
+        Ok(())
+    }).await?;
+    newest_first(&mut events);
+    events.reverse();
+    let mut rows = LiveTable::new(table.clone(), TrieConfig::default());
+    for batch in events.chunk_by(|left, right| left.system_from == right.system_from) {
+        let columns = IndexBatch::inferred_event_put_types(batch).unwrap_or_default();
+        let copied = IndexBatch::copy_events(batch, &columns, memory)?;
+        rows = rows.append(&TableWrite::new(columns, Some(copied)), batch[0].system_from)?;
+    }
+    Ok(rows)
+}
+
+/// An inclusive IID span or a sorted list of the identities nominated for a key range.
+#[derive(Clone, Copy)]
+#[doc(hidden)]
+pub enum EventSelection<'a> {
+    Span(Iid, Iid),
+    Selected(&'a [Iid]),
+}
+
+impl EventSelection<'_> {
+    pub(crate) fn meets(self, first: Iid, last: Iid) -> bool {
+        match self {
+            Self::Span(lower, upper) => first <= upper && lower <= last,
+            Self::Selected(iids) => iids.get(iids.partition_point(|iid| *iid < first))
+                .is_some_and(|iid| *iid <= last),
+        }
+    }
+
+    fn point(self) -> Option<Iid> {
+        match self {
+            Self::Span(lower, upper) if lower == upper => Some(lower),
+            _ => None,
+        }
+    }
+}
+
+/// Reads raw events of the snapshot's live index and current files at one cut.
+struct Reader<'a> {
+    snapshot: Snapshot,
+    storage: &'a Arc<BufferPool>,
+    memory: Arc<MemoryBudget>,
+    cancellation: CancellationToken,
+    cut: Cut,
+    position: i64,
+    at_head: bool,
+}
+
+impl<'a> Reader<'a> {
+    fn new(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
+        let (snapshot, position, at_head) = view_at(head, cut)?;
+        Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head })
+    }
+
+    /// A reader of every version at or below `head`'s cut, historical files included.
+    fn history(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
+        let mut reader = Self::new(head, storage, head.cut(), memory)?;
+        reader.at_head = false;
+        Ok(reader)
+    }
+
+    fn admits(&self, event: &StoredEvent) -> bool {
+        event.system_from <= self.cut.system_time
+            && event.position.is_none_or(|position| position.transaction.0 <= self.position)
+    }
+
+    fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
+        files_at(&self.snapshot, self.at_head, table, iid)
+    }
+
+    /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.
+    async fn visit(&self, table: &TableRef, span: (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
+        self.visit_selected(table, EventSelection::Span(span.0, span.1), None, visit).await
+    }
+
+    async fn visit_selected(
+        &self, table: &TableRef, selected: EventSelection<'_>, put_columns: Option<&[String]>, visit: &mut Visit<'_>,
+    ) -> Result<()> {
+        // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
+        let erased = self.snapshot.lineage_erasures();
+        let mut admitted = |event: StoredEvent| {
+            if !hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+        };
+        for segment in self.snapshot.iter_segments(table) {
+            if let Some(iid) = selected.point() {
+                for located in segment.iid_sources(iid, &self.memory)? {
+                    let (_, row) = located?;
+                    admitted(row.batch.view().read_event_with_put_columns(row.row, put_columns)?)?;
+                }
+            } else {
+                for row in segment.ordered_events()? {
+                    if selected.meets(row.header.iid, row.header.iid) {
+                        let source = row.source;
+                        admitted(source.batch.view().read_event_with_put_columns(source.row, put_columns)?)?;
+                    }
+                }
+            }
+        }
+        let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
+        for trie in self.files(table, selected.point()) {
+            let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
+            super::page_reader::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, selected, put_columns, &mut uncapped).await?;
+        }
+        Ok(())
+    }
+
+    /// Every event of `table` whose `_id` may lie in `[lo, hi)`: each live segment whole, and of each file only the pages
+    /// whose `_id` byte bounds meet the range.
+    async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
+        let erased = self.snapshot.lineage_erasures();
+        let mut admitted = |event: StoredEvent| {
+            if !hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+        };
+        for segment in self.snapshot.iter_segments(table) {
+            for row in segment.ordered_events()? { admitted(row.source.event()?)?; }
+        }
+        let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
+        let page_meets = |columns: &rtdb_format::metadata::LeafStatistics<'_>| columns.root_column("_id")
+            .and_then(|column| column.byte_bounds())
+            .is_some_and(|bounds| rtdb_format::metadata::byte_bounds_meet(bounds, lo, hi));
+        for trie in self.files(table, None) {
+            let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
+            super::page_reader::trie_events_admitted(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, page_meets, &mut uncapped).await?;
+        }
+        Ok(())
+    }
+
+    /// Every version of the entities in `span` at or below the cut, newest first.
+    async fn events(&self, table: &TableRef, span: (Iid, Iid), charge: &mut ChargeEvent<'_>) -> Result<Vec<StoredEvent>> {
+        let mut events = Vec::new();
+        self.visit(table, span, &mut |event| {
+            charge(&event)?;
+            events.push(event);
+            Ok(())
+        }).await?;
+        newest_first(&mut events);
+        Ok(events)
+    }
+
+    /// Multiple point reads of one table share a trie walk and page decoding.
+    async fn point_histories(
+        &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        if iids.len() <= 8 {
+            let mut histories = Vec::with_capacity(iids.len());
+            for &iid in iids {
+                histories.push(self.events(table, (iid, iid), charge).await?);
+            }
+            return Ok(histories);
+        }
+        let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
+        let mut histories = vec![Vec::new(); iids.len()];
+        self.visit_selected(table, EventSelection::Selected(iids), None, &mut |event| {
+            charge(&event)?;
+            let index = iids.binary_search(&event.iid).expect("only requested identities are visited");
+            histories[index].push(event);
+            Ok(())
+        }).await?;
+        for events in &mut histories {
+            newest_first(events);
+        }
+        Ok(histories)
+    }
+
+    async fn ranges(
+        &self, table: &TableRef, bounds: &[(&[u8], &[u8])], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<RangeEntries>> {
+        let mut held = 4096usize.saturating_add(bounds.len().saturating_mul(96));
+        let mut scratch = self.memory.reserve(held)?;
+        let mut nominations = vec![BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new(); bounds.len()];
+        let identity_column = ["_id".to_owned()];
+        self.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
+            let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
+            let Some(id) = cells.get("_id") else { return Ok(()) };
+            let bytes = key_bytes(id);
+            for (&(lo, hi), entries) in bounds.iter().zip(&mut nominations) {
+                if entries.contains_key(&event.iid) { continue; }
+                let key = match bytes {
+                    Some(key) if key >= lo && (hi.is_empty() || key < hi) => key,
+                    Some(_) => continue,
+                    None if lo.is_empty() && hi.is_empty() => &event.iid.0,
+                    None => return Err(unordered_id(table)),
+                };
+                held = held.saturating_add(key.len()).saturating_add(96);
+                grow(&mut scratch, held)?;
+                entries.insert(event.iid, (key.to_vec(), Vec::new()));
+            }
+            Ok(())
+        }).await?;
+
+        let mut results = Vec::with_capacity(bounds.len());
+        for entries in nominations {
+            results.push(self.range_history(table, entries, &mut scratch, held, charge).await?);
+        }
+        Ok(results)
+    }
+
+    async fn range_history(
+        &self, table: &TableRef, mut entries: BTreeMap<Iid, (Vec<u8>, Vec<StoredEvent>)>, scratch: &mut Arc<MemoryReservation>,
+        held: usize, charge: &mut ChargeEvent<'_>,
+    ) -> Result<RangeEntries> {
+        // A wide range shares a second table pass rather than decoding the same
+        // live segments and Arrow file pages once per matching entity.
+        if entries.len() > 8 {
+            grow(scratch, held.saturating_add(entries.len().saturating_mul(size_of::<Iid>())))?;
+            let iids = entries.keys().copied().collect::<Vec<_>>();
+            self.visit_selected(table, EventSelection::Selected(&iids), None, &mut |event| {
+                charge(&event)?;
+                entries.get_mut(&event.iid).expect("only nominated identities are visited").1.push(event);
+                Ok(())
+            }).await?;
+            for (_, events) in entries.values_mut() {
+                newest_first(events);
+            }
+        } else {
+            for (&iid, (_, events)) in &mut entries {
+                *events = self.events(table, (iid, iid), charge).await?;
+            }
+        }
+        let mut entries = entries.into_values().collect::<Vec<_>>();
+        entries.sort_by(|left, right| left.0.cmp(&right.0));
+        Ok(entries)
+    }
+
+    async fn seek(
+        &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync),
+        charge: &mut ChargeEvent<'_>,
+    ) -> Result<RangeSeek> {
+        let mut work = OrderedWork::default();
+        if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
+        let erased = self.snapshot.lineage_erasures();
+        let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
+        let identity = ["_id".to_owned()];
+        let mut held = 4096usize;
+        let mut scratch = self.memory.reserve(held)?;
+
+        let mut live = Vec::<(Value, Iid)>::new();
+        for segment in self.snapshot.iter_segments(table) {
+            work.versions = work.versions.saturating_add(u64::from(segment.row_count()));
+            for row in segment.ordered_events()? {
+                let event = row.source.batch.view().read_event_with_put_columns(row.source.row, Some(&identity))?;
+                if !admitted(&event) { continue; }
+                let StoredOperation::Put(cells) = &event.operation else { continue };
+                let Some(id) = cells.get("_id") else { continue };
+                held = held.saturating_add(96);
+                grow(&mut scratch, held)?;
+                live.push((id.clone(), event.iid));
+            }
+        }
+        let tries = self.files(table, None);
+        let mut keyed = Vec::with_capacity(tries.len());
+        if let Some(entry) = self.snapshot.table_entry(table) {
+            for trie in &tries { keyed.push(super::page_reader::KeyedTrie::open(self.storage, &self.memory, &entry.slug, trie).await?); }
+        }
+        let mut decoded = BTreeMap::<(usize, usize), u64>::new();
+
+        let mut entries = Vec::with_capacity(seeks.len());
+        for seek in seeks {
+            let mut candidates = BTreeSet::<(Vec<u8>, Iid)>::new();
+            let mut resolved = BTreeSet::<Iid>::new();
+            for (id, iid) in &live {
+                if let Some(nominee) = seek.nominee(table, id, *iid)? {
+                    held = held.saturating_add(nominee.0.len()).saturating_add(96);
+                    grow(&mut scratch, held)?;
+                    candidates.insert(nominee);
+                }
+            }
+            let mut pages = Vec::new();
+            for (trie, opened) in keyed.iter().enumerate() {
+                for page in &opened.pages {
+                    if seek.meets(page.keys.as_ref()) { pages.push((trie, page.page, page.keys.clone())); }
+                }
+            }
+            pages.sort_by(|left, right| seek.page_order(left.2.as_ref(), right.2.as_ref()));
+            let mut next = 0;
+            let mut counted = 0usize;
+            let mut found = Vec::new();
+            while seek.wanted.is_none_or(|wanted| counted < wanted) {
+                let room = seek.wanted.map_or(usize::MAX, |wanted| wanted - counted);
+                let following = pages.get(next).map(|(_, _, keys)| keys.as_ref());
+                let is_settled = |(key, _): &&(Vec<u8>, Iid)| seek.settled(key, following);
+                let settled = if seek.reverse {
+                    candidates.iter().rev().take(room).take_while(is_settled).count()
+                } else {
+                    candidates.iter().take(room).take_while(is_settled).count()
+                };
+                // Resolving waits for a full batch while pages remain, so each history pass serves as many keys as it can.
+                if settled < room && let Some((trie, page, _)) = pages.get(next) {
+                    next += 1;
+                    let events = keyed[*trie].events(*page, &self.memory, Some(&identity)).await?;
+                    decoded.insert((*trie, *page), events.len() as u64);
+                    for event in events {
+                        if tries[*trie].hides(&event.header()) || !admitted(&event) { continue; }
+                        let StoredOperation::Put(cells) = &event.operation else { continue };
+                        let Some(id) = cells.get("_id") else { continue };
+                        if resolved.contains(&event.iid) { continue; }
+                        if let Some(nominee) = seek.nominee(table, id, event.iid)? {
+                            held = held.saturating_add(nominee.0.len()).saturating_add(96);
+                            grow(&mut scratch, held)?;
+                            candidates.insert(nominee);
+                        }
+                    }
+                    continue;
+                }
+                if settled == 0 { break; }
+                let batch = (0..settled)
+                    .filter_map(|_| if seek.reverse { candidates.pop_last() } else { candidates.pop_first() })
+                    .collect::<Vec<_>>();
+                let mut iids = batch.iter().map(|(_, iid)| *iid).collect::<Vec<_>>();
+                iids.sort();
+                iids.dedup();
+                let mut histories = self.seek_histories(table, &tries, &mut keyed, &iids, &mut decoded, charge).await?;
+                for (key, iid) in batch {
+                    if !resolved.insert(iid) { continue; }
+                    let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
+                    if counts(events.as_slice()) { counted += 1; }
+                    found.push((EntityId::from_handle_bytes(&key)?, events));
+                }
+            }
+            entries.push(found);
+        }
+        work.pages = decoded.len() as u64;
+        work.versions = decoded.values().fold(work.versions, |total, rows| total.saturating_add(*rows));
+        Ok(RangeSeek { entries, work })
+    }
+
+    /// The history of each of the sorted `iids`, newest first: from the live segments, and of each file from the pages
+    /// whose IID bounds may hold one of them. Every page decoded is recorded in `decoded` with its row count.
+    async fn seek_histories(
+        &self, table: &TableRef, tries: &[&CatalogTrie], keyed: &mut [super::page_reader::KeyedTrie], iids: &[Iid],
+        decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        let erased = self.snapshot.lineage_erasures();
+        let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
+        let selected = EventSelection::Selected(iids);
+        let mut histories = vec![Vec::new(); iids.len()];
+        let mut keep = |event: StoredEvent, histories: &mut Vec<Vec<StoredEvent>>| -> Result<()> {
+            let Ok(index) = iids.binary_search(&event.iid) else { return Ok(()) };
+            if !admitted(&event) { return Ok(()); }
+            charge(&event)?;
+            histories[index].push(event);
+            Ok(())
+        };
+        for segment in self.snapshot.iter_segments(table) {
+            for &iid in iids {
+                for located in segment.iid_sources(iid, &self.memory)? {
+                    let (_, row) = located?;
+                    keep(row.batch.view().read_event_with_put_columns(row.row, None)?, &mut histories)?;
+                }
+            }
+        }
+        for (trie, keyed) in keyed.iter_mut().enumerate() {
+            let pages = keyed.pages.iter()
+                .filter(|page| page.iids.is_none_or(|(first, last)| selected.meets(first, last)))
+                .map(|page| page.page)
+                .collect::<Vec<_>>();
+            for page in pages {
+                let events = keyed.events(page, &self.memory, None).await?;
+                decoded.insert((trie, page), events.len() as u64);
+                for event in events {
+                    if !tries[trie].hides(&event.header()) { keep(event, &mut histories)?; }
+                }
+            }
+        }
+        for events in &mut histories { newest_first(events); }
+        Ok(histories)
+    }
+
+    /// The store keys in `[lo, hi)`, in key order: the nominations of the key index on pages whose `_id` bounds meet the
+    /// range (the iids are keyed and so bound no key range), filtered on the full key, then each key's events. Every
+    /// event read, nominations included, is charged.
+    async fn store_range(&self, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
+        let mut keys = BTreeSet::<Vec<u8>>::new();
+        self.visit_keys(&store_keys_table(), lo, hi, &mut |event| {
+            charge(&event)?;
+            if let StoredOperation::Put(cells) = &event.operation
+                && let Some(key) = cells.get("_id").and_then(key_bytes)
+                && key >= lo && (hi.is_empty() || key < hi)
+            {
+                keys.insert(key.to_vec());
+            }
+            Ok(())
+        }).await?;
+        let table = store_table();
+        let iids = self.snapshot.iids(&table);
+        let mut entries = Vec::with_capacity(keys.len());
+        for key in keys {
+            let iid = iids.of(&rtdb_types::EntityId::Binary(key.clone()));
+            let events = self.events(&table, (iid, iid), charge).await?;
+            // An erased key is listed nowhere: its row's versions read as nothing, and its erase as no version.
+            if events.is_empty() || events.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) { continue; }
+            entries.push((key, events));
+        }
+        Ok(entries)
+    }
+
+    /// Counts without retaining rows: one pass nominates the entities with a matching version, a point read per entity decides it.
+    async fn count(&self, table: &TableRef, range: &CountRange) -> Result<u64> {
+        let mut scratch = self.memory.reserve(4096)?;
+        let mut candidates = BTreeSet::<Iid>::new();
+        self.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {
+            if let StoredOperation::Put(cells) = &event.operation
+                && range.matches(cells)
+                && candidates.insert(event.iid)
+            {
+                grow(&mut scratch, 4096usize.saturating_add(candidates.len().saturating_mul(64)))?;
+            }
+            Ok(())
+        }).await?;
+        let valid_at = range.valid_at().unwrap_or(self.cut.system_time);
+        let mut total = 0u64;
+        let mut groups = BTreeMap::<Vec<u8>, u64>::new();
+        for iid in candidates {
+            let mut held = Vec::new();
+            let memory = &self.memory;
+            let events = self.events(table, (iid, iid), &mut |event| {
+                held.push(memory.reserve(event_bytes(event)?)?);
+                Ok(())
+            }).await?;
+            let Some(cells) = visible_at(&events, valid_at).filter(|cells| range.matches(cells)) else { continue; };
+            match range.group(cells)? {
+                Some(key) => {
+                    let group = groups.entry(key.to_vec()).or_default();
+                    *group = group.saturating_add(1);
+                }
+                None => total = total.saturating_add(1),
+            }
+        }
+        Ok(groups.into_values().max().unwrap_or(0).max(total))
+    }
+
+    async fn batch_time(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
+        let live = head.snapshot().live();
+        let flushed = match live.flushed() {
+            Some(key) => u64::try_from(key.tx_id.0).map_err(|error| {
+                Anomaly::fault("rtdb/query-flushed-position", error.to_string())
+            })?,
+            None => 0,
+        };
+        let target = match time_map::lookup(live.batch_times(), flushed, pos) {
+            TimeLookup::Live(time) => return Ok(Some(time)),
+            TimeLookup::Predecessor { iid_hi } => iid_hi,
+        };
+        let table = batches_table();
+        let mut found: Option<StoredEvent> = None;
+        let mut offer = |event: StoredEvent| {
+            if event.iid <= target && found.as_ref().is_none_or(|found| event.iid > found.iid) { found = Some(event); }
+        };
+        for segment in self.snapshot.iter_segments(&table) {
+            for row in segment.ordered_events()? {
+                if row.header.iid <= target { offer(row.source.event()?); }
+            }
+        }
+        if let Some(entry) = self.snapshot.table_entry(&table) {
+            for trie in self.files(&table, None) {
+                if let Some(event) = super::page_reader::trie_predecessor(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, target).await? {
+                    offer(event);
+                }
+            }
+        }
+        let Some(event) = found else { return Ok(None); };
+        charge(&event)?;
+        let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
+        Ok(time_cell(cells.get("t")))
+    }
+}
+
+fn grow(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
+    let lease = Arc::get_mut(reservation).expect("an unpublished read owns its scratch reservation");
+    if bytes > lease.bytes() { lease.grow_to(bytes.max(lease.bytes().saturating_mul(2)))?; }
+    Ok(())
+}
+
+fn newest_first(events: &mut [StoredEvent]) {
+    let order = |event: &StoredEvent| (event.system_from, event.position.map(|position| (position.transaction.0, position.ordinal)));
+    events.sort_by(|left, right| order(right).cmp(&order(left)));
+}
+
+/// The document an entity's newest-first `events` show at `valid_at`; an erasure leaves nothing.
+fn visible_at(events: &[StoredEvent], valid_at: Timestamp) -> Option<&StructFields<Value>> {
+    if events.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) { return None; }
+    match &events.iter().find(|event| event.valid_time.contains(valid_at))?.operation {
+        StoredOperation::Put(cells) => Some(cells),
+        StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
+    }
+}
+
+/// The refusal of a bounded key range over `table`, which holds an entity whose `_id` has no byte order.
+pub const UNORDERED_ID: &str = "rtdb/unordered-id";
+
+fn unordered_id(table: &TableRef) -> Anomaly {
+    Anomaly::unsupported(UNORDERED_ID,
+        format!("The table {table} holds an entity whose id is not bytes or a string, so a key range over it has no order"))
+}
+
+fn key_bytes(value: &Value) -> Option<&[u8]> {
+    match value {
+        Value::Binary(key) | Value::FixedSizeBinary(key) => Some(key),
+        Value::Utf8(key) => Some(key.as_bytes()),
+        _ => None,
+    }
+}
+
+fn binary_cell(value: Option<&Value>) -> Option<&[u8]> {
+    match value {
+        Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => Some(bytes),
+        _ => None,
+    }
+}
+
+fn time_cell(value: Option<&Value>) -> Option<Timestamp> {
+    match value? {
+        Value::I64(micros) | Value::Timestamp { value: micros, .. } => Some(Timestamp(*micros)),
+        _ => None,
+    }
+}
+
+fn labels_meet(labels: Option<&Value>, read: &BTreeSet<Vec<u8>>) -> bool {
+    let meets = |label: &Value| binary_cell(Some(label)).is_some_and(|label| read.contains(label));
+    match labels {
+        Some(Value::List(labels)) => labels.iter().any(|label| meets(&label)),
+        Some(Value::Set(labels)) => labels.iter().any(meets),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
+        StoredEvent {
+            position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            system_from: Timestamp(system_from), valid_time: rtdb_types::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+            operation: StoredOperation::Put(cells), recency: None,
+        }
+    }
+
+    #[test]
+    fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_outside_it_with_no_byte_order() {
+        fn binary(key: &[u8]) -> EntityId { EntityId::Binary(key.to_vec()) }
+        let table = TableRef::new("public", "bytes");
+        let within = TypedRange::between(&binary(b"b"), Some(&binary(b"d"))).unwrap();
+        let seek = KeySeek { range: &within, reverse: false, wanted: None };
+        assert_eq!(seek.payload(), Some((&b"b"[..], &b"d"[..])));
+        assert!(!seek.meets(Some(&(b"d".to_vec(), b"e".to_vec()))), "a page above the range");
+        assert!(seek.meets(Some(&(b"a".to_vec(), b"c".to_vec()))));
+        let open = TypedRange::between(&binary(b"b"), None).unwrap();
+        assert_eq!(KeySeek { range: &open, ..seek }.payload(), Some((&b"b"[..], &b""[..])), "unbounded above within binary");
+
+        assert_eq!(seek.nominee(&table, &Value::Binary(b"c".to_vec()), Iid::MIN).unwrap(), Some((binary(b"c").handle_bytes(), Iid::MIN)));
+        assert_eq!(seek.nominee(&table, &Value::Binary(b"d".to_vec()), Iid::MIN).unwrap(), None);
+        assert_eq!(seek.nominee(&table, &Value::Utf8("c".into()), Iid::MIN).unwrap(), None, "a string is not a binary id");
+        assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, UNORDERED_ID);
+
+        let everything = TypedRange::new(Vec::new(), None).unwrap();
+        let whole = KeySeek { range: &everything, ..seek };
+        assert_eq!(whole.payload(), None, "a range across types");
+        assert!(whole.meets(Some(&(b"x".to_vec(), b"y".to_vec()))));
+        assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
+        assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec())))), "settles only past the last page");
+    }
+
+    #[test]
+    fn the_newest_version_covering_the_valid_time_is_visible() {
+        let old = StructFields::from([("v".into(), Value::I64(1))]);
+        let new = StructFields::from([("v".into(), Value::I64(2))]);
+        let mut events = vec![put(1, 10, (0, i64::MAX), old.clone()), put(1, 20, (15, i64::MAX), new.clone())];
+        newest_first(&mut events);
+        assert_eq!(visible_at(&events, Timestamp(5)), Some(&old));
+        assert_eq!(visible_at(&events, Timestamp(30)), Some(&new));
+        events.push(StoredEvent { operation: StoredOperation::Erase, ..put(1, 30, (0, i64::MAX), StructFields::new()) });
+        assert_eq!(visible_at(&events, Timestamp(30)), None);
+    }
+
+    #[test]
+    fn count_ranges_match_index_keys_half_open() {
+        let range = CountRange::Keys { column: "k".into(), lower: Some(b"b".to_vec()), upper: Some(b"d".to_vec()), valid_at: None };
+        let row = |key: &str| StructFields::from([("k".into(), Value::Utf8(key.into()))]);
+        assert!(!range.matches(&row("a")));
+        assert!(range.matches(&row("b")));
+        assert!(range.matches(&row("c")));
+        assert!(!range.matches(&row("d")));
+    }
+
+    #[test]
+    fn largest_group_needs_a_binary_key_of_the_declared_width() {
+        let range = CountRange::LargestGroup { column: "g".into(), prefix_bytes: Some(2), equals: BTreeMap::new(), valid_at: None };
+        let row = |key: Value| StructFields::from([("g".into(), key)]);
+        assert_eq!(range.group(&row(Value::Binary(vec![1, 2, 3]))).unwrap(), Some(&[1u8, 2][..]));
+        assert!(range.group(&row(Value::Binary(vec![1]))).is_err());
+        assert!(range.group(&row(Value::Utf8("x".into()))).is_err());
+    }
+
+    #[test]
+    fn a_batch_is_visible_when_one_of_its_labels_is_in_scope() {
+        let read = BTreeSet::from([b"a".to_vec()]);
+        let labels = |labels: &[&[u8]]| Value::list(labels.iter().map(|label| Value::Binary(label.to_vec())).collect());
+        assert!(labels_meet(Some(&labels(&[b"z", b"a"])), &read));
+        assert!(!labels_meet(Some(&labels(&[b"z"])), &read));
+        assert!(!labels_meet(Some(&labels(&[])), &read));
+        assert!(!labels_meet(None, &read));
+    }
+}

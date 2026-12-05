@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
-use rtdb_fold::PartitionState;
-use rtdb_fold::live::TransactionBuffer;
+use rtdb_fold_persisted::PartitionState;
+use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;

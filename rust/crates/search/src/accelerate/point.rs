@@ -5,8 +5,8 @@ use futures::{FutureExt, TryStreamExt};
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_types::store::ObjectKey;
-use rtdb_fold::inventory::TrieState;
-use rtdb_fold::live::RowSource;
+use rtdb_fold_persisted::inventory::TrieState;
+use rtdb_fold_persisted::live::RowSource;
 use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
 
@@ -41,7 +41,7 @@ fn arrow_search_live_witness_distinguishes_primary_rows_with_the_same_version() 
         let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(1), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8(text.into()))])) };
-        RowSource { batch: rtdb_fold::live::IndexBatch::from_events(&[event], &StructFields::new(), &memory).unwrap(), row: 0 }
+        RowSource { batch: rtdb_fold_persisted::live::IndexBatch::from_events(&[event], &StructFields::new(), &memory).unwrap(), row: 0 }
     };
     let earlier = source("invoice");
     let later = source("open");

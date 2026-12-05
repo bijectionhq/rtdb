@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/placed_roots/recovery.rs"
+        "rust/crates/fold-persisted/src/placed_roots/recovery.rs"
       ],
       "require": {
         "recovery checks a certified direct predecessor before walking the tail above a root": "while\\s+let\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\s+=\\s+\\&above\\.genesis\\.predecessor\\s+\\&\\&\\s+let\\s+Ok\\(Some\\(older\\)\\)\\s+=\\s+reads\\.predecessor\\(\\&above\\)\\.await\\s+\\&\\&\\s+above\\.genesis\\.continuation_of\\(\\&older\\.genesis,\\s+None,\\s+Some\\(verifier\\)\\)\\.is_ok\\(\\)\\s+\\&\\&\\s+!matches!\\(reads\\.read\\(\\&older,\\s+older\\.genesis\\.base,\\s+1\\)\\.await,\\s+Err\\(Refusal::Punctured\\)\\)\\s+\\{\\s+tail\\.push\\(older\\.clone\\(\\)\\);",

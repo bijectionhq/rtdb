@@ -8,7 +8,8 @@ publish.workspace = true
 
 [dependencies]
 rtdb-store.workspace = true
-rtdb-fold.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-query-scan.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold/src/store/watch/key_index.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/watch/key_index.rs"]
 mod key_index;
-#[path = "../../../rust/crates/fold/src/store/watch/positions.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/watch/positions.rs"]
 mod positions;
 
 use key_index::{KeyPositions, apply_group, key_set, ordered, positions_at, record};

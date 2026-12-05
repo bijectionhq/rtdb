@@ -48,7 +48,7 @@ zeroize = "=1.9.1"
 [dev-dependencies]
 rcgen = "=0.14.10"
 rtdb-tx.workspace = true
-rtdb-fold.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-log.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true

@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold/src/store/watch/decision.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/watch/decision.rs"]
 mod decision;
-#[path = "../../../rust/crates/fold/src/store/watch/scan.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/watch/scan.rs"]
 mod scan;
 
 use decision::StoreTouch;

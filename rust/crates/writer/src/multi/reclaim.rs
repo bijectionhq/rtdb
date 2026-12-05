@@ -3,7 +3,7 @@
 //!
 //! Every pass recomputes from the folded state, so a pass a crash cut short is finished by the next.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
@@ -165,7 +165,7 @@ impl ErasureView<'_> {
     /// and so rewrites its files: a parked descendant is woken for it. One record per position, create-only.
     /// Nothing is done once a pass has settled every revocation the fold holds, so each revocation arms its
     /// descendants at least once, from the pass that settles it.
-    async fn record_revocations(&self, meta: &rtdb_fold::meta::FoldMeta) -> Result<()> {
+    async fn record_revocations(&self, meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<()> {
         let settled = self.database.custody.settled();
         if meta.latest_custody_revocation() == settled { return Ok(()); }
         let own = meta.head().basis.database_id();
@@ -175,13 +175,13 @@ impl ErasureView<'_> {
         }
         if by_position.is_empty() { return Ok(()); }
         let domain = &self.database.options.domain;
-        let listed = rtdb_fold::ledger::erase_ledger::revocations_listed(self.database.store.as_ref(), domain, self.database.options.database).await?;
+        let listed = rtdb_fold_persisted::ledger::erase_ledger::revocations_listed(self.database.store.as_ref(), domain, self.database.options.database).await?;
         let newest = by_position.keys().next_back().copied().max(listed.last().copied());
         by_position.retain(|position, _| !listed.contains(position));
         if !by_position.is_empty() {
             let publication = self.database.flush_read().publications().publication();
             for (position, groups) in by_position {
-                rtdb_fold::ledger::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.database.options.database, position, groups).await?;
+                rtdb_fold_persisted::ledger::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.database.options.database, position, groups).await?;
             }
             publication.keys.publish().await?;
         }
@@ -211,7 +211,7 @@ impl ErasureView<'_> {
         sink.arm(self.database.options.database, &set).await
     }
 
-    async fn owe_custody_destroys(&self, meta: &rtdb_fold::meta::FoldMeta, groups: &[([u8; 16], rtdb_types::rtdb_v1::Basis)]) -> Result<()> {
+    async fn owe_custody_destroys(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, groups: &[([u8; 16], rtdb_types::rtdb_v1::Basis)]) -> Result<()> {
         let own = self.database.options.database;
         let deadlines: std::collections::BTreeMap<_, _> = meta.custody_erase_by().collect();
         for (group, revoked) in groups {
@@ -273,7 +273,7 @@ impl ErasureView<'_> {
 }
 
 /// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
-fn own_revocations(meta: &rtdb_fold::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
+fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
     let own = meta.head().basis.database_id();
     meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
 }

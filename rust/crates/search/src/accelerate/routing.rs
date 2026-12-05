@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use rtdb_types::object_keys::{ArtefactOwner, TrieKey};
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::inventory::TrieCatalog;
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result, TableRef, TemporalBounds};
 
@@ -67,7 +67,7 @@ impl TableRouting {
         let mut reservation = budget.map(|budget| budget.reserve(bytes)).transpose()?;
         let table = &definition.table;
         if let Some(entry) = snapshot.table_entry(table) {
-            for trie in snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == rtdb_fold::inventory::TrieState::Live) {
+            for trie in snapshot.trie_catalog().iter_tries(table).filter(|trie| trie.state == rtdb_fold_persisted::inventory::TrieState::Live) {
                 let Some((record, expected)) = ids.iter().find_map(|(id, format)| trie.artefact(KIND, id, definition.version).map(|record| (record, *format))) else { continue; };
                 let Some(stats) = record.stats.as_deref() else { continue; };
                 if let Some(reservation) = &mut reservation {
@@ -101,9 +101,9 @@ impl TableRouting {
 mod tests {
     use super::*;
     use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
-    use rtdb_fold::inventory::CatalogTrie;
-    use rtdb_fold::PartitionValue;
-    use rtdb_fold::table_catalog::TableCatalog;
+    use rtdb_fold_persisted::inventory::CatalogTrie;
+    use rtdb_fold_persisted::PartitionValue;
+    use rtdb_fold_persisted::table_catalog::TableCatalog;
     use rtdb_types::{Interval, Timestamp};
 
     #[test]

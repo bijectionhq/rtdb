@@ -1,12 +1,12 @@
-//! The writer's side of the erase ledger (`rtdb_fold::ledger::erase_ledger`): the entry each erase owes is written before the
+//! The writer's side of the erase ledger (`rtdb_fold_persisted::ledger::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
-use rtdb_fold::erase_mask::LedgerMark;
-use rtdb_fold::exact_mirror::ExactMasking;
-use rtdb_fold::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
+use rtdb_fold_core::erase_mask::LedgerMark;
+use rtdb_fold_persisted::exact_mirror::ExactMasking;
+use rtdb_fold_persisted::ledger::erase_ledger::{self, MaskingMarks, RevocationMark};
 use rtdb_reclaim::erase::{
     arm::{LedgerEntry, ledger_entry},
     receipt::open_deadline,
@@ -81,8 +81,8 @@ impl ErasureView<'_> {
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         let predicate = match self.database.state().transactions.pending_erasure_key() {
             Some(key) => {
-                let request = rtdb_fold::erase_mask::erase_predicate::request_digest(key);
-                rtdb_fold::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
+                let request = rtdb_fold_core::erase_mask::erase_predicate::request_digest(key);
+                rtdb_fold_persisted::ledger::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
             }
             None => None,
         };
@@ -90,7 +90,7 @@ impl ErasureView<'_> {
             .chain(rtdb_keys::storage::crypt::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications().publication();
-        rtdb_fold::ledger::erase_ledger::write(
+        rtdb_fold_persisted::ledger::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
             predicate, source_cursor, self.database.options.erase_inflight,
         ).await?;

@@ -7,7 +7,7 @@ use rtdb_log::no_writer;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::Record;
-use rtdb_fold::persisted::{ReadSet, prefetch};
+use rtdb_fold_persisted::persisted::{ReadSet, prefetch};
 use logkeeper_contract::BoxFuture;
 use rtdb_log::LogId;
 use rtdb_tx::transact::{Decision, Receipt, TimedStorePair, Transact, TransactionRecord};
@@ -194,7 +194,7 @@ impl WriteView<'_> {
     async fn preview_pair(
         &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
         claims: &rtdb_keys::storage::crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
-        admission: &mut rtdb_fold::table_catalog::Admission,
+        admission: &mut rtdb_fold_persisted::table_catalog::Admission,
     ) -> Result<(Append, Append)> {
         let writer_epoch = self.database.authority()?;
         let coordinates = self.database.state().coordinates;

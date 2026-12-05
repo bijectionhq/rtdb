@@ -129,9 +129,9 @@ impl CellLifecycle {
                 }
             } else if let Some(selection) = &selection {
                 self.storage.prepared_filtered_fork(parent, child, selection).await?.is_some()
-            } else if let Some(cold) = rtdb_fold::placed_roots::ColdImage::of_cold_head(&existing.value)
-                && let rtdb_fold::placed_roots::ColdRoot::Fork(fork) = cold.decode()?
-                && let rtdb_fold::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
+            } else if let Some(cold) = rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&existing.value)
+                && let rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork) = cold.decode()?
+                && let rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
             {
                 fork.parent == parent.0 && position == cut.position && Some(time.0) == cut.time_micros
                     && fork.filtered.is_none()

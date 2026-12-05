@@ -187,7 +187,7 @@ The S3 adapter now executes and settles a removal addressed to an exact immutabl
 
 Multi checkpoint export records a named hold in the database's own history until release or until the folded keeper-witnessed lower bound reaches its expiry.
 The holder uses the requested expiry, capped at 35 days after the pinned time, and uses that cap when the request omits an expiry.
-While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/fold/src/meta/fold_meta/pins.rs) · [Serving path](../rust/crates/session/src/serving/multi.rs)
+While a pin holds, it bounds the history floor, the compaction horizon and the Store purge floor. [Pin fold](../rust/crates/fold-persisted/src/meta/fold_meta/pins.rs) · [Serving path](../rust/crates/session/src/serving/multi.rs)
 The 35-day bound applies to history pins.
 A fork edge retains the child's borrowed files until it registers its own root or is disposed, while the parent can advance its history floor. [Pin scope decision](kernel/6-erasure.md)
 The CBOR manifest carries the read cap, the table definitions at that time, the current sealed file identities and key generations, and the observed erase position.
@@ -212,7 +212,7 @@ A cursor at the cap can continue after the marker. A cursor that consumed undone
 The release gate needs the corresponding Bijection descriptor and a native exchange that derives the marker from the same admitted view as the page. [Published RTDB proto](https://github.com/bijectionhq/rtdb/commit/396a8616d8) · [Adapter takeover reply](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
 The change-feed gate needs to cover a cursor exactly at the restore boundary, a selection with no visible groups, and multiple restores in the requested interval.
 The ordinary-page control needs an applied head beyond the requested end to distinguish the observed head from the inspected positions.
-The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/writer/src/multi/restore.rs) · [Resume check](../rust/crates/fold/src/meta/fold_meta/restore.rs) · [Native projection](../rust/crates/cell/src/retained_batches.rs) · [Adapter Changes](../rust/crates/session/src/adapter_changes.rs)
+The cursor controls need distinct outcomes for a position past the head and a position below the retained floor. [Restore append](../rust/crates/writer/src/multi/restore.rs) · [Resume check](../rust/crates/fold-persisted/src/meta/fold_meta/restore.rs) · [Native projection](../rust/crates/cell/src/retained_batches.rs) · [Adapter Changes](../rust/crates/session/src/adapter_changes.rs)
 Bijection TK6-2 keeps the RTDB database identity, advances the Bijection installation incarnation on a fresh restore marker and fences dispatch until the sent inventory is reconciled.
 Bijection's composition law binds that fence to rebuilding the change feed at the restore cap.
 Bijection's pinned restore checks keep the original cursor when the acknowledgement is at a later position.
@@ -389,7 +389,7 @@ The Rust replay checks resolver and point-cell rows and visibility rectangle mem
 The [oracle gate](rtdb/evidence/W4-temporal-oracle-audit.md) confirms exact regeneration and audits the Lean trace.
 Verus checks the temporal, interval and ceiling decisions and the fragment refinement.
 
-The native decision sources are in `rust/crates/fold/src/temporal`, with Verus areas `temporal`, `temporal_admission` and `interval_intersection`.
+The native decision sources are in `rust/crates/fold-core/src/temporal`, with Verus areas `temporal`, `temporal_admission` and `interval_intersection`.
 The combined temporal area retains the ceiling operations and their controls. [Combined ceiling audit](rtdb/evidence/W4-ceiling-area-audit.md)
 
 **Kernel obligations:**
@@ -532,7 +532,7 @@ The current Multi cases expect the erased row to be absent in a successful older
 An acknowledged erase hides its rows at every cut of the issuer, older cuts included, before any rewrite (ER-2), and a read its masks do not yet cover refuses `rtdb/erasure-pending` (ER-3).
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/session/src/serving/multi.rs) · [Erasure laws](kernel/6-erasure.md)
 The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
-The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/fold/src/ledger/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
+The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/fold-persisted/src/ledger/erase_ledger.rs) · [Scoped replacements](../rust/crates/erasure/src/passes/erasure.rs)
 An erase reaches every version at or below its `t_e` in the issuer and its descendants, a descendant's own versions written before it included, and nothing written after it (ER-12).
 The Multi rewrite uses the issuer's admission time, so a child-only write after `t_e` survives and one before it does not. [Scoped rewrite](../rust/crates/erasure/src/passes/erasure.rs) · [Erasure laws](kernel/6-erasure.md)
 The composed path still needs coverage for that boundary, lateness judged by a keeper witness (ER-11) and preservation of unaffected answers after rewrite. [Erasure laws](kernel/6-erasure.md)

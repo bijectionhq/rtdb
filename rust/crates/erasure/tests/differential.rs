@@ -10,8 +10,8 @@ use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::ByReachability;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::HeadState;
-use rtdb_fold::persisted::visit_full_trie_events;
+use rtdb_fold_persisted::HeadState;
+use rtdb_fold_persisted::persisted::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
@@ -68,8 +68,8 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
     let options = DomainOptions {
         runtime_clock: &TestHostClock,
         drift_micros: 5,
-        limits: rtdb_fold::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-        fold_meta_limits: rtdb_fold::meta::FoldMetaLimits::default(),
+        limits: rtdb_fold_persisted::table_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+        fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits::default(),
         flush_max_age: Duration::ZERO,
         cache_bytes: 1 << 20,
         memory: Arc::clone(&memory),
@@ -86,7 +86,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-        erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
+        erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
     };
     let storage = DomainStorage::new(
         StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), rtdb_testkit::keyrings::boot_clock_keyrings(), options, Arc::new(ByReachability),

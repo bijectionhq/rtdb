@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/catalog/roots.rs"
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
         "open checks the published catalog and fold digests after installation": "(?s)fn open\\(root: ObjectRef, root_publish: &RootPublish.*?HeadState::install\\(.*?if head\\.catalog\\.top_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.root\\s*\\|\\| head\\.catalog\\.fold_digest\\(\\)\\.map_err\\(\\|error\\| refused\\(&error\\)\\)\\? != root_publish\\.fold\\s*\\{\\s*return Err",
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/pages/pages/root.rs"
+        "rust/crates/fold-persisted/src/pages/pages/root.rs"
       ],
       "require": {
         "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?",
@@ -53,7 +53,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/pages/pages/read.rs"
+        "rust/crates/fold-persisted/src/pages/pages/read.rs"
       ],
       "require": {
         "every catalog page fetch checks its expected digest": "Ok\\(self\\.objects\\.read_object\\(\\&self\\.key\\(page\\)\\?,\\s+ObjectRead::Expecting\\(\\&page\\.digest\\)\\)\\.await\\?\\)",

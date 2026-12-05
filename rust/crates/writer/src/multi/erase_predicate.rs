@@ -4,15 +4,15 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_keys::storage::crypt::{CustodyKeys, CustodyVault};
-use rtdb_fold::head::HeadState;
-use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 
 use super::{erasure::ErasureView, flush::Publications};
-use rtdb_fold::ledger::erase_ledger;
-use rtdb_fold::erase_mask::erase_predicate::{Resolver, key_id, request_digest};
+use rtdb_fold_persisted::ledger::erase_ledger;
+use rtdb_fold_core::erase_mask::erase_predicate::{Resolver, key_id, request_digest};
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
 /// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.
@@ -32,7 +32,7 @@ fn vault(issuer: Uuid, custody: &Arc<dyn CustodyKeys>) -> CustodyVault {
 pub(crate) async fn resolve_at(head: &HeadState, buffers: &Arc<BufferPool>, table: &TableRef, predicate: &ErasePredicate) -> Result<BTreeSet<Iid>> {
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
         .admit(0, 0)?;
-    Ok(rtdb_fold::persisted::entities_ever(head, buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?.into_keys().collect())
+    Ok(rtdb_fold_persisted::persisted::entities_ever(head, buffers, table, Some(predicate), &BTreeSet::new(), &mut admission).await?.into_keys().collect())
 }
 
 impl ErasureView<'_> {

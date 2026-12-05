@@ -13,14 +13,14 @@
     "accept_a_different_relation": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+          "file": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
           "find": "if schema == STORE_SCHEMA && relation == STORE_RELATION {",
           "replace": "if schema == STORE_SCHEMA {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+          "file": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
           "function": "select",
           "category": "postcondition not satisfied"
         }
@@ -29,14 +29,14 @@
     "substitute_a_different_binary_key": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+          "file": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
           "find": "        key\n    } else {\n        None\n    }\n}",
           "replace": "        Some(&[])\n    } else {\n        None\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+          "file": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
           "function": "select",
           "category": "postcondition not satisfied"
         }
@@ -45,14 +45,14 @@
     "accept_a_different_schema": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+          "file": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
           "find": "if schema == STORE_SCHEMA && relation == STORE_RELATION {",
           "replace": "if relation == STORE_RELATION {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+          "file": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
           "function": "select",
           "category": "postcondition not satisfied"
         }
@@ -60,7 +60,7 @@
     }
   },
   "required_functions": {
-    "proof::effect_key::select": "rust/crates/fold/src/meta/store_rows/effect_key.rs",
+    "proof::effect_key::select": "rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs",
     "proof::exact_store_projection_preserves_the_binary_id_and_relation": "verification/verus/retained_watch_effects/proof.rs"
   }
 }

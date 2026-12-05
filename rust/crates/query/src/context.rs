@@ -9,9 +9,9 @@ use std::sync::{Arc, OnceLock};
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::read::Read;
-use rtdb_fold::erase_mask::{EraseMark, LineageErasures};
+use rtdb_fold_persisted::snapshot::Snapshot;
+use rtdb_fold_persisted::read::Read;
+use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_keys::storage::cache::{BufferPool, CatalogAdmission};
 use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
@@ -1238,10 +1238,10 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
 #[cfg(test)]
 #[tokio::test]
 async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
-    use rtdb_fold::live::TransactionBuffer;
-    use rtdb_fold::inventory::TrieCatalog;
-    use rtdb_fold::live::LiveIndex;
-    use rtdb_fold::table_catalog::TableCatalog;
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_fold_persisted::inventory::TrieCatalog;
+    use rtdb_fold_persisted::live::LiveIndex;
+    use rtdb_fold_persisted::table_catalog::TableCatalog;
     use rtdb_types::{Interval, StructFields, TransactionKey, TxId, Value};
 
     let memory = MemoryBudget::new(4 << 20);
@@ -1298,8 +1298,8 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
 #[cfg(test)]
 mod accelerator_tests {
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_fold::inventory::{CatalogTrie, TrieCatalog};
-    use rtdb_fold::PartitionState;
+    use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
+    use rtdb_fold_persisted::PartitionState;
     use rtdb_types::kernel::Pos;
 
     use super::*;

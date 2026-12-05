@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
-use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob};
-use rtdb_fold::inventory::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
+use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::TableRef;

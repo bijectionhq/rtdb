@@ -125,7 +125,7 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
     let system_time = Timestamp(10);
     let mut events = Vec::new();
     put_events(output.batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
-    let expected = rtdb_fold::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
     let copied = assemble_mutation_put_batch(PutPages::Buffered { first: output.batch(), rest: &[] }, system_time, &memory).unwrap().unwrap();
 
     let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
@@ -346,7 +346,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
-        let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let options = SubmitOptions::default();
         let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
         let page = OwnedBatch::new(page.clone(), &memory)?;
@@ -397,8 +397,8 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
         system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
-    let base = Snapshot::new(Arc::new(rtdb_fold::inventory::TrieCatalog::default()), Arc::new(rtdb_fold::table_catalog::TableCatalog::default()),
-        Arc::new(rtdb_fold::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+    let base = Snapshot::new(Arc::new(rtdb_fold_persisted::inventory::TrieCatalog::default()), Arc::new(rtdb_fold_persisted::table_catalog::TableCatalog::default()),
+        Arc::new(rtdb_fold_persisted::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
     let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
     for row in 0..input.len() {
         let (document, offset) = mutation_document(&input, row).unwrap();
@@ -421,7 +421,7 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let combined = combined.stage().unwrap();
     let (old, combined) = (&old.tables()[&target], &combined.tables()[&target]);
     assert_eq!(old.column_types(), combined.column_types());
-    let encode = |write: &rtdb_fold::live::TableWrite| {
+    let encode = |write: &rtdb_fold_persisted::live::TableWrite| {
         let batch = write.batch().unwrap().arrow();
         rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
     };
@@ -496,7 +496,7 @@ fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
     let system_time = Timestamp(10);
     let mut events = Vec::new();
     put_events(batch.batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
-    let expected = rtdb_fold::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
     let output = mutation_put_batch(&batch, system_time, &memory).unwrap().expect("Expected Arrow mutation payload");
     drop(batch);
     assert_eq!(query_memory.used_bytes(), 0);
@@ -524,7 +524,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
     let other = TableRef::new("public", "other");
     let memory = MemoryBudget::new(1 << 24);
     let input_memory = MemoryBudget::new(1 << 24);
-    let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let stage = |typed| {
         let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
         let page = OwnedBatch::new(tombstone_selection(
@@ -576,7 +576,7 @@ fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Resu
 fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Result<()> {
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let table = TableRef::new("public", "items");
-    let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let page = tombstone_selection(vec![Some([1; 16]), Some([2; 16]), None],
         vec![None, Some(20), None], vec![None, Some(20), None]);
     for (budget, error) in [(1, "rtdb/memory-budget-exceeded"), (1 << 20, "xtdb.indexer/invalid-valid-times")] {
@@ -612,7 +612,7 @@ fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Res
 fn a_tombstone_page_does_not_retain_a_reservation_per_row() -> Result<()> {
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let table = TableRef::new("public", "items");
-    let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let base = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let memory = MemoryBudget::new(128 << 10);
     let page = tombstone_selection(vec![Some([1; 16]); 64], vec![None; 64], vec![None; 64]);
     let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
@@ -634,7 +634,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,
     };
-    let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = rtdb_fold_persisted::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let options = SubmitOptions::default();
     let system_time = Timestamp(1_000_000);
     let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();

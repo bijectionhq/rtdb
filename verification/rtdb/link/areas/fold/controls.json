@@ -1,7 +1,7 @@
 [
   {
     "name": "acknowledges_unapplied_record",
-    "file": "rust/crates/fold/src/ack.rs",
+    "file": "rust/crates/fold-core/src/ack.rs",
     "find": "ensures out == (at > 0 && at <= durable_through && at <= applied_through && readback_matches)",
     "replace": "ensures out == (at > 0 && at <= durable_through && readback_matches)",
     "theorem": "link_may_acknowledge"
@@ -53,7 +53,7 @@
   },
   {
     "name": "unretained_announcement_in_evidence",
-    "file": "rust/crates/fold/src/admission_bounds.rs",
+    "file": "rust/crates/fold-core/src/admission_bounds.rs",
     "find": "ensures out == (floor > 0 && floor <= at && at <= head && through < at)",
     "replace": "ensures out == (floor > 0 && at <= head && through < at)",
     "theorem": "link_announced_in_evidence"
@@ -66,7 +66,7 @@
   },
   {
     "name": "uncovered_floor_candidate",
-    "file": "rust/crates/fold/src/select.rs",
+    "file": "rust/crates/fold-core/src/select.rs",
     "find": "floor as int <= through as int + 1",
     "replace": "floor as int <= through as int + 2",
     "theorem": "link_eligible_position"
@@ -79,7 +79,7 @@
   },
   {
     "name": "coverage_starts_at_the_image_position",
-    "file": "rust/crates/fold/src/cover.rs",
+    "file": "rust/crates/fold-core/src/cover.rs",
     "find": "Some((through + 1) as u64)",
     "replace": "Some(through)",
     "theorem": "link_first_suffix_position"
@@ -92,7 +92,7 @@
   },
   {
     "name": "duplicate_intake_advances_watermark",
-    "file": "rust/crates/fold/src/intake.rs",
+    "file": "rust/crates/fold-core/src/intake.rs",
     "find": "previous_ordinal < next_ordinal)\n}\n}",
     "replace": "previous_ordinal <= next_ordinal)\n}\n}",
     "theorem": "link_advances_coordinate_order"
@@ -105,7 +105,7 @@
   },
   {
     "name": "resume_at_exhausted_ordinal",
-    "file": "rust/crates/fold/src/intake.rs",
+    "file": "rust/crates/fold-core/src/intake.rs",
     "find": "if ordinal < u64::MAX",
     "replace": "if ordinal <= u64::MAX",
     "theorem": "link_next_ordinal"

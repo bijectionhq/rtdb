@@ -1,11 +1,11 @@
 //! The `xt` catalog tables a decision writes as ordinary rows, in the same staged write as the
 //! change they describe. Queries read them like any table; nothing synthesises them at a cut.
 
-use rtdb_fold::meta::FoldMetaView;
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::meta::FoldMetaView;
+use rtdb_fold_persisted::snapshot::Snapshot;
 use std::collections::BTreeSet;
 
-use rtdb_fold::live::TransactionBuffer;
+use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_types::{
     EntityId, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis,
 };

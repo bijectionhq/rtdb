@@ -10,11 +10,11 @@ from branch_index_store_put import HISTORICAL_BRANCH_REVISION, ROOT, pinned_sour
 from branch_index_store_put_delete import INPUTS as POINT_INPUTS, lower as lower_point
 
 
-STORE = 'rust/crates/fold/src/store/mod.rs'
-KEY = 'rust/crates/fold/src/meta/store_rows/effect_key.rs'
+STORE = 'rust/crates/fold-persisted/src/store/mod.rs'
+KEY = 'rust/crates/fold-persisted/src/meta/store_rows/effect_key.rs'
 STATE = 'rust/crates/tx/src/transact/state.rs'
 WRITER = 'rust/crates/tx/src/transact/db_writer.rs'
-VISIBILITY = 'rust/crates/fold/src/meta/visibility.rs'
+VISIBILITY = 'rust/crates/fold-persisted/src/meta/visibility.rs'
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
 REPLAY = 'rust/crates/tx/src/replay.rs'
 INPUTS = (STORE, KEY, STATE, WRITER, VISIBILITY, PUBLICATION, REPLAY)

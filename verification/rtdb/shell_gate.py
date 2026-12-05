@@ -482,8 +482,8 @@ class ShellTests(unittest.TestCase):
              "Ok((database.head(), self.planned(database.ledger_reads.mark())))",
              ("Ok((database.head(), self.planned(mark_after_build)))",)),
             ("the final check reads the whole lineage including declared loss links",
-             "let chain = self.chain_of(db_id, ancestors).await?;\n        rtdb_fold::ledger::erase_ledger::overtaken",
-             ("let chain = [db_id];\n        rtdb_fold::ledger::erase_ledger::overtaken",)),
+             "let chain = self.chain_of(db_id, ancestors).await?;\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",
+             ("let chain = [db_id];\n        rtdb_fold_persisted::ledger::erase_ledger::overtaken",)),
             ("the writer stamps every job and checks every ledger as its last pre-append await",
              final_check, (final_check.replace(".await? {", ".await? && later.await? {"),)),
             ("a clean read can skip only without a held derived object",
@@ -1855,8 +1855,8 @@ class ShellTests(unittest.TestCase):
             ("a suspended transaction checks both operation branches",
              "| Op::RevokeCustodyGroup { .. }))", "))"),
             ("erase tallies may pass but puts are commits",
-             "| Effect::StoreSize { .. } | Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_fold::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
-             "| Effect::Meta(rtdb_fold::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
+             "| Effect::StoreSize { .. } | Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
+             "| Effect::Meta(rtdb_fold_persisted::meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
              "            Effect::StoreSize { .. } | Effect::CountGroup { .. } => true,"),
             ("erase tallies may pass but puts are commits",
              "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,",

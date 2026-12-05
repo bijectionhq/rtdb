@@ -135,7 +135,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     assert!(again.erase_by >= again.system_time);
     assert_eq!(visible_adapter_rows(&writer).await, 0);
     let site = writer.erasure().erase_site();
-    let ledger = rtdb_fold::ledger::erase_ledger::listed(site.store.as_ref(), &site.domain, site.database)
+    let ledger = rtdb_fold_persisted::ledger::erase_ledger::listed(site.store.as_ref(), &site.domain, site.database)
         .await.unwrap();
     assert!(ledger.len() <= 2, "one entry per committed erase, and the refused attempt adds none: {ledger:?}");
     writer.refresh().await.unwrap();

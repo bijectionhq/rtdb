@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::Record;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
-use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
+use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
+use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_types::lineage::{Digest, ForkFilter, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
@@ -25,7 +25,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublis
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
-use rtdb_fold::placed_roots::{ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
+use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
@@ -44,12 +44,12 @@ impl ForkOrigin {
     /// The `Cold` head a fork child is born with: `Cold { ForkRoot(root, cut, depth, window) }` on [`Self::basis`]
     /// (IDEAL §7 step 3). `window` is the child's from its first cut, which its creator resolved from the parent's
     /// [`ForkPoint::window`] and the child's tier; refuses `rtdb.multi/history-window` for a zero window or one past
-    /// [`rtdb_fold::meta::MAX_HISTORY_WINDOW`].
-    /// Its creator writes it as the child's root object with [`rtdb_fold::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
+    /// [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`].
+    /// Its creator writes it as the child's root object with [`rtdb_fold_persisted::placed_roots::put_birth_root`] before [`rtdb_log::DatabaseLog::adopt_fork`]
     /// creates the head.
     pub fn cold(&self, window: Duration) -> Result<ColdImage> {
         let cut = self.point.cap.map_or(ForkCut::Head, ForkCut::AsOf);
-        self.child_root(cut, rtdb_fold::placed_roots::birth_window(window)?)
+        self.child_root(cut, rtdb_fold_persisted::placed_roots::birth_window(window)?)
     }
 
     fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
@@ -82,8 +82,8 @@ impl MultiDatabase {
 impl Forks<'_> {
     /// Writes a fork's selected rows and catalog before its birth root can point at them.
     pub async fn filtered_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut) -> Result<ColdImage> {
-        use rtdb_fold::catalog::roots::{ForkPin, open_fork, write_root};
-        use rtdb_fold::pages::CatalogEvent;
+        use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
+        use rtdb_fold_persisted::pages::CatalogEvent;
         use rtdb_types::kernel::Pos;
 
         filter.check()?;
@@ -93,7 +93,7 @@ impl Forks<'_> {
             return Err(Anomaly::incorrect("rtdb/fork-position", "The filtered cut must be covered by the parent root"));
         }
         let store = Arc::clone(&self.database.store);
-        let parent_root = rtdb_fold::placed_roots::object_at(store.as_ref(), fork.parent, origin.parent.through).await?;
+        let parent_root = rtdb_fold_persisted::placed_roots::object_at(store.as_ref(), fork.parent, origin.parent.through).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
         let head = open_fork(child, fork.parent, pin, &self.database.catalogs).await?;
@@ -106,10 +106,10 @@ impl Forks<'_> {
         let tag = rtdb_keys::storage::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
         let memory = &self.database.catalogs.memory;
         for table in head.catalog.tables() {
-            if *table == rtdb_fold::temporal::time_map::receipts_table() || table.stores_expiring_transaction_metadata() {
+            if *table == rtdb_fold_core::temporal::time_map::receipts_table() || table.stores_expiring_transaction_metadata() {
                 continue;
             }
-            let rows = rtdb_fold::persisted::filtered_fork_rows(
+            let rows = rtdb_fold_persisted::persisted::filtered_fork_rows(
                 &head, &self.database.buffers, memory, table, filter, cut.basis.position(), cut.system_time,
             ).await?;
             if rows.row_count() == 0 { continue; }
@@ -274,7 +274,7 @@ impl<'a> ForkHistory<'a> {
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.database.state().transactions.head().clone();
         let floor = self.database.state().store_purge_floor.max(head.meta.store_history_floor());
-        rtdb_fold::persisted::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
+        rtdb_fold_persisted::persisted::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
     }
 
     /// The floor a keeper witness permits a parked collector to publish.
@@ -293,12 +293,12 @@ impl<'a> ForkHistory<'a> {
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
         let mut position = if time == Timestamp::MIN { 0 } else {
-            rtdb_fold::persisted::batch_written_at(head, &self.database.buffers, time).await?
+            rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, time).await?
         };
         for (_, pin) in head.meta.live_pins(witnessed) {
             let held = match pin.after {
                 Some(after) => after,
-                None => rtdb_fold::persisted::batch_at(head, &self.database.buffers, pin.time).await?,
+                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, pin.time).await?,
             };
             position = position.min(held);
         }
@@ -367,7 +367,7 @@ impl Forks<'_> {
 
     /// The checkpoint this database's root object at `through` carries: the one its flush took there.
     async fn root_checkpoint(&self, through: Lsn) -> Result<Checkpoint> {
-        let image = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
+        let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
         match image.basis {
             RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
             RootBasis::Checkpoint(_) => Err(Anomaly::fault("rtdb/root-mismatch", "A root object's checkpoint names other root bytes")),
@@ -380,11 +380,11 @@ impl Forks<'_> {
     /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
-    /// Its creator writes the result as the child's root object with [`rtdb_fold::placed_roots::put_birth_root`] before
+    /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::placed_roots::put_birth_root`] before
     /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
     /// `window` is the child's from its first cut, refused as [`ForkOrigin::cold`] refuses it before the edge opens.
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
-        let window = rtdb_fold::placed_roots::birth_window(window)?;
+        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
         Ok((basis.cold(window)?, basis.basis()))
     }
@@ -397,7 +397,7 @@ impl Forks<'_> {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database {
                 return Err(Anomaly::fault("rtdb/fork-parent", "A loss successor inherits another database's root"));
             }
-            let image = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
+            let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
             if root_digest(&image.root) != durable.root {
                 return Err(Anomaly::fault("rtdb/root-mismatch", "The lost database's root object is not the root its checkpoint names"));
             }
@@ -406,7 +406,7 @@ impl Forks<'_> {
             let basis = ForkOrigin { point, parent: durable.clone() };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
-            rtdb_fold::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
+            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), child, &cold).await?;
             Ok((cold, basis.basis()))
         }).await
     }
@@ -418,7 +418,7 @@ impl Forks<'_> {
     /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
-            let image = rtdb_fold::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
+            let image = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let parent = self.root_checkpoint(root.through).await?;
             let point = self.fork_over(root, child, from).await?;
@@ -429,7 +429,7 @@ impl Forks<'_> {
     /// The edge to `child` naming `root`, then `root` installed and the point cut `from` over it.
     async fn fork_over(&mut self, root: RootRef, child: Uuid, from: ForkFrom) -> Result<ForkPoint> {
         let depth = root.depth.checked_add(1)
-            .ok_or_else(rtdb_fold::meta::fork_depth_overflow)?;
+            .ok_or_else(rtdb_fold_persisted::meta::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
         rtdb_keys::storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
         rtdb_keys::storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
@@ -446,14 +446,14 @@ impl Forks<'_> {
         let state = self.database.state();
         let head = state.transactions.head();
         let floor = state.store_purge_floor.max(head.meta.store_history_floor());
-        rtdb_fold::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
+        rtdb_fold_persisted::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
     }
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.
-fn child_depth(meta: &rtdb_fold::meta::FoldMeta) -> Result<u32> {
+fn child_depth(meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<u32> {
     meta.fork_depth().checked_add(1)
-        .ok_or_else(rtdb_fold::meta::fork_depth_overflow)
+        .ok_or_else(rtdb_fold_persisted::meta::fork_depth_overflow)
 }
 
 /// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of

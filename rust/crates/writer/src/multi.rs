@@ -1,15 +1,15 @@
 use rtdb_log::AppliedWatch;
 use rtdb_log::no_writer;
-use rtdb_fold::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
+use rtdb_fold_persisted::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
 use rtdb_keys::storage::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::log_record::Record;
-use rtdb_fold::head::HeadState;
-use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_types::store::read::KeyRange;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{FoldMetaView, FoldMetaEffect};
+use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_tx::transact::{
@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};
 
-use rtdb_fold::catalog::roots::Catalogs;
+use rtdb_fold_persisted::catalog::roots::Catalogs;
 
 use rtdb_log::segment_log::Entry;
 use rtdb_tx::replay::{Committed, LogCoordinates};
@@ -92,7 +92,7 @@ pub struct MultiOptions {
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// The caps on the fold metadata's maps.
-    pub fold_meta_limits: rtdb_fold::meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_fold_persisted::meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
     /// The node budget the flush and the prefetched read sets charge.
@@ -110,7 +110,7 @@ pub struct MultiOptions {
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
     /// The most bytes this database holds of its lineage chain's erase ledgers, counted at
-    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_fold::ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
+    /// [`erase_ledger::SUBJECT_BYTES`](rtdb_fold_persisted::ledger::erase_ledger::SUBJECT_BYTES) per erased iid. A chain whose ledgers
     /// hold more is refused `Overloaded{erase}` at each refresh until compaction of the chain's databases, or fewer
     /// erases, bring it back under.
     pub erase_ledger_bytes: u64,
@@ -119,7 +119,7 @@ pub struct MultiOptions {
     pub adapter_receipt_retention: Duration,
     /// `T_INFLIGHT`: past an erase's admission time plus this, work whose masks miss the erase is refused
     /// `rtdb/erased-since-basis`; the erase's receipt states it.
-    pub erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
     /// The domain's units confined to the database's fork family, which every read the database makes goes through
     /// and a writer seals its publications under.
     pub units: rtdb_keys::storage::unit_store::LineageStore,
@@ -248,7 +248,7 @@ pub struct MultiDatabase {
     apply_fault: Option<Anomaly>,
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
-    ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads,
+    ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads,
     applied: tokio::sync::watch::Sender<u64>,
     on_progress: Option<Box<dyn Fn() + Send + Sync>>,
     reader_leases: store_hold::ReaderLeases,
@@ -296,7 +296,7 @@ impl MultiDatabase {
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
-            ledger_reads: rtdb_fold::ledger::erase_ledger::LedgerReads::default(),
+            ledger_reads: rtdb_fold_persisted::ledger::erase_ledger::LedgerReads::default(),
             applied: tokio::sync::watch::channel(0).0,
             on_progress: None,
             reader_leases: store_hold::ReaderLeases::default(),
@@ -316,7 +316,7 @@ impl MultiDatabase {
     pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
-    /// current files, from the record this appends on; refuses a window past [`rtdb_fold::meta::MAX_HISTORY_WINDOW`].
+    /// current files, from the record this appends on; refuses a window past [`rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
         self.require_admitted(false)?;
         let writer_epoch = self.authority()?;
@@ -328,7 +328,7 @@ impl MultiDatabase {
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,
-    /// [`rtdb_fold::pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
+    /// [`rtdb_fold_persisted::pages::FoldImage::read_floor`], the same on the writer and on every follower that has applied
     /// as far.
     pub fn history_floor(&self) -> Timestamp { self.state().transactions.head().catalog.fold().read_floor() }
 
@@ -372,7 +372,7 @@ impl MultiDatabase {
     pub fn head(&self) -> HeadState {
         let head = match self.seat.health.prefix() {
             Some(_) => self.durable_transactions().head().clone(),
-            None => rtdb_fold::catalog::roots::empty(self.options.database, &self.catalogs),
+            None => rtdb_fold_persisted::catalog::roots::empty(self.options.database, &self.catalogs),
         };
         self.erasure().masked(&head)
     }
@@ -634,10 +634,10 @@ mod tests;
 struct ForkBatchTimes;
 
 #[async_trait::async_trait]
-impl rtdb_fold::catalog::roots::ForkBatchTime for ForkBatchTimes {
+impl rtdb_fold_persisted::catalog::roots::ForkBatchTime for ForkBatchTimes {
     async fn batch_at(
         &self, head: &HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, time: Timestamp,
     ) -> Result<u64> {
-        rtdb_fold::persisted::batch_at(head, storage, time).await
+        rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
     }
 }

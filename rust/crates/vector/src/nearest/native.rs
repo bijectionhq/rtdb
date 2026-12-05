@@ -4,7 +4,7 @@ use arrow_array::{ArrayRef, Float64Array, builder::BinaryBuilder};
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EntityIdRef, estimate_scalar_builder_bytes};
 use rtdb_types::MemoryBudget;
-use rtdb_fold::meta::RankedIndexDeclaration;
+use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_query_scan::CandidateIids;

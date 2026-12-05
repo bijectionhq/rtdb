@@ -987,8 +987,8 @@ mod shared_plan_tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_columnar::read_value;
-    use rtdb_fold::PartitionState;
-    use rtdb_fold::live::TransactionBuffer;
+    use rtdb_fold_persisted::PartitionState;
+    use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;

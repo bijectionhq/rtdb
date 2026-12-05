@@ -17,7 +17,8 @@ openssl = { version = "=0.10.81", features = ["vendored"], optional = true }
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-store-fs.workspace = true
-rtdb-fold.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

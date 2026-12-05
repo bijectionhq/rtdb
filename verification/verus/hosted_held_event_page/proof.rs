@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold/src/store/page.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/store/page.rs"]
 mod page;
 #[path = "../../../rust/crates/types/src/store/read/range.rs"]
 mod range;

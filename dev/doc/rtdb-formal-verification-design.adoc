@@ -1073,7 +1073,7 @@ Check that every write path reaches the intended publication and that the extern
 A snapshot is a passive captured value.
 |Audit all constructors for committed, staged, and transaction-local views.
 Check isolation of staged rows and predecessor validation for successful apply.
-Confirm which session lifetime or minimum basis each frontend requests. link:../../rust/crates/fold/src/partition.rs[Partition publication] · link:tx.allium[Transaction surface]
+Confirm which session lifetime or minimum basis each frontend requests. link:../../rust/crates/fold-persisted/src/partition.rs[Partition publication] · link:tx.allium[Transaction surface]
 
 |Temporal resolution
 |The ceiling and visibility transitions are passive value operations.

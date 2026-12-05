@@ -1,7 +1,7 @@
 //! Read-only evidence of a cell's durable head, usable without an attached database.
 
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, RootBasis, SegmentId};
-use rtdb_fold::placed_roots::ColdRoot;
+use rtdb_fold_persisted::placed_roots::ColdRoot;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;

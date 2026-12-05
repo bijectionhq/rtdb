@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
         "the filtered birth names both the parent and the child": "fn filtered_child\\(&self, parent: Uuid, child: Uuid\\) -> Option<&FilteredFork> \\{\\s*self\\.filtered\\.as_ref\\(\\)\\.filter\\(\\|birth\\| self\\.parent == parent && birth\\.owner == child\\)\\s*\\}"

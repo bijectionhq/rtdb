@@ -4,14 +4,14 @@ use async_trait::async_trait;
 use geometry::GeometryWork;
 use rtdb_format::{data::EventBatch, ipc::ArrowFileWriter, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_fold::PartitionValue;
-use rtdb_fold::table_catalog::Decision;
-use rtdb_fold::artefact_contracts::DerivedPublisher;
-use rtdb_fold::artefact_contracts::StagedDerived;
+use rtdb_fold_persisted::PartitionValue;
+use rtdb_fold_persisted::table_catalog::Decision;
+use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
+use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
-use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactKind};
-use rtdb_fold::artefact::ArtefactDatabase;
-use rtdb_fold::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
+use rtdb_fold_persisted::artefact::ArtefactDatabase;
+use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -85,10 +85,10 @@ impl ArtefactBuilder<PartitionValue> for Builder {
     ) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_fold::io::publish_derived_file(
+        rtdb_fold_persisted::io::publish_derived_file(
             self.database.store.as_ref(),
             publisher,
-            &rtdb_fold::io::TriePublication(snapshot.trie_catalog().as_ref()),
+            &rtdb_fold_persisted::io::TriePublication(snapshot.trie_catalog().as_ref()),
             entry,
             base,
             &job.tries(),
@@ -164,7 +164,7 @@ impl Builder {
         let stager = self.stager;
         let (size, root, sha256) = stage_blocking(stager, move || {
             let _geometry = memory.reserve(kernel::WORK_BYTES)?;
-            let (mut reader, _metadata) = rtdb_fold::io::open_input(source, &memory)?;
+            let (mut reader, _metadata) = rtdb_fold_persisted::io::open_input(source, &memory)?;
             let mut postings = postings::Postings::new(&memory)?;
             let mut put_columns = definition.partition.clone();
             put_columns.push(definition.geometry.clone());

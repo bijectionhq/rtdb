@@ -87,7 +87,7 @@ Trie GC deletes artefacts whatever the setting, so turning search off leaves not
 | Piece | Code | Tests
 
 | Artefact records and messages
-| `format/src/keys.rs`, `fold/src/inventory/trie_catalog.rs`, `replication/src/driver.rs` (`accept_artefacts`)
+| `format/src/keys.rs`, `fold-persisted/src/inventory/trie_catalog.rs`, `replication/src/driver.rs` (`accept_artefacts`)
 | `index/tests/catalogs.rs`, `replication/src/tests.rs`
 
 | Partition-group artefacts

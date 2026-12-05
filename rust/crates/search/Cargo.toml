@@ -10,7 +10,8 @@ publish.workspace = true
 experiments = []
 
 [dependencies]
-rtdb-fold.workspace = true
+rtdb-fold-core.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-types.workspace = true
 rtdb-text.workspace = true

@@ -1,6 +1,7 @@
 use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 
-use rtdb_fold::{HeadState, erase_mask::{EraseMark, LineageErasures}, persisted::{KeySeek, range_work}};
+use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
+use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
 
@@ -33,7 +34,7 @@ impl<'a> OrderedRanges<'a> {
         let head = head.fold();
         let missing = head.unresident(tables);
         let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&missing).await?) };
-        let erasures = rtdb_fold::read::masks(&head);
+        let erasures = rtdb_fold_persisted::read::masks(&head);
         Ok(Self { head, storage, cut, erasures })
     }
 
@@ -46,11 +47,11 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {
-        visible(events, self.cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&self.erasures, table, event))
+        visible(events, self.cut.system_time, |event| rtdb_fold_persisted::snapshot::hides_stored_event(&self.erasures, table, event))
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
-        rtdb_fold::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
+        rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
     }
 }
 
@@ -64,7 +65,7 @@ pub struct RangeErasures<'a> {
 impl<'a> RangeErasures<'a> {
     pub fn new(head: &'a CapturedHead, table: &'a TableRef) -> Self {
         let head = head.fold();
-        Self { head, table, masks: rtdb_fold::read::masks(head) }
+        Self { head, table, masks: rtdb_fold_persisted::read::masks(head) }
     }
 
     pub fn iid(&self, id: &EntityId) -> Iid {
@@ -80,7 +81,7 @@ impl<'a> RangeErasures<'a> {
     }
 
     pub fn hides(&self, event: &StoredEvent) -> bool {
-        rtdb_fold::snapshot::hides_stored_event(&self.masks, self.table, event)
+        rtdb_fold_persisted::snapshot::hides_stored_event(&self.masks, self.table, event)
     }
 }
 

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::spatial_posting_id;
-use rtdb_fold::artefact_contracts::ArtefactDefinition;
+use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, Result, SpatialGeometryEncoding, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -121,7 +121,7 @@ async fn visit(
             let generation = cell("version")
                 .and_then(ArrowCell::int64)
                 .ok_or_else(malformed)?;
-            let key = rtdb_fold::table_catalog::DefinitionKey {
+            let key = rtdb_fold_persisted::table_catalog::DefinitionKey {
                 scope: "xt".into(),
                 id: text("_id")?.to_owned(), version: generation,
             };

@@ -2,7 +2,7 @@
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
 use rtdb_format::log_record::Record;
-use rtdb_fold::meta::FoldMetaEffect;
+use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
 use rtdb_types::{frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, lineage::ForkFilter};

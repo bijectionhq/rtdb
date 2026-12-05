@@ -29,7 +29,7 @@ Nothing may hold every row, every version, every receipt or every batch time of 
 Both modes run one path: admit → assign time → prefetch reads → resolve → append → absorb into the live index → flush cut → `RootPublish`.
 Default mode (`rtdb-replication` driver) and the Multi writer (`rtdb-db`) share the flush, the catalog, admission and open.
 
-### 2.1 Admission (`rust/crates/fold/src/table_catalog/pressure.rs`)
+### 2.1 Admission (`rust/crates/fold-persisted/src/table_catalog/pressure.rs`)
 
 ```rust
 pub struct Limits { pub unpublished_bytes: u64, pub l0_files_per_table: u32 }
@@ -45,7 +45,7 @@ pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> Res
 * On `Ok` the caller takes an `Admission` (§2.5) that reserves the batch's bytes from the database's `U` budget; a committed batch never fails for memory.
 * `unpublished` is the live index's retained bytes plus the bytes of admitted batches not yet absorbed.
 
-### 2.2 Live index (`rust/crates/fold/src/live/transaction.rs`)
+### 2.2 Live index (`rust/crates/fold-persisted/src/live/transaction.rs`)
 
 New operations, all pure over the immutable `LiveIndex`:
 
@@ -130,7 +130,7 @@ impl BoundedCatalog {
 `TrieCatalog` survives as the per-table file view handed to scans (`TableTries`); it is no longer the persisted root.
 `BlockCatalog`, `TableBlock`, `block_key`, `BlockBoundary`, `BlockUploaded` and `TriesAdded` are deleted; compaction publishes `Publish{inputs, outputs}`, and GC appends `Removed{names}`.
 
-### 2.5 Reads during resolve (`rust/crates/fold/src/persisted/read_set.rs`)
+### 2.5 Reads during resolve (`rust/crates/fold-persisted/src/persisted/read_set.rs`)
 
 Resolve is synchronous and deterministic over a prefetched read set, as in Calvin: the writer first computes what a request reads, fetches it asynchronously within its reservation, then decides.
 
@@ -154,7 +154,7 @@ pub async fn prefetch(head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, admis
 * Whole-table predicates (`Unchanged` over a table region, `require_history_conforms`, index declarations over existing rows) become `Range` reads over the table's key range; their cost is the range read, bounded by the per-transaction limit.
 
 ```rust
-// rust/crates/fold/src/head.rs
+// rust/crates/fold-persisted/src/head.rs
 pub struct HeadState { pub snapshot: Snapshot, pub catalog: Arc<BoundedCatalog>, pub meta: Arc<FoldMeta> }
 ```
 
@@ -168,7 +168,7 @@ Each map has a typed budget (G20) and refuses `Busy` when full; anything that gr
 | `rtdb$batches` | order-preserving encoding of `pos` | `{pos, t, labels}` per batch, written by the flush from the tail | `BranchIndex.times` |
 | `rtdb$receipts` | `hash(namespace ‖ key)` | `StoredReceipt` | `TransactState.receipts` |
 
-`time_map::lookup(pos)` (`rust/crates/fold/src/temporal/time_map.rs`) answers from `LiveIndex::batch_times` above `flushed`, otherwise by a predecessor point read in `rtdb$batches`.
+`time_map::lookup(pos)` (`rust/crates/fold-core/src/temporal/time_map.rs`) answers from `LiveIndex::batch_times` above `flushed`, otherwise by a predecessor point read in `rtdb$batches`.
 Receipt redaction on ERASE is an ordinary update of `rtdb$receipts`.
 
 ### 2.7 Transactions (`rust/crates/tx`)
@@ -214,7 +214,7 @@ Manifests (`Manifest`, `ReservedManifest`, `VerifiedManifest`) are deleted; the 
 ### 3.1 Errors (`rust/crates/types`)
 
 ```rust
-pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }   // re-exported by rtdb-fold::catalog::pressure
+pub enum OverloadCause { UnpublishedBytes, CompactionBacklog }   // re-exported by rtdb-fold-core::catalog::pressure
 impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_cause(&self) -> Option<OverloadCause>; }
 ```
 
@@ -253,9 +253,9 @@ Every lane uses these paths; the catalog lane creates them.
 | Today | After |
 | --- | --- |
 | [`BranchCut { basis, system_time }`](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches.rs#L33) | `rtdb_types::applied_cut::Cut { basis, system_time }` |
-| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold::store_writer` for writer claims and handoffs |
-| custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_fold::meta::*`, same names, held by `FoldMeta` |
-| `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_fold::meta::visible_version` and its private projection |
+| [branch Store module](https://github.com/bijectionhq/rtdb/blob/347d99dc19f48e671dcd15e5e10dd7e63616b51b/rust/crates/fold/src/branches/store.rs) (`KeyRange`, `StoreRead`, `StorePage`, `StoreWriterClaim`, `StoreWriterHandoff`, derive helpers) | `rtdb_index_store` for Store requests and `rtdb_fold_core::store_writer` for writer claims and handoffs |
+| custody, store-writer, scoped-hold, lineage and definition types in `branches.rs` and `branches/**` | `rtdb_fold_persisted::meta::*`, same names, held by `FoldMeta` |
+| `visible_version`, `project` (`branches/visibility.rs`) | `rtdb_fold_persisted::meta::visible_version` and its private projection |
 | `RowImage`, `BranchEvent` | deleted: rows are `StoredEvent` (`rtdb_format::data`) |
 | `BranchIndex`, `BranchView`, `BranchData`, `BranchEffect`, `Branch`, `MAIN_BRANCH`, `At`, `Layer`, `VisibleHistory` | deleted |
 | `BranchEffect::{Write, Erase, Declare}` | `TransactionBuffer::{put, delete, erase, declare_table}` |
@@ -711,7 +711,7 @@ A pass over `db`:
 A deletion of a missing object succeeds, and each collector re-checks the lineage before each deletion, so two collectors of one database each delete only what they found unreachable.
 The keyring step, puncturing the keys of the deleted objects and deleting a keyring once its objects are gone, is the hook `DomainStorage::puncture_retired`, a no-op until `eg-w4/keyring` lands.
 
-Root objects are retired by `rtdb_fold::placed_roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
+Root objects are retired by `rtdb_fold_persisted::placed_roots::retired`, ranked by the roots the registry records as published: the registry marks the root a cut registers before its `RootPublish` as pending.
 It keeps the newest published root's object and the one before it, every object above the newest published, any named by a registered root, pin, open edge or reverse birth-root reference, any published after the restore floor, and the newest published at or below it.
 A root object is tagged for its writer epoch before it is written, so one whose `RootPublish` never landed leaves once that writer epoch has ended, like any other unpublished upload.
 The restore floor is the newest root's read floor lowered to its published reader lease floor and its oldest live scoped hold and pin.

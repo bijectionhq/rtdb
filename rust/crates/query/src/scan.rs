@@ -36,15 +36,15 @@ use rtdb_format::metadata::MetadataNode;
 use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
-use rtdb_fold::inventory::{CatalogTrie, TrieState};
-use rtdb_fold::snapshot::Snapshot;
+use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
+use rtdb_fold_persisted::snapshot::Snapshot;
 #[cfg(test)]
-use rtdb_fold::live::IndexBatch;
+use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_format::metadata::iid_path::{path_range};
-use rtdb_fold::persisted::point_cancelled;
+use rtdb_fold_persisted::persisted::point_cancelled;
 use rtdb_query_scan::file_iid_range;
 #[cfg(test)]
-use rtdb_fold::persisted::{PageReader, arrow_footer_length, read_point_directory};
+use rtdb_fold_persisted::persisted::{PageReader, arrow_footer_length, read_point_directory};
 #[cfg(test)]
 use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
@@ -52,7 +52,7 @@ use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool};
 #[cfg(test)]
-use rtdb_fold::temporal::{HistoryResolver, ResolvedRow};
+use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
 #[cfg(test)]
 use rtdb_query_scan::gather;
 use rtdb_format::trie::{PageSummary};
@@ -709,8 +709,8 @@ impl ScanBasis for Execution {
         })
     }
 
-    async fn selector(&self, filter: &TemporalFilter) -> Result<rtdb_fold::temporal::basis::Selector> {
-        use rtdb_fold::temporal::basis::Selector;
+    async fn selector(&self, filter: &TemporalFilter) -> Result<rtdb_fold_core::temporal::basis::Selector> {
+        use rtdb_fold_core::temporal::basis::Selector;
 
         let scope = self.scope()?;
         async fn value(
@@ -860,9 +860,9 @@ mod tests {
 use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_format::{data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file, metadata::MetadataBuilder};
     use rtdb_types::object_keys::TrieKey;
-    use rtdb_fold::PartitionState;
-    use rtdb_fold::live::TransactionBuffer;
-    use rtdb_fold::live::LiveIndex;
+    use rtdb_fold_persisted::PartitionState;
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::{ObjectRead, StoredObject};
@@ -1063,7 +1063,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(ranked_key(&unreadable, 0, 1.0).unwrap_err(), unreadable.value(0).unwrap_err());
     }
 
-    fn fixture_l0(live: &rtdb_fold::live::LiveIndex) -> TrieKey {
+    fn fixture_l0(live: &rtdb_fold_persisted::live::LiveIndex) -> TrieKey {
         let committed = live.latest_completed_tx().expect("the fixture has a committed cut");
         TrieKey::l0(rtdb_types::kernel::Pos(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
     }
@@ -1681,7 +1681,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &slug, &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
         assert_eq!(iids, expected);
         let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
-        use rtdb_fold::persisted::{trie_events_in, EventSelection};
+        use rtdb_fold_persisted::persisted::{trie_events_in, EventSelection};
         let mut routed = Vec::new();
         trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, EventSelection::Span(lower, upper), None,
             |event| { routed.push(event.iid); Ok(()) }).await.unwrap();

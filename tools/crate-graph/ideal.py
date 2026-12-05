@@ -18,7 +18,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 BANDS = {
     'Foundation': 'columnar format java-date observe pg-codec text types',
     'Storage and log': 'azure gcs identity keys log s3 store store-fs tls',
-    'Index': 'fold',
+    'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
                     'query-operators query-scan resolve search spatial sql vector xtql',
@@ -61,6 +61,7 @@ LOWER_LAYERS = {
 
 # Named production dependencies narrower than an entire layer.
 USES = {
+    'fold-persisted': 'fold-core',
     'log': 'identity',
     'keys': 'store',
     'azure': 'keys store',
@@ -115,6 +116,8 @@ def permits(src_crate, dst_crate, kind):
         return True
     if dst in USES.get(src, ()):
         return True
+    if src == 'fold-core':
+        return target == 'Foundation'
     if src == 'metrics':
         return target == 'Foundation'
     if src == 'edge':

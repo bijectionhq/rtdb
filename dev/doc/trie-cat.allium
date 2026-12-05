@@ -525,7 +525,7 @@ rule RetireTable {
     -- A table the catalog does not yet hold is recorded too, so the tries a later flush cut gives it arrive as garbage.
     -- Its active search runs retire with it, for collection to release as it does superseded ones.
     -- The top page carries the first retirement position and recorded time of each retired table, so reopening a root preserves both with cold leaves.
-    -- See: fold/src/inventory/trie_catalog.rs (with_retired_tables)
+    -- See: fold-persisted/src/inventory/trie_catalog.rs (with_retired_tables)
     when: RetireTable(table, as_of)
 
     ensures:
@@ -565,7 +565,7 @@ rule FollowerRefreshes {
 -- A recorded entity history authenticates event headers and their Arrow locations within its primary trie.
 -- A history reader authenticates the selected range before decoding Arrow from its retained bytes.
 -- The history and its optional field witnesses are released with that trie's derived files.
--- See: fold/src/pages/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)
+-- See: fold-persisted/src/pages/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)
 ------------------------------------------------------------
 
 value Derivation {
@@ -681,7 +681,7 @@ rule RevokeCustodyGroup {
     -- A file is judged by its admission, or by the position its publication carried (rule DecideRevokedInput).
     -- It steps no table's `last_erase`, so it taints no file for the erasure rewrite.
     -- The table records it while any live file it taints remains, and drops it once none does.
-    -- See: fold/src/catalog/publish_step.rs (revocation_taints_input)
+    -- See: fold-core/src/catalog/publish_step.rs (revocation_taints_input)
     when: RevokeCustodyGroup(group, at)
 
     ensures:
@@ -697,7 +697,7 @@ rule DecideRevokedInput {
     -- Any other publication consuming a tainted input is refused as a tainted input, a copy and one planned before the revocation included.
     -- A publication with an output excluding a group its filter set does not name is refused, whatever its inputs.
     -- A derived publication adding to a trie a revocation taints is refused.
-    -- See: fold/src/catalog/publish_step.rs (output_excludes_revoked_group, revocation_witness_covers_input, revocation_carried, exclusion_backed_by_plan)
+    -- See: fold-core/src/catalog/publish_step.rs (output_excludes_revoked_group, revocation_witness_covers_input, revocation_carried, exclusion_backed_by_plan)
     when: DecideRevokedInput(table, publication, trie, revocation)
     requires: trie.revoked_by(revocation)
 

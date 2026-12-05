@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
         "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+\\(at,\\s+as_of\\)\\s+=\\s+fork\\.filtered\\.as_ref\\(\\)\\.map_or\\(\\(fork\\.at,\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\),\\s+\\|image\\|\\s+\\(image\\.position,\\s+Some\\(image\\.time\\.0\\)\\)\\);\\s+let\\s+birth\\s+=\\s+rtdb_keys::storage::crypt::lineage::Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\};\\s+rtdb_keys::storage::crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+let\\s+ColdRoot::Fork\\(fork\\)\\s+=\\s+\\&root\\s+\\&\\&\\s+fork\\.catalog_owner\\(\\)\\s+!=\\s+child\\s+\\{\\s+rtdb_keys::storage::crypt::lineage::reference_birth_root\\(\\s+store,\\s+fork\\.catalog_owner\\(\\),\\s+child,\\s+fork\\.at,\\s+fork\\.catalog_root\\(\\)\\.digest,\\s+\\)\\.await\\?;\\s+\\}\\s*root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/persisted/batch_times.rs"
+        "rust/crates/fold-persisted/src/persisted/batch_times.rs"
       ],
       "require": {
         "a cut with no batch time returns absence": "if\\s+position\\s+==\\s+0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+resident_recorded_time\\(\\&with_batches\\(head\\)\\.await\\?,\\s+storage,\\s+position\\)\\.await[\\s\\S]*?let\\s+reads\\s+=\\s+prefetch\\(head,\\s+storage,\\s+\\&BTreeSet::from\\(\\[ReadKey::BatchTime\\s+\\{\\s+pos:\\s+position\\s+\\}\\]\\),\\s+head\\.cut\\(\\),\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+reads\\.batch_time\\(position\\)"
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold/src/persisted/read_set.rs"
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {
         "the batch predecessor returns absence when no event was found": "(?s)async fn batch_time\\([^\\n]*\\{.*?if event\\.iid <= target && found\\.as_ref\\(\\)\\.is_none_or\\(\\|found\\| event\\.iid > found\\.iid\\) \\{ found = Some\\(event\\); \\}.*?let Some\\(event\\) = found else \\{ return Ok\\(None\\); \\};"
@@ -101,7 +101,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+position:\\s+u64\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+position\\)\\s+\\{\\s+if\\s+let\\s+Some\\(scope\\)\\s+=\\s+\\&restore\\.scope_change\\s+\\{\\s+return\\s+Ok\\(scope\\.cut_time_micros\\.map\\(Timestamp\\)\\);\\s+\\}\\s+return\\s+Ok\\(\\(restore\\.cap\\s+!=\\s+Timestamp::MIN\\)\\.then_some\\(restore\\.cap\\)\\);\\s+\\}\\s+rtdb_fold::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+position\\)\\.await\\s+\\}",
+        "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+position:\\s+u64\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+position\\)\\s+\\{\\s+if\\s+let\\s+Some\\(scope\\)\\s+=\\s+\\&restore\\.scope_change\\s+\\{\\s+return\\s+Ok\\(scope\\.cut_time_micros\\.map\\(Timestamp\\)\\);\\s+\\}\\s+return\\s+Ok\\(\\(restore\\.cap\\s+!=\\s+Timestamp::MIN\\)\\.then_some\\(restore\\.cap\\)\\);\\s+\\}\\s+rtdb_fold_persisted::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+position\\)\\.await\\s+\\}",
         "cold restore stages a head with the resolved marker time": "let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(at\\.0\\)\\.await\\?;\\s+let\\s+cut\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+recorded\\.marker\\.frame_digest\\);\\s+let\\s+sealed\\s+=\\s+log\\.seal_parked\\(hot\\.version,\\s+root\\.park\\(keeper_chain\\)\\?,\\s+cut\\)\\.await\\.map_err\\(write_anomaly\\)\\?;\\s+self\\.expose_restore\\(log,\\s+\\&sealed,\\s+\\&recorded\\)\\.await\\?;",
         "exposing the restore checks its scope time against the staged cut": "let\\s+evidence\\s+=\\s+RecordedCut::parked\\(scope\\.cut_time_micros,\\s+recorded\\.marker\\.frame_digest\\);\\s+registers\\.expose_restore\\(\\&log\\.db,\\s+scope\\.retry_digest,\\s+head\\.version,\\s+evidence,\\s+\\&recorded\\.encode\\(\\)\\?\\)\\.await\\.map_err\\(log_anomaly\\)\\?;"
       }

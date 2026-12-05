@@ -118,7 +118,7 @@ async fn read_definitions(
                     .ok_or_else(|| malformed("history"))?.value(position),
             };
             let analyzer = optional_analyzer(cell(6), row)?;
-            let key = rtdb_fold::table_catalog::DefinitionKey {
+            let key = rtdb_fold_persisted::table_catalog::DefinitionKey {
                 scope: "xt".to_owned(), id: text(7)?.to_owned(), version,
             };
             let ordinal = rtdb_query::definition_ordinal(context, &key)?.ok_or_else(|| malformed("ordinal"))?;
@@ -147,12 +147,12 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::collections::BTreeMap;
 
-    use rtdb_fold::{HeadState, PartitionState};
-    use rtdb_fold::live::TransactionBuffer;
-    use rtdb_fold::pages::{BoundedCatalog, PageCache};
+    use rtdb_fold_persisted::{HeadState, PartitionState};
+    use rtdb_fold_persisted::live::TransactionBuffer;
+    use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
     use rtdb_types::applied_cut::Cut;
-    use rtdb_fold::meta::{FoldMeta};
-    use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};
+    use rtdb_fold_persisted::meta::{FoldMeta};
+    use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::ObjectStore;
     use rtdb_keys::storage::cache::BufferPool;
@@ -161,7 +161,7 @@ mod tests {
     use super::*;
 
     async fn read_definitions(head: &HeadState, storage: &Arc<BufferPool>) -> Result<Vec<SearchDefinition>> {
-        let read = DatabaseSnapshot::new(vec![rtdb_fold::read::read(head, None, head.cut())?], Arc::clone(storage), rtdb_query::open_source);
+        let read = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::read(head, None, head.cut())?], Arc::clone(storage), rtdb_query::open_source);
         definitions_in("xtdb", read, MemoryBudget::new(1 << 26), Timestamp(1_000).into(), &CancellationToken::new()).await
     }
 

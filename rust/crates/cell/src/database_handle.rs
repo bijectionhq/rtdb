@@ -6,7 +6,7 @@ mod writes;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_fold::exact_mirror::ExactQuorumMirror;
+use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
 use crate::read_capture::CapturedHead;
 use rtdb_keys::storage::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_types::transaction_api::settlement::Outcome;
@@ -287,7 +287,7 @@ impl DatabaseHandle {
     }
 
     pub async fn build_derived(
-        &self, builders: &[Arc<dyn rtdb_fold::artefact_contracts::ArtefactBuilder<rtdb_fold::PartitionValue>>],
+        &self, builders: &[Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactBuilder<rtdb_fold_persisted::PartitionValue>>],
         cancellation: &CancellationToken,
     ) -> Result<()> {
         if !self.is_writer().await { return Ok(()); }

@@ -32,7 +32,7 @@
       ],
       "require": {
         "the writer refuses an erase without a matching ledger entry or notice": "match\\s+ledger_entry\\(basis\\.position\\(\\),\\s+\\&written,\\s+owed\\)\\s+\\{\\s+LedgerEntry::Recorded\\s+=>\\s+Ok\\(\\(\\)\\),\\s+LedgerEntry::Write\\(at\\)\\s+=>\\s+self\\.write_owed_ledger_entry\\(at\\)\\.await,\\s+LedgerEntry::MissingNotice\\s+=>\\s+Err\\(Anomaly::fault\\(\\s+\"rtdb\\.multi/erase\\-ledger\",\\s+\"The\\s+pending\\s+erase\\s+owes\\s+no\\s+ledger\\s+entry\\s+in\\s+the\\s+replayed\\s+fold\",\\s+\\)\\),\\s+\\}",
-        "a new ledger write publishes its keys before advancing its masking mark": "rtdb_fold::ledger::erase_ledger::write\\(\\s+publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+position,\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+owed\\.erased\\(\\),\\s+owed\\.scoped\\(\\),\\s+\\&scope,\\s+predicate,\\s+source_cursor,\\s+self\\.database\\.options\\.erase_inflight,\\s+\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(marks\\)\\s+=\\s+self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\)\\s+\\{\\s+marks\\.advance\\(self\\.database\\.options\\.database,\\s+MaskingMark\\s+\\{\\s+erase:\\s+Some\\(position\\),\\s+revocation:\\s+None\\s+\\}\\)\\.await\\?;\\s+\\}"
+        "a new ledger write publishes its keys before advancing its masking mark": "rtdb_fold_persisted::ledger::erase_ledger::write\\(\\s+publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+position,\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+owed\\.erased\\(\\),\\s+owed\\.scoped\\(\\),\\s+\\&scope,\\s+predicate,\\s+source_cursor,\\s+self\\.database\\.options\\.erase_inflight,\\s+\\)\\.await\\?;\\s+publication\\.keys\\.publish\\(\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(marks\\)\\s+=\\s+self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\)\\s+\\{\\s+marks\\.advance\\(self\\.database\\.options\\.database,\\s+MaskingMark\\s+\\{\\s+erase:\\s+Some\\(position\\),\\s+revocation:\\s+None\\s+\\}\\)\\.await\\?;\\s+\\}"
       }
     },
     {
@@ -59,7 +59,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "a new ledger entry over the unrooted mark requires a pass": "let\\s+newest\\s+=\\s+rtdb_fold::ledger::erase_ledger::listed\\(self\\.database\\.store\\.as_ref\\(\\),\\s+\\&self\\.database\\.options\\.domain,\\s+issuer\\)\\.await\\?\\.last\\(\\)\\.copied\\(\\);\\s+if\\s+rtdb_reclaim::erase::inherit::needs_masking\\(newest,\\s+mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s+\\{\\s+self\\.database\\.options\\.domain_storage\\.run_erasures\\(issuer\\)\\.await\\?;\\s+\\}",
+        "a new ledger entry over the unrooted mark requires a pass": "let\\s+newest\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::listed\\(self\\.database\\.store\\.as_ref\\(\\),\\s+\\&self\\.database\\.options\\.domain,\\s+issuer\\)\\.await\\?\\.last\\(\\)\\.copied\\(\\);\\s+if\\s+rtdb_reclaim::erase::inherit::needs_masking\\(newest,\\s+mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s+\\{\\s+self\\.database\\.options\\.domain_storage\\.run_erasures\\(issuer\\)\\.await\\?;\\s+\\}",
         "a failed unrooted mask pass keeps a due item or the unrooted mark": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+ran\\s+\\{\\s+if\\s+!self\\.database\\.erasure\\(\\)\\.arm_erasure\\(issuer\\)\\.await\\s+\\{\\s+self\\.database\\.flush_cut\\.unrooted\\s+=\\s+Some\\(mark\\.clone\\(\\)\\);\\s+\\}\\s+failed\\.get_or_insert\\(error\\);\\s+\\}"
       }
     },

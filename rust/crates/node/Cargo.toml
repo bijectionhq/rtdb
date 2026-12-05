@@ -32,7 +32,7 @@ rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
-rtdb-fold.workspace = true
+rtdb-fold-persisted.workspace = true
 rtdb-metrics.workspace = true
 rtdb-observe.workspace = true
 arrow-array.workspace = true

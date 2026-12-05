@@ -8,11 +8,11 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::applies": "rust/crates/fold/src/temporal/event_step.rs",
-    "proof::production::position_visible": "rust/crates/fold/src/temporal/event_step.rs",
-    "proof::production::recency_step": "rust/crates/fold/src/temporal/event_step.rs",
-    "proof::production::admit": "rust/crates/fold/src/temporal/event_step.rs",
-    "proof::production::admit_genesis": "rust/crates/fold/src/temporal/event_step.rs",
+    "proof::production::applies": "rust/crates/fold-core/src/temporal/event_step.rs",
+    "proof::production::position_visible": "rust/crates/fold-core/src/temporal/event_step.rs",
+    "proof::production::recency_step": "rust/crates/fold-core/src/temporal/event_step.rs",
+    "proof::production::admit": "rust/crates/fold-core/src/temporal/event_step.rs",
+    "proof::production::admit_genesis": "rust/crates/fold-core/src/temporal/event_step.rs",
     "proof::laws::an_erase_in_the_admitted_history_applies_beyond_the_query_time": "verification/verus/temporal_admission/laws.rs",
     "proof::laws::an_ordinary_future_event_is_excluded": "verification/verus/temporal_admission/laws.rs",
     "proof::laws::no_older_event_survives_a_preceding_erase": "verification/verus/temporal_admission/laws.rs",
@@ -25,14 +25,14 @@
       "defect": "An ordinary event recorded at the system interval's exclusive upper edge is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "find": "        Some(upper) => system_from < upper,\n        None",
           "replace": "        Some(upper) => system_from <= upper,\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "function": "applies",
           "category": "postcondition not satisfied"
         }
@@ -42,12 +42,12 @@
       "defect": "The implementation and its local contract both suppress erase outside the query's system range.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "find": "out == (!already_erased && (erase || (match system_upper {",
           "replace": "out == (!already_erased && ((match system_upper {"
         },
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "find": "    !already_erased && (erase || match system_upper {",
           "replace": "    !already_erased && (match system_upper {"
         }
@@ -64,14 +64,14 @@
       "defect": "A recency fold stops below the end of some preceding valid-time interval.",
       "mutate": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "find": "(best, best >= valid_from)",
           "replace": "(best, best <= valid_from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "function": "recency_step",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
     "include_a_later_original_position": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "find": "        Some(event) => Some(event <= through),",
           "replace": "        Some(event) => Some(event <= through || event > through),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "function": "position_visible",
           "category": "postcondition not satisfied"
         }
@@ -96,14 +96,14 @@
     "exclude_erasure_from_position_cut": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "find": "    if erase { return Some(true); }",
           "replace": "    if erase { return Some(false); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/temporal/event_step.rs",
+          "file": "rust/crates/fold-core/src/temporal/event_step.rs",
           "function": "position_visible",
           "category": "postcondition not satisfied"
         }

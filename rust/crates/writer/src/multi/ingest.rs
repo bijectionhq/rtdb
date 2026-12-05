@@ -7,7 +7,7 @@
 use rtdb_log::no_writer;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_fold::meta::{FoldMetaView, EraseRef, Reinstated, SourcePhase, source_rebound};
+use rtdb_fold_persisted::meta::{FoldMetaView, EraseRef, Reinstated, SourcePhase, source_rebound};
 use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime};
@@ -16,7 +16,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interv
 use uuid::Uuid;
 
 use super::{MultiDatabase, Role};
-use rtdb_fold::ledger::{erase_ledger::self, erase_ledger::PredicateResolver};
+use rtdb_fold_persisted::ledger::{erase_ledger::self, erase_ledger::PredicateResolver};
 
 fn valid_time(valid_from: Timestamp, valid_to: Option<Timestamp>) -> Result<ValidTime> {
     Ok(ValidTime::Literal(Interval::new(valid_from, valid_to.unwrap_or(Timestamp::MAX))?))

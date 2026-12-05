@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold::{catalog::roots::FollowedSuccessors, pages::Successors, table_catalog::Limits};
+use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors, table_catalog::Limits};
 use rtdb_keys::{keyrings::UnitKeyrings, storage::{ObjectStore, unit_store::UnitStore}};
 use rtdb_log::{DatabaseLog, WitnessSource};
 use rtdb_store::directory::{Registers, log_ended::LogEnded};
@@ -79,7 +79,7 @@ pub fn collection_fixture(
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-        erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
+        erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
     };
     WriterCollectionStorage(DomainStorage::new(
         DomainId::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), keyrings, options,

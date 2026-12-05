@@ -641,9 +641,9 @@ mod tests {
 
     #[test]
     fn the_tier_caps_match_storage() {
-        assert_eq!(Tier::Standard.max_history_window(), rtdb_fold::meta::MAX_HISTORY_WINDOW);
-        assert_eq!(Tier::Standard.default_history_window(), rtdb_fold::meta::DEFAULT_HISTORY_WINDOW);
-        assert!(Tier::Free.max_history_window() < rtdb_fold::meta::MAX_HISTORY_WINDOW);
+        assert_eq!(Tier::Standard.max_history_window(), rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW);
+        assert_eq!(Tier::Standard.default_history_window(), rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW);
+        assert!(Tier::Free.max_history_window() < rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW);
     }
 
     #[test]
@@ -671,8 +671,8 @@ mod tests {
     fn a_history_window_is_bounded() {
         use crate::decide::check_history_window;
         assert!(check_history_window(Duration::from_secs(1)).is_ok());
-        assert!(check_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).is_ok());
+        assert!(check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW).is_ok());
         assert_eq!(check_history_window(Duration::ZERO).unwrap_err().code, "rtdb.multi/history-window");
-        assert_eq!(check_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code, "rtdb.multi/history-window");
+        assert_eq!(check_history_window(rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW + Duration::from_secs(1)).unwrap_err().code, "rtdb.multi/history-window");
     }
 }

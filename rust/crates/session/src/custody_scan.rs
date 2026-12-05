@@ -129,10 +129,10 @@ fn malformed() -> Anomaly {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_keys::storage::crypt::CustodyVault;
-    use rtdb_fold::meta::FoldMeta;
+    use rtdb_fold_persisted::meta::FoldMeta;
     use std::collections::{BTreeMap, BTreeSet};
 
-    use rtdb_fold::head::HeadState;
+    use rtdb_fold_persisted::head::HeadState;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
     use rtdb_keys::storage::cache::BufferPool;
     use rtdb_tx::transact::TransactState;
@@ -313,7 +313,7 @@ mod tests {
         let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let head = HeadState::empty(
             rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
-            rtdb_fold::pages::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),
+            rtdb_fold_persisted::pages::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),
         );
         let storage = Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock));
         let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
@@ -415,7 +415,7 @@ mod tests {
         let (head, vault, _, retirement) = sealed().await;
         vault.destroy(GROUP, &retirement, &condemn(vault.generation(GROUP))).await.unwrap();
         let scan = CustodyScan::at(&head.clone().into(), vault.into()).unwrap();
-        assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_fold::meta::UNIT_UNREADABLE);
+        assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_fold_persisted::meta::UNIT_UNREADABLE);
     }
 
     #[tokio::test]

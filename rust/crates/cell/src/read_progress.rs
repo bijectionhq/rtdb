@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_fold::{HeadState, erase_mask::LineageErasures};
-use rtdb_fold::meta::erase_inflight::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
+use rtdb_fold_persisted::{HeadState};
+use rtdb_fold_core::{erase_mask::LineageErasures};
+use rtdb_fold_persisted::meta::erase_inflight::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use rtdb_writer::MultiDatabase;

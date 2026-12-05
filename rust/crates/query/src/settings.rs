@@ -2,7 +2,7 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryReservation;
-use rtdb_fold::read::Read;
+use rtdb_fold_persisted::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
 use rtdb_types::Instant;
@@ -33,7 +33,7 @@ impl SqlSnapshotView {
     pub fn portable_times(&self, include_empty: bool) -> Result<TimeBasis> {
         if let Some(basis) = &self.token_basis {
             for name in self.catalog.database_names() {
-                if self.catalog.database(name)?.partitions().iter().any(rtdb_fold::snapshot::Snapshot::has_overlays) { return Err(overlaid()); }
+                if self.catalog.database(name)?.partitions().iter().any(rtdb_fold_persisted::snapshot::Snapshot::has_overlays) { return Err(overlaid()); }
             }
             return Ok(basis.clone());
         }
@@ -267,7 +267,7 @@ impl QueryContext {
 
     /// This context with its default database read through `read` instead, at `system_time`.
     pub fn with_wire_snapshot_store(
-        mut self: Arc<Self>, read: rtdb_fold::read::Read, storage: Option<Arc<rtdb_keys::storage::cache::BufferPool>>,
+        mut self: Arc<Self>, read: rtdb_fold_persisted::read::Read, storage: Option<Arc<rtdb_keys::storage::cache::BufferPool>>,
         system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
         let context = Arc::make_mut(&mut self);
@@ -350,7 +350,7 @@ impl QueryContext {
         });
         let snapshot_time = upper.map(Instant::as_micros).transpose()?;
         if let Some(cap) = snapshot_time { times = times.map(|times| times.capped_at(cap.into())); }
-        let visible = |name: &str, index: usize, partition: &rtdb_fold::snapshot::Snapshot| -> Result<Option<Timestamp>> {
+        let visible = |name: &str, index: usize, partition: &rtdb_fold_persisted::snapshot::Snapshot| -> Result<Option<Timestamp>> {
             if let Some(basis) = &token_basis { return portable_partition_cap(basis, name, index, partition); }
             let cap = times.as_ref().and_then(|basis| basis.databases.get(name)).and_then(|times| times.get(index)).copied().flatten().map(|time| time.as_micros()).transpose()?;
             Ok(cap.or(snapshot_time).zip(partition.tx_basis()).map(|(cap, head)| cap.min(head.system_time)))
@@ -392,10 +392,10 @@ fn setting_value<'a>(expression: &'a SettingValue, parameters: rtdb_expr::Parame
 }
 
 fn captured_caps(catalog: &CatalogSnapshot) -> Option<TimeBasis> {
-    captured_times(catalog, rtdb_fold::snapshot::Snapshot::system_time_cap)
+    captured_times(catalog, rtdb_fold_persisted::snapshot::Snapshot::system_time_cap)
 }
 
-fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_fold::snapshot::Snapshot) -> Option<Timestamp>) -> Option<TimeBasis> {
+fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_fold_persisted::snapshot::Snapshot) -> Option<Timestamp>) -> Option<TimeBasis> {
     let databases: BTreeMap<_, _> = catalog.database_snapshots().filter_map(|(name, database)| {
         let times: Vec<_> = database.partitions().iter().map(|snapshot| time(snapshot).map(Into::into)).collect();
         times.iter().any(Option::is_some).then(|| (name.clone(), times))
@@ -403,7 +403,7 @@ fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_fold::snapshot:
     (!databases.is_empty()).then_some(TimeBasis { databases })
 }
 
-fn portable_partition_cap(basis: &TimeBasis, name: &str, index: usize, partition: &rtdb_fold::snapshot::Snapshot) -> Result<Option<Timestamp>> {
+fn portable_partition_cap(basis: &TimeBasis, name: &str, index: usize, partition: &rtdb_fold_persisted::snapshot::Snapshot) -> Result<Option<Timestamp>> {
     let Some(head) = partition.tx_basis() else { return Ok(None); };
     let time = basis.databases.get(name).and_then(|times| times.get(index)).copied().flatten();
     Ok(Some(match time {
@@ -454,8 +454,8 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
 mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
-    use rtdb_fold::PartitionState;
-    use rtdb_fold::live::TransactionBuffer;
+    use rtdb_fold_persisted::PartitionState;
+    use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;

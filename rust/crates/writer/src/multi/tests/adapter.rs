@@ -1,7 +1,7 @@
-use rtdb_fold::meta::FoldMetaView;
+use rtdb_fold_persisted::meta::FoldMetaView;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
-use rtdb_fold::placed_roots::recovery::Won;
+use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_types::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_types::transaction_api::settlement::Outcome;
@@ -12,15 +12,15 @@ use super::*;
 rtdb_testkit::byte_submission_fixture!();
 
 async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
-    use rtdb_fold::meta::store_rows::StoreReads as _;
-    use rtdb_fold::persisted::ReadKey;
-    use rtdb_fold::table_catalog::UnpublishedBudget;
+    use rtdb_fold_persisted::meta::store_rows::StoreReads as _;
+    use rtdb_fold_persisted::persisted::ReadKey;
+    use rtdb_fold_persisted::table_catalog::UnpublishedBudget;
     use rtdb_format::data::StoredOperation;
     let table = bytes_table();
     let head = database.head();
     let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
-    let events = rtdb_fold::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
+    let events = rtdb_fold_persisted::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
     events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
         let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
         let Some(Value::Binary(value)) = cells.get(rtdb_types::adapter::VALUE_CELL) else { return None; };
@@ -31,9 +31,9 @@ async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
 #[tokio::test]
 async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
     use rtdb_types::applied_cut::Cut;
-    use rtdb_fold::meta::{DEFAULT_HISTORY_WINDOW};
-    use rtdb_fold::persisted::history::ForkFrom;
-    use rtdb_fold::placed_roots::{ColdRoot, put_birth_root};
+    use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_types::lineage::ForkFilter;
 
@@ -364,7 +364,7 @@ async fn a_byte_table_holding_keys_is_not_read_as_empty_by_a_visibility_declarat
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     submit(&mut writer, epoch, write).await;
 
-    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold::meta::Visibility { column: "label".into() });
+    let visibility = rtdb_tx::transact::Declaration::Visibility(rtdb_fold_persisted::meta::Visibility { column: "label".into() });
     let declared = writer.writes().transact(&request(2, Op::Declare { table: bytes_table(), change: visibility })).await.unwrap();
     assert!(matches!(&declared.outcome, Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"), "{declared:?}");
 }

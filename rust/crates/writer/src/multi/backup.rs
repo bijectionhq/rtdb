@@ -1,16 +1,16 @@
 //! Pins at a time in the history window.
 //!
 //! A pin is a folded, named hold on a time in this database's own history: it keeps the history floor and the
-//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_fold::meta::MAX_HISTORY_WINDOW) after it.
+//! compaction horizon at or below its time until it is released or expires, at most [`MAX_HISTORY_WINDOW`](rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW) after it.
 //! What it keeps stays in the database's own files, so erasure reaches it as it reaches any other history.
 //! A fork or restore at a pin's time is restorable for as long as the pin holds.
 
 use rtdb_format::log_record::Record;
-use rtdb_fold::meta::{FoldMetaEffect, HeldPin};
+use rtdb_fold_persisted::meta::{FoldMetaEffect, HeldPin};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
-use rtdb_fold::persisted::history::basis_retired;
+use rtdb_fold_persisted::persisted::history::basis_retired;
 
 use super::fork::{ForkHistory, Forks};
 
@@ -18,7 +18,7 @@ impl Forks<'_> {
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
     /// keeps the later expiry.
     /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
-    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_fold::meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
+    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_fold_persisted::meta::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
     /// time, and `Overloaded{pins}` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HeldPin> {
         self.pin_from(name, time, expires, None).await
@@ -35,7 +35,7 @@ impl Forks<'_> {
             let head = self.database.state().transactions.head();
             let cut = match after {
                 Some(position) => position,
-                None => rtdb_fold::persisted::batch_at(head, &self.database.buffers, time).await?,
+                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?,
             };
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
@@ -82,7 +82,7 @@ impl Forks<'_> {
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
-        let system_time = rtdb_fold::persisted::batch_time(&self.database.head(), &self.database.buffers, at).await?;
+        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, at).await?;
         Ok(rtdb_types::applied_cut::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
@@ -95,13 +95,13 @@ impl ForkHistory<'_> {
         if basis.database_id() != self.database.database_id() || basis.position() > head.cut().basis.position() {
             return Err(basis_retired());
         }
-        rtdb_fold::persisted::batch_time(&head, &self.database.buffers, basis.position()).await
+        rtdb_fold_persisted::persisted::batch_time(&head, &self.database.buffers, basis.position()).await
     }
 }
 
 impl Forks<'_> {
-    /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold::meta::FoldMeta::live_pins`]).
-    fn live_pin(&self, meta: &rtdb_fold::meta::FoldMeta, name: &str) -> Option<HeldPin> {
+    /// The pin `name` while it is live by this database's folded witness ([`rtdb_fold_persisted::meta::FoldMeta::live_pins`]).
+    fn live_pin(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, name: &str) -> Option<HeldPin> {
         meta.live_pins(None).find_map(|(held, pin)| (held == name).then_some(pin))
     }
 }
