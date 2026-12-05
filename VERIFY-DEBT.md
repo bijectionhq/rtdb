@@ -1947,3 +1947,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): expire named deadline receipts with retry keys` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-store --lib directory::registers::deadline`, `cargo test --locked -p rtdb-adapter-server --lib deadline_receipt_expiry_keeps_the_armed_deadline`, and `cargo test --locked -p rtdb-format --lib format_floor`.
 
 - `fix(adapter): park subscription reads at the observed feed tail` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-adapter-server --lib an_idle_subscription_reads_the_feed_once_then_waits_for_publication`.
+- `fix(log): fold quiet head feed leaves into their parent` (eg-s8/s4s5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib head_feed`, `cargo test --locked -p rtdb-format --lib format_150_predates_head_feed_folds`, and `cargo check --locked -p rtdb-cell -p rtdb-adapter-server --all-targets`.

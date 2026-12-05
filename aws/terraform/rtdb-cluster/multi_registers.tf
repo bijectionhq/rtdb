@@ -6,7 +6,7 @@
 #   grant-roots/<pool>/current      grant trust roots                   control; CAS through the head feed
 #   headfeed-state/<pool>/<range>     tail and in-flight feed batch       that pool's nodes; create-only or if-match
 #   headfeed-pending/<pool>/<lane>/   pending head publications           that pool's nodes; CAS until published, then delete
-#   headfeed-summary/<pool>/          subtree tails and pending updates   that pool's nodes; CAS summary, delete updates
+#   headfeed-summary/<pool>/          subtree tails, updates and merge samples   that pool's nodes; CAS summary, delete updates
 #   name/<pool>/v2/<hh>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   membership/<pool>/snapshot     versioned pool membership          that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match

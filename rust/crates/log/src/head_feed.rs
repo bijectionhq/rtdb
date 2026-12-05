@@ -10,10 +10,13 @@ use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
 
+mod merge;
 mod publication;
 mod summary;
 
 pub use publication::{REPAIR_LANES, repair_prefix};
+use merge::{Folded, Join, read_pair};
+pub use merge::merge_repair_prefix;
 use publication::{BATCH_SIZE, Batch};
 pub use summary::summary_repair_prefix;
 use summary::valid_summary_cursor;
@@ -21,7 +24,7 @@ use summary::valid_summary_cursor;
 pub mod notifier;
 use notifier::FeedNotifier;
 
-const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v3\0";
+const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v4\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
 const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
@@ -114,6 +117,12 @@ pub struct HeadFeedPage {
     pub more: bool,
 }
 
+struct ReadShard {
+    name: String,
+    after: u64,
+    sealed_through: Option<u64>,
+}
+
 #[derive(Debug)]
 pub enum HeadFeedError {
     Retired,
@@ -156,6 +165,11 @@ struct State {
     tail: u64,
     activity: Activity,
     split: bool,
+    route: u64,
+    frozen: Option<u64>,
+    join: Option<Join>,
+    child_base: [u64; 2],
+    last_fold: u64,
     pending: Option<Transition>,
     batch: Option<Batch>,
 }
@@ -219,6 +233,17 @@ impl State {
         bytes.extend_from_slice(&self.activity.count.to_be_bytes());
         bytes.push(u8::from(self.activity.distinct) | (u8::from(self.split) << 1));
         field(&mut bytes, &self.activity.sample)?;
+        for value in [self.route, self.frozen.unwrap_or_default(), self.child_base[0], self.child_base[1], self.last_fold] {
+            bytes.extend_from_slice(&value.to_be_bytes());
+        }
+        match self.join {
+            None => bytes.push(0),
+            Some(Join::Freezing) => bytes.push(1),
+            Some(Join::Frozen(through)) => {
+                bytes.push(2);
+                for tail in through { bytes.extend_from_slice(&tail.to_be_bytes()); }
+            }
+        }
         if let Some(pending) = &self.pending {
             bytes.push(1);
             let expected = match &pending.condition {
@@ -249,7 +274,22 @@ impl State {
         let split = flags & 2 != 0;
         let sample = Bytes::copy_from_slice(take_field(&mut input)?);
         let activity = Activity { second, count, sample, distinct: flags & 1 != 0 };
-        let mut state = Self { tail, activity, split, ..Self::default() };
+        let route = u64::from_be_bytes(take_num(&mut input)?);
+        let frozen = u64::from_be_bytes(take_num(&mut input)?);
+        let child_base = read_pair(&mut input)?;
+        let last_fold = u64::from_be_bytes(take_num(&mut input)?);
+        let [phase] = take_num(&mut input)?;
+        let join = match phase {
+            0 => None,
+            1 if split && route != 0 => Some(Join::Freezing),
+            2 if split && route != 0 => Some(Join::Frozen(read_pair(&mut input)?)),
+            _ => return None,
+        };
+        let frozen = (frozen != 0).then_some(frozen);
+        if last_fold > tail || (frozen.is_some() && split) || ((frozen.is_some() || join.is_some()) && !input.is_empty()) {
+            return None;
+        }
+        let mut state = Self { tail, activity, split, route, frozen, join, child_base, last_fold, ..Self::default() };
         if let Some((&turn, rest)) = input.split_first() {
             input = rest;
             match turn {
@@ -371,9 +411,11 @@ impl HeadFeed {
 
     async fn put_on(&self, pool: &PoolId, path: &str, shard: &str, pending: Transition) -> Result<Tag, RegisterError> {
         let mut shard = shard.to_owned();
+        let mut parent_route = None;
         loop {
             let key = state_key(pool, &shard);
             let (mut state, expected) = self.state(&key).await?;
+            let expected = self.open_shard(&key, &mut state, expected, parent_route).await?;
             if state.batch.is_some() {
                 self.finish_batch(pool, &shard, &key, state, expected).await?;
                 continue;
@@ -386,6 +428,7 @@ impl HeadFeed {
                 continue;
             }
             if state.split {
+                parent_route = Some(state.route);
                 shard.push(side(path, shard.len()));
                 continue;
             }
@@ -426,7 +469,10 @@ impl HeadFeed {
         mut applied: Option<Tag>, decision_already_durable: bool,
     ) -> Result<Option<Tag>, RegisterError> {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
-        let mut next = State { tail: state.tail, activity: state.activity.clone(), ..State::default() };
+        let mut next = State {
+            tail: state.tail, activity: state.activity.clone(), route: state.route,
+            child_base: state.child_base, last_fold: state.last_fold, ..State::default()
+        };
         let mut change = None;
         if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {
             let (database, key, _, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
@@ -489,47 +535,66 @@ impl HeadFeed {
             .partition(|(_, (key, through))| cursors.get(key) == Some(through));
         let ranges = active.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
         let idle_ranges = idle.iter().flat_map(|(range, _)| shard_ranges(std::slice::from_ref(*range))).collect::<Vec<_>>();
-        let mut visit = if ranges.is_empty() { Vec::new() } else { root_shards() };
+        let mut visit = if ranges.is_empty() { Vec::new() } else {
+            root_shards().into_iter().map(|name| ReadShard { name, after: 0, sealed_through: None }).collect()
+        };
         let mut pages = Vec::new();
-        while let Some(shard) = visit.pop() {
+        while let Some(ReadShard { name: shard, after: base, sealed_through }) = visit.pop() {
             if !intersects(&shard, &ranges) { continue; }
-            let key = state_key(&scope.pool, &shard);
-            let (state, exists) = loop {
-                let (state, expected) = self.state(&key).await.map_err(refused)?;
-                if state.pending.is_none() { break (state, expected != Condition::Absent); }
-                self.finish(&scope.pool, &shard, &key, &state, expected).await.map_err(refused)?;
+            let (through, mut after, children) = if let Some(through) = sealed_through {
+                (through, cursors.get(&shard).copied().unwrap_or(base).clamp(base, through), None)
+            } else {
+                let key = state_key(&scope.pool, &shard);
+                let (state, exists) = loop {
+                    let (state, expected) = self.state(&key).await.map_err(refused)?;
+                    if state.pending.is_none() { break (state, expected != Condition::Absent); }
+                    self.finish(&scope.pool, &shard, &key, &state, expected).await.map_err(refused)?;
+                };
+                if !exists {
+                    if cursors.contains_key(&shard) { return Err(HeadFeedError::Retired); }
+                    continue;
+                }
+                let descendants = cursors.keys().any(|cursor| cursor.len() > shard.len() && cursor.starts_with(&shard));
+                let inherited = if descendants && state.last_fold > 0 {
+                    state.last_fold - 1
+                } else if descendants && state.split {
+                    state.tail
+                } else {
+                    base
+                };
+                let after = cursors.get(&shard).copied().unwrap_or(inherited).max(base);
+                (state.tail, after, state.split.then_some(state.child_base))
             };
-            if !exists {
-                if cursors.contains_key(&shard) { return Err(HeadFeedError::Retired); }
-                continue;
-            }
-            let descendants = cursors.keys().any(|cursor| cursor.len() > shard.len() && cursor.starts_with(&shard));
-            let after = cursors.get(&shard).copied().unwrap_or(if descendants && state.split { state.tail } else { 0 });
-            if after > state.tail { return Err(HeadFeedError::Refused(Refusal::InvalidBasis)); }
-            if after < state.tail.saturating_sub(RETAINED) { return Err(HeadFeedError::Retired); }
-            if after == state.tail && state.split {
-                visit.extend([format!("{shard}1"), format!("{shard}0")]);
-            }
+            if after > through { return Err(HeadFeedError::Refused(Refusal::InvalidBasis)); }
+            if after < through.saturating_sub(RETAINED) { return Err(HeadFeedError::Retired); }
             let mut entries = Vec::new();
-            for sequence in (after..state.tail).take(limit).map(|sequence| sequence + 1) {
+            for sequence in (after..through).take(limit).map(|sequence| sequence + 1) {
                 let (value, _) = self.0.get(&entry_key(&scope.pool, &shard, sequence)).await.map_err(refused)?
                     .ok_or(HeadFeedError::Retired)?;
-                let (db, key, kind, head, detail) = decode_entry(&value).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
-                let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db };
-                let head = if head.is_empty() {
-                    None
-                } else {
-                    let (record, writer_epoch, cut, _, last_seal) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
-                    if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
-                    Some(HeadObservation::from_parts(record.into(), writer_epoch, last_seal, cut))
-                };
-                entries.push(HeadChange {
-                    shard: shard.clone(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head,
-                    detail: Bytes::copy_from_slice(detail), encoded_bytes: value.len(),
-                });
+                if let Some(fold) = Folded::decode(&value).map_err(refused)? {
+                    if !entries.is_empty() { break; }
+                    let children = (0..2).rev().filter_map(|side| {
+                        let name = format!("{shard}{side}");
+                        intersects(&name, &ranges).then_some(ReadShard {
+                            name, after: fold.after[side], sealed_through: Some(fold.through[side]),
+                        })
+                    }).collect::<Vec<_>>();
+                    if children.iter().any(|child| {
+                        cursors.get(&child.name).copied().unwrap_or(child.after) < child.sealed_through.unwrap()
+                    }) {
+                        visit.extend(children);
+                        break;
+                    }
+                    after = sequence;
+                    continue;
+                }
+                entries.push(decode_change(scope, &shard, sequence, &value)?);
             }
-            let more = state.tail - after > entries.len() as u64 || state.split && after < state.tail;
-            pages.push(HeadFeedPage { shard, entries, after, through: state.tail, more });
+            if after == through && let Some(base) = children {
+                visit.extend((0..2).rev().map(|side| ReadShard { name: format!("{shard}{side}"), after: base[side], sealed_through: None }));
+            }
+            let more = through - after > entries.len() as u64 || children.is_some() && after < through;
+            pages.push(HeadFeedPage { shard, entries, after, through, more });
         }
         let drained = pages.iter().all(|page| page.after == page.through);
         pages.extend(cursors.iter().filter(|(shard, _)| {
@@ -540,6 +605,19 @@ impl HeadFeed {
         ).map(|(shard, through)| HeadFeedPage { shard, after: through, through, entries: Vec::new(), more: false }));
         Ok(pages)
     }
+}
+
+fn decode_change(scope: &Scope, shard: &str, sequence: u64, value: &[u8]) -> Result<HeadChange, HeadFeedError> {
+    let (db, key, kind, head, detail) = decode_entry(value).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
+    let db = DbRef { cell: scope.cell.clone(), pool: scope.pool.clone(), db };
+    let head = if head.is_empty() {
+        None
+    } else {
+        let (record, writer_epoch, cut, _, last_seal) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
+        if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
+        Some(HeadObservation::from_parts(record.into(), writer_epoch, last_seal, cut))
+    };
+    Ok(HeadChange { shard: shard.to_owned(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head, detail: Bytes::copy_from_slice(detail), encoded_bytes: value.len() })
 }
 
 fn shard_ranges(intervals: &[FeedInterval]) -> Vec<(String, Option<String>)> {
@@ -867,6 +945,61 @@ mod tests {
         let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), tail)]), 1).await.unwrap();
         let event = child.iter().flat_map(|page| &page.entries).next().unwrap();
         assert_eq!((event.db.db, event.sequence), (DbId(2), 1));
+    }
+
+    #[tokio::test]
+    async fn a_cursor_on_a_quiet_leaf_drains_its_remaining_entries_then_resumes_on_the_parent() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some(feed.clone());
+        let scope = scope();
+        let parent_key = state_key(&scope.pool, "61");
+        let parent = State { split: true, ..State::default() };
+        raw.put(&parent_key, parent.bytes().unwrap(), Condition::Absent).await.unwrap();
+        feed.mark_split(&scope.pool, "61", 0).await.unwrap();
+        let merge = vec![format!("{}61/{:020}", merge_repair_prefix(&scope.pool), 0)];
+        for (id, name) in [(1, b"a".as_slice()), (2, b"a".as_slice()), (3, b"aa".as_slice())] {
+            let next = head(&scope, id, name, 1);
+            registers.put(&head_key(&next.db), next.bytes().into(), Condition::Absent).await.unwrap();
+        }
+        repair(&feed, &raw, &scope).await.unwrap();
+        feed.repair_merges(&scope.pool, &merge, 1000).await.unwrap();
+        assert!(feed.state(&parent_key).await.unwrap().0.split);
+        feed.repair_merges(&scope.pool, &merge, 1060).await.unwrap();
+        let parent = feed.state(&parent_key).await.unwrap().0;
+        assert!(!parent.split);
+        assert_eq!(parent.child_base, [2, 1]);
+
+        let next = head(&scope, 4, b"aa", 1);
+        registers.put(&head_key(&next.db), next.bytes().into(), Condition::Absent).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
+        let range = [span(b"a", b"b")];
+        let cursors = BTreeMap::from([("610".into(), 1), ("611".into(), 1)]);
+        let pages = feed.pages(&scope, &range, &cursors, 4).await.unwrap();
+        let entries = pages.iter().flat_map(|page| &page.entries).collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].shard.as_str(), entries[0].sequence), ("610", 2));
+        let cursors = BTreeMap::from([("61".into(), 0), ("610".into(), 2), ("611".into(), 1)]);
+        let pages = feed.pages(&scope, &range, &cursors, 4).await.unwrap();
+        let entry = &pages[0].entries[0];
+        assert_eq!((entry.shard.as_str(), entry.sequence, entry.db.db), ("61", 2, DbId(4)));
+        assert_eq!(pages.len(), 1);
+        let (mut parent, condition) = feed.state(&parent_key).await.unwrap();
+        parent.activity = Activity { second: 1000, count: SPLIT_RATE - 1, sample: Bytes::from_static(b"a"), distinct: true };
+        raw.put(&parent_key, parent.bytes().unwrap(), condition).await.unwrap();
+        for (id, name) in [(5, b"aa".as_slice()), (6, b"a".as_slice())] {
+            let next = head(&scope, id, name, 1);
+            registers.put(&head_key(&next.db), next.bytes().into(), Condition::Absent).await.unwrap();
+            repair(&feed, &raw, &scope).await.unwrap();
+        }
+        let parent = feed.state(&parent_key).await.unwrap().0;
+        assert!(parent.split);
+        let pages = feed.pages(&scope, &range, &BTreeMap::from([("61".into(), parent.tail)]), 4).await.unwrap();
+        let entries = pages.iter().flat_map(|page| &page.entries).collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].shard.as_str(), entries[0].sequence, entries[0].db.db), ("610", 3, DbId(6)));
+        assert!(State::decode(b"rtdb/headfeed-state/v3\0").is_none());
     }
 
     #[tokio::test]

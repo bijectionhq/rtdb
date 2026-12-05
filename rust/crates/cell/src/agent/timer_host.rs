@@ -10,6 +10,9 @@ use crate::{registers::{Registers, due::{DueKind, DueMarker}}, timers::Runner};
 
 use super::{AgentOptions, disposal::{DisposalRunner, drop_deadline_retained_through}, member::MemberPresence, residency::Residency};
 
+#[derive(Clone, Copy)]
+enum HeadMaintenance { Summary, Merge }
+
 pub struct TimerHost {
     clock: &'static dyn HostClock,
     presence: Arc<MemberPresence>,
@@ -52,7 +55,8 @@ impl TimerHost {
             self.restore_drop_timers(cancellation.clone()),
             self.run_writer_tick(cancellation.clone()),
             self.run_head_publication(cancellation.clone()),
-            self.run_head_summary(cancellation.clone()),
+            self.run_head_maintenance(cancellation.clone(), HeadMaintenance::Summary),
+            self.run_head_maintenance(cancellation.clone(), HeadMaintenance::Merge),
             self.run_audit(cancellation.clone()),
             crate::source_watch::run(
                 self.runner.registers.clone(), self.residency.cell().cell().clone(), self.runner.pool.clone(), self.runner.me.clone(),
@@ -135,12 +139,15 @@ impl TimerHost {
         }
     }
 
-    async fn run_head_summary(&self, cancellation: CancellationToken) {
+    async fn run_head_maintenance(&self, cancellation: CancellationToken, maintenance: HeadMaintenance) {
         let Some(feed) = self.residency.cell().head_feed() else { return; };
         let pool = &self.runner.log.scope.pool;
-        let prefix = rtdb_log::head_feed::summary_repair_prefix(pool);
+        let (prefix, interval) = match maintenance {
+            HeadMaintenance::Summary => (rtdb_log::head_feed::summary_repair_prefix(pool), 1),
+            HeadMaintenance::Merge => (rtdb_log::head_feed::merge_repair_prefix(pool), 30),
+        };
         let objects = self.runner.registers.shared().objects();
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        let mut tick = tokio::time::interval(Duration::from_secs(interval));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -149,15 +156,20 @@ impl TimerHost {
                 _ = tick.tick() => {}
             }
             let Some(members) = self.presence.membership().pool(&self.runner.pool) else { continue; };
-            if !members.ranks_first(self.presence.node(), &prefix, self.clock.unix_millis()) { continue; }
+            let millis = self.clock.unix_millis();
+            if !members.ranks_first(self.presence.node(), &prefix, millis) { continue; }
             let mut after = None::<String>;
             loop {
                 let batch = async {
                     let keys = objects.list(&prefix, after.as_deref(), 256).await?;
-                    if let Err(error) = feed.repair_summary(pool, &keys).await {
-                        tracing::warn!(?error, "Could not advance the head feed summary");
+                    let result = match maintenance {
+                        HeadMaintenance::Merge => feed.repair_merges(pool, &keys, u64::try_from(millis / 1000).unwrap_or_default()).await,
+                        HeadMaintenance::Summary => feed.repair_summary(pool, &keys).await,
+                    };
+                    if let Err(error) = result {
+                        tracing::warn!(?error, %prefix, "Could not finish head feed maintenance");
                     }
-                    Ok::<_, Anomaly>((keys.len() == 256).then(|| keys.last().cloned()).flatten())
+                    Ok::<_, Anomaly>(keys.into_iter().nth(255))
                 };
                 match tokio::select! {
                     _ = cancellation.cancelled() => return,
@@ -167,7 +179,7 @@ impl TimerHost {
                     Ok(Some(last)) => after = Some(last),
                     Ok(None) => break,
                     Err(error) => {
-                        tracing::warn!(code = %error.code, "Could not list head feed summary updates");
+                        tracing::warn!(code = %error.code, %prefix, "Could not list head feed maintenance work");
                         break;
                     }
                 }

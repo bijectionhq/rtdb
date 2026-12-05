@@ -178,20 +178,21 @@ impl HeadFeed {
     async fn append_batches(
         &self, pool: &PoolId, shard: String, intents: Vec<(Uuid, String)>, second: u64,
     ) -> Result<(), RegisterError> {
-        let mut work = vec![(shard, intents)];
-        while let Some((shard, intents)) = work.pop() {
+        let mut work = vec![(shard, intents, None)];
+        while let Some((shard, intents, parent_route)) = work.pop() {
             let key = state_key(pool, &shard);
             let (mut state, expected) = self.state(&key).await?;
+            let expected = self.open_shard(&key, &mut state, expected, parent_route).await?;
             if state.batch.is_some() {
                 self.finish_batch(pool, &shard, &key, state, expected).await?;
-                work.push((shard, intents));
+                work.push((shard, intents, parent_route));
             } else if state.pending.is_some() {
                 self.finish(pool, &shard, &key, &state, expected).await?;
-                work.push((shard, intents));
+                work.push((shard, intents, parent_route));
             } else if state.split {
                 let (left, right): (Vec<_>, Vec<_>) = intents.into_iter().partition(|(_, path)| side(path, shard.len()) == '0');
-                if !left.is_empty() { work.push((format!("{shard}0"), left)); }
-                if !right.is_empty() { work.push((format!("{shard}1"), right)); }
+                if !left.is_empty() { work.push((format!("{shard}0"), left, Some(state.route))); }
+                if !right.is_empty() { work.push((format!("{shard}1"), right, Some(state.route))); }
             } else {
                 // Recheck after reading the shard generation. Any publisher deleting an intent must advance that generation first.
                 let mut ids = Vec::new();
@@ -203,14 +204,14 @@ impl HeadFeed {
                     match self.0.put(&key, state.bytes()?, expected).await {
                         Ok(tag) => self.finish_batch(pool, &shard, &key, state, Condition::Matches(tag)).await?,
                         Err(RegisterError::Lost) => {
-                            work.push((shard, intents));
+                            work.push((shard, intents, parent_route));
                             continue;
                         }
                         Err(error) => return Err(error),
                     }
                 }
                 let rest = intents.into_iter().skip(BATCH_SIZE).collect::<Vec<_>>();
-                if !rest.is_empty() { work.push((shard, rest)); }
+                if !rest.is_empty() { work.push((shard, rest, parent_route)); }
             }
         }
         Ok(())
@@ -241,6 +242,7 @@ impl HeadFeed {
             futures::future::try_join_all(writes.into_iter().map(|(key, entry)| async move {
                 self.write_entry(&key, entry).await
             })).await?;
+            if state.split { self.mark_split(pool, shard, state.tail).await?; }
             batch.visible = true;
             state.batch = Some(batch.clone());
             match self.0.put(key, state.bytes()?, condition).await {

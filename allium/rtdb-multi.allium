@@ -1264,6 +1264,9 @@ rule DisposeNativeApplication {
 -- Repair discovers pending work through the pool's publication lanes.
 -- Raising a head annex updates the database register directly, preserving the publication identifier and leaving feed positions unchanged.
 -- A shard splits when its measured append rate crosses the split threshold across distinct keys.
+-- Sibling leaves fold into their parent after a quiet rate sample.
+-- The fold seals both child tails and records their continuation in the parent's stream.
+-- A cursor on a folded child drains that child's retained entries before advancing in the parent.
 -- Pool repair rolls up changed subtree watermarks in one summary.
 -- A consumer caught up through its interval watermark reads the summary to detect new head changes.
 -- A recoverable range intent precedes each authority CAS and any publisher or watcher can finish it.
