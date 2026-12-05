@@ -45,12 +45,12 @@ impl SketchImage {
 pub(super) struct SketchImages(OrdMap<u32, SketchImage>);
 
 impl SketchImages {
-    pub(super) async fn load(store: &PageStore, references: impl Iterator<Item = (u32, PageRef)>, fetches: usize)
+    pub(super) async fn load(store: &PageStore, references: Vec<(u32, PageRef)>, fetches: usize)
         -> Result<(Self, BTreeMap<u32, BTreeMap<String, Vec<u8>>>)>
     {
         let read: Vec<(u32, (SketchImage, BTreeMap<String, Vec<u8>>))> = {
             use futures::{StreamExt as _, TryStreamExt as _};
-            futures::stream::iter(references.map(|(oid, page)| async move { Ok::<_, Anomaly>((oid, read_sketch_page(store, page).await?)) }))
+            futures::stream::iter(references.into_iter().map(|(oid, page)| async move { Ok::<_, Anomaly>((oid, read_sketch_page(store, page).await?)) }))
                 .buffer_unordered(fetches).try_collect().await?
         };
         let mut sketches = Self::default();

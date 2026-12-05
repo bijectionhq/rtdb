@@ -264,7 +264,7 @@ impl BoundedCatalog {
     pub async fn install(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
         let store = PageStore { objects: store, names };
         let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
-        let pages = image.sketches.iter().map(|(&oid, (_, page))| (oid, *page));
+        let pages = image.sketches.iter().map(|(&oid, (_, page))| (oid, *page)).collect();
         let (sketches, hlls_by_oid) = SketchImages::load(&store, pages, cache.sketch_fetches).await?;
         let mut schema = Arc::clone(&image.schema);
         for (oid, hlls) in hlls_by_oid {
