@@ -27,6 +27,7 @@ imbl.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 async-trait.workspace = true
+futures.workspace = true
 bytes.workspace = true
 prost.workspace = true
 sha2.workspace = true

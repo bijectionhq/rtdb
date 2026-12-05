@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use rtdb_log::db_log::{FindTxError, ScanError, db_log_error};
 use rtdb_fold::meta::erase_inflight::EraseInflight;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_keys::storage::ObjectStore;
@@ -55,26 +56,46 @@ impl ErasureView<'_> {
             (state.coordinates.lsn(from)?, state.log_floor, state.head)
         };
         if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }
-        let mut next = start.0.saturating_add(1);
-        while next <= head.0 {
-            let page = match self.database.db_log.read(logkeeper_contract::Lsn(next)).await {
-                Ok(page) => page,
-                Err(rtdb_log::DbLogError::Trimmed { .. }) => return Ok(None),
-                Err(error) => return Err(rtdb_log::db_log::db_log_error(error)),
-            };
-            let mut read = None;
-            for (at, bytes) in page.records.into_iter().filter(|(at, _)| at.0 >= next && at.0 <= head.0) {
-                read = Some(at.0);
-                if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(at, &bytes)?.record
-                    && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
-                    && tx.receipt().key == key
-                {
-                    return Ok(Some(true));
-                }
+        if start >= head { return Ok(Some(false)); }
+        let first = logkeeper_contract::Lsn(start.0 + 1);
+        let found = self.database.db_log.find_tx(first..=head, |at, bytes| {
+            if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
+                && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
+            {
+                return Ok(tx.receipt().key == key);
             }
-            let Some(read) = read else { return Ok(None) };
-            next = read.saturating_add(1);
+            Ok(false)
+        }).await;
+        committed_attempt(found)
+    }
+}
+
+fn committed_attempt(found: std::result::Result<Option<logkeeper_contract::Lsn>, FindTxError>) -> Result<Option<bool>> {
+    match found {
+        Ok(at) => Ok(Some(at.is_some())),
+        Err(FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed)) => Ok(None),
+        Err(FindTxError::Scan(ScanError::Read(error))) => Err(db_log_error(error)),
+        Err(FindTxError::Predicate(error)) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_contract::Lsn;
+    use rtdb_log::DbLogError;
+
+    use super::*;
+
+    #[test]
+    fn record_scan_erase_retry_requires_a_complete_absence() {
+        assert_eq!(committed_attempt(Ok(Some(Lsn(3)))).unwrap(), Some(true));
+        assert_eq!(committed_attempt(Ok(None)).unwrap(), Some(false));
+        for error in [ScanError::Trimmed { floor: Lsn(3) }, ScanError::Gap, ScanError::Regressed] {
+            assert_eq!(committed_attempt(Err(FindTxError::Scan(error))).unwrap(), None);
         }
-        Ok(Some(false))
+        let read = committed_attempt(Err(FindTxError::Scan(ScanError::Read(DbLogError::Unavailable))));
+        assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
+        let predicate = rtdb_types::Anomaly::fault("test/predicate", "A malformed transaction");
+        assert_eq!(committed_attempt(Err(FindTxError::Predicate(predicate))).unwrap_err().code, "test/predicate");
     }
 }

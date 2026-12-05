@@ -1005,3 +1005,15 @@ No prover runs until the final pass: a written task names its checker command in
   In `RecordKeys::open`, replace `RecordPayload::open(&keys, &name, bytes, header, commit)` with `let Some(payload) = RecordPayload::open(&keys, &name, bytes, header, commit)? else { return Ok(None); }; let _ = self.seal(position, &payload).await?; Ok(Some(payload))` to re-seal a payload on a production read.
   In `FrameHeader::encode`, append the canonical filter bytes in the clear after the filter digest, carrying the original selection from `ForkBirthRecord` into `ForkBirth` for the mutation.
   `a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened` must fail when the encoded header carries the canonical selection.
+
+## W2b Bind the shared database record scan
+
+- status: todo
+- files: `rust/crates/log/src/db_log/scan.rs`, `verification/verus/fold/journal_pages.rs`, and `verification/rtdb/shells/{multi-replay,adapter-erase,suspension}.json`.
+- obligation: `records_from` supplies only the next requested LSN within the observed page bounds and ends at the inclusive target, and an error never certifies the missing suffix.
+  Continued replay checks its overlap before applying another record, and an erase retry clears only after `find_tx` completely scans its range without a match.
+- binding: In `verification/verus/fold/journal_pages.rs::admitted_page_extends_the_applied_prefix`, replace the page-level progression call `after_page(requested_from, applied, target)` with the corresponding per-record step `after_page(expected, at, target)` inside the admitted record step, and carry the returned cursor to the next step across page boundaries.
+  Keep `after_trim` bound to continued replay and the existing lower and upper bound mutations.
+- mutation-controls: In `records_from`, replace `replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0)` with `true` and require `record_scan_refuses_to_skip_a_missing_position_or_an_empty_page` and the scan shell to reject it.
+  In `committed_attempt`, replace the `ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed` arm's `Ok(None)` with `Ok(Some(false))` and require the adapter erase shell and `record_scan_erase_retry_requires_a_complete_absence` to reject it.
+- maps-to: `dev/doc/db.allium` `ReaderInstallsPublishedRoot` and `dev/doc/tx.allium` erase receipts.

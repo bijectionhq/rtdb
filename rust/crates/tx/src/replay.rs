@@ -2,6 +2,8 @@
 
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
+use futures::StreamExt;
+
 use rtdb_format::db_log::Record;
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold::head::HeadState;
@@ -20,7 +22,7 @@ use rtdb_fold::catalog::roots::{Catalogs, ForkPin};
 use rtdb_log::db_log::{Entry, Retained};
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use crate::store_delivery::store_delivery_expired;
-use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
+use rtdb_log::db_log::{DbLog, ScanError, db_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
 /// its basis names, the `through` of the parent root it inherits (IDEAL §0.2), so its own records follow that root.
@@ -70,6 +72,15 @@ impl ReplayError {
         // A state with no records was never seeded from the log.
         let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
         Self::Failed { error, resume }
+    }
+}
+
+fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayError {
+    match error {
+        ScanError::Trimmed { floor } => ReplayError::failed(db_log_error(DbLogError::Trimmed { base: floor }), resume),
+        ScanError::Gap => ReplayError::failed(db_log_error(DbLogError::Unavailable), resume),
+        ScanError::Regressed => ReplayError::Regressed(log_regressed("the retained history moved backwards during replay")),
+        ScanError::Read(error) => ReplayError::failed(db_log_error(error), resume),
     }
 }
 
@@ -159,23 +170,9 @@ impl Committed {
         if head > self.head {
             return Ok(false);
         }
-        let page = match db_log.read(self.head).await {
-            Ok(page) => page,
-            Err(DbLogError::Trimmed { .. }) => return Ok(false),
-            Err(error) => return Err(db_log_error(error)),
-        };
-        if page.head < self.head {
-            return Err(log_head_regressed(page.head, self.head));
-        }
-        if page.head != self.head || page.floor != self.log_floor {
-            return Ok(false);
-        }
-        let [(at, bytes)] = page.records.as_slice() else { return Ok(false); };
-        if *at != self.head {
-            return Ok(false);
-        }
-        if !self.replayed(db_log, *at, bytes).await? {
-            return Err(log_record_regressed(*at));
+        let Some(bytes) = db_log.unchanged_tail(self.head, self.log_floor).await? else { return Ok(false); };
+        if !self.replayed(db_log, self.head, &bytes).await? {
+            return Err(log_record_regressed(self.head));
         }
         Ok(true)
     }
@@ -302,57 +299,48 @@ impl Committed {
         let Some(mut state) = previous.take() else {
             return Self::open(db_log, catalogs, receipt_retention, end).await;
         };
-        // The first page re-reads the last applied record and checks that it is still there.
         let mut verify = (!state.records.is_empty()).then_some(state.head);
         let mut from = match verify {
             Some(head) => head,
+            None if state.head == end => return Ok(state),
             None => next(state.head).map_err(|error| ReplayError::failed(error, None))?,
         };
-        loop {
-            let page = match db_log.read(from).await {
-                Ok(page) => page,
-                Err(error @ DbLogError::Trimmed { base: floor }) => {
-                    match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
-                        replay_order::TrimProgress::RetainPrefix => {
-                            verify = None;
-                            from = floor;
-                            state.trim_to(floor);
-                            continue;
-                        }
-                        // The records this state needs were trimmed: open again from the newest root.
-                        replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end).await,
-                        replay_order::TrimProgress::Unavailable => {
-                            return Err(ReplayError::failed(db_log_error(error), Some(state)));
+        'rescan: loop {
+            let mut records = db_log.records(from..=end);
+            while let Some(record) = records.next().await {
+                let (lsn, bytes) = match record {
+                    Ok(record) => record,
+                    Err(ScanError::Trimmed { floor }) => {
+                        let unread = match verify {
+                            Some(at) => at,
+                            None => next(state.head).map_err(|error| ReplayError::failed(error, None))?,
+                        };
+                        match replay_order::after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0) {
+                            replay_order::TrimProgress::RetainPrefix => {
+                                verify = None;
+                                from = floor;
+                                state.trim_to(floor);
+                                continue 'rescan;
+                            }
+                            replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end).await,
+                            replay_order::TrimProgress::Unavailable => return Err(replay_scan_failure(ScanError::Trimmed { floor }, Some(state))),
                         }
                     }
-                }
-                Err(error) => return Err(ReplayError::failed(db_log_error(error), Some(state))),
-            };
-            if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
-                return Err(ReplayError::failed(invalid("The log page has invalid bounds"), Some(state)));
-            }
-            if page.floor > state.floor {
-                state.trim_to(page.floor);
-            }
-            state.log_floor = page.floor;
-            let mut records = page.records.into_iter().take_while(|(lsn, _)| *lsn <= end);
-            if let Some(at) = verify.take() {
-                let Some((lsn, bytes)) = records.next().filter(|(lsn, _)| {
-                    replay_order::admits_page_position(page.floor.0, page.head.0, end.0, at.0, lsn.0)
-                }) else {
-                    return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
+                    Err(error) => return Err(replay_scan_failure(error, Some(state))),
                 };
-                match state.replayed(db_log, lsn, &bytes).await {
-                    Ok(true) => state.tail = Some(Sha256::digest(&bytes).into()),
-                    Ok(false) => return Err(ReplayError::Regressed(log_record_regressed(at))),
-                    Err(error) => return Err(ReplayError::failed(error, Some(state))),
+                if let Some(floor) = records.floor() {
+                    if floor > state.floor {
+                        state.trim_to(floor);
+                    }
+                    state.log_floor = floor;
                 }
-            }
-            for (lsn, bytes) in records {
-                if !replay_order::following(state.head.0).is_some_and(|expected| {
-                    replay_order::admits_page_position(page.floor.0, page.head.0, end.0, expected, lsn.0)
-                }) {
-                    return Err(ReplayError::failed(invalid("The log page does not supply the next record"), Some(state)));
+                if let Some(at) = verify.take() {
+                    match state.replayed(db_log, lsn, &bytes).await {
+                        Ok(true) => state.tail = Some(Sha256::digest(&bytes).into()),
+                        Ok(false) => return Err(ReplayError::Regressed(log_record_regressed(at))),
+                        Err(error) => return Err(ReplayError::failed(error, Some(state))),
+                    }
+                    continue;
                 }
                 let (entry, charge) = match db_log.decode_charged(lsn, &bytes) {
                     Ok(entry) => entry,
@@ -369,15 +357,7 @@ impl Committed {
                 state.apply(lsn, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
                 state.read_back(stored, exact);
             }
-            match replay_order::after_page(from.0, state.head.0, end.0) {
-                replay_order::PageProgress::Complete => {
-                    return Ok(state);
-                }
-                replay_order::PageProgress::Fetch(following) => from = Lsn(following),
-                replay_order::PageProgress::Unavailable => {
-                    return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
-                }
-            }
+            return Ok(state);
         }
     }
 
@@ -943,5 +923,28 @@ mod format_floor_tests {
             rtdb_format::FORMAT_BELOW_FLOOR);
         require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();
         require_floor_before_writes([&Record::Commissioned]).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+
+    #[test]
+    fn record_scan_replay_distinguishes_retryable_gaps_from_regression() {
+        let ReplayError::Regressed(error) = replay_scan_failure(ScanError::Regressed, None) else {
+            panic!("a backward read withdraws the writer");
+        };
+        assert_eq!(error.code, "rtdb/log-regressed");
+        for (error, code) in [
+            (ScanError::Gap, "rtdb/log-unavailable"),
+            (ScanError::Trimmed { floor: Lsn(3) }, rtdb_types::HISTORY_WINDOW),
+            (ScanError::Read(DbLogError::Corrupted), "rtdb/log-corrupted"),
+        ] {
+            let ReplayError::Failed { error, resume: None } = replay_scan_failure(error, None) else {
+                panic!("the failed replay has no sealed prefix to resume");
+            };
+            assert_eq!(error.code, code);
+        }
     }
 }

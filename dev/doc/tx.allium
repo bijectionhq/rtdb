@@ -1943,6 +1943,7 @@ surface ConnectionLifecycle {
 -- The first answer records that evidence create-only under its key beside what the selector resolved to, so that a retry reports it once the log no longer holds the frame.
 -- Each attempt records, create-only and before it commits, the head it commits above.
 -- A retry that finds no receipt erases only where it can tell that no attempt under its key committed: none answered, and the log holds every record since the first attempt with none under its key.
+-- A gap, trim or backward position in that scan leaves the earlier attempt unresolved and the retry expires its key.
 -- Otherwise it refuses KeyExpired and erases nothing, so an erase never commits twice under one key.
 -- KeyExpired never leaves an erase undone: the caller issues the same erase under a new retry key, and erasing rows an earlier attempt already erased adds a ledger entry and changes nothing a read sees.
 -- The erase record keeps the request's permit digest for audit without judging it.

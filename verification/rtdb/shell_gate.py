@@ -1063,10 +1063,15 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_retained_replay_rejects_decoding_past_the_selected_end(self):
-        bounded = "            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {"
+        bounded = "let mut records = self.records(from..=end);"
         self.check_rejected_replacements(
             "multi-replay", "open bounds each retained frame by the selected end before decoding it",
-            bounded, (bounded.replace(".take_while(|(lsn, _)| *lsn <= end)", ""),),
+            bounded, (bounded.replace("..=end", "..=Lsn(u64::MAX)"),),
+        )
+        ordered = "if !replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0) {"
+        self.check_rejected_replacements(
+            "multi-replay", "the shared scan validates each position against its page and selected end",
+            ordered, ("if false {",),
         )
 
     def test_mirror_rejects_ignoring_either_source_of_drift(self):

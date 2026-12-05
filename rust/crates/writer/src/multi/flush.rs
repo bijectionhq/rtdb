@@ -3,6 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
@@ -953,7 +954,7 @@ impl FlushRead<'_> {
         if target > state.head {
             return Err(Anomaly::fault("rtdb/flush-chain", "The root covers a position above the applied head"));
         }
-        let (mut chain, mut from) = match state.root_publishes.as_ref() {
+        let (mut chain, from) = match state.root_publishes.as_ref() {
             Some((_, newest)) if newest.root_publish.through <= through => {
                 (newest.root_publish.chain, next(state.coordinates.lsn(newest.root_publish.through.0)?)?)
             }
@@ -964,21 +965,23 @@ impl FlushRead<'_> {
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };
-        while from <= target {
-            let page = self.database.db_log.read(from).await.map_err(rtdb_log::db_log::db_log_error)?;
-            let start = from;
-            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= target) {
-                if lsn != from {
-                    return Err(Anomaly::fault("rtdb/flush-chain", "The log page skips a record of the chain"));
-                }
-                chain = chain_link(chain, rtdb_tx::log_entry::frame_evidence(&bytes)?.0);
-                from = next(lsn)?;
-            }
-            if from == start {
-                return Err(Anomaly::fault("rtdb/flush-chain", "The log page holds no record"));
-            }
+        let mut records = self.database.db_log.records(from..=target);
+        while let Some(record) = records.next().await {
+            let (_, bytes) = record.map_err(flush_chain_scan_error)?;
+            chain = chain_link(chain, rtdb_tx::log_entry::frame_evidence(&bytes)?.0);
         }
         Ok(chain)
+    }
+}
+
+fn flush_chain_scan_error(error: rtdb_log::db_log::ScanError) -> Anomaly {
+    use rtdb_log::{DbLogError, db_log::{ScanError, db_log_error}};
+
+    match error {
+        ScanError::Trimmed { floor } => db_log_error(DbLogError::Trimmed { base: floor }),
+        ScanError::Gap => Anomaly::fault("rtdb/flush-chain", "The log page skips a record of the chain"),
+        ScanError::Regressed => Anomaly::fault("rtdb/flush-chain", "The log moved backwards while reading the chain"),
+        ScanError::Read(error) => db_log_error(error),
     }
 }
 
@@ -1043,4 +1046,22 @@ pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
         .chain(record.derivations().iter().flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name)))
         .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_types::object_keys::published_object_key(name)?)?) })
         .collect()
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use rtdb_log::{DbLogError, db_log::ScanError};
+
+    use super::*;
+
+    #[test]
+    fn record_scan_flush_chain_faults_on_missing_or_backward_records() {
+        for error in [ScanError::Gap, ScanError::Regressed] {
+            let fault = flush_chain_scan_error(error);
+            assert_eq!(fault.category, AnomalyCategory::Fault);
+            assert_eq!(fault.code, "rtdb/flush-chain");
+        }
+        assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_types::HISTORY_WINDOW);
+        assert_eq!(flush_chain_scan_error(ScanError::Read(DbLogError::Unavailable)).code, "rtdb/log-unavailable");
+    }
 }

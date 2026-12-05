@@ -6592,6 +6592,7 @@ dependencies = [
  "bincode",
  "bytes",
  "ciborium",
+ "futures",
  "imbl",
  "logkeeper-contract",
  "prost",

@@ -2731,6 +2731,8 @@ rule ReaderInstallsPublishedRoot {
     -- Transaction and control records after `through` apply, those between a data root's `FlushCut` and its RootPublish included; that `FlushCut` and the catalog records at or before the RootPublish are in the image and are skipped.
     -- Installation checks the codec, the top page's digest against `root`, and σ_cat of the installed image against `fold`, and restores FoldMeta before replay.
     -- An image whose flush coverage falls short of `through`, or whose FoldMeta runs past it, is refused.
+    -- A bounded read of committed log records supplies successive positions through the selected end, inclusive, or stops at the first trim, gap, regression or read failure.
+    -- Continued replay can restart from a covering root after a trim, and an unavailable suffix preserves the fully applied prefix for retry.
     when: ReaderInstallsPublishedRoot(publish)
 
     let root = CatalogRoot{through: publish.through, digest: publish.root}

@@ -18,7 +18,8 @@
       "require": {
         "the scan budget is 65536 records": "const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;",
         "the writer cannot clear a retry below its floor or past its scan budget": "let \\(start, floor, head\\) = \\{\\s*let state = self\\.database\\.state\\(\\);\\s*\\(state\\.coordinates\\.lsn\\(from\\)\\?, state\\.log_floor, state\\.head\\)\\s*\\};\\s*if start < floor \\|\\| head\\.0\\.saturating_sub\\(start\\.0\\) > ATTEMPT_SCAN_RECORDS \\{ return Ok\\(None\\); \\}",
-        "the scan reads the writer log above the attempt through its captured head": "let mut next = start\\.0\\.saturating_add\\(1\\);\\s*while next <= head\\.0 \\{\\s*let page = match self\\.database\\.db_log\\.read\\(logkeeper_contract::Lsn\\(next\\)\\)\\.await \\{\\s*Ok\\(page\\) => page,\\s*Err\\(rtdb_log::DbLogError::Trimmed \\{ \\.\\. \\}\\) => return Ok\\(None\\),[^;]*;\\s*let mut read = None;\\s*for \\(at, bytes\\) in page\\.records\\.into_iter\\(\\)\\.filter\\(\\|\\(at, _\\)\\| at\\.0 >= next && at\\.0 <= head\\.0\\)"
+        "the scan reads the writer log above the attempt through its captured head": "(?s)if start >= head \\{ return Ok\\(Some\\(false\\)\\); \\}\\s*let first = logkeeper_contract::Lsn\\(start\\.0 \\+ 1\\);\\s*let found = self\\.database\\.db_log\\.find_tx\\(first\\.\\.=head, \\|at, bytes\\| \\{.*?return Ok\\(tx\\.receipt\\(\\)\\.key == key\\);.*?\\}\\)\\.await;\\s*committed_attempt\\(found\\)",
+        "the writer cannot clear a retry across a missing record": "Ok\\(at\\) => Ok\\(Some\\(at\\.is_some\\(\\)\\)\\),\\s*Err\\(FindTxError::Scan\\(ScanError::Trimmed \\{ \\.\\. \\} \\| ScanError::Gap \\| ScanError::Regressed\\)\\) => Ok\\(None\\),"
       }
     },
     {

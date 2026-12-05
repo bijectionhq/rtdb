@@ -5,7 +5,7 @@
 use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::db_log::Record;
-use rtdb_log::db_log::Scan;
+use rtdb_log::{DbLogError, db_log::{FindTxError, ScanError, db_log_error}};
 use rtdb_types::{Anomaly, Result};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
@@ -196,12 +196,14 @@ impl WriteView<'_> {
         let state = self.database.state();
         let (head, floor) = (state.head.min(state.coordinates.lsn(through)?), state.log_floor);
         let read = state.coordinates.position(head)?;
-        match self.database.db_log.scan(after, floor, head, |lsn, bytes|
+        if after >= head.0 { return Ok(Some(after)); }
+        let from = Lsn(after + 1);
+        if from < floor { return Ok(None); }
+        match self.database.db_log.find_tx(from..=head, |lsn, bytes|
             commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?.record)
-        ).await? {
-            Scan::Complete => Ok(Some(read.max(after))),
-            Scan::Gap => Ok(None),
-            Scan::Match(lsn) => {
+        ).await {
+            Ok(None) => Ok(Some(read)),
+            Ok(Some(lsn)) => {
                 rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();
                 tracing::error!(metric = rtdb_maintenance::gc::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
                     database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
@@ -209,7 +211,17 @@ impl WriteView<'_> {
                     format!("The record at {} commits more than erasure under a suspension", lsn.0))
                     .with_context("position", lsn.0.into()))
             }
+            Err(error) => suspended_scan_error(error),
         }
+    }
+}
+
+fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
+    match error {
+        FindTxError::Scan(ScanError::Trimmed { floor }) => Err(db_log_error(DbLogError::Trimmed { base: floor })),
+        FindTxError::Scan(ScanError::Gap | ScanError::Regressed) => Ok(None),
+        FindTxError::Scan(ScanError::Read(error)) => Err(db_log_error(error)),
+        FindTxError::Predicate(error) => Err(error),
     }
 }
 
@@ -232,5 +244,23 @@ impl WriteView<'_> {
         if head.0 == 0 || head < self.database.state().log_floor { return Ok(None); }
         let position = self.database.state().coordinates.position(head)?;
         Ok(Some((position, self.adapter_frame_digest(position).await?)))
+    }
+}
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+
+    #[test]
+    fn record_scan_suspension_requires_every_position() {
+        for error in [ScanError::Gap, ScanError::Regressed] {
+            assert_eq!(suspended_scan_error(FindTxError::Scan(error)).unwrap(), None);
+        }
+        let trimmed = suspended_scan_error(FindTxError::Scan(ScanError::Trimmed { floor: Lsn(3) }));
+        assert_eq!(trimmed.unwrap_err().code, rtdb_types::HISTORY_WINDOW);
+        let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(DbLogError::Unavailable)));
+        assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
+        let predicate = Anomaly::fault("test/predicate", "A malformed transaction");
+        assert_eq!(suspended_scan_error(FindTxError::Predicate(predicate)).unwrap_err().code, "test/predicate");
     }
 }

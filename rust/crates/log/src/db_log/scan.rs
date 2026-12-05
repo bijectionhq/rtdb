@@ -1,34 +1,231 @@
+use std::{cmp::Ordering, future::Future, ops::RangeInclusive, pin::Pin, task::{Context, Poll}};
+
+use bytes::Bytes;
+use futures::{Stream, StreamExt, stream::{self, BoxStream}};
 use logkeeper_contract::Lsn;
-use rtdb_types::Result;
+use rtdb_types::Anomaly;
 
-use super::{DbLog, db_log_error};
+use super::{DbLog, DbLogError, DbLogResult, PAGE_SIZE, Page, replay_order};
 
-/// The coverage of a bounded log scan.
-pub enum Scan {
-    Complete,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScanError {
+    /// The next requested position is below the retained floor.
+    Trimmed { floor: Lsn },
+    /// The page leaves the next requested position missing.
     Gap,
-    Match(Lsn),
+    /// The page repeats a position or reports a lower committed head than the preceding page.
+    Regressed,
+    /// The underlying read failed or supplied invalid page bounds.
+    Read(DbLogError),
+}
+
+#[derive(Debug)]
+pub enum FindTxError {
+    Scan(ScanError),
+    Predicate(Anomaly),
+}
+
+type ScannedRecord = ((Lsn, Bytes), Lsn);
+
+pub struct Records<'a> {
+    scan: BoxStream<'a, Result<ScannedRecord, ScanError>>,
+    floor: Option<Lsn>,
+}
+
+impl Records<'_> {
+    /// The retained floor observed by the read that supplied the most recent record.
+    pub fn floor(&self) -> Option<Lsn> { self.floor }
+}
+
+impl Stream for Records<'_> {
+    type Item = Result<(Lsn, Bytes), ScanError>;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        match std::task::ready!(this.scan.as_mut().poll_next(cx)) {
+            Some(Ok((record, floor))) => {
+                this.floor = Some(floor);
+                Poll::Ready(Some(Ok(record)))
+            }
+            Some(Err(error)) => Poll::Ready(Some(Err(error))),
+            None => Poll::Ready(None),
+        }
+    }
 }
 
 impl DbLog {
-    /// Finds the first matching frame in the retained range.
-    /// A page gap or an already dropped frame makes the scan incomplete.
-    pub async fn scan(&self, after: u64, floor: Lsn, head: Lsn, matches: impl Fn(Lsn, &[u8]) -> Result<bool>) -> Result<Scan> {
-        let mut at = Lsn(after.saturating_add(1));
-        if at > head { return Ok(Scan::Complete); }
-        if at < floor { return Ok(Scan::Gap); }
-        while at <= head {
-            let page = self.read(at).await.map_err(db_log_error)?;
-            let before = at;
-            for (lsn, bytes) in page.records {
-                if lsn < at { continue; }
-                if lsn > head { break; }
-                if lsn != at { return Ok(Scan::Gap); }
-                if matches(lsn, &bytes)? { return Ok(Scan::Match(lsn)); }
-                at = Lsn(lsn.0.saturating_add(1));
-            }
-            if at == before { return Ok(Scan::Gap); }
+    /// Reads the entire inclusive range in order, or stops at the first unreadable position.
+    pub fn records(&self, range: RangeInclusive<Lsn>) -> Records<'_> {
+        records_from(range, |from, limit| self.page(from, limit))
+    }
+
+    /// Finds the first record the transaction predicate accepts.
+    pub async fn find_tx(
+        &self, range: RangeInclusive<Lsn>, predicate: impl FnMut(Lsn, &[u8]) -> rtdb_types::Result<bool>,
+    ) -> Result<Option<Lsn>, FindTxError> {
+        find_tx(self.records(range), predicate).await
+    }
+}
+
+async fn find_tx(
+    mut records: Records<'_>, mut predicate: impl FnMut(Lsn, &[u8]) -> rtdb_types::Result<bool>,
+) -> Result<Option<Lsn>, FindTxError> {
+    while let Some(record) = records.next().await {
+        let (at, bytes) = record.map_err(FindTxError::Scan)?;
+        if predicate(at, &bytes).map_err(FindTxError::Predicate)? {
+            return Ok(Some(at));
         }
-        Ok(Scan::Complete)
+    }
+    Ok(None)
+}
+
+struct ScanPage {
+    floor: Lsn,
+    head: Lsn,
+    records: std::vec::IntoIter<(Lsn, Bytes)>,
+}
+
+fn records_from<'a, Read, Reading>(range: RangeInclusive<Lsn>, read: Read) -> Records<'a>
+where
+    Read: FnMut(Lsn, usize) -> Reading + Send + 'a,
+    Reading: Future<Output = DbLogResult<Page>> + Send + 'a,
+{
+    let (start, end) = range.into_inner();
+    let cursor = (start <= end).then_some(start);
+    let scan = stream::try_unfold((read, cursor, None::<ScanPage>), move |(mut read, cursor, mut page)| async move {
+        let Some(expected) = cursor else { return Ok(None) };
+        if page.as_ref().is_none_or(|page| page.records.len() == 0) {
+            let limit = (end.0 - expected.0).min(PAGE_SIZE as u64 - 1) as usize + 1;
+            let next = match read(expected, limit).await {
+                Ok(next) => next,
+                Err(DbLogError::Trimmed { base: floor }) => return Err(ScanError::Trimmed { floor }),
+                Err(error) => return Err(ScanError::Read(error)),
+            };
+            if next.floor == Lsn(0) || next.head.0 < next.floor.0 - 1 {
+                return Err(ScanError::Read(DbLogError::Corrupted));
+            }
+            if expected < next.floor {
+                return Err(ScanError::Trimmed { floor: next.floor });
+            }
+            if page.as_ref().is_some_and(|page| next.head < page.head) {
+                return Err(ScanError::Regressed);
+            }
+            page = Some(ScanPage { floor: next.floor, head: next.head, records: next.records.into_iter() });
+        }
+        let current = page.as_mut().expect("the scan fetched a page");
+        let Some((at, bytes)) = current.records.next() else { return Err(ScanError::Gap) };
+        if !replay_order::admits_page_position(current.floor.0, current.head.0, end.0, expected.0, at.0) {
+            return Err(match at.cmp(&expected) {
+                Ordering::Less => ScanError::Regressed,
+                Ordering::Greater => ScanError::Gap,
+                Ordering::Equal => ScanError::Read(DbLogError::Corrupted),
+            });
+        }
+        let floor = current.floor;
+        let cursor = match replay_order::after_page(expected.0, at.0, end.0) {
+            replay_order::PageProgress::Complete => None,
+            replay_order::PageProgress::Fetch(from) => Some(Lsn(from)),
+            replay_order::PageProgress::Unavailable => return Err(ScanError::Gap),
+        };
+        Ok(Some((((at, bytes), floor), (read, cursor, page))))
+    });
+    Records { scan: scan.boxed(), floor: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::VecDeque, future::ready};
+
+    use super::*;
+
+    fn page(floor: u64, head: u64, positions: &[u64]) -> DbLogResult<Page> {
+        Ok(Page {
+            floor: Lsn(floor),
+            head: Lsn(head),
+            records: positions.iter().map(|&at| (Lsn(at), Bytes::from_static(b"frame"))).collect(),
+        })
+    }
+
+    fn scan(start: u64, end: u64, pages: impl IntoIterator<Item = (u64, DbLogResult<Page>)>) -> Records<'static> {
+        let mut pages: VecDeque<_> = pages.into_iter().collect();
+        records_from(Lsn(start)..=Lsn(end), move |at, limit| {
+            let (expected, answer) = pages.pop_front().expect("only the requested pages are read");
+            assert_eq!(at, Lsn(expected));
+            assert_eq!(limit, (end - expected).min(PAGE_SIZE as u64 - 1) as usize + 1);
+            ready(answer)
+        })
+    }
+
+    #[tokio::test]
+    async fn record_scan_crosses_pages_and_stops_at_the_inclusive_end() {
+        let mut records = scan(2, 4, [(2, page(1, 3, &[2, 3])), (4, page(4, 5, &[4, 5]))]);
+        assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(2));
+        assert_eq!(records.floor(), Some(Lsn(1)));
+        assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(3));
+        assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(4));
+        assert_eq!(records.floor(), Some(Lsn(4)));
+        assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn record_scan_handles_an_empty_range_and_the_last_lsn() {
+        assert!(scan(2, 1, []).next().await.is_none());
+        let last = u64::MAX;
+        let mut records = scan(last, last, [(last, page(1, last, &[last]))]);
+        assert_eq!(records.next().await.unwrap().unwrap().0, Lsn(last));
+        assert!(records.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn record_scan_reports_the_floor_that_overtook_it() {
+        let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, Err(DbLogError::Trimmed { base: Lsn(3) }))]);
+        assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
+        assert_eq!(records.next().await, Some(Err(ScanError::Trimmed { floor: Lsn(3) })));
+        assert!(records.next().await.is_none());
+        let mut records = scan(2, 3, [(2, page(3, 3, &[3]))]);
+        assert_eq!(records.next().await, Some(Err(ScanError::Trimmed { floor: Lsn(3) })));
+    }
+
+    #[tokio::test]
+    async fn record_scan_refuses_to_skip_a_missing_position_or_an_empty_page() {
+        for positions in [&[3][..], &[]] {
+            let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, page(1, 3, positions))]);
+            assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
+            assert_eq!(records.next().await, Some(Err(ScanError::Gap)));
+            assert!(records.next().await.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn record_scan_rejects_a_repeated_position_or_a_backward_head() {
+        for answer in [page(1, 3, &[1, 2]), page(1, 1, &[])] {
+            let mut records = scan(1, 3, [(1, page(1, 3, &[1])), (2, answer)]);
+            assert!(matches!(records.next().await, Some(Ok((Lsn(1), _)))));
+            assert_eq!(records.next().await, Some(Err(ScanError::Regressed)));
+            assert!(records.next().await.is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn record_scan_preserves_read_failures_and_refuses_uncommitted_records() {
+        let mut records = scan(1, 1, [(1, Err(DbLogError::Unavailable))]);
+        assert_eq!(records.next().await, Some(Err(ScanError::Read(DbLogError::Unavailable))));
+        let mut records = scan(1, 1, [(1, page(1, 0, &[1]))]);
+        assert_eq!(records.next().await, Some(Err(ScanError::Read(DbLogError::Corrupted))));
+    }
+
+    #[tokio::test]
+    async fn record_scan_finds_the_first_match_without_searching_past_a_gap() {
+        let mut matches = Vec::new();
+        let found = find_tx(scan(1, 3, [(1, page(1, 3, &[1, 2]))]), |at, _| {
+            matches.push(at);
+            Ok(at == Lsn(2))
+        }).await.unwrap();
+        assert_eq!(found, Some(Lsn(2)));
+        assert_eq!(matches, [Lsn(1), Lsn(2)]);
+        let found = find_tx(scan(1, 3, [(1, page(1, 3, &[1, 3]))]), |at, _| Ok(at == Lsn(3))).await;
+        assert!(matches!(found, Err(FindTxError::Scan(ScanError::Gap))));
+        let found = find_tx(scan(1, 2, [(1, page(1, 2, &[1, 2]))]), |_, _| Ok(false)).await.unwrap();
+        assert_eq!(found, None);
     }
 }

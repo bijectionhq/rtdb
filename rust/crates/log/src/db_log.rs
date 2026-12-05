@@ -65,13 +65,24 @@ pub type DbLogResult<T> = std::result::Result<T, DbLogError>;
 
 /// A committed slice of a database's history.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Page {
+struct Page {
     /// The first position the history still holds.
-    pub floor: Lsn,
+    floor: Lsn,
     /// The highest position known committed when the page was read.
-    pub head: Lsn,
-    pub ended: bool,
-    pub records: Vec<(Lsn, Bytes)>,
+    head: Lsn,
+    records: Vec<(Lsn, Bytes)>,
+}
+
+impl Page {
+    fn unchanged_tail(mut self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
+        if self.head < at {
+            return Err(log_head_regressed(self.head, at));
+        }
+        if self.head != at || self.floor != floor || self.records.len() != 1 {
+            return Ok(None);
+        }
+        Ok(self.records.pop().filter(|(position, _)| *position == at).map(|(_, bytes)| bytes))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +137,7 @@ pub mod replay_order;
 mod retained;
 pub use retained::Retained;
 mod scan;
-pub use scan::Scan;
+pub use scan::{FindTxError, Records, ScanError};
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
 
 pub fn retained_charge(payload_len: usize) -> u64 {
@@ -373,8 +384,14 @@ impl DbLog {
         }
     }
 
-    pub async fn read(&self, from: Lsn) -> DbLogResult<Page> {
-        self.page(from, PAGE_SIZE).await
+    /// The frame at `at` if its page still names the same retained floor and ends there.
+    pub async fn unchanged_tail(&self, at: Lsn, floor: Lsn) -> Result<Option<Bytes>> {
+        let page = match self.page(at, PAGE_SIZE).await {
+            Ok(page) => page,
+            Err(DbLogError::Trimmed { .. }) => return Ok(None),
+            Err(error) => return Err(db_log_error(error)),
+        };
+        page.unchanged_tail(at, floor)
     }
 
     async fn page(&self, from: Lsn, limit: usize) -> DbLogResult<Page> {
@@ -418,7 +435,7 @@ impl DbLog {
                 };
                 records.push((at, bytes));
             }
-            return Ok(Page { floor, head: page.committed, ended: false, records });
+            return Ok(Page { floor, head: page.committed, records });
         }
         Err(DbLogError::Trimmed { base: floor })
     }
@@ -875,6 +892,18 @@ impl QuorumHead {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_scan_unchanged_tail_requires_the_same_head_floor_and_position() {
+        let frame = Bytes::from_static(b"frame");
+        let page = Page { floor: Lsn(2), head: Lsn(3), records: vec![(Lsn(3), frame.clone())] };
+        assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(2)).unwrap(), Some(frame));
+        assert_eq!(page.clone().unchanged_tail(Lsn(2), Lsn(2)).unwrap(), None);
+        assert_eq!(page.clone().unchanged_tail(Lsn(3), Lsn(1)).unwrap(), None);
+        assert_eq!(page.clone().unchanged_tail(Lsn(4), Lsn(2)).unwrap_err().code, "rtdb/log-regressed");
+        let wrong_position = Page { records: vec![(Lsn(2), Bytes::new())], ..page };
+        assert_eq!(wrong_position.unchanged_tail(Lsn(3), Lsn(2)).unwrap(), None);
+    }
 
     #[test]
     fn a_regressed_log_is_one_fault() {

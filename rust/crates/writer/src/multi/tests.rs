@@ -1,3 +1,4 @@
+use futures::TryStreamExt;
 use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
@@ -1757,10 +1758,9 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let writer_epoch = writer.authority().unwrap();
     let upload = writer.flush_writer().begin_cut(writer_epoch, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
-    let mut prefix = writer.db_log.read(Lsn(1)).await.unwrap();
-    prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
-    assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
-    let chain = prefix.records.iter().fold(
+    let prefix: Vec<_> = writer.db_log.records(Lsn(1)..=Lsn(cut.through())).try_collect().await.unwrap();
+    assert_eq!(prefix.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
+    let chain = prefix.iter().fold(
         rtdb_fold::digest::chain_seed(rtdb_fold::pages::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
     );

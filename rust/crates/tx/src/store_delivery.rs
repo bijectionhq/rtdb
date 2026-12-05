@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use futures::StreamExt;
+
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_format::db_log::Record;
 use rtdb_fold::head::HeadState;
@@ -10,7 +12,7 @@ use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_fold::meta::store_rows::store_table;
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold::store::{StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
-use rtdb_log::{DbLogError, db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next}};
+use rtdb_log::{DbLogError, db_log::{DbLog, ScanError, db_log_error, log_head_regressed, log_record_regressed, next}};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
 
 use crate::{log_entry::{AppliedLogHead, RecordLog}, transact::{Effect, TransactionRecord}};
@@ -34,12 +36,9 @@ pub async fn require_retained_store_delivery(
         return Ok(());
     }
     let from = if verify_seed { applied.at } else { next(applied.at)? };
-    let page = db_log.read(from).await.map_err(db_log_error)?;
-    let mut expected = from;
-    for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
-        if lsn != expected {
-            return Err(db_log_error(DbLogError::Unavailable));
-        }
+    let mut records = db_log.records(from..=end);
+    while let Some(record) = records.next().await {
+        let (lsn, bytes) = record.map_err(store_scan_error)?;
         if verify_seed && lsn == applied.at {
             if !applied.matches(db_log, lsn, &bytes)? {
                 return Err(log_record_regressed(applied.at));
@@ -58,13 +57,16 @@ pub async fn require_retained_store_delivery(
                 _ => {},
             }
         }
-        if lsn == end {
-            return Ok(());
-        }
-        expected = next(lsn)?;
     }
-    Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb/follower-unavailable",
-        "The assigned follower must catch up before it can confirm the Store floor"))
+    Ok(())
+}
+
+fn store_scan_error(error: ScanError) -> Anomaly {
+    match error {
+        ScanError::Trimmed { floor } => db_log_error(DbLogError::Trimmed { base: floor }),
+        ScanError::Gap | ScanError::Regressed => db_log_error(DbLogError::Unavailable),
+        ScanError::Read(error) => db_log_error(error),
+    }
 }
 
 /// The bytes the closure-marker ranges of one Store delivery may prefetch.
@@ -85,4 +87,23 @@ async fn require_store_closure_ready(head: &HeadState, buffers: &Arc<BufferPool>
 pub fn store_delivery_expired() -> Anomaly {
     Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb/cursor-expired",
         "The requested basis precedes the retained store history")
+}
+
+#[cfg(test)]
+mod tests {
+    use logkeeper_contract::Lsn;
+    use rtdb_types::AnomalyCategory;
+
+    use super::*;
+
+    #[test]
+    fn record_scan_store_delivery_is_unavailable_without_full_coverage() {
+        for error in [ScanError::Gap, ScanError::Regressed] {
+            let unavailable = store_scan_error(error);
+            assert_eq!(unavailable.category, AnomalyCategory::Unavailable);
+            assert_eq!(unavailable.code, "rtdb/log-unavailable");
+        }
+        assert_eq!(store_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_types::HISTORY_WINDOW);
+        assert_eq!(store_scan_error(ScanError::Read(DbLogError::Corrupted)).code, "rtdb/log-corrupted");
+    }
 }
