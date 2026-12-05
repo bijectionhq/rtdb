@@ -2,7 +2,7 @@ use std::{borrow::Borrow, collections::{HashMap, HashSet}, ops::Range, sync::Arc
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray, UnionArray,
-    builder::{Int32Builder, StringBuilder},
+    builder::StringBuilder,
 };
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
@@ -432,7 +432,7 @@ impl SelectedColumn {
         }
     }
 
-    pub(crate) fn list_values(&self, name: &str, memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<ArrowField>, Arc<MemoryReservation>)> {
+    pub fn list_values(&self, name: &str, memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<ArrowField>, Arc<MemoryReservation>)> {
         use arrow_buffer::ScalarBuffer;
         use arrow_schema::UnionFields;
 
@@ -917,116 +917,6 @@ impl ColumnBatch {
         Ok(Self { columns, len: batch.batch().num_rows(), reservation: Arc::clone(batch.reservation()), appended: Vec::new() })
     }
 
-    pub fn retain_ordered_list_span(&self, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        let owner = self.column_reservation(0);
-        let (array, field, logical, owner, rows) = match &self.columns[0] {
-            Column::Arrow { array, field, logical } => (array, field, logical, owner, rows),
-            Column::Selected(selected) => {
-                let Some(((array, field, logical, custody), span)) = selected.contiguous_source(rows) else { return Ok(None); };
-                (array, field, logical, custody.as_ref().unwrap_or(owner), span)
-            }
-            Column::Values(_) => return Ok(None),
-        };
-        if rows.end > array.len() || array.data_type() != field.data_type() || !can_interleave_layout(array.as_ref(), true)
-            || array.data_type() == &DataType::Null
-        {
-            return Ok(None);
-        }
-        let bytes = field.size().checked_mul(8)
-            .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
-        let bytes = bytes.checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?).ok_or_else(size_error)?;
-        let reservation = memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(owner)))?;
-        let view = if rows.len() == array.len() { Arc::clone(array) } else { array.slice(rows.start, rows.len()) };
-        // A slice preserves the payload of null slots that list compaction clears.
-        if scalar_layout(view.data_type()) && view.null_count() != 0 { return Ok(None); }
-        let visible = rtdb_columnar::visible_buffer_bytes(std::slice::from_ref(&view)).unwrap_or(0);
-        let backing = distinct_charges(std::iter::once(owner), memory)?.max(view.get_buffer_memory_size());
-        if backing > visible.saturating_mul(2).saturating_add(4096) { return Ok(None); }
-        let column = Column::Arrow { array: view, field: Arc::clone(field), logical: logical.clone() };
-        Ok(Some(Self::sharing(vec![column], rows.len(), reservation)))
-    }
-
-    pub fn collect_lists_from_rows(
-        sources: &[Self], rows: impl Iterator<Item = (usize, usize)> + Clone, len: usize,
-        offsets: Vec<i32>, valid: Vec<bool>, output: &rtdb_plan::Field, memory: &Arc<MemoryBudget>,
-    ) -> Result<(Column, Arc<MemoryReservation>)> {
-        if len == 0 {
-            return Self::sharing(vec![], 0, memory.reserve(256)?).collect_lists(offsets, valid, output, memory);
-        }
-        if let [source] = sources && source.len == len
-            && !source.column_reservation(0).backing().is_empty()
-            && rows.clone().eq((0..len).map(|row| (0, row)))
-            && let [Column::Arrow { array, field, logical }] = source.columns.as_slice()
-            && scalar_layout(array.data_type()) && array.data_type() != &DataType::Null && array.null_count() == 0
-        {
-            let physical = rtdb_columnar::to_field(&output.name, &output.data_type)?;
-            let DataType::List(item) = physical.data_type() else { return Err(invalid("column-list", "Expected a list result field")); };
-            let bytes = valid.len().checked_mul(32)
-                .and_then(|bytes| field.size().checked_mul(8).and_then(|size| bytes.checked_add(size)))
-                .and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-            let owner = Arc::clone(source.column_reservation(0));
-            let reservation = memory.reserve_with_backing(bytes, std::iter::once(owner))?;
-            let item = if logical.as_ref().is_some_and(|ty| stable_read_layout(ty, field)) {
-                Arc::new(field.as_ref().clone().with_name(item.name()))
-            } else {
-                Arc::clone(field)
-            };
-            let column = Self::finish_list(&physical, offsets, valid, Arc::clone(array), item)?;
-            return Ok((column, reservation));
-        }
-        let (column, charge) = gather_column_cells(|page| &sources[page], rows.map(Some), len, 0, false, memory)?;
-        Self::settled(vec![column], len, charge)?.collect_lists(offsets, valid, output, memory)
-    }
-
-    pub fn collect_lists(
-        &self, offsets: Vec<i32>, valid: Vec<bool>, field: &rtdb_plan::Field, memory: &Arc<MemoryBudget>,
-    ) -> Result<(Column, Arc<MemoryReservation>)> {
-        let physical = rtdb_columnar::to_field(&field.name, &field.data_type)?;
-        let DataType::List(item) = physical.data_type() else { return Err(invalid("column-list", "Expected a list result field")); };
-        let mut child_field = field.clone();
-        child_field.name = item.name().clone();
-        child_field.data_type = rtdb_columnar::from_field(item)?;
-        let schema = rtdb_plan::Schema::new(vec![child_field])?;
-        let record = if self.len == 0 { None } else { match self.physical_record(&schema, memory) {
-            Ok(record) => record,
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => None,
-            Err(error) => return Err(error),
-        } };
-        let (child, item, mut reservation) = match record {
-            Some((record, reservation)) => (Arc::clone(record.column(0)), Arc::clone(&record.schema_ref().fields()[0]), reservation),
-            None if self.len == 0 => (arrow_array::new_empty_array(item.data_type()), Arc::clone(item), memory.reserve(item.size())?),
-            None => match &self.columns[0] {
-                Column::Selected(selected) => selected.list_values(item.name(), memory)?,
-                Column::Arrow { array, field, .. } => {
-                    let bytes = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
-                    (Arc::clone(array), Arc::clone(field), memory.reserve(bytes)?)
-                }
-                Column::Values(values) => {
-                    let (column, charge) = pack_evaluated_column(values, memory)?;
-                    match column {
-                        Column::Arrow { array, field, .. } => (array, field, charge),
-                        Column::Selected(selected) => selected.list_values(item.name(), memory)?,
-                        Column::Values(_) => unreachable!("Evaluated cells are in Arrow"),
-                    }
-                }
-            },
-        };
-        let lease = Arc::get_mut(&mut reservation).expect("The list owns its child reservation");
-        let bytes = valid.len().checked_mul(32).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
-        lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
-        let column = Self::finish_list(&physical, offsets, valid, child, item)?;
-        Ok((column, reservation))
-    }
-
-    fn finish_list(physical: &ArrowField, offsets: Vec<i32>, valid: Vec<bool>, child: ArrayRef, item: Arc<ArrowField>) -> Result<Column> {
-        use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
-        let array = ListArray::try_new(item, OffsetBuffer::new(ScalarBuffer::from(offsets)), child, Some(NullBuffer::from(valid)))
-            .map_err(|error| invalid("column-list", error))?;
-        let field = Arc::new(ArrowField::new(physical.name(), array.data_type().clone(), physical.is_nullable() || array.null_count() != 0));
-        let logical = rtdb_columnar::from_field(&field)?;
-        Ok(Column::Arrow { array: Arc::new(array), field, logical: Some(logical) })
-    }
-
     pub fn pack_evaluated(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let bytes = self.columns.len().checked_mul(std::mem::size_of::<Column>() + std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
@@ -1101,80 +991,6 @@ impl ColumnBatch {
         let schema = Arc::new(arrow_schema::Schema::new(fields));
         let batch = arrow_array::RecordBatch::try_new_with_options(schema, arrays, &options).map_err(|error| invalid("spill-layout", error))?;
         Ok(Some((batch, reservation)))
-    }
-
-    pub fn from_packed_list(
-        array: ArrayRef, field: Arc<ArrowField>, mut reservation: Arc<MemoryReservation>,
-        backing: Option<Arc<MemoryReservation>>,
-    ) -> Result<Self> {
-        let shared_bytes = if backing.is_some() { array.get_buffer_memory_size() } else { 0 };
-        let base = array.get_array_memory_size().checked_sub(shared_bytes)
-            .and_then(|bytes| bytes.checked_add(size_of::<Column>() + 256)).ok_or_else(size_error)?;
-        let occupied = |field: &ArrowField| base.checked_add(field.size()).ok_or_else(size_error);
-        let lease = Arc::get_mut(&mut reservation).expect("A packed list page owns its reservation");
-        let field = if field.name() == "value" {
-            field
-        } else {
-            let bound = occupied(&field)?
-                .checked_add(field.size()).and_then(|bytes| bytes.checked_add(64)).ok_or_else(size_error)?;
-            if bound > lease.bytes() { lease.grow_to(bound)?; }
-            Arc::new(Arc::unwrap_or_clone(field).with_name("value"))
-        };
-        let metadata_bound = occupied(&field)?.checked_add(field.size().checked_mul(8).ok_or_else(size_error)?)
-            .ok_or_else(size_error)?;
-        let logical = if metadata_bound <= lease.bytes() || lease.grow_to(metadata_bound).is_ok() {
-            rtdb_columnar::from_field(&field).ok().filter(|ty| {
-                *ty != LogicalType::Nothing && rtdb_columnar::execution_type(ty) == *ty
-            })
-        } else {
-            None
-        };
-        let retained = occupied(&field)?
-            .checked_add(logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?).ok_or_else(size_error)?;
-        if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
-        let reservation = match backing {
-            Some(backing) => reservation.budget().reserve_with_backing(0, [Arc::clone(&reservation), backing].into_iter())?,
-            None => reservation,
-        };
-        let len = array.len();
-        Ok(Self::sharing(vec![Column::Arrow { array, field, logical }], len, reservation))
-    }
-
-    pub fn from_list_parameter(
-        cell: FundedArrowCell<'_>,
-        parameter_type: &LogicalType, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<Self>> {
-        let FundedArrowCell { array, field, owner, row, .. } = cell;
-        let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?)?;
-        if !stable_read_layout(parameter_type, field) || !readable_list_type(parameter_type, field, true) {
-            return Ok(None);
-        }
-        if array.is_null(row) || *parameter_type == LogicalType::Null {
-            return Self::settled(vec![Column::Values(Vec::new())], 0, memory.reserve(256)?).map(Some);
-        }
-        let (DataType::List(child) | DataType::FixedSizeList(child, _)) = field.data_type() else { return Ok(None); };
-        let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row };
-        let Some((_, values, rows)) = cell.sequence_range() else { return Ok(None); };
-        let array = values.slice(rows.start, rows.len());
-        let len = array.len();
-        if len == 0 {
-            return Self::settled(vec![Column::Values(Vec::new())], 0, reservation).map(Some);
-        }
-        let logical = rtdb_columnar::from_field(child)?;
-        let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(size_error)?;
-        Arc::get_mut(&mut reservation).expect("The list slice owns its metadata").shrink_to(metadata)?;
-        let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(size_error)?;
-        let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
-            array.get_buffer_memory_size() > visible.saturating_mul(2).saturating_add(4096)
-        });
-        let (array, custody) = if holds_unused_buffers || bound > memory.available_bytes() {
-            let Ok(compacted) = compact_arrow_rows(array.as_ref(), child, 0..len, memory) else { return Ok(None); };
-            compacted
-        } else {
-            (array, Arc::clone(owner))
-        };
-        let columns = vec![Column::Arrow { field: Arc::clone(child), array, logical: Some(logical) }];
-        Ok(Some(Self { columns, len, reservation, appended: vec![custody] }))
     }
 
     /// Gathers nonempty positions in already resolved batches without building row objects.

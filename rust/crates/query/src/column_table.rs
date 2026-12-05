@@ -35,13 +35,50 @@ pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Optio
         if cell.logical.is_some_and(|logical| *logical != actual) || parameter_type.join(&actual) != *parameter_type {
             return Ok(None);
         }
-        let output = ColumnBatch::from_list_parameter(cell, &actual, &execution.context.memory)?;
+        let output = list_parameter_batch(cell, &actual, &execution.context.memory)?;
         return Ok(output.map(|output| single_batch(Some(output), Arc::clone(&execution.context))));
     } else {
         return Ok(None);
     };
-    let output = ColumnBatch::from_list_parameter(cell, parameter_type, &execution.context.memory)?;
+    let output = list_parameter_batch(cell, parameter_type, &execution.context.memory)?;
     Ok(output.map(|output| single_batch(Some(output), Arc::clone(&execution.context))))
+}
+
+fn list_parameter_batch(
+    cell: FundedArrowCell<'_>,
+    parameter_type: &LogicalType, memory: &Arc<rtdb_columnar::MemoryBudget>,
+) -> Result<Option<ColumnBatch>> {
+    let FundedArrowCell { array, field, owner, row, .. } = cell;
+    let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(rtdb_query_columnar::size_error)?)?;
+    if !rtdb_query_columnar::stable_read_layout(parameter_type, field) || !rtdb_query_columnar::readable_list_type(parameter_type, field, true) {
+        return Ok(None);
+    }
+    if array.is_null(row) || *parameter_type == LogicalType::Null {
+        return ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, memory.reserve(256)?).map(Some);
+    }
+    let (DataType::List(child) | DataType::FixedSizeList(child, _)) = field.data_type() else { return Ok(None); };
+    let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row };
+    let Some((_, values, rows)) = cell.sequence_range() else { return Ok(None); };
+    let array = values.slice(rows.start, rows.len());
+    let len = array.len();
+    if len == 0 {
+        return ColumnBatch::settled(vec![Column::Values(Vec::new())], 0, reservation).map(Some);
+    }
+    let logical = rtdb_columnar::from_field(child)?;
+    let metadata = logical.retained_bytes()?.checked_add(512).ok_or_else(rtdb_query_columnar::size_error)?;
+    Arc::get_mut(&mut reservation).expect("The list slice owns its metadata").shrink_to(metadata)?;
+    let bound = array.get_array_memory_size().checked_add(4096).ok_or_else(rtdb_query_columnar::size_error)?;
+    let holds_unused_buffers = array.to_data().get_slice_memory_size().is_ok_and(|visible| {
+        array.get_buffer_memory_size() > visible.saturating_mul(2).saturating_add(4096)
+    });
+    let (array, custody) = if holds_unused_buffers || bound > memory.available_bytes() {
+        let Ok(compacted) = rtdb_query_columnar::compact_arrow_rows(array.as_ref(), child, 0..len, memory) else { return Ok(None); };
+        compacted
+    } else {
+        (array, Arc::clone(owner))
+    };
+    let columns = vec![Column::Arrow { field: Arc::clone(child), array, logical: Some(logical) }];
+    Ok(Some(ColumnBatch::from_funded_parts(columns, len, reservation, vec![custody])))
 }
 
 pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Result<BoxBatchCursor> {

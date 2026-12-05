@@ -21,6 +21,7 @@ pub mod batches;
 pub mod unnest;
 pub mod cross;
 pub mod literals;
+pub mod list;
 pub mod join_key;
 pub mod join_spill;
 

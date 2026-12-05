@@ -51,7 +51,7 @@ impl rtdb_query_columnar::BatchCursor for ListCursor {
         if batch.values().array().is_some() {
             let backing = batch.backing().cloned();
             let (field, array, reservation) = batch.into_packed_column()?;
-            let output = rtdb_query_columnar::ColumnBatch::from_packed_list(array, field, reservation, backing)?;
+            let output = rtdb_query_operators::list::batch_from_packed_list(array, field, reservation, backing)?;
             return Ok(Some(output));
         }
         let memory = &self.context.memory;

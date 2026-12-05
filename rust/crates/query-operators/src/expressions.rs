@@ -4374,15 +4374,15 @@ mod tests {
         let mut output = field(0, ScalarType::I64);
         output.data_type = LogicalType::list(first.logical_type().join(&second.logical_type()));
         let homogeneous = ColumnBatch::take_rows(&sources, &[(0, 0)], &[0], &memory).unwrap();
-        let (column, _charge) = homogeneous.collect_lists(vec![0, 1], vec![true], &output, &memory).unwrap();
+        let (column, _charge) = rtdb_query_aggregate::list_collection::collect_lists(&homogeneous, vec![0, 1], vec![true], &output, &memory).unwrap();
         assert!(matches!(column, Column::Arrow { .. }));
         assert_eq!(column.value(0).unwrap(), Value::list(vec![first.clone()]));
 
         let heterogeneous = ColumnBatch::take_rows(&sources, &[(0, 0), (1, 0)], &[0], &memory).unwrap();
-        let (column, _charge) = heterogeneous.collect_lists(vec![0, 2], vec![true], &output, &memory).unwrap();
+        let (column, _charge) = rtdb_query_aggregate::list_collection::collect_lists(&heterogeneous, vec![0, 2], vec![true], &output, &memory).unwrap();
         assert_eq!(column.value(0).unwrap(), Value::list(vec![first.clone(), second]));
         let sparse = ColumnBatch::take_rows(&sources, &[(0, 0), (2, 0)], &[0], &memory).unwrap();
-        let (column, _charge) = sparse.collect_lists(vec![0, 2], vec![true], &output, &memory).unwrap();
+        let (column, _charge) = rtdb_query_aggregate::list_collection::collect_lists(&sparse, vec![0, 2], vec![true], &output, &memory).unwrap();
         assert_eq!(column.value(0).unwrap(), Value::list(vec![first, Value::Null]));
     }
 

@@ -715,7 +715,7 @@ impl CollectionVectors {
             valid.push(!rows.is_empty() || (aggregate.function == AggregateFunction::VecAgg && !self.present));
         }
         let picks = self.groups.iter().flatten().copied();
-        ColumnBatch::collect_lists_from_rows(&self.batches, picks, self.selected, offsets, valid, output, memory)
+        crate::list_collection::collect_lists_from_rows(&self.batches, picks, self.selected, offsets, valid, output, memory)
     }
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
@@ -999,7 +999,7 @@ impl CollectionOrder {
             if count == 0 { continue; }
             output.admit_positions(count, groups)?;
             let page = output.batches.len();
-            let retained = if span.len() == count { batch.retain_ordered_list_span(span.clone(), memory)? } else { None };
+            let retained = if span.len() == count { crate::list_collection::retain_ordered_list_span(&batch, span.clone(), memory)? } else { None };
             let _positions = if retained.is_none() {
                 Some(memory.reserve(count.checked_mul(size_of::<(usize, usize)>())
                     .ok_or_else(|| invalid("aggregate-size", "Ordered list positions overflow"))?)?)

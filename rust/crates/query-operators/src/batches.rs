@@ -275,7 +275,7 @@ impl BatchUnnest {
                 let backing = elements.backing().cloned();
                 drop(elements);
                 let reservation = evaluation.into_reservation()?.expect("An evaluated list owns its allocation scope");
-                ColumnBatch::from_packed_list(array, field, reservation, backing)?
+                crate::list::batch_from_packed_list(array, field, reservation, backing)?
             } else {
                 let values = elements.scalar_values().expect("non-Arrow list has evaluated cells");
                 let (column, custody) = pack_evaluated_column(values, memory)?;

@@ -13,6 +13,7 @@ pub mod keys;
 pub mod sort;
 
 pub mod cursor;
+pub mod list_collection;
 pub mod window;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
