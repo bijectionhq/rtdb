@@ -7,12 +7,11 @@ use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema
 use rtdb_query::QueryContext;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef};
 
-use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
+use rtdb_tx::{SqlArguments, values::{BoundArgumentRow, plain_scalar_field}};
 
 use super::{TransactionSql, execute};
 use crate::resolver::{
-    check_table, mutation_put_batches, overflow,
-    plain_scalar_field, scalar_mutation_put_field, with_put_iids,
+    check_table, mutation_encoding::{encode_argument_put, scalar_mutation_put_field}, overflow,
 };
 
 /// How the batched argument-table path ended: it wrote every row, or the statement's output has a shape only the
@@ -204,19 +203,10 @@ impl TransactionSql<'_, '_> {
         drop(cursor);
         drop(parameter);
         let iids = self.writes.buffer.iids(table);
-        let (first, _first_iids) = {
-            let derived = with_put_iids(&first, &iids, memory)?;
-            drop(first);
-            derived
-        };
-        let (rest, _rest_iids): (Vec<_>, Vec<_>) = rest.into_iter()
-            .map(|page| with_put_iids(&page, &iids, memory)).collect::<Result<Vec<_>>>()?.into_iter().unzip();
-        let Some(put) = mutation_put_batches(first.batch(), &rest, self.writes.tx_key().system_time, memory)? else {
+        let Some(put) = encode_argument_put(first, rest, &iids, self.writes.tx_key().system_time, memory)? else {
             return Ok(ArgumentTable::Unsupported);
         };
-        drop(rest);
         drop(inventory);
-        drop(first);
         self.writes.buffer.append_batch(table, put)?;
         Ok(ArgumentTable::Applied)
     }

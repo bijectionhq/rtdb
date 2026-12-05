@@ -1,0 +1,688 @@
+use arrow_array::ArrayRef;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_query::{PreparedQuery, QueryCursor, QueryOptions};
+use rtdb_testkit::snapshot::over_bare_snapshot;
+use rtdb_types::{EntityId, TransactionKey, TxId, transaction_api::submission::SubmitOptions};
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use super::super::{OpenTransaction, ResolveContext, tests::NoRoleChecks};
+
+#[derive(Clone, Copy)]
+enum MutationKind { Put, Delete }
+
+#[test]
+fn buffered_argument_put_derives_iids_in_page_order_and_releases_input_pages() -> Result<()> {
+    use arrow_array::{Int64Array, StructArray, TimestampMicrosecondArray};
+    use arrow_schema::Field;
+
+    let input = MemoryBudget::new(1 << 20);
+    let output = MemoryBudget::new(1 << 20);
+    let page = |id, from| {
+        let doc = StructArray::new(
+            vec![Field::new("_id", DataType::Int64, false)].into(),
+            vec![Arc::new(Int64Array::from(vec![id]))],
+            None,
+        );
+        let columns = [
+            ("doc", Arc::new(doc) as ArrayRef),
+            ("_valid_from", Arc::new(TimestampMicrosecondArray::from(vec![from]).with_timezone("UTC"))),
+            ("_valid_to", Arc::new(TimestampMicrosecondArray::from(vec![None::<i64>]).with_timezone("UTC"))),
+        ];
+        OwnedBatch::new(RecordBatch::try_from_iter(columns).unwrap(), &input)
+    };
+    let table = TableRef::new("public", "items");
+    let iids = rtdb_testkit::keys::lineage_keys().table(&table);
+    let put = encode_argument_put(page(2, 20)?, vec![page(1, 30)?], &iids, Timestamp(10), &output)?
+        .expect("scalar argument pages can be buffered");
+    assert_eq!(input.used_bytes(), 0);
+
+    let events = rtdb_format::data::EventBatch::new(put.batch().clone())?;
+    for (row, (id, from)) in [(2, 20), (1, 30)].into_iter().enumerate() {
+        let header = events.header(row)?;
+        assert_eq!(header.iid, iids.of(&EntityId::Integer(id)));
+        assert_eq!(header.valid_time, Interval::new(Timestamp(from), Timestamp::MAX)?);
+    }
+    Ok(())
+}
+
+fn put_events(
+    batch: &RecordBatch, system_time: Timestamp, mut append: impl FnMut(StoredEvent) -> Result<()>,
+) -> Result<()> {
+    let headers = mutation_put_headers(batch, system_time)?;
+    let documents = mutation_column(batch, "doc")?;
+    for (row, header) in headers.enumerate() {
+        let header = header?;
+        let Value::Struct(document) = documents.read(row)? else {
+            return Err(Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"));
+        };
+        append(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: header.iid,
+            system_from: system_time, valid_time: header.valid_time, operation: StoredOperation::Put(document), recency: None })?;
+    }
+    Ok(())
+}
+
+/// The events a mutation's output writes when every cell is read through `read_value`, as each row once was.
+async fn events_read_row_by_row(mut cursor: QueryCursor, kind: MutationKind, iids: &rtdb_types::TableIids, system_time: Timestamp) -> Vec<StoredEvent> {
+    let mut events = Vec::new();
+    while let Some(batch) = cursor.next_batch().await.unwrap() {
+        let (batch, schema) = (batch.batch(), batch.batch().schema());
+        let cell = |name: &str, row| { let index = schema.index_of(name).unwrap(); rtdb_columnar::read_value(schema.field(index), batch.column(index).as_ref(), row).unwrap() };
+        for row in 0..batch.num_rows() {
+            let iid = match kind {
+                MutationKind::Put => {
+                    let Value::Struct(document) = cell("doc", row) else { panic!("a document") };
+                    iids.of(&document.get("_id").expect("an _id").entity_id().unwrap())
+                }
+                _ => { let Value::FixedSizeBinary(iid) = cell("_iid", row) else { panic!("an IID") }; Iid::from_slice(&iid).unwrap() }
+            };
+            let valid_time = interval(timestamp(&cell("_valid_from", row), system_time).unwrap(), timestamp(&cell("_valid_to", row), Timestamp::MAX).unwrap()).unwrap();
+            let operation = match kind { MutationKind::Put => { let Value::Struct(document) = cell("doc", row) else { panic!("a document") }; StoredOperation::Put(document) }, MutationKind::Delete => StoredOperation::Delete };
+            events.push(StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: system_time, valid_time, operation, recency: None });
+        }
+    }
+    events
+}
+
+#[test]
+fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
+    use arrow_array::{BooleanArray, FixedSizeBinaryArray, Int64Array, StringArray, StructArray, TimestampMicrosecondArray, types::Int64Type};
+    use arrow_buffer::{BooleanBuffer, NullBuffer, ScalarBuffer};
+    use arrow_schema::{Field, TimeUnit as ArrowTimeUnit};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let query_memory = MemoryBudget::new(1 << 24);
+    let ids = Arc::new(Int64Array::from(vec![1, 2]));
+    let clean_null = Arc::new(Int64Array::new(ScalarBuffer::from(vec![8, 0]), Some(NullBuffer::from(vec![true, false]))));
+    let strings = Arc::new(StringArray::from(vec!["first", "second"]));
+    let sliced = Arc::new(StringArray::from(vec!["prefix", "a", "b", "suffix"]).slice(1, 2));
+    let flags = Arc::new(BooleanArray::new(BooleanBuffer::new(vec![0b1111_1101].into(), 0, 2), None));
+    let make_documents = |cells: Vec<bool>| StructArray::try_new(vec![
+        Arc::new(Field::new("_id", DataType::Int64, false)),
+        Arc::new(Field::new("n", DataType::Int64, true)),
+        Arc::new(Field::new("nulls", DataType::Int64, true)),
+        Arc::new(Field::new("s", DataType::Utf8, false)),
+        Arc::new(Field::new("slice", DataType::Utf8, false)),
+        Arc::new(Field::new("flags", DataType::Boolean, false)),
+        Arc::new(Field::new("clean_null", DataType::Int64, true)),
+    ].into(), vec![ids.clone(),
+        Arc::new(Int64Array::new(ScalarBuffer::from(vec![7, 99]), Some(NullBuffer::from(cells)))),
+        Arc::new(Int64Array::from(vec![None::<i64>; 2])), strings.clone(), sliced.clone(), flags.clone(), clean_null.clone(),
+    ], None).unwrap();
+    let iids = FixedSizeBinaryArray::try_from_iter([[1_u8; 16], [2; 16]].into_iter()).unwrap();
+    let times = DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into()));
+    let make_columns = |cells| -> Vec<ArrayRef> { vec![Arc::new(iids.clone()),
+        Arc::new(TimestampMicrosecondArray::from(vec![None, Some(1)]).with_timezone("UTC")),
+        Arc::new(TimestampMicrosecondArray::from(vec![Some(12), None]).with_timezone("UTC")),
+        Arc::new(make_documents(cells)),
+    ] };
+    let columns = make_columns(vec![true, false]);
+    let schema = Arc::new(Schema::new(vec![Field::new("_iid", DataType::FixedSizeBinary(16), false),
+        Field::new("_valid_from", times.clone(), true), Field::new("_valid_to", times, true),
+        Field::new("doc", columns[3].data_type().clone(), false),
+    ]));
+    let output = OwnedBatch::new(RecordBatch::try_new(Arc::clone(&schema), columns).unwrap(), &query_memory).unwrap();
+    let system_time = Timestamp(10);
+    let mut events = Vec::new();
+    put_events(output.batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
+    let expected = rtdb_fold::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let copied = assemble_mutation_put_batch(PutPages::Buffered { first: output.batch(), rest: &[] }, system_time, &memory).unwrap().unwrap();
+
+    let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
+
+    assert_eq!(put.batch(), expected.arrow());
+    let encode = |batch: &RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap();
+    assert_eq!(encode(put.batch()).as_slice(), encode(copied.batch()).as_slice());
+    let content = put.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    assert_eq!(content.column(0).as_primitive::<Int64Type>().values().as_ptr(), ids.values().as_ptr());
+    assert_eq!(content.column(1).as_primitive::<Int64Type>().value(1), 0);
+    assert_eq!(content.column(3).as_string::<i32>().value_data().as_ptr(), strings.value_data().as_ptr());
+    assert_eq!(content.column(4).as_string::<i32>().value_offsets(), &[0, 1, 2]);
+    assert_eq!(content.column(4).as_string::<i32>().value_data(), b"ab");
+    assert_eq!(content.column(5).as_boolean().values().inner().as_slice(), &[1]);
+    assert_eq!(content.column(6).as_primitive::<Int64Type>().values().as_ptr(), clean_null.values().as_ptr());
+    let escaped = content.column(0).clone();
+    drop(output);
+    assert!(query_memory.used_bytes() > 0);
+    drop(put);
+    assert!(query_memory.used_bytes() > 0);
+    drop(escaped);
+    assert_eq!(query_memory.used_bytes(), 0);
+
+    let null_first = RecordBatch::try_new(Arc::clone(&schema), make_columns(vec![false, true])).unwrap();
+    let null_first = OwnedBatch::new(null_first, &query_memory).unwrap();
+    assert!(mutation_put_batch(&null_first, system_time, &memory).unwrap().is_none());
+
+    let mut invalid_times = make_columns(vec![true, false]);
+    invalid_times[2] = Arc::new(TimestampMicrosecondArray::from(vec![Some(12), Some(0)]).with_timezone("UTC"));
+    let invalid_times = OwnedBatch::new(RecordBatch::try_new(schema, invalid_times).unwrap(), &query_memory).unwrap();
+    assert!(mutation_put_batch(&invalid_times, system_time, &memory).unwrap().is_none());
+    let error = put_events(invalid_times.batch(), system_time, |_| {
+        memory.reserve(memory.limit_bytes())?;
+        Ok(())
+    }).unwrap_err();
+    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+}
+
+#[test]
+fn mutation_runs_gather_sparse_union_offsets_with_nullable_vectors() {
+    use arrow_array::{StructArray, UnionArray};
+    use arrow_buffer::ScalarBuffer;
+    use arrow_schema::{Field, UnionFields};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let vector = Value::FixedSizeList(vec![Value::F32(-0.0), Value::Null].into());
+    let ty = vector.logical_type().maybe();
+    let data = rtdb_columnar::copy_array(&ty, &[vector.clone(), Value::Null, vector]).unwrap();
+    let source = StructArray::new(
+        vec![rtdb_columnar::to_field("vector", &ty).unwrap()].into(), vec![data], None,
+    );
+    let fields = UnionFields::try_new([3, 5], [
+        Field::new("struct", source.data_type().clone(), false), Field::new("null", DataType::Null, true),
+    ]).unwrap();
+    let input = UnionArray::try_new(fields, ScalarBuffer::from(vec![3, 3, 5, 3]), Some(ScalarBuffer::from(vec![2, 1, 0, 0])), vec![
+        Arc::new(source), Arc::new(arrow_array::NullArray::new(1)),
+    ]).unwrap();
+    let (source, _) = mutation_document(&input, 0).unwrap();
+    assert_eq!(mutation_document_run(&input, 0, source), 2);
+    assert!(mutation_document(&input, 2).is_none());
+    let read_header = |row| Ok(EventHeader {
+        position: None,
+        commit_position: 0, iid: Iid([row as u8; 16]), system_from: Timestamp(10),
+        valid_time: Interval::ALL, op: EventOp::Put,
+    });
+    let owned = mutation_run_batch(&input, source, 0..2, read_header, &memory).unwrap().unwrap();
+    let put = owned.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    assert_eq!(put.len(), 2);
+    assert_eq!(put.fields(), source.fields());
+    let vector = put.column(0).as_fixed_size_list();
+    assert!(vector.is_null(1));
+    let items = vector.values().as_primitive::<arrow_array::types::Float32Type>();
+    assert_eq!(items.value(0).to_bits(), (-0.0_f32).to_bits());
+    assert!(items.is_null(1));
+}
+
+#[test]
+fn mutation_run_gathers_alternating_legs_of_the_same_struct_layout() {
+    use arrow_array::{StructArray, UnionArray, Float64Array};
+    use arrow_buffer::ScalarBuffer;
+    use arrow_schema::{Field, UnionFields};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let list = |value| Arc::new(arrow_array::FixedSizeListArray::new(
+        Arc::new(Field::new("item", DataType::Float64, true)), 2,
+        Arc::new(Float64Array::from(vec![Some(value), None])), None,
+    )) as ArrayRef;
+    let doc = |value| {
+        let data = list(value);
+        StructArray::new(vec![Field::new("vector", data.data_type().clone(), false)].into(), vec![data], None)
+    };
+    let a = doc(-0.0);
+    let b = doc(7.0);
+    let fields = UnionFields::try_new([3, 5], [
+        Field::new("first", a.data_type().clone(), false), Field::new("second", b.data_type().clone(), false),
+    ]).unwrap();
+    let input = UnionArray::try_new(fields, ScalarBuffer::from(vec![5, 3, 5, 3]), Some(ScalarBuffer::from(vec![0; 4])), vec![
+        Arc::new(a), Arc::new(b),
+    ]).unwrap();
+    let (source, _) = mutation_document(&input, 0).unwrap();
+    assert_eq!(alternating_document_run(&input, 0, source), 4);
+    let batch = mutation_run_batch(&input, source, 0..4, |row| Ok(EventHeader {
+        position: None,
+        commit_position: 0, iid: Iid([row as u8; 16]), system_from: Timestamp(10),
+        valid_time: Interval::ALL, op: EventOp::Put,
+    }), &memory).unwrap().unwrap();
+    let put = batch.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    let values = put.column(0).as_fixed_size_list().values().as_primitive::<arrow_array::types::Float64Type>();
+    assert_eq!(values.iter().map(|value| value.map(f64::to_bits)).collect::<Vec<_>>(), [
+        Some(7.0_f64.to_bits()), None, Some((-0.0_f64).to_bits()), None,
+        Some(7.0_f64.to_bits()), None, Some((-0.0_f64).to_bits()), None,
+    ]);
+}
+
+#[test]
+fn alternating_mutation_run_admits_distinct_sources_and_selected_payload() {
+    use arrow_array::{StringArray, StructArray, UnionArray};
+    use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
+    use arrow_schema::{Field, UnionFields};
+
+    let rows = 64;
+    let make_input = |masked_bytes: usize, pick| {
+        let document = |first| {
+            let mut values = vec![b'x'; 1 + masked_bytes];
+            values[0] = first;
+            let offsets = OffsetBuffer::new(ScalarBuffer::from(vec![0, 1, (1 + masked_bytes) as i32]));
+            let column = StringArray::new(offsets, values.into(), Some(NullBuffer::from(vec![true, false])));
+            StructArray::new(vec![Field::new("payload", DataType::Utf8, true)].into(), vec![Arc::new(column)], None)
+        };
+        let a = document(b'a');
+        let b = document(b'b');
+        let fields = UnionFields::try_new([3, 5], [
+            Field::new("a", a.data_type().clone(), false), Field::new("b", b.data_type().clone(), false),
+        ]).unwrap();
+        let types = (0..rows).map(|row| if row % 2 == 0 { 5_i8 } else { 3 }).collect::<Vec<_>>();
+        UnionArray::try_new(fields, types.into(), Some(vec![pick; rows].into()), vec![Arc::new(a), Arc::new(b)]).unwrap()
+    };
+    let read_header = |row| Ok(EventHeader {
+        position: None,
+        commit_position: 0, iid: Iid([row as u8; 16]), system_from: Timestamp(10),
+        valid_time: Interval::ALL, op: EventOp::Put,
+    });
+    let memory = MemoryBudget::new(100_000);
+    let input = make_input(2400, 0);
+    let (source, _) = mutation_document(&input, 0).unwrap();
+    assert!(source.get_array_memory_size() <= 4096);
+    let gathered = mutation_run_batch(&input, source, 0..rows, read_header, &memory).unwrap().unwrap();
+    let put = gathered.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
+    let strings = put.column(0).as_string::<i32>();
+    let events = rtdb_format::data::EventBatch::new(gathered.batch().clone()).unwrap();
+    for row in 0..rows {
+        assert_eq!(strings.value(row), if row % 2 == 0 { "b" } else { "a" });
+        assert_eq!(events.header(row).unwrap().iid, read_header(row).unwrap().iid);
+    }
+    drop(events);
+    drop(gathered);
+    assert_eq!(memory.used_bytes(), 0);
+
+    let masked = make_input(2400, 1);
+    let (source, _) = mutation_document(&masked, 0).unwrap();
+    let error = mutation_run_batch(&masked, source, 0..rows, read_header, &memory).unwrap_err();
+    assert_eq!(error.code, "rtdb/memory-budget-exceeded");
+    assert_eq!(memory.used_bytes(), 0);
+
+    let large = make_input(5000, 0);
+    let (source, _) = mutation_document(&large, 0).unwrap();
+    assert!(mutation_run_batch(&large, source, 0..rows, read_header, &memory).unwrap().is_none());
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() -> Result<()> {
+    use arrow_array::{FixedSizeBinaryArray, Float64Array, StructArray, TimestampMicrosecondArray, UnionArray};
+    use arrow_buffer::ScalarBuffer;
+    use arrow_schema::{Field, Schema, TimeUnit as ArrowTimeUnit, UnionFields};
+
+    let doc = |value: Value, marker: Option<i64>| {
+        let ty = value.logical_type();
+        let data = rtdb_columnar::copy_array(&ty, &[value]).unwrap();
+        let mut fields = vec![rtdb_columnar::to_field("vector", &ty).unwrap(), Field::new("tag", DataType::Float64, true)];
+        let mut columns = vec![data, Arc::new(Float64Array::from(vec![Some(1.0)])) as ArrayRef];
+        if let Some(marker) = marker {
+            fields.push(Field::new("marker", DataType::Int64, false));
+            columns.push(Arc::new(arrow_array::Int64Array::from(vec![marker])));
+        }
+        StructArray::new(fields.into(), columns, None)
+    };
+    let a = doc(Value::list(vec![Value::F32(-0.0), Value::Null]), None);
+    let b = doc(Value::list(vec![Value::F64(3.0), Value::Null]), Some(42));
+    let legs = UnionFields::try_new([3, 5], [
+        Field::new("first", a.data_type().clone(), false), Field::new("second", b.data_type().clone(), false),
+    ]).unwrap();
+    let documents = UnionArray::try_new(legs, ScalarBuffer::from(vec![3, 5, 3, 5]), Some(ScalarBuffer::from(vec![0; 4])), vec![
+        Arc::new(a), Arc::new(b),
+    ]).unwrap();
+    let times = DataType::Timestamp(ArrowTimeUnit::Microsecond, Some("UTC".into()));
+    let schema = Arc::new(Schema::new(vec![Field::new("_iid", DataType::FixedSizeBinary(16), false),
+        Field::new("_valid_from", times.clone(), true), Field::new("_valid_to", times, true),
+        Field::new("doc", documents.data_type().clone(), false),
+    ]));
+    let page = RecordBatch::try_new(schema, vec![
+        Arc::new(FixedSizeBinaryArray::try_from_iter((1_u8..=4).map(|id| [id; 16])).unwrap()),
+        Arc::new(TimestampMicrosecondArray::from(vec![None::<i64>; 4]).with_timezone("UTC")),
+        Arc::new(TimestampMicrosecondArray::from(vec![None::<i64>; 4]).with_timezone("UTC")),
+        Arc::new(documents),
+    ]).unwrap();
+    let table = TableRef::new("public", "vectors");
+    let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+    let encoding = MemoryBudget::new(1 << 24);
+    let staged = |limit: usize| -> Result<Vec<u8>> {
+        let memory = MemoryBudget::new(limit);
+        let context = ResolveContext {
+            footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
+            owned_witness_scope: None, database: "xtdb".into(),
+            storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
+            default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+            execution_observer: None, tracer: None,
+        };
+        let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let options = SubmitOptions::default();
+        let mut tx = OpenTransaction::new(over_bare_snapshot(base.snapshot()), key, &options, &context)?;
+        let page = OwnedBatch::new(page.clone(), &memory)?;
+        stage_put_with_iids(&mut tx.writes.buffer, &table, &page, &memory)?;
+        let writes = tx.writes.buffer.stage()?;
+        let batch = writes.tables()[&table].batch().expect("the page stages puts").arrow();
+        Ok(rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
+    };
+    let ample = staged(1 << 24)?;
+    let mut refused = false;
+    for limit in (16 << 10..=1 << 20).step_by(8 << 10) {
+        match staged(limit) {
+            Ok(bytes) => assert_eq!(bytes, ample, "a {limit}-byte budget changed the staged bytes"),
+            Err(error) => { assert_eq!(error.code, "rtdb/memory-budget-exceeded"); refused = true; }
+        }
+    }
+    assert!(refused, "the smallest budgets refuse the page instead of staging another layout");
+    Ok(())
+}
+
+#[test]
+fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual_puts() {
+    use arrow_array::{Float64Array, StructArray, UnionArray};
+    use arrow_buffer::{NullBuffer, ScalarBuffer};
+    use arrow_schema::{Field, UnionFields};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let doc = |value: Value, marker: Option<i64>| {
+        let ty = value.logical_type();
+        let data = rtdb_columnar::copy_array(&ty, &[value]).unwrap();
+        let mut fields = vec![rtdb_columnar::to_field("vector", &ty).unwrap(), Field::new("tag", DataType::Float64, true)];
+        let mut columns = vec![data, Arc::new(Float64Array::from(vec![Some(1.0)]))];
+        if let Some(marker) = marker {
+            fields.push(Field::new("marker", DataType::Int64, false));
+            columns.push(Arc::new(arrow_array::Int64Array::from(vec![marker])));
+        }
+        StructArray::new(fields.into(), columns, None)
+    };
+    let a = doc(Value::list(vec![Value::F32(-0.0), Value::Null]), None);
+    let b = doc(Value::list(vec![Value::F64(3.0), Value::Null]), Some(42));
+    let fields = UnionFields::try_new([3, 5], [
+        Field::new("first", a.data_type().clone(), false), Field::new("second", b.data_type().clone(), false),
+    ]).unwrap();
+    let input = UnionArray::try_new(fields, ScalarBuffer::from(vec![3, 5, 3, 5]), Some(ScalarBuffer::from(vec![0; 4])), vec![
+        Arc::new(a), Arc::new(b),
+    ]).unwrap();
+    let target = TableRef::new("public", "vectors");
+    let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+    let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
+        system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
+    let base = Snapshot::new(Arc::new(rtdb_fold::inventory::TrieCatalog::default()), Arc::new(rtdb_fold::table_catalog::TableCatalog::default()),
+        Arc::new(rtdb_fold::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+    let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
+    for row in 0..input.len() {
+        let (document, offset) = mutation_document(&input, row).unwrap();
+        let batch = rtdb_format::data::owned_put_batch(Arc::new(document.slice(offset, 1)), &[header(row).unwrap()], None, &memory).unwrap();
+        old.append_batch(&target, batch).unwrap();
+    }
+    let mut combined = TransactionBuffer::new(base, key, Arc::clone(&memory)).unwrap();
+    let (batch, declarations) = mutation_layout_batch(&input, header, &memory).unwrap().unwrap();
+    assert_eq!(declarations.get("marker"), Some(&LogicalType::Scalar(ScalarType::I64)));
+    let put = batch.batch().column_by_name("op").unwrap().as_union().child(2).as_struct().slice(0, 1);
+    let mut columns = put.columns().to_vec();
+    let tag = put.fields().iter().position(|field| field.name() == "tag").unwrap();
+    columns[tag] = Arc::new(Float64Array::new(vec![123.0].into(), Some(NullBuffer::from(vec![false]))));
+    let extra = StructArray::new(put.fields().clone(), columns, None);
+    let extra = rtdb_format::data::owned_put_batch(Arc::new(extra), &[header(4).unwrap()], None, &memory).unwrap();
+    combined.append_assembled_put_batch(&target, batch, &declarations).unwrap();
+    old.append_batch(&target, extra.clone()).unwrap();
+    combined.append_batch(&target, extra).unwrap();
+    let old = old.stage().unwrap();
+    let combined = combined.stage().unwrap();
+    let (old, combined) = (&old.tables()[&target], &combined.tables()[&target]);
+    assert_eq!(old.column_types(), combined.column_types());
+    let encode = |write: &rtdb_fold::live::TableWrite| {
+        let batch = write.batch().unwrap().arrow();
+        rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
+    };
+    assert_eq!(encode(old).as_slice(), encode(combined).as_slice());
+}
+
+#[test]
+fn heterogeneous_mutation_layout_reads_any_cell_and_reports_its_own_errors() {
+    use arrow_array::{Int64Array, StringArray, StructArray, UnionArray};
+    use arrow_buffer::ScalarBuffer;
+    use arrow_schema::{Field, UnionFields};
+    use rtdb_format::data::EncodedEvent;
+
+    let memory = MemoryBudget::new(1 << 24);
+    let a = StructArray::new(vec![Field::new("_id", DataType::Int64, false), Field::new("label", DataType::Utf8, true)].into(),
+        vec![Arc::new(Int64Array::from(vec![1])), Arc::new(StringArray::from(vec![Some("one")]))], None);
+    let b = StructArray::new(vec![Field::new("_id", DataType::Int64, false)].into(),
+        vec![Arc::new(Int64Array::from(vec![2]))], None);
+    let header = |row: usize| EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
+        system_from: Timestamp(10), valid_time: Interval::ALL, op: EventOp::Put };
+
+    let put = MutationPut { document: &a, row: 0, header: header(0) };
+    assert_eq!(*put.put_cell("label", &LogicalType::Scalar(ScalarType::Utf8)).unwrap(), Value::Utf8("one".into()));
+    let absent = MutationPut { document: &b, row: 0, header: header(1) };
+    assert_eq!(*absent.put_cell("label", &LogicalType::Scalar(ScalarType::Utf8)).unwrap(), Value::Null);
+    assert_eq!(*absent.put_cell("label", &LogicalType::Nothing).unwrap(), Value::Undefined);
+
+    let fields = UnionFields::try_new([0, 1], [
+        Field::new("first", a.data_type().clone(), false), Field::new("second", b.data_type().clone(), false),
+    ]).unwrap();
+    let input = UnionArray::try_new(fields, ScalarBuffer::from(vec![0, 1]), Some(ScalarBuffer::from(vec![0, 0])), vec![
+        Arc::new(a.clone()), Arc::new(b.clone()),
+    ]).unwrap();
+    let (batch, _) = mutation_layout_batch(&input, |row| Ok(header(row)), &memory).unwrap().expect("differing layouts batch together");
+    assert_eq!(batch.batch().num_rows(), 2);
+    let refused = |row| if row == 1 { Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "test")) } else { Ok(header(row)) };
+    let error = mutation_layout_batch(&input, refused, &memory).unwrap_err();
+    assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
+}
+
+#[test]
+fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
+    use arrow_array::{ArrayRef, FixedSizeBinaryArray, TimestampMicrosecondArray};
+    use arrow_schema::Field;
+
+    let memory = MemoryBudget::new(1 << 24);
+    let docs = (1i64..=2).map(|id| Value::Struct(StructFields::from([
+        ("_id".into(), Value::I64(id)),
+        ("value".into(), Value::Struct(StructFields::from([
+            ("dates".into(), Value::list(vec![Value::I64(id * 10), Value::I64(id * 11)])),
+            ("flags".into(), Value::FixedSizeList(vec![Value::Bool(id == 1), Value::Bool(true)].into())),
+        ]))),
+    ]))).collect::<Vec<_>>();
+    let doc_type = docs[0].logical_type();
+    let doc_field = rtdb_columnar::to_field("doc", &doc_type).unwrap();
+    let iids = (1i64..=2).map(|id| rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "docs")).of(&rtdb_types::EntityId::Integer(id)).0).collect::<Vec<_>>();
+    let columns: Vec<ArrayRef> = vec![
+        Arc::new(FixedSizeBinaryArray::try_from_iter(iids.iter()).unwrap()),
+        Arc::new(TimestampMicrosecondArray::from(vec![12, 50]).with_timezone("UTC")),
+        Arc::new(TimestampMicrosecondArray::from(vec![20, 75]).with_timezone("UTC")),
+        rtdb_columnar::copy_array(&doc_type, &docs).unwrap(),
+    ];
+    let fields = vec![
+        Field::new("_iid", columns[0].data_type().clone(), false),
+        Field::new("_valid_from", columns[1].data_type().clone(), false),
+        Field::new("_valid_to", columns[2].data_type().clone(), false),
+        doc_field,
+    ];
+    let query_memory = MemoryBudget::new(1 << 24);
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+    let batch = OwnedBatch::new(batch, &query_memory).unwrap();
+    let system_time = Timestamp(10);
+    let mut events = Vec::new();
+    put_events(batch.batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
+    let expected = rtdb_fold::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let output = mutation_put_batch(&batch, system_time, &memory).unwrap().expect("Expected Arrow mutation payload");
+    drop(batch);
+    assert_eq!(query_memory.used_bytes(), 0);
+    assert_eq!(output.batch(), expected.arrow());
+    assert_eq!(events[0].valid_time, Interval::from_micros(12, 20).unwrap());
+    assert_eq!(events[1].valid_time, Interval::from_micros(50, 75).unwrap());
+}
+
+fn tombstone_selection(
+    iids: Vec<Option<[u8; 16]>>, from: Vec<Option<i64>>, to: Vec<Option<i64>>,
+) -> RecordBatch {
+    use arrow_array::{FixedSizeBinaryArray, TimestampMicrosecondArray};
+
+    RecordBatch::try_from_iter([
+        ("_iid", Arc::new(FixedSizeBinaryArray::try_from_sparse_iter_with_size(iids.into_iter(), 16).unwrap()) as ArrayRef),
+        ("_valid_from", Arc::new(TimestampMicrosecondArray::from(from).with_timezone("Australia/Sydney"))),
+        ("_valid_to", Arc::new(TimestampMicrosecondArray::from(to).with_timezone("UTC"))),
+    ]).unwrap()
+}
+
+#[test]
+fn tombstone_pages_keep_ordinals_and_replica_bytes_across_mixed_writes() -> Result<()> {
+    let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+    let table = TableRef::new("public", "items");
+    let other = TableRef::new("public", "other");
+    let memory = MemoryBudget::new(1 << 24);
+    let input_memory = MemoryBudget::new(1 << 24);
+    let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let stage = |typed| {
+        let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
+        let page = OwnedBatch::new(tombstone_selection(
+            vec![Some([1; 16]), Some([2; 16]), Some([3; 16]), Some([4; 16])],
+            vec![None, None, Some(20), None], vec![None, Some(40), None, None],
+        ), &input_memory)?;
+        let selection = page.batch().slice(1, 2);
+        let tombstones = |buffer: &mut TransactionBuffer<Snapshot>, table, kind| {
+            if typed { stage_tombstones(buffer, table, &selection, kind, &memory) }
+            else { tombstone_events(&selection, kind, key.system_time, |event| buffer.append_to(table, event).map(drop)) }
+        };
+        let document = StructFields::from([("_id".into(), Value::I64(1))]);
+        buffer.put(table.clone(), document.clone(), Interval::ALL)?;
+        tombstones(&mut buffer, &table, Tombstone::Delete)?;
+        tombstones(&mut buffer, &other, Tombstone::Erase)?;
+        let fields = document.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect();
+        let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: buffer.iids(&table).of(&EntityId::Integer(1)), system_from: key.system_time, valid_time: Interval::ALL,
+            operation: StoredOperation::Put(document), recency: None };
+        buffer.append_batch(&table, rtdb_format::data::owned_event_batch(&[put], Some(fields), false, &memory)?)?;
+        tombstones(&mut buffer, &table, Tombstone::Erase)?;
+        tombstones(&mut buffer, &other, Tombstone::Delete)?;
+        drop(selection);
+        drop(page);
+        assert_eq!(input_memory.used_bytes(), 0);
+        buffer.stage()
+    };
+    let rows = stage(false)?;
+    let batches = stage(true)?;
+    for (target, ordinals) in [(&table, &[0, 1, 2, 5, 6, 7][..]), (&other, &[3, 4, 8, 9][..])] {
+        let actual = batches.tables()[target].batch().unwrap();
+        let expected = rows.tables()[target].batch().unwrap();
+        let bytes = |page: &RecordBatch| rtdb_tx::ipc::encode(page.schema_ref(), [page], &memory);
+        assert_eq!(bytes(actual.arrow())?.as_slice(), bytes(expected.arrow())?.as_slice());
+        let positions = (0..actual.len()).map(|row| actual.header(row).unwrap().position.unwrap().ordinal).collect::<Vec<_>>();
+        assert_eq!(positions.as_slice(), ordinals);
+    }
+    let actual = batches.tables()[&table].batch().unwrap();
+    let headers = (1..=2).map(|row| actual.header(row).unwrap()).collect::<Vec<_>>();
+    assert_eq!(headers[0].iid, Iid([2; 16]));
+    assert_eq!(headers[0].valid_time, Interval::from_micros(10, 40)?);
+    assert_eq!(headers[1].iid, Iid([3; 16]));
+    assert_eq!(headers[1].valid_time, Interval::new(Timestamp(20), Timestamp::MAX)?);
+    assert_eq!(actual.header(4)?.valid_time, Interval::ALL);
+    Ok(())
+}
+
+#[test]
+fn tombstone_page_fallback_keeps_row_errors_and_empty_schema_validation() -> Result<()> {
+    let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+    let table = TableRef::new("public", "items");
+    let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let page = tombstone_selection(vec![Some([1; 16]), Some([2; 16]), None],
+        vec![None, Some(20), None], vec![None, Some(20), None]);
+    for (budget, error) in [(1, "rtdb/memory-budget-exceeded"), (1 << 20, "xtdb.indexer/invalid-valid-times")] {
+        let memory = MemoryBudget::new(budget);
+        let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
+        let actual = stage_tombstones(&mut buffer, &table, &page, Tombstone::Delete, &memory).unwrap_err();
+        assert_eq!(actual.code, error);
+    }
+
+    let memory = MemoryBudget::new(1 << 20);
+    let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
+    let empty = page.slice(0, 0);
+    stage_tombstones(&mut buffer, &table, &empty, Tombstone::Delete, &memory)?;
+    assert!(!buffer.has_pending_table(&table));
+    let missing = empty.project(&[0]).unwrap();
+    let error = stage_tombstones(&mut buffer, &table, &missing, Tombstone::Delete, &memory).unwrap_err();
+    assert_eq!(error.code, "rtdb.tx/mutation-schema");
+
+    let untyped_bounds = RecordBatch::try_from_iter([
+        ("_iid", Arc::clone(page.slice(0, 1).column(0))),
+        ("_valid_from", Arc::new(arrow_array::NullArray::new(1))),
+        ("_valid_to", Arc::new(arrow_array::NullArray::new(1))),
+    ]).unwrap();
+    stage_tombstones(&mut buffer, &table, &untyped_bounds, Tombstone::Delete, &memory)?;
+    let writes = buffer.stage()?;
+    let event = writes.tables()[&table].batch().unwrap().header(0)?;
+    assert_eq!(event.valid_time, Interval::new(key.system_time, Timestamp::MAX)?);
+    Ok(())
+}
+
+
+#[test]
+fn a_tombstone_page_does_not_retain_a_reservation_per_row() -> Result<()> {
+    let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
+    let table = TableRef::new("public", "items");
+    let base = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+    let memory = MemoryBudget::new(128 << 10);
+    let page = tombstone_selection(vec![Some([1; 16]); 64], vec![None; 64], vec![None; 64]);
+    let mut buffer = TransactionBuffer::new(base.snapshot(), key, Arc::clone(&memory))?;
+    stage_tombstones(&mut buffer, &table, &page, Tombstone::Erase, &memory)?;
+    assert_eq!(buffer.stage()?.tables()[&table].batch().unwrap().len(), 64);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_does() {
+    let memory = MemoryBudget::new(1 << 26);
+    let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
+        write_event_origins: false,
+        owned_witness_scope: None,
+
+        database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
+        memory: Arc::clone(&memory), query_options: QueryOptions::default(),
+        scan_accelerators: Default::default(),
+        cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
+        execution_observer: None, tracer: None,
+    };
+    let state = rtdb_fold::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let options = SubmitOptions::default();
+    let system_time = Timestamp(1_000_000);
+    let mut tx = OpenTransaction::new(over_bare_snapshot(state.value().snapshot()), TransactionKey { tx_id: TxId(0), system_time }, &options, &resolve).unwrap();
+    let table = TableRef::new("public", "items");
+    let instant = |micros: i64| Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let cells: [(Value, Value, Value, Value, Value); 5] = [
+        (Value::F64(f64::NAN), Value::Utf8("a".into()), Value::I64(1), instant(1_000), Value::DateDay(18_000)),
+        (Value::F64(1.5), Value::Null, Value::Null, Value::Null, Value::Null),
+        (Value::F64(-0.0), Value::Utf8(String::new()), Value::I64(3), instant(-1), Value::DateDay(-1)),
+        (Value::Null, Value::Utf8("b".into()), Value::I64(200), instant(i64::MAX - 1), Value::DateDay(0)),
+        (Value::F64(0.0), Value::Utf8("c".into()), Value::I64(-5), instant(0), Value::Null),
+    ];
+    for (id, (f, t, n, ts, d)) in cells.into_iter().enumerate() {
+        let document = StructFields::from([("_id".into(), Value::I64(id as i64)), ("f".into(), f), ("t".into(), t), ("n".into(), n), ("ts".into(), ts), ("d".into(), d)]);
+        let to = if id == 2 { Timestamp(5_000_000) } else { Timestamp::MAX };
+        tx.writes.buffer.put(table.clone(), document, Interval::new(Timestamp(id as i64 * 1000), to).unwrap()).unwrap();
+    }
+    let statements = [
+        "UPDATE items SET f = f", "UPDATE items SET f = f * 1.01 WHERE n < 100", "UPDATE items SET t = t, ts = ts, d = d",
+        "UPDATE items SET n = n + 1", "UPDATE items SET t = 'z' WHERE _id = 1", "UPDATE items SET d = d, f = 0.0 WHERE ts IS NOT NULL",
+        "UPDATE items SET ts = NULL", "DELETE FROM items WHERE n = 1", "INSERT INTO copies SELECT * FROM items",
+    ];
+    let mut written = 0;
+    for statement in statements {
+        let context = || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).unwrap();
+        let (input, kind) = match rtdb_sql::prepare_tx(statement, &context().catalog, &Default::default()).unwrap() {
+            rtdb_sql::Mutation::Put { input, .. } => (input, MutationKind::Put),
+            rtdb_sql::Mutation::Delete { input, .. } => (input, MutationKind::Delete),
+            _ => panic!("{statement} is a put or a delete"),
+        };
+        let query = PreparedQuery::new_in(input, &memory).unwrap();
+        let target = if statement.starts_with("INSERT INTO copies") { TableRef::new("public", "copies") } else { table.clone() };
+        let iids = tx.writes.buffer.iids(&target);
+        let expected = events_read_row_by_row(query.execute(context(), vec![]).await.unwrap(), kind, &iids, system_time).await;
+        let mut cursor = query.execute_columns(context(), vec![]).await.unwrap();
+        let mut actual = Vec::new();
+        while let Some(batch) = cursor.next_batch().await.unwrap() {
+            let append = |event| { actual.push(event); Ok(()) };
+            match kind {
+                MutationKind::Put => {
+                    let (page, _charge) = with_put_iids(&batch, &iids, &memory).unwrap();
+                    put_events(page.batch(), system_time, append).unwrap();
+                }
+                MutationKind::Delete => tombstone_events(batch.batch(), Tombstone::Delete, system_time, append).unwrap(),
+            }
+        }
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"), "{statement}");
+        written += actual.len();
+    }
+    assert!(written > 15, "the statements should write events, wrote {written}");
+}

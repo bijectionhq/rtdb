@@ -1,18 +1,13 @@
 use std::sync::Arc;
 
 use arrow_array::ArrayRef;
-use arrow_schema::DataType;
 use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, StructFields, TableRef, Timestamp, TransactionKey};
 
-use super::{
-    ResolveContext, alternating_document_run, check_table, check_writer_table, interval,
-    mutation_column, mutation_document, mutation_document_run, mutation_layout_batch,
-    mutation_put_batch, mutation_run_batch,
-};
+use super::{ResolveContext, check_table, check_writer_table};
 
 pub(super) struct TransactionWrites<'a> {
     pub(super) buffer: TransactionBuffer<Snapshot>,
@@ -87,55 +82,6 @@ impl<'a> TransactionWrites<'a> {
     }
 
     pub(super) fn declare_table(&mut self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<()> { check_table(&table)?; self.buffer.declare_table(table, columns) }
-
-    pub(super) fn stage_mutation_puts(&mut self, table: &TableRef, page: &OwnedBatch, system_time: Timestamp) -> Result<()> {
-        let batch = page.batch();
-        if batch.num_rows() == 0 { return Ok(()); }
-        let memory = &self.context.memory;
-        if let Some(put) = mutation_put_batch(page, system_time, memory)? { return self.buffer.append_batch(table, put); }
-
-        let iids = mutation_column(batch, "_iid")?;
-        let from = mutation_column(batch, "_valid_from")?;
-        let to = mutation_column(batch, "_valid_to")?;
-        let documents = batch.column_by_name("doc")
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document column"))?;
-        let read_header = |row| Ok(EventHeader {
-            position: None,
-            commit_position: 0,
-            iid: iids.iid(row)?, system_from: system_time,
-            valid_time: interval(from.time(row, system_time)?, to.time(row, Timestamp::MAX)?)?, op: EventOp::Put,
-        });
-        if matches!(documents.data_type(), DataType::Union(..))
-            && let Some((put, declarations)) = mutation_layout_batch(documents.as_ref(), &read_header, memory)? {
-            return self.buffer.append_assembled_put_batch(table, put, &declarations);
-        }
-        let mut start = 0;
-        while start < batch.num_rows() {
-            let Some((document, _)) = mutation_document(documents.as_ref(), start) else {
-                read_header(start)?;
-                return Err(Anomaly::fault("rtdb.tx/mutation-document", "Put mutation has no document"));
-            };
-            let end = mutation_document_run(documents.as_ref(), start, document);
-            let gathered_end = if end == start + 1 {
-                alternating_document_run(documents.as_ref(), start, document)
-            } else { end };
-            if gathered_end > start + 1
-                && let Some(batch) = mutation_run_batch(documents.as_ref(), document, start..gathered_end, &read_header, memory)? {
-                self.buffer.append_batch(table, batch)?;
-                start = gathered_end;
-                continue;
-            }
-            for row in start..end {
-                let header = read_header(row)?;
-                let (document, index) = mutation_document(documents.as_ref(), row).expect("A document run has a struct at every position");
-                let content = document.slice(index, 1);
-                let batch = rtdb_format::data::funded_put_batch(Arc::new(content), &[header], memory)?;
-                self.buffer.append_batch(table, batch)?;
-            }
-            start = end;
-        }
-        Ok(())
-    }
 
     pub(super) fn try_stage_control_put(
         &mut self, table: &TableRef, iid: Iid, valid_time: Interval, document: ArrayRef,

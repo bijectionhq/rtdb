@@ -10,7 +10,7 @@ use rtdb_types::{
 };
 
 use super::{
-    OutputColumn, check_table, interval, mutation_column, overflow,
+    check_table, interval, mutation_encoding::{OutputColumn, mutation_column}, overflow,
     transaction_reads::TransactionReads, transaction_writes::TransactionWrites,
 };
 

@@ -3,7 +3,10 @@ use std::sync::Arc;
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 
-use super::{mutation_query, transaction_sql::PlannedMutation};
+use rtdb_query::PreparedQuery;
+use rtdb_types::Result;
+
+use super::transaction_sql::PlannedMutation;
 
 /// Mutations a resolver planned for earlier transactions, by statement text, so that a statement submitted again is
 /// neither planned nor optimized again. A transaction reuses one only while its prepare options match and its own
@@ -87,5 +90,15 @@ fn shareable(mutation: &rtdb_sql::Mutation) -> bool {
         rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
         | rtdb_sql::Mutation::Erase { input, .. } => !literal(input),
         _ => false,
+    }
+}
+
+/// The input of a put, patch, delete or erase, prepared for execution.
+fn mutation_query(mutation: &rtdb_sql::Mutation, memory: &Arc<MemoryBudget>) -> Result<Option<PreparedQuery>> {
+    match mutation {
+        rtdb_sql::Mutation::Put { input, .. } | rtdb_sql::Mutation::Patch { input, .. } | rtdb_sql::Mutation::Delete { input, .. }
+        | rtdb_sql::Mutation::Erase { input, .. } =>
+            PreparedQuery::new_in(Arc::clone(input), memory).map(Some),
+        _ => Ok(None),
     }
 }

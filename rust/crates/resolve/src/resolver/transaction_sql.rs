@@ -8,13 +8,18 @@ use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundAr
 use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp, Value};
 
 use super::{
-    MutationKind, admit_sql_syntax, check_table, footprint_grant_state, interval,
-    mutation_column, mutation_plans::MutationPlans, overflow, retention::TransactionReceipts,
-    stage_mutation_tombstones, time_value, transaction_reads::TransactionReads,
-    transaction_writes::TransactionWrites, with_put_iids,
+    admit_sql_syntax, check_table, footprint_grant_state, interval,
+    mutation_encoding::{self, Tombstone, mutation_column}, mutation_plans::MutationPlans,
+    overflow, retention::TransactionReceipts, time_value, transaction_reads::TransactionReads,
+    transaction_writes::TransactionWrites,
 };
 
 mod sql_argument_table;
+
+enum MutationKind {
+    Put,
+    Tombstone(Tombstone),
+}
 
 pub(super) struct TransactionSql<'t, 'a> {
     writes: &'t mut TransactionWrites<'a>,
@@ -100,8 +105,8 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 // The document patch prepares a put through this dispatcher.
                 return Box::pin(self.patch_sql_documents(&table.table, cursor)).await;
             }
-            Mutation::Delete { table, input } => (Some(table), input, MutationKind::Delete),
-            Mutation::Erase { table, input } => (Some(table), input, MutationKind::Erase),
+            Mutation::Delete { table, input } => (Some(table), input, MutationKind::Tombstone(Tombstone::Delete)),
+            Mutation::Erase { table, input } => (Some(table), input, MutationKind::Tombstone(Tombstone::Erase)),
             Mutation::Assert { input, message } => {
                 let mut cursor = execute(input, context, arguments, syntax).await?;
                 while let Some(batch) = cursor.next_batch().await? {
@@ -214,24 +219,20 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
             None => execute(input, context, arguments, syntax).await?,
         };
-        let system_time = self.writes.tx_key().system_time;
+        let memory = &self.reads.context.memory;
         while let Some(batch) = cursor.next_batch().await? {
             match kind {
-                MutationKind::Put => {
-                    let (page, _iids) = with_put_iids(&batch, &self.writes.buffer.iids(&table.table), &self.reads.context.memory)?;
-                    self.writes.stage_mutation_puts(&table.table, &page, system_time)?
-                }
-                MutationKind::Erase => {
+                MutationKind::Put => mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &batch, memory)?,
+                MutationKind::Tombstone(tombstone) => {
                     let batch = batch.batch();
-                    stage_mutation_tombstones(&mut self.writes.buffer, &table.table, batch, kind, system_time, &self.reads.context.memory)?;
-                    let iids = mutation_column(batch, "_iid")?;
-                    for row in 0..batch.num_rows() {
-                        TransactionReceipts::new(&mut *self.writes, self.reads, self.decision_time).retire_unit_metadata(&table.table, iids.iid(row)?, None).await?;
+                    mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, batch, tombstone, memory)?;
+                    if let Tombstone::Erase = tombstone {
+                        let iids = mutation_column(batch, "_iid")?;
+                        for row in 0..batch.num_rows() {
+                            TransactionReceipts::new(&mut *self.writes, self.reads, self.decision_time).retire_unit_metadata(&table.table, iids.iid(row)?, None).await?;
+                        }
                     }
                 }
-                MutationKind::Delete => stage_mutation_tombstones(
-                    &mut self.writes.buffer, &table.table, batch.batch(), kind, system_time, &self.reads.context.memory,
-                )?,
             }
         }
         Ok(())
