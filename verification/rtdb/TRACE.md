@@ -47,6 +47,7 @@
 | P27 origin-scoped debt and resumed deregistration | `erasure/src/passes/collection.rs` `discharge_before_disposal`, `refuse_while_owed`, `release_lost`, and `finish_disposal` | `RTDB.Erase.LostRoots` uses the nonfinal rule from `RTDB.Erase.CustodyDestroy`, and `shells/lost-roots.json` binds the marked retry |
 | P29 roll linkage and exact or covering evidence | `adapter/src/{seal_evidence,validate,flight}.rs` | `RTDB.Serve.SealEvidence` and `shells/seal-evidence.json` |
 | P29 signed path and equivocation | `adapter/src/seal_evidence.rs` `BatchEnd::reaches` and `VerifiedSeal::equivocates_with`, `cell/src/pool_watch.rs` `seal_step`, and the pinned Logkeeper `BatchSeal` contract | `RTDB.Serve.SealEvidence` path extension and equivocation laws and `shells/seal-evidence.json` |
+| H3/H5 sealed log frames, checked opening and puncture | `types/src/frame_header.rs`, `keys/src/{record_payload,keyrings,unit}.rs`, `writer/src/{record_protection,multi/cut_evidence}.rs`, `log/src/{db_log,db_log/commitment}.rs`, `tx/src/log_entry.rs`, `format/src/data.rs`, `erasure/src/passes/erasure/page_values.rs`, and the pinned Logkeeper and Keyhome code | `RTDB.Log.FrameCommitment`, `shells/frame-commitment.json` and `dependencies/logkeeper-frame-commitment.json` |
 | P29 kept seals and full-hour expiry | `writer/src/multi/adapter_submit.rs`, `keys/src/storage/receipt_seals.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, `cell/src/lifecycle.rs`, and `adapter/src/flight.rs` | `RTDB.Serve.SealEvidence` kept-reply and expiry laws and `shells/seal-evidence.json` |
 | P29 original and competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_sealed`, `multi/src/control.rs`, and `adapter-server/src/protocol/anomaly.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | H6 parked fence provenance and terminal settlement | `cell/src/lifecycle/terminal/order.rs` `keep_seal` and `fence_matches`, `types/src/fence_backed.rs`, and the pinned Logkeeper `Checkpoint::verify_evidence`, `FenceCertificate::admits_for` and `law::fence_end` | `RTDB.Serve.SealEvidence` terminal recovery and trusted quorum laws, and `shells/seal-evidence.json` |
@@ -267,6 +268,19 @@ The terminal register preserves the kept evidence when it records Dropped.
 Public replay looks up the terminal decision by database id and authorizes and routes to its recorded pool and name.
 The drop preserves this scope, even when the name is rebound.
 A matching replay reads the same kept evidence, and a new order must resolve a live serving name.
+
+H3/H5 binds the writer's salt-prefixed payload to separate digest and leaf domains and commits the encoded header with that leaf.
+The writer adapter constructs and seals one new payload per prepared frame.
+The checked reader verifies the public opening under the signed batch at its original segment and position, recomputes from the authenticated payload, and releases only plaintext consistent with the header.
+A public opening or recomputation mismatch takes the writer-fault path.
+The record open reads the key home afresh, and object puncture removes the one-page record key from the derivation cover.
+The punctured view exposes neither payload nor salt through the reader.
+The Arrow patch re-encodes event rows under the event schema and computes a page digest from the replacement bytes.
+It takes no frame salt or frame commitment as input.
+Keeper trim moves each original commitment from the live record into the genesis-indexed trimmed prefix.
+Segment drop replaces the live slot, including that prefix, with its tombstone.
+The Lean model composes these checks with abstract hash, signature and authenticated-decryption operations.
+The public filtered-birth header can carry caller-selected binary `_id` bounds, which leaves H3/H5 header privacy open pending a ruling on their disclosure.
 
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The successor check reads the same domain store regardless of the successor's pool or writer placement.

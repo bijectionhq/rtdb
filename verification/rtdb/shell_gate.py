@@ -19,6 +19,7 @@ from gate import ERRORS, HERE, ROOT
 RULES = HERE / "shells"
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
 LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.json"
+LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
 
 
 def shell_paths(root, patterns):
@@ -774,6 +775,42 @@ class ShellTests(unittest.TestCase):
              ("let Some(event) = found else { return Err(unretained()); };",)),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
+
+    def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
+        for law, original, replacement in (
+            ("readback checks the signed opening before decrypting",
+             "if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }", ""),
+            ("the decrypted salt and payload must recompute the commitment",
+             "header.digest != payload.digest() || header.commitment(&payload.leaf())? != *commit", "false"),
+            ("the production open reads a fresh key and returns only plaintext",
+             "Ok(Some(Bytes::copy_from_slice(payload.plaintext())))",
+             "let _ = self.seal(position, &payload).await?;\n        Ok(Some(Bytes::copy_from_slice(payload.plaintext())))"),
+            ("the production open reads a fresh key and returns only plaintext",
+             "let keys = self.keys.fresh(&name, seal).await?;", "let keys = self.keys.lease(&name, seal).await?.0;"),
+            ("segment puncture takes each original record with its batch",
+             'self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;', ""),
+            ("the patch encodes the redacted batch and hashes only its page bytes",
+             "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?",
+             "encode_padded_page(schema.as_ref(), &batch, metadata_length, body_length)?"),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
+    def test_logkeeper_keeps_commits_at_their_positions_across_trim(self):
+        if self.logkeeper_root is None:
+            self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
+        for law, original, replacement in (
+            ("trim moves the original commitment before advancing the base",
+             "self.trimmed_commits.push(record.plain_commit);", "self.trimmed_commits.push([0; 32]);"),
+            ("trimmed and held commitments resolve at their original positions",
+             "at.0.checked_sub(self.genesis.base.0)?", "at.0.checked_sub(self.base.0)?"),
+            ("the signed leaf hashes the position and commitment",
+             "hash.update(at.0.to_be_bytes());", ""),
+            ("keyhome punctures the derivation cover", "keyring.cover.puncture(gone);", ""),
+        ):
+            self.check_rejected_replacements(
+                "logkeeper-frame-commitment", law, original, (replacement,),
+                source_root=self.logkeeper_root, manifest=LOGKEEPER_FRAME_COMMITMENT,
+            )
 
     def test_split_children_require_their_reserved_fork_at_the_exact_cut(self):
         for law, original, replacement in (
@@ -1678,6 +1715,8 @@ def main():
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_ROLL))
             if "page-successors" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_PAGE_SUCCESSORS))
+            if "frame-commitment" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_FRAME_COMMITMENT))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

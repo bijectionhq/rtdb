@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "contract/src/plain.rs"
+      ],
+      "require": {
+        "the signed leaf hashes the position and commitment": "fn\\s+leaf\\(at:\\s+Lsn,\\s+commit:\\s+\\&Digest32\\)\\s+\\->\\s+Digest32\\s+\\{\\s+let\\s+mut\\s+hash\\s+=\\s+Sha256::new\\(\\);\\s+hash\\.update\\(b\"logkeeper/plain\\-leaf/v1\\\\0\"\\);\\s+hash\\.update\\(at\\.0\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(commit\\);\\s+hash\\.finalize\\(\\)\\.into\\(\\)\\s+\\}",
+        "the opening checks signature position and signed root": "let\\s+Some\\(index\\)\\s+=\\s+self\\.plain_index\\(at\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+path\\.index\\s+!=\\s+index\\s+as\\s+u64\\s+\\|\\|\\s+!genesis\\.well_formed\\(\\)\\s+\\|\\|\\s+!self\\.span_valid\\(genesis\\.base\\)\\s+\\|\\|\\s+!self\\.verifies_batch\\(genesis\\)\\s+\\{\\s+return\\s+false;\\s+\\}[\\s\\S]*?leaf\\(at,\\s+commit\\),\\s+\\&mut\\s+siblings,\\s+\\)\\s+==\\s+Some\\(self\\.plain_root\\)\\s+\\&\\&\\s+siblings\\.next\\(\\)\\.is_none\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/live.rs"
+      ],
+      "require": {
+        "trim moves the original commitment before advancing the base": "while\\s+self\\.base\\s+<\\s+new_base\\s+\\{\\s+let\\s+record\\s+=\\s+self\\.records\\.pop_front\\(\\)\\.expect\\(\"a\\s+record\\s+per\\s+position\"\\);\\s+self\\.trimmed_commits\\.push\\(record\\.plain_commit\\);\\s+self\\.base_chain\\s+=\\s+self\\.chains\\.pop_front\\(\\)\\.expect\\(\"a\\s+chain\\s+per\\s+record\"\\);\\s+self\\.base\\s+=\\s+Lsn\\(self\\.base\\.0\\s+\\+\\s+1\\);\\s+\\}",
+        "trimmed and held commitments resolve at their original positions": "if\\s+at\\s+<\\s+self\\.base\\s+\\{\\s+let\\s+index\\s+=\\s+usize::try_from\\(at\\.0\\.checked_sub\\(self\\.genesis\\.base\\.0\\)\\?\\)\\.ok\\(\\)\\?;\\s+self\\.trimmed_commits\\.get\\(index\\)\\.copied\\(\\)\\s+\\}\\s+else\\s+\\{\\s+self\\.held\\(at\\)\\.map\\(\\|record\\|\\s+record\\.plain_commit\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/trim.rs"
+      ],
+      "require": {
+        "drop replays a dropped slot after the fence": "if\\s+!live\\.fenced\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+event\\s+=\\s+Event::Dropped\\s+\\{\\s+segment:\\s+id\\s+\\};\\s+self\\.replay\\(event\\.clone\\(\\),\\s+0\\)\\.expect\\(\"valid\\s+replay\\s+event\"\\);\\s+\\(SegReply::Fenced\\(state\\),\\s+vec!\\[event\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/apply.rs"
+      ],
+      "require": {
+        "dropping replaces the live segment with its tombstone": "Event::Dropped\\s+\\{\\s+segment\\s+\\}\\s+=>\\s+\\{\\s+let\\s+tombstone\\s+=\\s+match\\s+self\\.slots\\.get\\(\\&segment\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+Slot::Tombstone\\s+\\{[\\s\\S]*?self\\.restore_slot\\(segment,\\s+tombstone\\);"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/keyring.rs"
+      ],
+      "require": {
+        "object puncture removes the subtree used to derive its page key": "pub\\s+fn\\s+page_key\\(\\&self,\\s+leaf:\\s+Leaf\\)\\s+\\->\\s+Result<PageKey>\\s+\\{\\s+Ok\\(PageKey::derive\\(\\&self\\.cover\\.leaf\\(leaf\\)\\?,\\s+leaf\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+puncture_object\\(\\&mut\\s+self,\\s+object:\\s+u32\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rotation::puncture\\(self,\\s+Subtree::object\\(object\\)\\?\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/keyring/rotation.rs"
+      ],
+      "require": {
+        "keyhome punctures the derivation cover": "keyring\\.cover\\.puncture\\(gone\\);\\s+keyring\\.punctures\\.insert\\(gone\\);\\s+Ok\\(\\(\\)\\)"
+      }
+    }
+  ]
+}

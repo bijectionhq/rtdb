@@ -1,0 +1,107 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/types/src/frame_header.rs"
+      ],
+      "require": {
+        "digest and leaf hash the salt and plaintext in separate domains": "pub\\s+fn\\s+record_leaf\\(salt:\\s+\\&\\[u8;\\s+32\\],\\s+plaintext:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hash\\(b\"logkeeper/plain\\-record/v1\\\\0\",\\s+\\&\\[salt,\\s+plaintext\\]\\)\\s+\\}\\s+pub\\s+fn\\s+hiding_digest\\(salt:\\s+\\&\\[u8;\\s+32\\],\\s+plaintext:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+hash\\(b\"rtdb/frame\\-digest/v1\\\\0\",\\s+\\&\\[salt,\\s+plaintext\\]\\)\\s+\\}",
+        "the commitment binds the encoded header and opaque record leaf": "pub\\s+fn\\s+commitment\\(\\&self,\\s+record_leaf:\\s+\\&\\[u8;\\s+32\\]\\)\\s+\\->\\s+Result<\\[u8;\\s+32\\]>\\s+\\{\\s+let\\s+header_leaf\\s+=\\s+hash\\(b\"logkeeper/plain\\-header/v1\\\\0\",\\s+\\&\\[\\&self\\.encode\\(\\)\\?\\]\\);\\s+Ok\\(hash\\(b\"rtdb/plain\\-commit/v1\\\\0\",\\s+\\&\\[\\&header_leaf,\\s+record_leaf\\]\\)\\)\\s+\\}",
+        "the retained opening encodes only the leaf and public header": "pub\\s+fn\\s+encode\\(\\&self\\)\\s+\\->\\s+Result<Vec<u8>>\\s+\\{\\s+let\\s+mut\\s+bytes\\s+=\\s+self\\.record_leaf\\.to_vec\\(\\);\\s+bytes\\.extend\\(self\\.header\\.encode\\(\\)\\?\\);\\s+Ok\\(bytes\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/record_payload.rs"
+      ],
+      "require": {
+        "the writer prefixes plaintext with a fresh salt": "let\\s+salt\\s+=\\s+random_key\\(\\)\\?;\\s+let\\s+mut\\s+bytes\\s+=\\s+Zeroizing::new\\(Vec::with_capacity\\(salt\\.len\\(\\)\\s+\\+\\s+plaintext\\.len\\(\\)\\)\\);\\s+bytes\\.extend_from_slice\\(salt\\.as_ref\\(\\)\\);\\s+bytes\\.extend_from_slice\\(plaintext\\);\\s+Ok\\(Self\\(bytes\\)\\)",
+        "the opening projects the salted digest and leaf": "let\\s+header\\s+=\\s+FrameHeader\\s+\\{\\s+recorded_micros,\\s+kind,\\s+digest:\\s+self\\.digest\\(\\),\\s+birth\\s+\\};\\s+FrameOpening\\s+\\{\\s+header,\\s+record_leaf:\\s+self\\.leaf\\(\\)\\s+\\}[\\s\\S]*?record_leaf\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)[\\s\\S]*?hiding_digest\\(self\\.salt\\(\\),\\s+self\\.plaintext\\(\\)\\)",
+        "the one page ciphertext seals the whole payload": "let\\s+length\\s+=\\s+u32::try_from\\(self\\.0\\.len\\(\\)\\)\\.map_err\\(\\|_\\|\\s+invalid_payload\\(\\)\\)\\?;\\s+let\\s+layout\\s+=\\s+PageLayout::new\\(vec!\\[vec!\\[Chunk\\s+\\{\\s+length,\\s+of:\\s+ChunkOf::Page\\s+\\}\\]\\]\\)\\?;\\s+unit::seal\\(keyring,\\s+seal,\\s+name,\\s+\\&layout,\\s+self\\.0\\.as_ref\\(\\)\\)",
+        "the decrypted salt and payload must recompute the commitment": "let\\s+bytes\\s+=\\s+match\\s+unit::open\\(keyring,\\s+name,\\s+bytes\\)\\s+\\{\\s+Ok\\(bytes\\)\\s+=>\\s+bytes,\\s+Err\\(Error::KeyPunctured\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+return\\s+Ok\\(None\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(error\\.into\\(\\)\\),\\s+\\};\\s+if\\s+bytes\\.len\\(\\)\\s+<\\s+32\\s+\\{\\s+return\\s+Err\\(invalid_payload\\(\\)\\);\\s+\\}\\s+let\\s+payload\\s+=\\s+Self\\(Zeroizing::new\\(bytes\\.to_vec\\(\\)\\)\\);\\s+if\\s+header\\.digest\\s+!=\\s+payload\\.digest\\(\\)\\s+\\|\\|\\s+header\\.commitment\\(\\&payload\\.leaf\\(\\)\\)\\?\\s+!=\\s+\\*commit\\s+\\{[^\\n]*\\n[^\\n]*rtdb\\.log/plain-commitment[^\\n]*\\n\\s*\\}\\s*Ok\\(Some\\(payload\\)\\)",
+        "the production open reads a fresh key and returns only plaintext": "pub\\s+async\\s+fn\\s+open\\(\\&self,\\s+position:\\s+u64,\\s+header:\\s+\\&FrameHeader,\\s+commit:\\s+\\&\\[u8;\\s+32\\],\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<Option<Bytes>>\\s+\\{\\s+let\\s+name\\s+=\\s+self\\.name\\(position\\)\\?;\\s+let\\s+seal\\s+=\\s+self\\.unit_seal\\(\\&name,\\s+bytes\\)\\?;\\s+let\\s+keys\\s+=\\s+self\\.keys\\.fresh\\(\\&name,\\s+seal\\)\\.await\\?;\\s+let\\s+Some\\(payload\\)\\s+=\\s+RecordPayload::open\\(\\&keys,\\s+\\&name,\\s+bytes,\\s+header,\\s+commit\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+Ok\\(Some\\(Bytes::copy_from_slice\\(payload\\.plaintext\\(\\)\\)\\)\\)\\s+\\}",
+        "the same position object names the read and puncture": "Ok\\(ObjectKey::new\\(format!\\(\"log\\-records/\\{\\}/\\{position:016x\\}\",\\s+self\\.database\\.simple\\(\\)\\)\\)\\?\\)[\\s\\S]*?pub\\s+async\\s+fn\\s+puncture\\(\\&self,\\s+position:\\s+u64,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+name\\s+=\\s+self\\.name\\(position\\)\\?;\\s+let\\s+seal\\s+=\\s+self\\.unit_seal\\(\\&name,\\s+bytes\\)\\?;\\s+Ok\\(self\\.keys\\.puncture_object\\(\\&name,\\s+seal\\)\\.await\\?\\)\\s+\\}",
+        "sealing assigns the original position its own record object key": "pub\\s+async\\s+fn\\s+seal\\(\\&self,\\s+position:\\s+u64,\\s+payload:\\s+\\&RecordPayload\\)\\s+\\->\\s+Result<Bytes>\\s+\\{\\s+let\\s+name\\s+=\\s+self\\.name\\(position\\)\\?;\\s+let\\s+keys\\s+=\\s+crate::keyrings::PublicationKeys::new\\(self\\.keys\\.clone\\(\\),\\s+self\\.lineage\\);\\s+let\\s+assigned\\s+=\\s+keys\\.assign\\(\\&name\\)\\.await\\?;\\s+payload\\.seal\\(\\&assigned,\\s+assigned\\.seal,\\s+\\&name\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/record_protection.rs"
+      ],
+      "require": {
+        "the write adapter seals a new payload once": "let\\s+payload\\s+=\\s+RecordPayload::new\\(plain\\)\\?;\\s+let\\s+opening\\s+=\\s+payload\\.opening\\(recorded_micros,\\s+kind,\\s+birth\\);\\s+let\\s+sealed\\s+=\\s+self\\.keys\\.seal\\(at\\.0,\\s+\\&payload\\)\\.await\\?;\\s+Ok\\(\\(opening,\\s+sealed\\)\\)\\s+\\}",
+        "the read adapter releases only plaintext that agrees with the header": "let\\s+Some\\(plain\\)\\s+=\\s+self\\.keys\\.open\\(at\\.0,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+if\\s+!rtdb_tx::log_entry::agrees_with_header\\(self\\.keys\\.database\\(\\),\\s+\\&plain,\\s+\\&opening\\.header\\)\\?\\s+\\{\\s+return\\s+Err\\(rtdb_types::Anomaly::fault\\(\"rtdb\\.log/plain\\-commitment\",\\s+\"The\\s+recorded\\s+metadata\\s+disagrees\\s+with\\s+the\\s+decrypted\\s+frame\"\\)\\);\\s+\\}\\s+Ok\\(Some\\(plain\\)\\)",
+        "puncture uses the same record position": "async\\s+fn\\s+puncture\\(\\&self,\\s+at:\\s+Lsn,\\s+sealed:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.keys\\.puncture\\(at\\.0,\\s+sealed\\)\\.await\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/db_log/commitment.rs"
+      ],
+      "require": {
+        "the public opening must verify under the signed root at its original position": "let\\s+opening\\s+=\\s+StoredFrame::decode\\(\\&record\\.bytes\\)\\?\\.opening;\\s+let\\s+path\\s+=\\s+batch\\.path\\(at\\)\\.ok_or_else\\(invalid\\)\\?;\\s+let\\s+commit\\s+=\\s+opening\\.commitment\\(\\)\\?;\\s+if\\s+commit\\s+!=\\s+record\\.plain_commit\\s+\\|\\|\\s+!batch\\.seal\\.verifies_plain_commitment\\(\\&segment\\.genesis\\.header\\(\\),\\s+at,\\s+\\&commit,\\s+\\&path\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/db_log.rs"
+      ],
+      "require": {
+        "the write path builds the record from the new opening and ciphertext": "let\\s+\\(opening,\\s+ciphertext\\)\\s+=\\s+protection\\.seal\\(lsn,\\s+time,\\s+kind,\\s+birth,\\s+\\&plain\\)\\.await\\?;\\s+let\\s+commit\\s+=\\s+opening\\.commitment\\(\\)\\?;\\s+let\\s+digest\\s+=\\s+opening\\.header\\.digest;\\s+let\\s+sealed\\s+=\\s+commitment::StoredFrame\\s+\\{\\s+opening:\\s+opening\\.clone\\(\\),\\s+ciphertext:\\s+\\&ciphertext\\s+\\}\\.encode\\(\\)\\?;\\s+let\\s+accepted\\s+=\\s+commitment::StoredFrame\\s+\\{\\s+opening,\\s+ciphertext:\\s+\\&plain\\s+\\}\\.encode_opened\\(sealed\\.len\\(\\)\\)\\?;\\s+let\\s+record\\s+=\\s+if\\s+masking\\s+\\{\\s+DbLogRecord::masking\\(sealed,\\s+commit\\)\\s+\\}\\s+else\\s+\\{\\s+DbLogRecord::plain\\(sealed,\\s+commit\\)\\s+\\};",
+        "readback checks the signed opening before decrypting": "let\\s+fault\\s+=\\s+\\|\\|\\s+self\\.commitment_fault\\(segment,\\s+at,\\s+batch\\.seal\\);\\s+let\\s+Ok\\(frame\\)\\s+=\\s+commitment::StoredFrame::decode\\(\\&record\\.bytes\\)\\s+else\\s+\\{\\s+return\\s+Err\\(fault\\(\\)\\.await\\);\\s+\\};\\s+if\\s+commitment::verify_opening\\(segment,\\s+at,\\s+record,\\s+batch\\)\\.is_err\\(\\)\\s+\\{\\s+return\\s+Err\\(fault\\(\\)\\.await\\);\\s+\\}\\s+let\\s+protection\\s+=\\s+self\\.protection\\.as_ref\\(\\)\\.ok_or\\(DbLogError::Corrupted\\)\\?;\\s+let\\s+plain\\s+=\\s+match\\s+protection\\.open\\(at,\\s+\\&frame\\.opening,\\s+\\&record\\.plain_commit,\\s+frame\\.ciphertext\\)\\.await\\s+\\{\\s+Ok\\(Some\\(plain\\)\\)\\s+=>\\s+plain,\\s+Ok\\(None\\)\\s+=>\\s+return\\s+Ok\\(None\\),\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+\"rtdb\\.log/plain\\-commitment\"\\s+=>\\s+return\\s+Err\\(fault\\(\\)\\.await\\),",
+        "commitment fault withdraws and calls the incident handler": "if\\s+let\\s+Some\\(seat\\)\\s+=\\s+\\&self\\.seat\\s+\\{\\s+drop\\(seat\\.writer\\.withdraw\\(\\)\\.await\\);\\s+\\}\\s+if\\s+let\\s+Some\\(protection\\)\\s+=\\s+\\&self\\.protection\\s+\\{\\s+protection\\.fault\\(segment,\\s+at,\\s+seal\\)\\.await;\\s+\\}\\s+DbLogError::Equivocated\\s+\\{\\s+held:\\s+None,\\s+sent:\\s+seal\\s+\\}",
+        "replay emits only bytes returned by checked open": "let\\s+Some\\(bytes\\)\\s+=\\s+self\\.open_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\)\\.await\\?\\s+else\\s+\\{\\s+if\\s+records\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(DbLogError::Trimmed\\s+\\{\\s+base:\\s+Lsn\\(at\\.0\\.saturating_add\\(1\\)\\)\\s+\\}\\);\\s+\\}\\s+break;\\s+\\};\\s+records\\.push\\(\\(at,\\s+bytes\\)\\);",
+        "puncture checks the original frame then punctures its ciphertext": "if\\s+self\\.open_frame\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\.map_err\\(db_log_error\\)\\?\\.is_none\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+let\\s+frame\\s+=\\s+commitment::StoredFrame::decode\\(\\&record\\.bytes\\)\\?;\\s+let\\s+protection\\s+=\\s+self\\.protection\\.as_ref\\(\\)\\.ok_or_else\\(crate::no_writer\\)\\?;\\s+protection\\.puncture\\(at,\\s+frame\\.ciphertext\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "log entry metadata must match the opened record": "let\\s+framed\\s+=\\s+rtdb_log::db_log::unframe_payload\\(plain\\)\\?;\\s+let\\s+record\\s+=\\s+Record::decode\\(\\&framed\\.record\\)\\?;\\s+let\\s+\\(kind,\\s+time\\)\\s+=\\s+frame_kind\\(\\&record,\\s+header\\.recorded_micros\\)\\?;\\s+if\\s+\\(header\\.kind,\\s+header\\.recorded_micros\\)\\s+!=\\s+\\(kind,\\s+time\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+match\\s+\\(record,\\s+\\&header\\.birth\\)\\s+\\{[\\s\\S]*?\\(Record::Forked\\s+\\{\\s+\\.\\.\\s+\\},\\s+None\\)\\s+\\|\\s+\\(_,\\s+Some\\(_\\)\\)\\s+=>\\s+Ok\\(false\\),\\s+\\(_,\\s+None\\)\\s+=>\\s+Ok\\(true\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/keyrings.rs"
+      ],
+      "require": {
+        "record puncture updates the home before evicting its lease": "self\\.keyrings\\.update\\(home\\(seal\\.lineage\\),\\s+\\&keyring_name\\(seal\\.keyring\\),\\s+\\|keyring\\|\\s+keyring\\.puncture_object\\(u32::from\\(seal\\.object\\)\\)\\)\\s+\\.await\\.map_err\\(\\|error\\|\\s+key_error\\(object,\\s+error\\)\\)\\?;\\s+self\\.leases\\.lock\\(\\)\\.remove\\(\\&\\(seal\\.lineage,\\s+seal\\.keyring\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/unit.rs"
+      ],
+      "require": {
+        "the unit open requires the original objects page key": "let\\s+page_key\\s+=\\s+self\\.keyring\\.page_key\\(Leaf\\s+\\{\\s+object:\\s+u32::from\\(self\\.header\\.seal\\.object\\),\\s+page:\\s+entry\\.page\\s+\\}\\)\\s+\\.map_err\\(\\|error\\|\\s+key_error\\(self\\.object,\\s+error\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "segment puncture takes each original record with its batch": "if\\s+at\\s+!=\\s+next\\s+\\|\\|\\s+at\\s+>\\s+through\\s+\\{\\s+return\\s+Err\\(invalid_evidence\\(\\)\\);\\s+\\}\\s+if\\s+batch\\.as_ref\\(\\)\\.is_none_or\\(\\|batch\\|\\s+!batch\\.seal\\.holds\\(at\\)\\)\\s+\\{\\s+batch\\s+=\\s+Some\\(log\\.reads\\.plain_batch\\(segment,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\);\\s+\\}\\s+self\\.database\\.db_log\\.puncture_frame\\(at,\\s+\\&record,\\s+segment,\\s+batch\\.as_ref\\(\\)\\.expect\\(\"batch\\s+holding\\s+the\\s+record\\s+was\\s+read\"\\)\\)\\.await\\?;\\s+next\\s+=\\s+rtdb_log::db_log::next\\(at\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure/page_values.rs"
+      ],
+      "require": {
+        "redaction rebuilds the arrow batch under its own schema": "let\\s+batch\\s+=\\s+RecordBatch::try_new\\(schema,\\s+columns\\)\\.map_err\\(invalid\\)\\?;\\s+EventBatch::new\\(batch\\.clone\\(\\)\\)\\?;\\s+let\\s+leaf\\s+=\\s+rtdb_format::columns_for_event_page\\(\\&batch,\\s+calculate_blooms,\\s+seed\\)\\?;\\s+Ok\\(Some\\(PageRedaction\\s+\\{\\s+batch,\\s+slots,\\s+leaf\\s+\\}\\)\\)",
+        "the patch encodes the redacted batch and hashes only its page bytes": "let\\s+batch\\s+=\\s+decoder\\.decode_page\\(block,\\s+Buffer::from_vec\\(bytes\\)\\)\\?;\\s+let\\s+Some\\(redaction\\)\\s+=\\s+redact_event_page\\(\\&batch,\\s+hides,\\s+calculate_blooms,\\s+seed\\)\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+let\\s+schema\\s+=\\s+redaction\\.batch\\.schema\\(\\);\\s+let\\s+bytes\\s+=\\s+rtdb_format::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s+\\&redaction\\.batch,\\s+metadata_length,\\s+body_length\\)\\?;\\s+let\\s+digest\\s+=\\s+frame_digest\\(\\[bytes\\.as_slice\\(\\)\\]\\);\\s+Ok\\(Some\\(PatchedBlock\\s+\\{\\s+block,\\s+bytes,\\s+metadata_length,\\s+body_length,\\s+schema,\\s+leaf:\\s+redaction\\.leaf,\\s+digest\\s+\\}\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/data.rs"
+      ],
+      "require": {
+        "the arrow event schema uses event fields": "let\\s+mut\\s+fields\\s+=\\s+vec!\\[\\s+Field::new\\(\"_iid\",\\s+iid,\\s+false\\),\\s+Field::new\\(\"_system_from\",\\s+time_type\\.clone\\(\\),\\s+false\\),\\s+Field::new\\(\"_valid_from\",\\s+time_type\\.clone\\(\\),\\s+false\\),\\s+Field::new\\(\"_valid_to\",\\s+time_type,\\s+false\\),\\s+Field::new\\(\"op\",\\s+op,\\s+false\\),\\s+\\];\\s+if\\s+recency\\s+\\{\\s+fields\\.push\\(recency_field\\(\\)\\);\\s+\\}\\s+fields"
+      }
+    }
+  ]
+}

@@ -938,7 +938,12 @@ No prover runs until the final pass: a written task names its checker command in
 - Mutations: delete a reverse reference at the first child publish, ignore an open edge during disposal, skip a sharing sibling, retire the first pack below the history floor, or release a disposed child’s pack while a descendant lives.
 
 ## H3/H5 RTDB plaintext frame commitment and erasure
-- status: todo
+- status (sealed once and checked opening): claimed: codex-rtdb 2026-12-05T02:03:32+01:00
+- status (hiding and public-header privacy): blocked (the filtered birth header discloses the fork selection)
+- question: Is a filtered fork's disclosed selection allowed to contain subject or user identifiers, or must the evidence hide those bytes?
+  A caller may use the complete bytes of a binary `_id` as a prefix, and `filtered_fork_rows` applies that prefix to the row's `_id`.
+  `SeatLifecycle` copies the filter into `ForkBirth`, and `FrameHeader::encode` serializes its canonical bytes into the retained opening.
+  Puncturing the payload key leaves this public metadata intact, so the universal header-privacy claim cannot be derived from the salted digest or key puncture.
 - question: Which production successor opens a surviving frame under its original signed commitment and re-seals that same payload under a successor key?
 - answered: (design partner, 2026-12-05) Frames are sealed once on the write path.
   Erasure rewrites Arrow pages and punctures per-record keys, with covered segments handled by `puncture_segment_records`.
