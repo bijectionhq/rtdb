@@ -55,7 +55,7 @@ impl ErasureWork<'_> {
 
     /// Revokes here each custody group an ancestor's revocation records name that the fold still holds live, so that
     /// its files are rewritten without the group's rows, as for a revocation of the database's own.
-    /// It reads the ancestors' marks afresh: the `Revoke` due item an ancestor armed for it is spent once it runs.
+    /// Reads the ancestors' masking marks afresh before rewriting.
     async fn revoke_inherited(&mut self) -> Result<()> {
         use sha2::{Digest as _, Sha256};
         self.refresh_ledgers_now().await?;
@@ -147,8 +147,7 @@ impl ErasureView<'_> {
     }
 
     /// Whether the fold holds live a group an ancestor's revocation records name, as the last ledger refresh read them,
-    /// or no refresh has read them yet. Reads no record: an ancestor's new one reaches a parked or idle database
-    /// through the `Revoke` due item its writer arms here, whose reclaim pass refreshes the ledgers.
+    /// or no refresh has read them yet. Active reads and writes discover new marks through their ledger refreshes.
     fn inherited_revocation_owed(&self) -> bool {
         self.database.seat.health.prefix().is_some() && (self.database.ledger_reads.revocation_mark().is_none() || !self.inherited_revocations_owed().is_empty())
     }
@@ -162,11 +161,8 @@ impl ErasureView<'_> {
             .collect()
     }
 
-    /// Records each custody revocation of this database's own history in its revocation ledger, where its descendants
-    /// read it, and advances its masking mark to the newest, then arms a `Revoke` due item on every descendant, whose reclaim pass revokes the group in its own fold
-    /// and so rewrites its files: a parked descendant is woken for it. One record per position, create-only.
-    /// Nothing is done once a pass has settled every revocation the fold holds, so each revocation arms its
-    /// descendants at least once, from the pass that settles it.
+    /// Publishes the masking evidence descendants need when the shared custody key is destroyed.
+    /// The masking mark advances only after the records and their keys are published.
     async fn record_revocations(&self, meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<()> {
         let settled = self.database.custody.settled();
         if meta.latest_custody_revocation() == settled { return Ok(()); }
@@ -189,11 +185,6 @@ impl ErasureView<'_> {
         }
         if let Some(marks) = self.database.options.domain_storage.masking_marks() {
             marks.advance(self.database.options.database, MaskingMark { erase: None, revocation: newest }).await?;
-        }
-        let Some(sink) = self.database.options.obligation_sink.clone() else { return Ok(()) };
-        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: meta.head().system_time, reason: ObligationReason::Revoke }] };
-        for descendant in rtdb_unit_store::crypt::lineage::descendants(self.database.store.as_ref(), self.database.options.database).await? {
-            sink.arm(descendant, &set).await?;
         }
         Ok(())
     }

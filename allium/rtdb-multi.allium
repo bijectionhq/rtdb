@@ -448,8 +448,9 @@ contract DomainCollection {
         -- A descendant whose fold still holds such a group live owes its revocation, which its next reclaim pass commits in its own fold: its files are then tainted and rewritten without the group's versions.
         -- The descendant reports that revocation among its obligations from its ancestors' records as its last ledger read saw them, and a park hands it over as a due item.
         -- A descendant whose ledgers no read has seen yet reports it owed, so that the reclaim pass reads them.
-        -- Reporting obligations reads no revocation record: an ancestor's new record reaches the descendant through the due item armed on it, whose pass re-reads the ledgers.
-        -- The writer that records a revocation arms a `Revoke` due item on every descendant, so a parked or idle descendant is woken for its reclaim pass.
+        -- Reporting obligations uses the last ledger read.
+        -- A descendant discovers a new revocation on opening or refreshing its ledgers, and reads that meet a missing shared custody key refresh the masking evidence.
+        -- A parked descendant stays parked until work for that database arrives.
         -- A mirrored head masks under the revocation records its ledgers' read saw, and a mark past them in any ancestor, as the node read it within `L_KEY`, sends the read down the confirmed path, as a mark past an erase entry does.
 
 }

@@ -3544,7 +3544,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
 }
 
 #[tokio::test]
-async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_childs_pass_drops_the_clear_column() {
+async fn a_parked_child_discovers_its_parents_revocation_on_reopen_and_rewrites_its_rows() {
     use rtdb_store::directory::obligations::ObligationReason;
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
 
@@ -3564,11 +3564,13 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
 
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.apply_transaction(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    assert!(due.at(CHILD, ObligationReason::Revoke).is_some(), "the parent arms its parked child's revocation");
+    assert_eq!(parent.erasure_work().reclaim_keys().await.unwrap().custody_groups, [group]);
+    assert!(due.at(CHILD, ObligationReason::Revoke).is_none());
 
     let mut child = cell.writer(CHILD, 2).await.with_row_custody().unwrap();
-    assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some(),
-        "the woken child reports the revocation it owes from its ancestor's records");
+    assert!(custody_vault(&child).destroyed(group).await.unwrap());
+    assert_eq!(visible_docs(&child).await, 1);
+    assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some());
     child.erasure_work().reclaim_keys().await.unwrap();
     assert!(!child.head().meta.custody_group_live(group).unwrap());
     assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
@@ -3590,7 +3592,7 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
 }
 
 #[tokio::test]
-async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_due_item_refreshes_its_ledgers() {
+async fn an_idle_childs_obligations_list_no_revocation_record_until_it_refreshes_its_ledgers() {
     use rtdb_store::directory::obligations::ObligationReason;
     let group = [5; 16];
     let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
@@ -3606,10 +3608,10 @@ async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_
 
     let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
     parent.apply_transaction(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    assert!(due.at(CHILD, ObligationReason::Revoke).is_some());
+    assert!(due.at(CHILD, ObligationReason::Revoke).is_none());
     let armed = lists();
     child.erasure_work().refresh_ledgers_now().await.unwrap();
-    assert_eq!(lists() - armed, 1, "the due item's pass lists its one ancestor's records once");
+    assert_eq!(lists() - armed, 1);
     let refreshed = lists();
     for _ in 0..10 {
         assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some());
