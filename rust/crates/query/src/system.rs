@@ -12,7 +12,7 @@ use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{CatalogUser, Scan, SystemTable, TableBinding, TableSource};
 use rtdb_observe::{CatalogMetric, CatalogRows};
-use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, pg_name_oid, pg_table_oid};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, pg::{PgType, pg_name_oid, pg_table_oid}, id::TableRef};
 
 use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::context::{Execution, QueryContext}, crate::invalid};
 use rtdb_query_operators::system::{CatalogColumns, Cell, checked, definition, instant, scale, size_error, type_scratch_bound};
@@ -93,7 +93,7 @@ impl BatchCursor for SystemCursor {
 
 async fn runtime_rows(kind: SystemTable, scan: &Scan, context: &QueryContext) -> Result<RuntimeRows> {
     let runtime = || context.catalog.runtime.as_ref().ok_or_else(|| {
-        Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Runtime catalog provider was not supplied")
+        Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Runtime catalog provider was not supplied")
     });
     Ok(match kind {
         SystemTable::PgUser => RuntimeRows::Users(runtime()?.users()?),
@@ -102,7 +102,7 @@ async fn runtime_rows(kind: SystemTable, scan: &Scan, context: &QueryContext) ->
         SystemTable::MetricsTimers | SystemTable::MetricsGauges | SystemTable::MetricsCounters => RuntimeRows::Metrics(runtime()?.sample().await?),
         SystemTable::LiveOrderedIndexStorage => {
             let inventory = context.catalog.ordered_indexes.as_ref().ok_or_else(|| {
-                Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Ordered index inventory provider was not supplied")
+                Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.query/catalog-runtime-unavailable", "Ordered index inventory provider was not supplied")
             })?;
             RuntimeRows::OrderedIndexes(inventory.sample(&scan.table.name.database, context).await?)
         }
@@ -602,7 +602,7 @@ mod tests {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let options = QueryOptions { batch_rows, ..Default::default() };
-        QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_types::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
+        QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_value::timestamp::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
     }
 
     fn system_scan(schema: &str, table: &str, projection: &[&str]) -> Scan {
@@ -691,7 +691,7 @@ mod tests {
         use arrow_array::{RecordBatch, Float64Array};
         use rtdb_columnar::{OwnedBatch, to_field};
         use rtdb_plan::{Binder, Expr, LiteralArrowPages, Relation, RelationNode, Schema};
-        use rtdb_types::Value;
+        use rtdb_value::value::Value;
 
         let memory = MemoryBudget::new(1 << 20);
         let double = LogicalType::Scalar(ScalarType::F64).maybe();

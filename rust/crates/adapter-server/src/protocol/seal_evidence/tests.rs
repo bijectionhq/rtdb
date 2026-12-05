@@ -167,7 +167,7 @@ fn the_genesis_before_feed_keys_is_refused() {
 
 
 pub(crate) fn birth_evidence(
-    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_types::lineage::ForkFilter>,
+    child: [u8; 16], parent: [u8; 16], position: u64, time_micros: Option<i64>, filter: Option<rtdb_value::lineage::ForkFilter>,
 ) -> proto::ForkBirthEvidence {
     use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening, fork_filter_digest},
         sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
@@ -191,7 +191,7 @@ pub(crate) fn birth_evidence(
 
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
-    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_types::lineage::ForkFilter::Prefix(b"orders/".to_vec())));
+    let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_value::lineage::ForkFilter::Prefix(b"orders/".to_vec())));
     let opened = verify_fork_birth(&receipt).unwrap();
     let cut = opened.cut;
     assert_eq!((*cut.child.as_bytes(), *cut.parent.as_bytes(), cut.position, cut.time_micros), ([6; 16], [8; 16], 21, Some(77)));
@@ -205,7 +205,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
 
 #[test]
 fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
-    use rtdb_types::lineage::ForkFilter;
+    use rtdb_value::lineage::ForkFilter;
     let filter = ForkFilter::Range { start: b"patient-123".to_vec(), end: Some(b"patient-456".to_vec()) };
     let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
     let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };

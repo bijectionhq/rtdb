@@ -9,7 +9,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Scan;
 use crate::IidScope;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{AnomalyKind, EventHeader, EventOrigin, Iid, Result, object_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{AnomalyKind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_types::object_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
 
@@ -161,6 +161,6 @@ pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()
     Ok(())
 }
 
-pub(super) fn invalid(code: &str, message: &str) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
+pub(super) fn invalid(code: &str, message: &str) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
 }

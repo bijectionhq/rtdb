@@ -3,7 +3,7 @@ use foreign_types::ForeignTypeRef;
 use openssl::x509::X509Ref;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tls::{CertificateBasicConstraints, CertificateExtendedKeyUsage, CertificateKeyUsage};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::super::{TlsConfigError, TlsConfigResult, invalid};
 
 #[repr(C)]
@@ -73,7 +73,7 @@ fn reserve_encoding_typed(certificate: &X509Ref, memory: &Arc<MemoryBudget>) -> 
     memory.reserve(bound).map_err(TlsConfigError::Other)
 }
 
-fn material_error(error: rtdb_tls::TlsError) -> rtdb_types::Anomaly {
+fn material_error(error: rtdb_tls::TlsError) -> rtdb_value::error::Anomaly {
     super::super::material_error(error)
 }
 

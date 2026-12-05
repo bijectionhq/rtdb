@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use super::{CapabilityRoots, ROOT_SET_REFRESH, VerifiedWorkloadGrant};
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, Timestamp, capability::{Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::{HostClock, capability::{Chain, DueSigner, GrantRootRotations, GrantRootSource, RootSet}}};
 use tokio::sync::{Mutex, Notify};
 use tokio_util::sync::CancellationToken;
 

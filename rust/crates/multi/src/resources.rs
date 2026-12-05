@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use rtdb_types::MemoryBudget;
 use rtdb_metrics::Registry;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_unit_store::disk_cache::DiskCache;
 
 use crate::config::NodeConfiguration;
@@ -108,7 +108,7 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
             BucketKeyService::open(settings.domain.clone(), primary, replica).await
         }
         #[cfg(not(feature = "s3"))]
-        KeyServiceSettings::Buckets { .. } => Err(rtdb_types::Anomaly::incorrect(
+        KeyServiceSettings::Buckets { .. } => Err(rtdb_value::error::Anomaly::incorrect(
             "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
     }
 }
@@ -135,8 +135,8 @@ pub async fn domain_segment_keys(settings: &crate::config::DomainStorageSettings
 }
 
 #[cfg(feature = "multi")]
-fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
+fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/key-home",
         format!("The domain's key home does not open: {error}"))
 }
 
@@ -174,14 +174,14 @@ async fn domain_key_media(
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
                     .region(aws_config::Region::new(key.region().to_owned())).load().await;
                 let versioning = aws_sdk_s3::Client::new(&aws).get_bucket_versioning().bucket(bucket).send().await
-                    .map_err(|error| rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
+                    .map_err(|error| rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/key-home",
                         format!("The key-home bucket {bucket}'s versioning could not be read: {error}")))?;
                 require_never_versioned(bucket, &versioning)?;
                 let client = object_store::aws::AmazonS3Builder::from_env()
                     .with_bucket_name(bucket)
                     .with_region(key.region())
                     .build()
-                    .map_err(|error| rtdb_types::Anomaly::incorrect("rtdb.server/key-home",
+                    .map_err(|error| rtdb_value::error::Anomaly::incorrect("rtdb.server/key-home",
                         format!("The key-home bucket {bucket} does not open: {error}")))?;
                 Ok(Arc::new(ObjectStoreBucket::new(name, Arc::new(client), Versioning::Unversioned)))
             }
@@ -197,7 +197,7 @@ async fn domain_key_media(
              Arc::new(kms))
         }
         #[cfg(not(feature = "s3"))]
-        KeyServiceSettings::Buckets { .. } => return Err(rtdb_types::Anomaly::incorrect(
+        KeyServiceSettings::Buckets { .. } => return Err(rtdb_value::error::Anomaly::incorrect(
             "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
     };
     Ok((primary, secondary, kms))
@@ -208,7 +208,7 @@ async fn domain_key_media(
 #[cfg(all(feature = "multi", feature = "s3"))]
 fn require_never_versioned(bucket: &str, versioning: &aws_sdk_s3::operation::get_bucket_versioning::GetBucketVersioningOutput) -> Result<()> {
     if versioning.status().is_some() || versioning.mfa_delete().is_some() {
-        return Err(rtdb_types::Anomaly::incorrect("rtdb.server/key-home-versioned",
+        return Err(rtdb_value::error::Anomaly::incorrect("rtdb.server/key-home-versioned",
             format!("The key-home bucket {bucket} has a versioning configuration; a key home needs a bucket that was never versioned")));
     }
     Ok(())
@@ -233,6 +233,6 @@ mod key_home_bucket_tests {
     }
 }
 
-fn disk_error(error: std::io::Error) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/disk-cache", error.to_string())
+fn disk_error(error: std::io::Error) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.server/disk-cache", error.to_string())
 }

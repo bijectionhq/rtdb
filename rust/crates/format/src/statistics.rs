@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use arrow_array::{
@@ -11,7 +11,7 @@ use arrow_buffer::{
     OffsetBuffer, ScalarBuffer,
 };
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, LogicalType, Result, StatsSeed, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::StatsSeed, value::Value};
 
 use crate::bloom::BloomFilter;
 
@@ -272,7 +272,7 @@ fn build_statistics(columns: &[ColumnSummary]) -> Result<StructArray> {
         Arc::new(BooleanArray::from_iter(columns.iter().map(|column| Some(column.root)))),
         Arc::new(Int64Array::from_iter_values(columns.iter().map(|column| column.count))),
     ];
-    let flavours: rtdb_types::OrderedSet<&String> = columns.iter().flat_map(|column| column.flavours.keys()).collect();
+    let flavours: rtdb_value::ordered::OrderedSet<&String> = columns.iter().flat_map(|column| column.flavours.keys()).collect();
     for name in flavours {
         let cells = || columns.iter().map(|column| column.flavours.get(name));
         let example = cells().flatten().next().expect("flavour came from a page column");
@@ -555,7 +555,7 @@ fn numeric_cells(array: &dyn Array) -> Option<Box<dyn Fn(usize) -> f64 + '_>> {
         DataType::Float32 => { let array = array.as_primitive::<Float32Type>(); Box::new(move |row| f64::from(array.value(row))) }
         DataType::Float64 => { let array = array.as_primitive::<Float64Type>(); Box::new(move |row| array.value(row)) }
         DataType::Date32 => { let array = array.as_primitive::<Date32Type>(); Box::new(move |row| i64::from(array.value(row)).wrapping_mul(86_400) as f64) }
-        DataType::Date64 => { let array = array.as_primitive::<Date64Type>(); Box::new(move |row| (array.value(row).div_euclid(rtdb_types::MILLIS_PER_DAY) * 86_400) as f64) }
+        DataType::Date64 => { let array = array.as_primitive::<Date64Type>(); Box::new(move |row| (array.value(row).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64) }
         DataType::Time32(Unit::Second) => { let array = array.as_primitive::<Time32SecondType>(); Box::new(move |row| f64::from(array.value(row))) }
         DataType::Time32(Unit::Millisecond) => { let array = array.as_primitive::<Time32MillisecondType>(); Box::new(move |row| f64::from(array.value(row)) / 1e3) }
         DataType::Time64(Unit::Microsecond) => { let array = array.as_primitive::<Time64MicrosecondType>(); Box::new(move |row| array.value(row) as f64 / 1e6) }
@@ -758,7 +758,7 @@ mod tests {
     #[test]
     fn decimal_statistics_handle_full_scale_without_exponent_sized_allocation() {
         for (scale, expected) in [(i32::MIN, f64::NEG_INFINITY), (i32::MAX, -0.0)] {
-            let value = Value::Decimal(rtdb_types::DecimalValue::new((-123i128).to_be_bytes().to_vec(), 3, scale, 128).unwrap());
+            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), 3, scale, 128).unwrap());
             let field = rtdb_columnar::to_field("d", &value.logical_type()).unwrap();
             let array = rtdb_columnar::copy_array(&value.logical_type(), &[value]).unwrap();
             let mut columns = Vec::new();
@@ -789,7 +789,7 @@ mod float_list_tests {
     fn ambiguous_set_union_preserves_presence_and_bloom_metadata_bytes() {
         use arrow_buffer::ScalarBuffer;
         use arrow_schema::UnionFields;
-        use rtdb_types::{ListKind, ScalarType};
+        use rtdb_value::logical::{ListKind, ScalarType};
         use crate::metadata::{LeafColumns, MetadataFile, MetadataNode};
 
         let float = LogicalType::Scalar(ScalarType::F32);

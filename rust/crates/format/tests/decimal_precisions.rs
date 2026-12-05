@@ -1,11 +1,11 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, io::{Read, Seek, SeekFrom}, sync::Arc};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_columnar::{copy_array, from_field, read_value, to_field};
 use rtdb_types::MemoryBudget;
 use rtdb_format::{columns, ipc};
-use rtdb_types::{DecimalValue, LogicalType, RunEndWidth, ScalarType, Value};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, RunEndWidth, ScalarType}, value::Value};
 
 fn decimal(precision: i32, scale: i32, width: u16) -> (LogicalType, Value) {
     let logical = LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: width });
@@ -98,7 +98,7 @@ fn narrow_precision_schema_and_stream_bytes_match_arrow_writer() {
 #[test]
 fn stored_event_copy_keeps_decimal_metadata_and_rejects_relabeling() {
     use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch, copy_event_batch, copy_event_batch_with_recency};
-    use rtdb_types::{Iid, Interval, Timestamp};
+    use rtdb_value::{id::Iid, time::Interval, timestamp::Timestamp};
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {
         let (logical, value) = decimal(precision, i32::MIN, 128);
         let fields = BTreeMap::from([("value".into(), logical.clone())]);

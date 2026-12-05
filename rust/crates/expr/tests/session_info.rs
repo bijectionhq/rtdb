@@ -1,6 +1,6 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, scalar_call};
-use rtdb_types::{LogicalType as L, ScalarType as S, Value as V, runtime_version, runtime_revision};
+use {rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V}, rtdb_types::{runtime_version, runtime_revision}};
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
 

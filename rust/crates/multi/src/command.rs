@@ -16,7 +16,7 @@ use rtdb_store::ObjectStore;
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, Trust};
 use rtdb_log::{LogId, LogLimits};
 use crate::config::NodeConfiguration;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::watch;
 use tokio_rustls::rustls;
 use tokio_util::sync::CancellationToken;

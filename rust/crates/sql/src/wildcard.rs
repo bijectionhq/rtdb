@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use rtdb_plan::{ColumnId, Identifier, NamedExpr, Schema};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use sqlparser::{ast, tokenizer::{Span, Token, TokenWithSpan}};
 use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
 use crate::column_bindings::ColumnBindings;

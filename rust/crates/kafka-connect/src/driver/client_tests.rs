@@ -18,7 +18,7 @@ fn driver(memory: &Arc<MemoryBudget>) -> SourceDriver {
         language: "en".into(), script: String::new(), region: "US".into(), variant: String::new(), unicode: BTreeMap::new(), timezone: "UTC".into(),
         initialized_at: 1_600_000_000_000, observed_at: 1_600_000_000_000, constructed_at: 1_600_000_000_000,
     }, &MemoryBudget::new(256 << 20)).unwrap();
-    SourceDriver::new(cluster, source, SourceOptions::default(), PluginRegistry::default().with_broker(crate::transport::test_broker()), Box::new(DocsIndexer::new(rtdb_types::TableRef::new("public", "docs"))), Arc::clone(memory), environment).unwrap()
+    SourceDriver::new(cluster, source, SourceOptions::default(), PluginRegistry::default().with_broker(crate::transport::test_broker()), Box::new(DocsIndexer::new(rtdb_value::id::TableRef::new("public", "docs"))), Arc::clone(memory), environment).unwrap()
 }
 
 #[test]

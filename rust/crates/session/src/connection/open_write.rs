@@ -2,7 +2,7 @@ use std::future::Future;
 
 use async_trait::async_trait;
 use rtdb_tx::scheduled_operation::ScheduledWrite;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{connection::{FirstAttempt, QueryBasis, ResolvedWrite, SessionCapture, TransactionWrite}};
 

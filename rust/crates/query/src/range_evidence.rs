@@ -2,19 +2,19 @@ use std::sync::Arc;
 
 use rtdb_columnar::EntityIdRef;
 use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, RangeRelation, Result, TableRef, TimeUnit, Timestamp, TransactionKey, Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, RangeRelation, TableRef}, time::Interval, logical::TimeUnit, timestamp::Timestamp, position::TransactionKey, value::Value};
 
 use crate::{PreparedQuery, QueryContext, QueryCursor};
 
-fn owned_row_event_position(batch: &arrow_array::RecordBatch, row: usize) -> Result<rtdb_types::EventPosition> {
+fn owned_row_event_position(batch: &arrow_array::RecordBatch, row: usize) -> Result<rtdb_value::time::EventPosition> {
     use arrow_array::{Array, BinaryArray};
 
     let invalid = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/event-position",
         "The owned point has no original assertion position");
-    let column = batch.column_by_name(rtdb_types::RANGE_EVENT_POSITION_COLUMN)
+    let column = batch.column_by_name(rtdb_value::time::RANGE_EVENT_POSITION_COLUMN)
         .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
         .filter(|column| row < column.len() && column.is_valid(row)).ok_or_else(invalid)?;
-    let position = rtdb_types::EventPosition::from_bytes(column.value(row).try_into().map_err(|_| invalid())?);
+    let position = rtdb_value::time::EventPosition::from_bytes(column.value(row).try_into().map_err(|_| invalid())?);
     if position.transaction.0 < 0 { return Err(invalid()); }
     Ok(position)
 }
@@ -75,7 +75,7 @@ fn owned_micros(cell: rtdb_columnar::ArrowCell<'_>) -> Option<Timestamp> {
 pub(crate) fn evidence_row_revision(
     batch: &arrow_array::RecordBatch,
     row: usize,
-    expected_id: &rtdb_types::EntityId,
+    expected_id: &rtdb_value::id::EntityId,
     memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<Timestamp> {
     owned_row_revision_for(batch, row, EntityIdRef::from(expected_id), memory)
@@ -106,7 +106,7 @@ fn owned_row_revision_with_identity(
         None => EntityIdRef::from(&rtdb_columnar::read_value(cell.field, cell.array, cell.row)?.owned_entity_id()?) == expected_id,
     };
     if !matches {
-        return Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb.owned/iid-collision", "Evidence row locator resolves to a different complete identity"));
+        return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, "rtdb.owned/iid-collision", "Evidence row locator resolves to a different complete identity"));
     }
     let (revision_column, revision_field) = schema.column_with_name("_system_from")
         .ok_or_else(|| Anomaly::fault("rtdb.owned/row-revision", "Evidence read omitted its revision column"))?;
@@ -211,7 +211,7 @@ async fn read_owned_log_cell(
     let id = EntityId::Integer(revision);
     let memory = Arc::clone(&context.memory);
     let db_log = relation.change_log(owner);
-    let Some(mut cursor) = open_evidence_point(context, db_log, &id, None, &[cell, "through_events", rtdb_types::RANGE_EVENT_POSITION_COLUMN]).await? else {
+    let Some(mut cursor) = open_evidence_point(context, db_log, &id, None, &[cell, "through_events", rtdb_value::time::RANGE_EVENT_POSITION_COLUMN]).await? else {
         return Ok(None);
     };
     let mut entry = None;

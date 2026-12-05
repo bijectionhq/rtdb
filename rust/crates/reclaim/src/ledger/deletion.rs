@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{Grant, DatabaseId, erase::clip::CondemnedKey};
-use rtdb_types::{Anomaly, kernel::{KeyName, Settled}};
+use {rtdb_value::error::Anomaly, rtdb_types::kernel::{KeyName, Settled}};
 
 use rtdb_types::store::{Error, Result};
 use rtdb_unit_store::retirement::Retirement;
@@ -36,8 +36,8 @@ impl ConfirmedDeletion {
 pub async fn destroy_key_grant(
     ledger: &ReclamationLedger,
     grant: &CommittedGrant,
-    destroy: impl AsyncFnOnce(&CondemnedKey) -> rtdb_types::Result<KeyName>,
-) -> rtdb_types::Result<ConfirmedDeletion> {
+    destroy: impl AsyncFnOnce(&CondemnedKey) -> rtdb_value::error::Result<KeyName>,
+) -> rtdb_value::error::Result<ConfirmedDeletion> {
     let snapshot = ledger.read().await?;
     let authority =
         CondemnedKey::from_committed(snapshot.state(), grant.grant().clone()).map_err(refusal)?;

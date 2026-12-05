@@ -3,7 +3,7 @@ use std::{fs::File, io::Read, ops::Range, path::Path};
 use async_trait::async_trait;
 use bytes::Bytes;
 
-use rtdb_types::PhysicalObjectPublication;
+use rtdb_value::position::PhysicalObjectPublication;
 use rtdb_types::store::{Error, ObjectKey, Result};
 
 /// What a write requires of the object its key holds.
@@ -44,7 +44,7 @@ impl Tag {
     }
 
     pub fn content(bytes: &[u8]) -> Self {
-        Self::new(rtdb_types::hex_bytes(&sha256(bytes)))
+        Self::new(rtdb_value::ordered_hex::hex_bytes(&sha256(bytes)))
     }
 
     pub fn entity_tag(&self) -> Option<&str> { self.entity_tag.as_deref() }
@@ -131,18 +131,18 @@ pub fn strong_entity_tag(tag: &str) -> bool {
 /// Metadata or bytes and the physical version named by the same provider response.
 pub struct ObjectObservation<T> {
     pub value: T,
-    pub version: Option<rtdb_types::PhysicalObjectVersion>,
+    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
 }
 
 /// Reads the provider's current hold on a specific physical version.
 #[async_trait]
 pub trait ObjectVersionHold: Send + Sync {
-    async fn require_held(&self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion)
-        -> rtdb_types::Result<()>;
+    async fn require_held(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion)
+        -> rtdb_value::error::Result<()>;
 
     /// Observes length, physical version and active hold in the same provider response.
     async fn observe_held_current(&self, key: &ObjectKey)
-        -> rtdb_types::Result<(u64, rtdb_types::PhysicalObjectVersion)>;
+        -> rtdb_value::error::Result<(u64, rtdb_value::position::PhysicalObjectVersion)>;
 }
 
 #[derive(Clone, Debug)]

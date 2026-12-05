@@ -1,5 +1,5 @@
 use std::fmt;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Lsn(pub u64);

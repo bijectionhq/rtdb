@@ -1,6 +1,6 @@
 use geometry::{Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, Gv, Kind, Size};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{Iid, SpatialGeometryEncoding};
+use rtdb_value::{id::Iid, spatial_geometry::SpatialGeometryEncoding};
 
 use crate::{
     Predicate, bijection_geometry,
@@ -23,9 +23,9 @@ async fn checked_candidates(
     partition: Option<Partition>,
     ranges: &[geometry::KeyRange],
     memory: &std::sync::Arc<MemoryBudget>,
-    check: impl Fn() -> rtdb_types::Result<()>,
-    insert: impl FnMut(Iid) -> rtdb_types::Result<()>,
-) -> rtdb_types::Result<()> {
+    check: impl Fn() -> rtdb_value::error::Result<()>,
+    insert: impl FnMut(Iid) -> rtdb_value::error::Result<()>,
+) -> rtdb_value::error::Result<()> {
     let bytes = bytes::Bytes::from(bytes);
     let root = postings::Root::decode(stats, bytes.len() as u64)?;
     postings::candidates(root, partition, ranges, memory, check, async |range| {
@@ -433,7 +433,7 @@ async fn spatial_arrow_postings_seek_across_page_boundaries() {
 #[test]
 fn spatial_arrow_bijection_images_borrow_fields_and_preserve_coordinate_bits() {
     use geometry::{Scalar, ValueView};
-    use rtdb_types::SpatialGeometryEncoding;
+    use rtdb_value::spatial_geometry::SpatialGeometryEncoding;
 
     fn float(out: &mut Vec<u8>, value: f64) {
         out.push(5);

@@ -1,6 +1,6 @@
 use arrow_array::{Array, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, ListArray, MapArray, RunArray, StringArray, StructArray, UnionArray, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 use crate::interleave::Padding;
 
@@ -192,7 +192,7 @@ fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_r
 fn map_node() -> Result<usize> { add(mul(add(std::mem::size_of::<Value>(), std::mem::size_of::<String>())?, 16)?, 512) }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(overflow) }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-bound", "Arrow cell allocation bound exceeds address space").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-bound", "Arrow cell allocation bound exceeds address space").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 fn layout() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
 
 #[test]

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_reclaim::{Refusal, check_history_floor};
-use rtdb_types::{TableRef, Timestamp, kernel::HistoryFloor};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp}, rtdb_types::kernel::HistoryFloor};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum ReadFloorRefusal {
@@ -56,7 +56,7 @@ impl StoreReadTurn {
         &self.0
     }
 
-    pub fn basis(&self) -> rtdb_types::rtdb_v1::Basis {
+    pub fn basis(&self) -> rtdb_value::position::WireBasis {
         self.0.basis()
     }
 
@@ -64,7 +64,7 @@ impl StoreReadTurn {
         self.0.delivery_deadline().map(super::delivery::DeliveryCutoff::from)
     }
 
-    pub fn bound_watch_deadline(&self, deadline: tokio::time::Instant) -> Result<tokio::time::Instant, rtdb_types::Anomaly> {
+    pub fn bound_watch_deadline(&self, deadline: tokio::time::Instant) -> Result<tokio::time::Instant, rtdb_value::error::Anomaly> {
         self.0.bound_watch_deadline(deadline)
     }
 

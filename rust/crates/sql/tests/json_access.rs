@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap,sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
@@ -7,7 +7,7 @@ use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,Que
 use rtdb_sql::{PrepareOptions,prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType as L,Result,ScalarType as S,Timestamp,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -91,7 +91,7 @@ async fn setting_json_access_validates_literals_without_evaluating_the_object() 
 
 #[tokio::test]
 async fn json_access_reuses_transit_field_extraction_and_text_cast() {
-    use rtdb_format::transit::{TransitValue as T,encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     let value = V::Transit(encode_msgpack(&T::Map(vec![(T::Keyword("tx-key".into()),T::Map(vec![(T::Keyword("tx-id".into()),T::Integer(7))]))])).unwrap());
     assert_eq!(query("SELECT $1 #>> ARRAY['tx-key','tx-id'], ($1->'tx-key')->>'tx-id'",vec![value]).await.unwrap(),[vec![V::Utf8("7".into()),V::Utf8("7".into())]]);
 }

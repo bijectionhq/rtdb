@@ -1,7 +1,7 @@
 use std::future::Future;
 
 use rtdb_store::directory::log_ended::LogEnded;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

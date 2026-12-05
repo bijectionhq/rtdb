@@ -1,7 +1,7 @@
 //! Physical publication evidence supplied by a provider adapter.
 
 use async_trait::async_trait;
-use rtdb_types::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace};
+use rtdb_value::position::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace};
 
 use rtdb_types::store::{ObjectKey, Result};
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_plan::{Expr,JoinKind,Relation,RelationNode,Schema};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 #[test]
 fn cross_join_accepts_only_the_conditionless_operator_form() {

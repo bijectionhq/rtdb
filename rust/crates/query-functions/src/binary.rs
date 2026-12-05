@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::{ArrowCell, EntityIdRef, read_execution_entity_id_as};
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
-use rtdb_types::{AnomalyKind, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar}, super::size_error};
 use crate::ProjectionInputs;

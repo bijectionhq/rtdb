@@ -59,7 +59,7 @@ where
 }
 
 fn cancelled() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Interrupted,
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted,
         "xtdb.kafka-connect-source/registry-read-cancelled", "Registry response parser was cancelled")
 }
 

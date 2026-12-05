@@ -6,7 +6,7 @@ use arrow_array::{UnionArray, builder::{
 }};
 use arrow_schema::DataType;
 use rtdb_columnar::to_field;
-use rtdb_types::{ListValue, LogicalType, ScalarType, Value};
+use rtdb_value::{list_value::ListValue, logical::{LogicalType, ScalarType}, value::Value};
 
 use super::{Input, super::{cast_transit_number, parse_uuid, uuid_words}};
 

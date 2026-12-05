@@ -11,7 +11,7 @@ use rtdb_native_api::{error, flight::wire, tokens::cursor_expired};
 use rtdb_auth::Verb;
 use rtdb_session::feeds::{ChangeImages, ChangeKind, ChangeOrder, Changes};
 use rtdb_session::node_runtime::Database;
-use rtdb_types::{StructFields, TableRef, TimeUnit, Timestamp, Value, applied_cut::RestoreMark, rtdb_v1::Basis};
+use {rtdb_value::{ordered::StructFields, id::TableRef, logical::TimeUnit, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::applied_cut::RestoreMark};
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};
@@ -217,7 +217,7 @@ fn applied_image_array(image: Option<bytes::Bytes>) -> Result<BinaryArray, Arrow
 fn write_change_image(
     cells: &StructFields<Value>,
     id: &Value,
-    valid: Option<rtdb_types::Interval>,
+    valid: Option<rtdb_value::time::Interval>,
     memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<bytes::Bytes, Status> {
     let from = valid.map(|valid| time_value(valid.lower()));
@@ -340,7 +340,7 @@ mod tests {
         let frame_memory = rtdb_types::MemoryBudget::new(1 << 20);
         let id = Value::I64(7);
         let cells = StructFields::from([("payload".into(), Value::Utf8("data".repeat(300)))]);
-        let valid = rtdb_types::Interval::new(Timestamp(10), Timestamp(20)).unwrap();
+        let valid = rtdb_value::time::Interval::new(Timestamp(10), Timestamp(20)).unwrap();
         let image = write_change_image(&cells, &id, Some(valid), &image_memory).unwrap();
         let charge = image_memory.used_bytes();
         assert!(charge > 0);

@@ -3,9 +3,9 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
 use rtdb_expr::{is_true};
-use rtdb_types::numeric::integer;
+use rtdb_value::numeric::integer;
 use rtdb_plan::{ApplyKind, Expr, NamedExpr, PhysicalOperator as Op, Relation, RelationNode, Schema, SetOperator, TableSource};
-use rtdb_types::{LogicalType, Result, Value};
+use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 use rtdb_query_operators::unnest::FilteredUnnestCounts;
 use rtdb_query_operators::{OperatorTemplate, Predicates, Projections, StackedFilters};
@@ -588,7 +588,7 @@ fn batch_shape(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     runtime.operators().shape(|| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || batch_shape_at(runtime)))
 }
 
-fn template_mismatch() -> rtdb_types::Anomaly { invalid("operator-template", "Operator template disagrees with its plan") }
+fn template_mismatch() -> rtdb_value::error::Anomaly { invalid("operator-template", "Operator template disagrees with its plan") }
 
 /// What `runtime`'s node alone decides about its operator.
 fn operator_template(runtime: &EmittedRelation) -> Result<OperatorTemplate> {
@@ -774,10 +774,10 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
         Value::Utf8(value) => value,
         Value::Bool(value) => value.to_string(),
         other => integer(&other).map(|value|value.to_string())
-            .or_else(||rtdb_types::numeric::number(&other).map(|value|value.to_string()))
+            .or_else(||rtdb_value::numeric::number(&other).map(|value|value.to_string()))
             .unwrap_or_else(||format!("{:?}",other.logical_type())),
     };
-    Err(rtdb_types::Anomaly::incorrect("xtdb/expected-number", format!("Expected: number, got: {description}")))
+    Err(rtdb_value::error::Anomaly::incorrect("xtdb/expected-number", format!("Expected: number, got: {description}")))
 }
 
 fn observe_ordered(input: rtdb_query_columnar::BoxBatchCursor, runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
@@ -906,7 +906,7 @@ enum ApplyReuse { Uncorrelated, I64Column(usize) }
 impl ApplyReuse {
     fn admit(mut dependent: &Relation, outer: &Schema, arguments: &[(usize, Expr)]) -> Option<Self> {
         use rtdb_plan::{BinaryOp, TemporalFilter};
-        let i64_type = LogicalType::Scalar(rtdb_types::ScalarType::I64);
+        let i64_type = LogicalType::Scalar(rtdb_value::logical::ScalarType::I64);
         let is_i64 = |ty: &LogicalType| *ty == i64_type || *ty == i64_type.clone().maybe();
         let (reuse, mut parameter) = match arguments {
             [] => (Self::Uncorrelated, None),
@@ -961,7 +961,7 @@ impl ApplyReuse {
         }
         let Some((array, field, logical, offset)) = column.arrow_cell(row)? else { return Some(None) };
         if array.data_type() == &arrow_schema::DataType::Null { return Some(None); }
-        let i64_type = LogicalType::Scalar(rtdb_types::ScalarType::I64);
+        let i64_type = LogicalType::Scalar(rtdb_value::logical::ScalarType::I64);
         if !logical.map_or_else(|| field.metadata().is_empty(), |ty| *ty == i64_type || *ty == i64_type.clone().maybe()) {
             return None;
         }
@@ -1203,7 +1203,7 @@ impl rtdb_query_columnar::BatchCursor for BatchApply {
                 return batch.select(&selected, memory).map(Some);
             }
             let array = Arc::new(arrow_array::BooleanArray::from(marks));
-            let ty = LogicalType::Scalar(rtdb_types::ScalarType::Bool);
+            let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool);
             let ty = if plan.kind == ApplyKind::Mark { ty.maybe() } else { ty };
             let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
             batch.append_column(Column::Arrow { array, field, logical: Some(ty) }, reservation, memory)?;
@@ -1262,7 +1262,7 @@ mod template_tests {
     use super::*;
     use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field, UnaryOp};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     fn catalog() -> crate::CatalogSnapshot {
         let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));

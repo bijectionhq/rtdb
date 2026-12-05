@@ -4,7 +4,7 @@ use rtdb_unit_store::cache::BufferPool;
 use crate::table_catalog::{Limits, UnpublishedBudget};
 use crate::snapshot::ReadBasis;
 use rtdb_fold_core::temporal::time_map::batches_table;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 use super::{ReadKey, prefetch};
 

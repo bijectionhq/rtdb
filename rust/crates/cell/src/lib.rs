@@ -70,7 +70,7 @@ pub mod zone_peers;
 use logkeeper_contract::PoolId;
 use rtdb_log::PoolLog;
 use rtdb_store::directory::Pool;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.

@@ -8,7 +8,7 @@ use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{LogicalType, Result, Timestamp, Value as V};
+use rtdb_value::{logical::LogicalType, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {

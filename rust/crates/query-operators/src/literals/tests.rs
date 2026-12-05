@@ -1,5 +1,5 @@
 use rtdb_types::MemoryBudget;
-use rtdb_types::ScalarType;
+use rtdb_value::logical::ScalarType;
 
 use crate::{expression_execution::OuterRows, expressions::fixtures::fixture_context};
 
@@ -14,7 +14,7 @@ async fn uniform_multi_row_values_gather_bound_cells_with_order_duplicates_and_n
     use rtdb_expr::ParameterLookup;
 
     let memory = MemoryBudget::new(1 << 20);
-    let context = fixture_context(Arc::clone(&memory), "UTC", rtdb_types::Timestamp(0));
+    let context = fixture_context(Arc::clone(&memory), "UTC", rtdb_value::timestamp::Timestamp(0));
     let argument_fields = ArrowSchema::new(vec![
         ArrowField::new("a", DataType::Utf8, false), ArrowField::new("b", DataType::Binary, false),
         ArrowField::new("c", DataType::Utf8, false), ArrowField::new("d", DataType::Binary, false),

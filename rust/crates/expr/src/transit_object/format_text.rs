@@ -1,5 +1,5 @@
 use std::{alloc::Layout,sync::Arc};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{admission::Admission,numeric::overflow};
 use super::{Map,Object,T,Throwable,legacy_date_text,render,wire_text_object};
 
@@ -56,7 +56,7 @@ mod tests {
     fn semantic(value: T,admission: Admission<'_>) -> String {
         match format_argument(value,admission).unwrap() { FormatArgument::Semantic(value) => value,FormatArgument::Wire(_) => panic!("semantic text") }
     }
-    fn failure(value: T,admission: Admission<'_>) -> rtdb_types::Anomaly {
+    fn failure(value: T,admission: Admission<'_>) -> rtdb_value::error::Anomaly {
         match format_argument(value,admission) { Err(error) => error,Ok(_) => panic!("admission failure") }
     }
 

@@ -9,7 +9,7 @@ use arrow_ipc::{
 };
 use arrow_schema::Field;
 use bytes::Bytes;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::format_error;
 
@@ -136,6 +136,6 @@ pub(super) fn unlist(array: &dyn Array) -> Result<RecordBatch> {
     Ok(RecordBatch::from(rows.clone()))
 }
 
-fn invalid() -> rtdb_types::Anomaly {
+fn invalid() -> rtdb_value::error::Anomaly {
     format_error("Invalid ordered index Arrow IPC object")
 }

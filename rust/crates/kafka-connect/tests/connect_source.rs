@@ -6,7 +6,7 @@ use rtdb_types::source::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceDriver as _, SourceStart, SourceWrite};
 use rtdb_types::source::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DateEnvironmentInput, DocsIndexer, SourceConfig, SourceDriver, SourceOptions, watermarks};
-use rtdb_types::{EntityId, TableRef};
+use rtdb_value::id::{EntityId, TableRef};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -16,13 +16,13 @@ struct RecordingPort { batches: Mutex<Vec<IngestBatch>> }
 
 #[async_trait::async_trait]
 impl IngestPort for RecordingPort {
-    async fn ingest(&self, batch: IngestBatch) -> rtdb_types::Result<Ingested> {
+    async fn ingest(&self, batch: IngestBatch) -> rtdb_value::error::Result<Ingested> {
         let cursor = batch.end.clone();
         self.batches.lock().unwrap().push(batch);
         Ok(Ingested::AlreadyIngested { cursor })
     }
 
-    async fn restart(&self, _: u64, _: Option<SourceCursor>) -> rtdb_types::Result<SourceStart> {
+    async fn restart(&self, _: u64, _: Option<SourceCursor>) -> rtdb_value::error::Result<SourceStart> {
         panic!("a Kafka source does not restart its binding")
     }
 }

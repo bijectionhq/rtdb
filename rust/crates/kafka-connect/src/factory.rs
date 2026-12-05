@@ -9,7 +9,7 @@ use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
 use rtdb_types::source::KafkaClusterConfig;
 use crate::transport::BrokerTransport;
 use crate::{DateClock, DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use tokio_util::sync::CancellationToken;
 use rtdb_java_date::DatePlatform;
 

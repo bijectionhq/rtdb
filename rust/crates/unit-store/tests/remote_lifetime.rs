@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult, UploadPart, memory::InMemory, path::Path};
-use rtdb_types::{MemoryBudget, S3ObjectNamespace};
+use {rtdb_types::MemoryBudget, rtdb_value::position::S3ObjectNamespace};
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_unit_store::{IoRegion, ReadReservation, ReservedReads, publication_log::PublicationLog};
 use rtdb_unit_store::remote::{CellPublication, CellWrites, ClassicUploadInventory, ProviderVersioning, PublicationMode, PublicationResult, PublicationUploads, RemoteStore};
@@ -423,7 +423,7 @@ async fn terminal_publication_carries_the_tag_from_its_acknowledgement_or_confir
         let store = RemoteStore::with_publication(
             provider.clone(), Some(prefix.clone()), io.clone(), cell_mode(provider, CellPublication::Terminal { allocation }),
         );
-        let receipt = |etag: &str| Some(rtdb_types::PhysicalObjectPublication::Terminal(rtdb_types::TerminalObjectPublication {
+        let receipt = |etag: &str| Some(rtdb_value::position::PhysicalObjectPublication::Terminal(rtdb_value::position::TerminalObjectPublication {
             namespace: namespace.clone(), key: "terminal-root/data.arrow".into(), allocation, etag: etag.into(),
         }));
         let committed = store.put_if(&path, contents.clone(), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&path).unwrap();
@@ -574,8 +574,8 @@ async fn list_denial_keeps_the_relative_requested_directory_under_a_provider_pre
         let error = store.list(requested).await.unwrap_err();
         let expected = requested.map(ObjectKey::as_str).unwrap_or_default();
         assert!(matches!(&error, Error::PermissionDenied { key, .. } if key == expected));
-        let anomaly = rtdb_types::Anomaly::from(error);
-        assert_eq!(anomaly.category, rtdb_types::AnomalyCategory::Forbidden);
+        let anomaly = rtdb_value::error::Anomaly::from(error);
+        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.context["key"], expected);
     }
     store.close_and_wait().await;

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Destination { CloudWatch, Azure }
@@ -73,7 +73,7 @@ fn truncate_utf16(value: &str, units: usize) -> String {
     let mut left = units;
     value.chars().take_while(|character| { let size = character.len_utf16(); if size > left { false } else { left -= size; true } }).collect()
 }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.metrics/export-size", "Metric export allocation size overflow").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.metrics/export-size", "Metric export allocation size overflow").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {

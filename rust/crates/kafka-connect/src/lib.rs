@@ -38,6 +38,6 @@ pub use driver::{SourceDriver, SourceIdentity, SourceObserver, SourceOptions, So
 #[cfg(feature = "connect-ingest")]
 pub use plugins::{ConversionContext, Converter, ConverterFactory, PluginRegistry, Predicate, PredicateFactory, Transform, TransformFactory, TransformChain};
 
-fn error(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
+fn error(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
 }

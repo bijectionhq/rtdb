@@ -4,7 +4,7 @@ use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::Clock as _;
 use rtdb_log::log_error;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place, Reseal, Wake, WakeRefused, loss_undeclared};
 use crate::timers::awake_marker;

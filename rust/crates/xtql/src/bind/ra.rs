@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use arrow_array::{ArrayRef, BooleanArray, Float64Array, Int64Array, NullArray, RecordBatch, RecordBatchOptions, StringArray, UnionArray};
 use super::*;
 use crate::{Edn, EdnKind};
@@ -826,7 +826,7 @@ impl Importer<'_, '_, '_> {
     fn reference(&mut self, options: &Edn) -> Result<Relation> {
         let name = required(options, "cte-id")?.symbol().ok_or_else(|| invalid("Relation reference requires a binding symbol"))?;
         let binding = self.relations.get(name).cloned().ok_or_else(|| {
-            rtdb_types::Anomaly::fault("xtdb.operator.let/missing-relation", format!("Can't find relation '{name}'"))
+            rtdb_value::error::Anomaly::fault("xtdb.operator.let/missing-relation", format!("Can't find relation '{name}'"))
                 .with_context("cte-id", name.into())
         })?;
         let relation = Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding })?);
@@ -1023,12 +1023,12 @@ fn literal_bound(form: &Edn) -> Result<usize> {
     }
 }
 
-fn literal_size() -> rtdb_types::Anomaly { invalid("Literal page allocation exceeds addressable memory") }
+fn literal_size() -> rtdb_value::error::Anomaly { invalid("Literal page allocation exceeds addressable memory") }
 
 fn page_value(form: &Edn) -> Result<Value> {
     Ok(match &form.kind {
         EdnKind::List(forms) | EdnKind::Vector(forms) => {
-            let mut values = rtdb_types::ListBuilder::with_capacity(forms.len());
+            let mut values = rtdb_value::list_value::ListBuilder::with_capacity(forms.len());
             for form in forms { values.push(page_value(form)?); }
             Value::List(values.finish())
         }
@@ -1038,7 +1038,7 @@ fn page_value(form: &Edn) -> Result<Value> {
     })
 }
 
-fn invalid(message: impl Into<String>) -> rtdb_types::Anomaly { error("rtdb.ra/invalid-relation", message) }
+fn invalid(message: impl Into<String>) -> rtdb_value::error::Anomaly { error("rtdb.ra/invalid-relation", message) }
 
 #[cfg(test)]
 mod tests {
@@ -1086,7 +1086,7 @@ mod tests {
         let batch = pages.pages()[0].batch();
         let set = rtdb_columnar::read_value(batch.schema_ref().field(1), batch.column(1).as_ref(), 0).unwrap();
         assert_eq!(set, Value::Set(vec![
-            Value::Keyword(rtdb_types::Keyword::from_name("a")), Value::Keyword(rtdb_types::Keyword::from_name("b"))
+            Value::Keyword(rtdb_value::id::Keyword::from_name("a")), Value::Keyword(rtdb_value::id::Keyword::from_name("b"))
         ]));
     }
 }

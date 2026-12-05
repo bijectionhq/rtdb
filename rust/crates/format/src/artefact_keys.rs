@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result, object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey}};
 
 macro_rules! named_by_artefact_id {
     ($($record:ty),*) => {$(

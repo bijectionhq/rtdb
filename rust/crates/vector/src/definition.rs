@@ -8,8 +8,8 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::ArtefactId;
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, id::TableRef, value::Value};
+use rtdb_value::instant_text::Instant;
 use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
 use tokio_util::sync::CancellationToken;
 

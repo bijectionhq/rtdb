@@ -4,7 +4,7 @@ use rtdb_store::directory::{Cell, Db, Pool, registers::deadline::{
     DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineSchedule, DeadlineState,
 }};
 use crate::registers::{Registers, due::{DueKind, DueMarker}};
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, deadline::valid_role};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{HostClock, deadline::valid_role}};
 use uuid::Uuid;
 
 use super::CellLifecycle;

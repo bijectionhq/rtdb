@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_types::{Anomaly, IntervalUnit, ListKind, LogicalType, Result, ScalarType, TimeUnit};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 
 use crate::generated::xtdb::cols::proto as pb;
 use pb::vec_type::Type;
@@ -184,7 +184,7 @@ mod tests {
             let (code, message) = if scalar == ScalarType::F16 { ("xtdb/col-meta-float-precision", "float precision HALF") } else { ("xtdb/col-meta-unsigned-int", "unsigned ints") };
             for ty in [LogicalType::Scalar(scalar.clone()), LogicalType::list(LogicalType::Scalar(scalar.clone()))] {
                 let error = type_to_proto(&ty).unwrap_err();
-                assert_eq!(error.category, rtdb_types::AnomalyCategory::Unsupported);
+                assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unsupported);
                 assert_eq!(error.code, code);
                 assert_eq!(error.message.as_deref(), Some(message));
             }

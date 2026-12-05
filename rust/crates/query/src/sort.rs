@@ -5,7 +5,7 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::{BatchWork, ColumnBatch};
 use rtdb_query_aggregate::sort::sort_size_error;
 use rtdb_query_aggregate::sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
-use rtdb_types::{LogicalType, Result};
+use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::{QueryContext, context::Execution};
 use rtdb_query_operators::spill::{SpillFile, SpillWriter};
@@ -23,7 +23,7 @@ impl BatchWork for SortRuntime {
 
 impl rtdb_query_columnar::keys::KeyWork for SortRuntime {
     fn timezone(&self) -> &str { &self.0.context.timezone }
-    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_query_columnar::keys::KeyWork::compare_key_values(self.0.context.as_ref(), left, right, scope)
     }
@@ -82,7 +82,7 @@ mod object_sort_tests;
 
 impl rtdb_query_columnar::keys::KeyWork for Execution {
     fn timezone(&self) -> &str { &self.context.timezone }
-    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_query_columnar::keys::KeyWork::compare_key_values(self.context.as_ref(), left, right, scope)
     }
@@ -90,7 +90,7 @@ impl rtdb_query_columnar::keys::KeyWork for Execution {
 
 #[async_trait::async_trait]
 impl rtdb_query_aggregate::cursor::AggregateWork for Execution {
-    fn parameter(&self, index: usize) -> Result<Option<&rtdb_types::Value>> {
+    fn parameter(&self, index: usize) -> Result<Option<&rtdb_value::value::Value>> {
         self.parameters.get(index)
     }
 
@@ -111,12 +111,12 @@ impl rtdb_query_aggregate::cursor::AggregateWork for Execution {
         rtdb_query_operators::expressions::aggregate_selection(&self.expressions(), batch, predicate, schema, scope)
     }
 
-    async fn evaluate_constant(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_types::Value> {
+    async fn evaluate_constant(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr) -> Result<rtdb_value::value::Value> {
         self.evaluate(scope, expression, &Schema::default(), &[]).await
     }
 
     async fn evaluate_filter_row(&self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-        batch: &ColumnBatch, row: usize) -> Result<rtdb_types::Value> {
+        batch: &ColumnBatch, row: usize) -> Result<rtdb_value::value::Value> {
         let input = rtdb_query_operators::expressions::BatchRow { batch, row, admit_dates: false };
         self.evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input)).await
     }

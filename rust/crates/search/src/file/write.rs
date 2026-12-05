@@ -10,7 +10,7 @@ use arrow_array::{
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::temporal::HistoryResolver;
 use rtdb_text::stored_length;
-use rtdb_types::{Anomaly, EntityId, EventHeader, EventPosition, Iid, Interval, Result, TemporalBounds};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid}, time::{EventHeader, EventPosition, Interval, TemporalBounds}};
 
 use super::{
     FORMAT_VERSION, TREE_FORMAT_VERSION, PACKED_FORMAT_VERSION, NO_DOC, NULL_DOC, IndexedRow, Section, SearchPage, TextRevision, artefact_digest,
@@ -213,11 +213,11 @@ impl Builder {
     }
 
     fn put(&mut self, entities: &mut BTreeMap<Vec<u8>, Entity>, row: IndexedRow<'_>) -> Result<()> {
-        if row.header.op == rtdb_types::EventOp::Redacted {
+        if row.header.op == rtdb_value::time::EventOp::Redacted {
             return Err(fault("Search files require assertion-level redaction coverage"));
         }
         self.reserve_row(&row)?;
-        if self.mode == BuildMode::Postings && row.header.op == rtdb_types::EventOp::Erase {
+        if self.mode == BuildMode::Postings && row.header.op == rtdb_value::time::EventOp::Erase {
             self.erases.entry(row.header.iid).and_modify(|position| *position = (*position).max(search_position(row.header)))
                 .or_insert_with(|| search_position(row.header));
         }
@@ -253,7 +253,7 @@ impl Builder {
         let mut visible: Vec<Vec<[i64; 4]>> = vec![Vec::new(); entity.rows.len()];
         if self.mode == BuildMode::Postings {
             for (index, (_, header, _)) in entity.rows.iter().enumerate() {
-                if header.op == rtdb_types::EventOp::Put
+                if header.op == rtdb_value::time::EventOp::Put
                     && self.erases.get(&iid).is_none_or(|position| search_position(*header) >= *position) {
                     visible[index].push([i64::MIN, i64::MAX, i64::MIN, i64::MAX]);
                 }
@@ -571,11 +571,11 @@ where P: IntoIterator<Item = Result<I>>, I: SearchPage,
                 let row = page.row(index, columns)?;
                 let iid = row.header.iid;
                 if member_iid.is_none() && previous_member_iid.is_some_and(|previous| previous >= iid) {
-                    return Err(BuildError::InputOrder(Anomaly::unsupported("rtdb.search/input-order", "Search file members do not hold disjoint IID ranges in order").with_kind(rtdb_types::AnomalyKind::InputOutOfOrder)));
+                    return Err(BuildError::InputOrder(Anomaly::unsupported("rtdb.search/input-order", "Search file members do not hold disjoint IID ranges in order").with_kind(rtdb_value::error::AnomalyKind::InputOutOfOrder)));
                 }
                 if let Some(previous) = member_iid {
                     if previous > iid {
-                        return Err(BuildError::InputOrder(Anomaly::unsupported("rtdb.search/input-order", "Search rows are not in IID order").with_kind(rtdb_types::AnomalyKind::InputOutOfOrder)));
+                        return Err(BuildError::InputOrder(Anomaly::unsupported("rtdb.search/input-order", "Search rows are not in IID order").with_kind(rtdb_value::error::AnomalyKind::InputOutOfOrder)));
                     }
                     if previous != iid {
                         for (key, entity) in std::mem::take(&mut entities) {
@@ -585,7 +585,7 @@ where P: IntoIterator<Item = Result<I>>, I: SearchPage,
                     }
                 }
                 if previous_time.is_some_and(|previous| previous < row.header.precedence()) {
-                    return Err(BuildError::InputOrder(Anomaly::unsupported("rtdb.search/input-order", "Search rows are not in system-time-descending order").with_kind(rtdb_types::AnomalyKind::InputOutOfOrder)));
+                    return Err(BuildError::InputOrder(Anomaly::unsupported("rtdb.search/input-order", "Search rows are not in system-time-descending order").with_kind(rtdb_value::error::AnomalyKind::InputOutOfOrder)));
                 }
                 previous_time = Some(row.header.precedence());
                 member_iid = Some(iid);
@@ -610,7 +610,7 @@ mod tests {
 
     #[test]
     fn visibility_resolution_uses_the_indexing_budget() -> Result<()> {
-        use rtdb_types::{AnomalyKind, EventOp, Timestamp};
+        use rtdb_value::{error::AnomalyKind, time::EventOp, timestamp::Timestamp};
 
         let memory = MemoryBudget::new(4096);
         let reservation = memory.reserve(4096)?;
@@ -655,8 +655,8 @@ mod tests {
             fn row(&mut self, row: usize, _: &[String]) -> Result<IndexedRow<'_>> {
                 let tokens = self.0[row].clone();
                 let header = EventHeader { position: None,
-                    iid: Iid([row as u8 + 1; 16]), system_from: rtdb_types::Timestamp(11), commit_position: 1,
-                    valid_time: rtdb_types::Interval::ALL, op: rtdb_types::EventOp::Put,
+                    iid: Iid([row as u8 + 1; 16]), system_from: rtdb_value::timestamp::Timestamp(11), commit_position: 1,
+                    valid_time: rtdb_value::time::Interval::ALL, op: rtdb_value::time::EventOp::Put,
                 };
                 Ok(IndexedRow { header, key: None, sql_id: None, values: vec![Some(tokens)], revisions: vec![Some([row as u8; 32])] })
             }

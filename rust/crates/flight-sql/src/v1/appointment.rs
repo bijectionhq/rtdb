@@ -5,7 +5,7 @@ use prost::Message;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::AppointmentAccess;
 use rtdb_types::transaction_api::workload::denied as workload_denied;
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use tonic::Status;
 
 use super::{Call, Service, funding_owner, proto};

@@ -12,7 +12,7 @@ use geometry::spatial_index::{candidate_ranges, empty_key, point_key, shape_keys
 use geometry::{
     Coords, Geometry, GeometryDeclaration, GeometrySpace, GeometryWork, KeyRange, Kind, Scalar, Size, ValueView,
 };
-use rtdb_types::{Anomaly, Result, SpatialGeometryEncoding};
+use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialGeometryEncoding};
 
 pub const WORK_STEPS: usize = 10_000_000;
 pub const WORK_BYTES: usize = 8 << 20;
@@ -297,7 +297,7 @@ pub fn invalid(message: impl Into<String>) -> Anomaly {
 
 pub fn work_limit() -> Anomaly {
     Anomaly::new(
-        rtdb_types::AnomalyCategory::Unavailable,
+        rtdb_value::error::AnomalyCategory::Unavailable,
         "rtdb.spatial/work-limit",
         "Spatial read or build exceeds its bounded work allowance",
     )
@@ -311,7 +311,7 @@ pub fn geometry_error(error: geometry::GeometryRefusal) -> Anomaly {
         )
     }) {
         return Anomaly::new(
-            rtdb_types::AnomalyCategory::Unavailable,
+            rtdb_value::error::AnomalyCategory::Unavailable,
             "rtdb.spatial/work-limit",
             error.to_string(),
         );

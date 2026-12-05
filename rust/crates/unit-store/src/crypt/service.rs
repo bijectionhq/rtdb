@@ -1,7 +1,7 @@
 use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::{ErasureProfile, RetirementGrant}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::kernel::{ErasureProfile, RetirementGrant}};
 
 use crate::crypt::{DataKey, ServiceGeneration, aead, invalid_envelope};
 

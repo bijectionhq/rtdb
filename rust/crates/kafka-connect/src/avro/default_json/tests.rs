@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use super::super::AvroPlan;
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 #[test]
 fn record_default_source_members_require_raw_fields_before_destination_fallback() {

@@ -1,7 +1,7 @@
 use std::ops::Bound::{Excluded, Included, Unbounded};
 
 use imbl::{OrdMap, OrdSet};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use rtdb_types::store::read::KeyRange;
 
@@ -79,7 +79,7 @@ impl StoreWatchIndex {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{EntityId, TableRef};
+    use rtdb_value::id::{EntityId, TableRef};
     use crate::meta::store_rows::{store_key, store_table};
 
     use super::{KeyRange, StoreTouch, StoreWatchIndex};

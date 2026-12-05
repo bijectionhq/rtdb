@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use super::{NativeSession, NativeSessionBackend};
 use rtdb_tx::values::TxOp;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey};
-use rtdb_types::{EntityId, RangeRelation};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::TransactionKey};
+use rtdb_value::id::{EntityId, RangeRelation};
 use rtdb_format::PlacedAttemptScope;
 use rtdb_types::range_evidence::{EntityRegion, FixedRangeEvidence, RangeEvidence};
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,8 @@ struct Evidence {
 
 #[derive(Serialize, Deserialize)]
 enum Region {
-    Fixed(rtdb_types::Value),
-    Entity { anchor: i64, id: rtdb_types::Value, from: Timestamp, to: Timestamp },
+    Fixed(rtdb_value::value::Value),
+    Entity { anchor: i64, id: rtdb_value::value::Value, from: Timestamp, to: Timestamp },
 }
 
 pub struct DurableRange {
@@ -96,15 +96,15 @@ impl<B: NativeSessionBackend> NativeSession<B> {
                 Some(Region::Fixed(fixed)) => Some(Arc::new(RangeEvidence::FixedPath(FixedRangeEvidence::from_value(&fixed)?))),
                 Some(Region::Entity { anchor, id, from, to }) => {
                     let id = match id {
-                        rtdb_types::Value::Utf8(id) => EntityId::String(id),
-                        rtdb_types::Value::Keyword(id) => EntityId::Keyword(id),
-                        rtdb_types::Value::I64(id) => EntityId::Integer(id),
-                        rtdb_types::Value::Uuid(id) => EntityId::Uuid(id),
-                        rtdb_types::Value::Binary(id) => EntityId::Binary(id),
+                        rtdb_value::value::Value::Utf8(id) => EntityId::String(id),
+                        rtdb_value::value::Value::Keyword(id) => EntityId::Keyword(id),
+                        rtdb_value::value::Value::I64(id) => EntityId::Integer(id),
+                        rtdb_value::value::Value::Uuid(id) => EntityId::Uuid(id),
+                        rtdb_value::value::Value::Binary(id) => EntityId::Binary(id),
                         _ => return Err(invalid()),
                     };
                     Some(Arc::new(RangeEvidence::Entity {
-                        anchor, region: EntityRegion { id, valid: rtdb_types::Interval::new(from, to)? },
+                        anchor, region: EntityRegion { id, valid: rtdb_value::time::Interval::new(from, to)? },
                     }))
                 }
             };

@@ -7,7 +7,7 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::kernel::{Cut as KernelCut, Pos};
+use {rtdb_types::kernel::Cut as KernelCut, rtdb_value::position::Pos};
 
 use super::candidate::Candidate;
 use super::decide::Decision;

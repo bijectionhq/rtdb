@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, mem::size_of, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use rdkafka::{ClientContext, error::{KafkaError, RDKafkaErrorCode}, message::{Header, OwnedHeaders}, native_byte_account::NativeByteAccount, producer::{BaseProducer, BaseRecord, DeliveryResult, Producer, ProducerContext}};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{ConversionContext, Original, error, rules::DlqRule};
 mod config;
 use crate::transport::BrokerTransport;
@@ -216,7 +216,7 @@ fn varint_length(value: usize) -> Result<usize> {
     let value = i32::try_from(value).map_err(|_| overflow())? as u32;
     Ok((32 - (value << 1).leading_zeros()).max(1).div_ceil(7) as usize)
 }
-fn overflow() -> rtdb_types::Anomaly { error("allocation-overflow", "Dead-letter allocation exceeds addressable memory") }
+fn overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow", "Dead-letter allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod native_account_tests;

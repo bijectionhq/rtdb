@@ -11,8 +11,8 @@ pub(super) fn read(spec: &Object,scope: Admission<'_>) -> Result<Arc<Type>> {
         Object::Set(values) => from_set(values,scope),Object::Vector(values) => read_vector(values,scope),
         _ => {
             let wire = spec.wire_with(scope)?;
-            scope.reserve(rtdb_format::transit::json_value_allocation_bound(&wire)?.checked_add(1024).ok_or_else(overflow)?)?;
-            Err(Anomaly::incorrect("invalid-type", "Invalid type").with_context("type-spec",rtdb_format::transit::to_json_value(&wire)?))
+            scope.reserve(rtdb_value::transit_value::json_value_allocation_bound(&wire)?.checked_add(1024).ok_or_else(overflow)?)?;
+            Err(Anomaly::incorrect("invalid-type", "Invalid type").with_context("type-spec",rtdb_value::transit_value::to_json_value(&wire)?))
         }
     }
 }

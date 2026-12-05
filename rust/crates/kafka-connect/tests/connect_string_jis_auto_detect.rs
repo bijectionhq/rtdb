@@ -1,6 +1,6 @@
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, Converter, PluginRegistry, PluginSpec, SchemaKind};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 const PROBES: &str = include_str!("../src/converter/charset/double_byte/jis_auto_detect/probes.tsv");
 

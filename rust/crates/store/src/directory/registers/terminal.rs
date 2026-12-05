@@ -21,7 +21,7 @@ use crate::directory::RegisterObjects;
 use crate::{PutOutcome, Tag};
 
 use logkeeper_contract::{EndCause, Head};
-use rtdb_types::{Result, fence_backed::FenceBacked, terminal_memo::TerminalMemo};
+use {rtdb_value::error::Result, rtdb_types::{fence_backed::FenceBacked, terminal_memo::TerminalMemo}};
 
 const TERMINAL_REGISTER_FORMAT: u32 = 4;
 

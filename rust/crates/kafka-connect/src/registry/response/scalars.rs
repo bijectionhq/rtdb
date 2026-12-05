@@ -1,4 +1,4 @@
-use rtdb_types::decimal_digit;
+use rtdb_value::decimal_text::decimal_digit;
 use rtdb_java_date::java_text::{JavaString, JavaText};
 use super::{ConversionContext, Failure, FailureKind, Profile, Result, cursor::{Cursor, Kind}};
 

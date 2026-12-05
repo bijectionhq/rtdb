@@ -3,15 +3,15 @@ use std::io::{self, BufRead, Read, Seek, SeekFrom};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 mod arrow_json;
 pub use arrow_json::{write_arrow_batch_json, write_arrow_json, write_arrow_row_json};
 
 const CACHE_LIMIT: usize = 44 * 44;
 
-pub use rtdb_types::transit_value::{TransitValue, from_json_value, json_value_allocation_bound, to_json_value};
-use rtdb_types::transit_value::MAX_DEPTH;
+use rtdb_value::transit_value::{TransitValue, from_json_value, to_json_value};
+use rtdb_value::transit_value::MAX_DEPTH;
 
 pub use crate::transit_cell::{document_to_transit, value_to_transit};
 
@@ -301,8 +301,8 @@ fn json_wire(value: &TransitValue, key: bool, depth: usize) -> Result<serde_json
         TransitValue::Float(value) => Json::Number(serde_json::Number::from_f64(*value).ok_or_else(|| invalid("Invalid JSON number"))?),
         TransitValue::Float32(value) => {
             if !value.is_finite() { Json::String(if value.is_nan() { "~zNaN" } else if value.is_sign_positive() { "~zINF" } else { "~z-INF" }.into()) }
-            else if key { Json::String(format!("~d{}",rtdb_types::java_f32_text(*value))) }
-            else { serde_json::from_str(&rtdb_types::java_f32_text(*value)).map_err(invalid)? }
+            else if key { Json::String(format!("~d{}",rtdb_value::float_text::java_f32_text(*value))) }
+            else { serde_json::from_str(&rtdb_value::float_text::java_f32_text(*value)).map_err(invalid)? }
         }
         TransitValue::String(value) => Json::String(if value.starts_with(['~', '^', '`']) { format!("~{value}") } else { value.clone() }),
         TransitValue::Keyword(value) => Json::String(format!("~:{value}")),

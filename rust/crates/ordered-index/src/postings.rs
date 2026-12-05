@@ -19,7 +19,7 @@ use bytes::Bytes;
 use rtdb_columnar::RetainedArray;
 use rtdb_types::MemoryReservation;
 use rtdb_format::ipc::RecordSpans;
-use rtdb_types::{Iid, Result};
+use rtdb_value::{id::Iid, error::Result};
 
 use super::{
     format_error,
@@ -920,7 +920,7 @@ impl Kind {
                 gather!(Date32Array, Day, i64::from)
             }
             Self::Day => gather!(Date64Array, Day, |millis: i64| millis
-                .div_euclid(rtdb_types::MILLIS_PER_DAY)),
+                .div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
             Self::InstantMicros => gather!(
                 TimestampMicrosecondArray,
                 InstantMicros,
@@ -1359,7 +1359,7 @@ fn fixed(array: &dyn Array, row: usize) -> [u8; 16] {
         .expect("validated sixteen-byte column")
 }
 
-fn invalid() -> rtdb_types::Anomaly {
+fn invalid() -> rtdb_value::error::Anomaly {
     format_error("Invalid ordered index Arrow keys")
 }
 

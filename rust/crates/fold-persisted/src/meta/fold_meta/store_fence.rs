@@ -1,7 +1,7 @@
 //! What a database's fold holds of the Store it serves: the history floor, the writer's clock readings, the
 //! and store-writer fences.
 
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 
 use rtdb_fold_core::store_writer::WriterHistory;
 

@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::OrderedIidBuffer;
 

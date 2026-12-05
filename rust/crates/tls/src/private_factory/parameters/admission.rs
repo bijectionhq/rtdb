@@ -1,6 +1,6 @@
 use super::super::{integer, malformed};
 use crate::{java_der::{self, Der}, secret_der::{self, SecretBytes, Value}};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use zeroize::Zeroizing;
 
 pub(super) type DecodeResult<T> = std::result::Result<T, Failure>;

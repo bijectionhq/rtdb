@@ -145,19 +145,19 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
 fn native_request_preserves_erase_and_alternate_operations() {
     let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let reservation = memory.reserve(64).unwrap();
-    let table = rtdb_types::TableRef::parse("events").unwrap();
+    let table = rtdb_value::id::TableRef::parse("events").unwrap();
     let request = wire::Transact {
         key: vec![1; 16],
         require: vec!["physical-erasure".into()],
         window: wire::Window::default(),
         requires: vec![],
         guards: vec![],
-        ops: vec![wire::Op::Erase { table: table.clone(), ids: vec![rtdb_types::EntityId::Integer(9)] }],
+        ops: vec![wire::Op::Erase { table: table.clone(), ids: vec![rtdb_value::id::EntityId::Integer(9)] }],
         otherwise: vec![wire::Op::Declare { table: table.clone(), change: wire::Declaration::Erasable }],
     };
     let transaction = native_transaction(request, reservation.clone());
     assert!(matches!(&transaction.ops[..], [tx::Op::Erase { table: target, ids, permit_digest: None }]
-        if *target == table && ids.as_slice() == [rtdb_types::EntityId::Integer(9)]));
+        if *target == table && ids.as_slice() == [rtdb_value::id::EntityId::Integer(9)]));
     assert!(matches!(&transaction.otherwise[..], [tx::Op::Declare { table: target, change: tx::Declaration::Erasable }]
         if *target == table));
     assert!(Arc::ptr_eq(transaction.request_memory.as_ref().unwrap(), &reservation));

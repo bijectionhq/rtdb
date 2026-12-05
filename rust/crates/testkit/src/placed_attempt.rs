@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlacedTerminal {

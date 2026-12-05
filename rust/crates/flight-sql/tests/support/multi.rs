@@ -20,7 +20,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::{Anomaly, Result, TableIids, TableRef, Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_types::TableIids};
 use sha2::{Digest, Sha256};
 use tokio::task::JoinHandle;
 use uuid::Uuid;

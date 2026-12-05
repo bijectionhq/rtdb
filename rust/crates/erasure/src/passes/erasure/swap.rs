@@ -12,7 +12,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_types::store::page_view::PageView;
 use rtdb_keys::keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, Successor};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_types::kernel::{KeyringId, UnitSeal}};
 use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 

@@ -11,9 +11,9 @@ use crate::admin::v1 as proto;
 /// decides under retry keys derived from the request.
 #[async_trait::async_trait]
 pub trait DeploymentLifecycle: Send + Sync {
-    async fn create_deployment(&self, request: proto::CreateDeploymentRequest) -> rtdb_types::Result<proto::Deployment>;
+    async fn create_deployment(&self, request: proto::CreateDeploymentRequest) -> rtdb_value::error::Result<proto::Deployment>;
 
-    async fn delete_deployment(&self, request: proto::DeleteDeploymentRequest) -> rtdb_types::Result<proto::ErasureProof>;
+    async fn delete_deployment(&self, request: proto::DeleteDeploymentRequest) -> rtdb_value::error::Result<proto::ErasureProof>;
 }
 
 impl fmt::Debug for dyn DeploymentLifecycle {
@@ -45,7 +45,7 @@ pub trait DeploymentAdminAuthority<P: ?Sized>: std::fmt::Debug + Send + Sync {
         &self,
         principal: &P,
         action: DeploymentAdminAction<'_>,
-    ) -> rtdb_types::Result<()>;
+    ) -> rtdb_value::error::Result<()>;
 }
 
 /// Apply one admitted administration action through its host capabilities.

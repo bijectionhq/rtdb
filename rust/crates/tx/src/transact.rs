@@ -12,11 +12,7 @@ use rtdb_fold_persisted::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STOR
 use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, Result, StructFields, TableRef,
-    TimeUnit, TimedLogCutoff, Timestamp, Value,
-    rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimRegion, ClaimVerifier, LabelScope, WRITTEN_BASIS_COLUMN},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, time::{Interval, TimedLogCutoff}, logical::{LogicalType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::{rtdb_v1::{Claim, ClaimEvidence, ClaimRegion, ClaimVerifier, WRITTEN_BASIS_COLUMN}, kernel::LabelScope}};
 pub use rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
@@ -451,7 +447,7 @@ pub enum Op {
     StoreReadmissionEpochs { append: StoreAppend, seeds: ReadmissionEpochSeeds },
     /// Erases rows by their keyed iids: how a descendant applies an ancestor's erasure notice, which names no id.
     #[serde(deserialize_with = "reject_native_operation")]
-    EraseIids { table: TableRef, iids: Vec<rtdb_types::Iid> },
+    EraseIids { table: TableRef, iids: Vec<rtdb_value::id::Iid> },
     /// An `rtdb.adapter.v1` submission by the authenticated `principal`: the request's only operation, resolved by
     /// [`adapter_resolve::resolve_adapter`] against the prefetched view and never executed as an operation.
     Adapter { principal: [u8; 32], submit: rtdb_types::adapter::Submit },
@@ -793,7 +789,7 @@ impl ResolvedTransact {
         Ok(Some(self.funded_guard()?.map_or(self.receipt.system_time, |(_, _, cutoff)| cutoff.before())))
     }
 
-    pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_types::TimedLogCutoff)>> {
+    pub fn funded_guard(&self) -> Result<Option<(Timestamp, Timestamp, rtdb_value::time::TimedLogCutoff)>> {
         if let Some(funding) = self.receipt.decision_clock
             && !matches!(self.receipt.outcome, Outcome::Refused { .. })
         {

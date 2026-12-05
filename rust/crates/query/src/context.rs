@@ -2,7 +2,7 @@ use rtdb_query_operators::expression_execution::{ExpressionContext, ExpressionEx
 use rtdb_query_operators::spill::{SpillFile, SpillReader, SpillRegion};
 use rtdb_store::ObjectStore as _;
 use rtdb_query_functions::parameters::{ArrowBinding, OverlayValue, ParameterTypes};
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
@@ -15,7 +15,7 @@ use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::sealing::{PlaintextDelivery, PlaintextView};
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -90,7 +90,7 @@ impl DatabaseSnapshot {
     }
 
     /// Omitted token times read through the captured head, even if an earlier setting capped the partition.
-    pub(crate) fn at_token_times(&self, times: Option<&[Option<rtdb_types::Instant>]>) -> Result<Self> {
+    pub(crate) fn at_token_times(&self, times: Option<&[Option<rtdb_value::instant_text::Instant>]>) -> Result<Self> {
         let partitions = self.partitions.iter().enumerate().map(|(index, snapshot)| {
             if snapshot.has_overlays() {
                 return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays"));
@@ -98,7 +98,7 @@ impl DatabaseSnapshot {
             let Some(time) = times.and_then(|times| times.get(index)).copied().flatten() else {
                 return snapshot.clone().with_system_time_cap(snapshot.tx_basis().map(|head| head.system_time));
             };
-            if snapshot.tx_basis().is_none_or(|head| rtdb_types::Instant::from(head.system_time) < time) {
+            if snapshot.tx_basis().is_none_or(|head| rtdb_value::instant_text::Instant::from(head.system_time) < time) {
                 return Err(crate::unindexed_tx(time, snapshot.tx_basis()));
             }
             snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
@@ -124,7 +124,7 @@ impl DatabaseSnapshot {
     }
 
     /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
-    pub fn stats_seed(&self) -> Result<rtdb_types::StatsSeed> {
+    pub fn stats_seed(&self) -> Result<rtdb_value::id::StatsSeed> {
         self.partitions.first().map(Snapshot::stats_seed)
             .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to seed its statistics"))
     }
@@ -426,7 +426,7 @@ impl CatalogSnapshot {
         }
         let mut columns = columns.unwrap_or_default();
         if self.admits_archive_history(&binding.name) {
-            use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, ScalarType};
+            use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO}, logical::ScalarType};
             columns.insert(ARCHIVE_TX_FROM.into(), LogicalType::Scalar(ScalarType::I64));
             columns.insert(ARCHIVE_TX_TO.into(), LogicalType::Scalar(ScalarType::I64).maybe());
         }
@@ -486,7 +486,7 @@ impl CatalogSnapshot {
                 if partition.contains_table(table) { include_table_oid(&mut oid, partition, table)?; }
             }
         }
-        Ok(rtdb_types::pg_table_oid(oid, table))
+        Ok(rtdb_value::pg::pg_table_oid(oid, table))
     }
 }
 
@@ -496,7 +496,7 @@ impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
             let mut bytes = rtdb_query_operators::system::allocation_bound(name)?;
             for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid("catalog-size", "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
-            for table in self.tables(name)? { visit(rtdb_types::pg_table_oid(table.oid, &table.name.table), &table.name.table)?; }
+            for table in self.tables(name)? { visit(rtdb_value::pg::pg_table_oid(table.oid, &table.name.table), &table.name.table)?; }
         }
         Ok(())
     }
@@ -586,7 +586,7 @@ impl QueryTracing {
 pub struct QueryContext {
     pub catalog: CatalogSnapshot,
     pub memory: Arc<MemoryBudget>,
-    pub current_time: rtdb_types::Instant,
+    pub current_time: rtdb_value::instant_text::Instant,
     pub timezone: String,
     pub options: QueryOptions,
     pub cancellation: CancellationToken,
@@ -616,12 +616,12 @@ pub trait QueryDeliveryGuard: Send + Sync {
 }
 
 impl QueryContext {
-    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_types::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         Self::with_owner(catalog, memory, current_time, timezone, options, parent_cancellation, parent_cancellation)
     }
     /// Both cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged.
     /// The query holds a child of each, so its per-row checks never contend on a token every query shares.
-    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_types::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
+    pub fn with_owner(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken, owner_cancellation: &CancellationToken) -> Result<Arc<Self>> {
         if options.batch_rows == 0 || options.list_batch_rows == 0 || options.sort_memory_bytes == 0 {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
@@ -906,7 +906,7 @@ impl rtdb_query_columnar::BatchWork for QueryContext {
 
 impl rtdb_query_columnar::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
-    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }
@@ -1085,7 +1085,7 @@ mod apply_argument_tests {
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
     use rtdb_expr::ParameterLookup;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     fn execution() -> Execution {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), crate::open_source);
@@ -1211,7 +1211,7 @@ mod apply_argument_tests {
 fn outer_bindings_past_addressable_memory_are_a_program_limit() {
     let error = outer_bindings_size();
     assert_eq!(error.code, "rtdb.query/expression-size");
-    assert!(error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+    assert!(error.is(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
 }
 
 #[cfg(test)]
@@ -1221,7 +1221,7 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     use rtdb_fold_persisted::inventory::TrieCatalog;
     use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_fold_persisted::table_catalog::TableCatalog;
-    use rtdb_types::{Interval, StructFields, TransactionKey, TxId, Value};
+    use rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}, value::Value};
 
     let memory = MemoryBudget::new(4 << 20);
     let base = Snapshot::new(
@@ -1279,7 +1279,7 @@ mod accelerator_tests {
     use rtdb_types::object_keys::TrieKey;
     use rtdb_fold_persisted::inventory::{CatalogTrie, TrieCatalog};
     use rtdb_fold_persisted::PartitionState;
-    use rtdb_types::kernel::Pos;
+    use rtdb_value::position::Pos;
 
     use super::*;
 
@@ -1338,7 +1338,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::with_owner(catalog, Arc::clone(&memory), rtdb_types::Timestamp(0), "UTC",
+        let context = QueryContext::with_owner(catalog, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(0), "UTC",
             QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create()?;
@@ -1365,7 +1365,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
 }
 
 impl ExpressionContext for QueryContext {
-    fn current_time(&self) -> rtdb_types::Instant { self.current_time }
+    fn current_time(&self) -> rtdb_value::instant_text::Instant { self.current_time }
     fn timezone(&self) -> &str { &self.timezone }
     fn catalog(&self) -> Option<&dyn rtdb_expr::PgCatalogLookup> { Some(&self.catalog) }
     fn snapshot_token(&self) -> Option<&str> { self.snapshot_token() }

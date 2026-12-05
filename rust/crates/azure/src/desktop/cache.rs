@@ -33,7 +33,7 @@ impl RefreshTokenCache for NativeCache {
 
 fn parse_refresh_token(bytes: &[u8]) -> azure_core::Result<Secret> {
     if bytes.len() > MAX_CACHE_BYTES { return Err(invalid("IntelliJ credential cache exceeds its byte limit")); }
-    let text = rtdb_types::decode_java_utf8(bytes);
+    let text = rtdb_value::utf8::decode_java_utf8(bytes);
     use super::json::{Reader, Token};
     let mut reader = Reader::new(&text);
     if reader.next()? != Token::Object { return Err(invalid("IntelliJ credential cache requires an object")); }

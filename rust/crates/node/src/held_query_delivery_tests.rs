@@ -4,12 +4,12 @@ use rtdb_cell::LocalAttachment;
 use rtdb_session::node_runtime::{Database, Node, NodeOptions};
 use rtdb_session::serving::{HeldQueryDelivery, Attachment};
 use rtdb_testkit::placed::TestCell;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 struct Placed;
 impl rtdb_types::transaction_api::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
-impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) {} }
+impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_value::id::TableRef>, _: &Anomaly) {} }
 impl rtdb_plan::CatalogUsers for Placed {
     fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
     fn is_superuser(&self, _: &str) -> bool { false }

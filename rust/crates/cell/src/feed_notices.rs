@@ -9,7 +9,7 @@ use logkeeper_contract::PoolId;
 use rtdb_identity::{Certified, Clock, NodeIdentity};
 use rtdb_log::head_feed::{HeadFeed, notifier::{FeedNotifier, NoticeRelay}};
 use rtdb_store::directory::{NodeId, Pool};
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, feed_key::MAX_FEED_KEY};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{HostClock, feed_key::MAX_FEED_KEY}};
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::AsyncReadExt,
@@ -131,7 +131,7 @@ impl Broker {
 
     async fn serve(&self, shard: u8, mut stream: &mut dyn Transport) -> Result<()> {
         let Ok(_permit) = self.streams.try_acquire() else {
-            let overload = Anomaly::overloaded(rtdb_types::OverloadCause::ShareStreams);
+            let overload = Anomaly::overloaded(rtdb_value::error::OverloadCause::ShareStreams);
             peer::write_frame(&mut stream, &Answer::refused(&overload)).await?;
             return Ok(());
         };

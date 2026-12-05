@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{Result,decimal_digit};
+use rtdb_value::{error::Result, decimal_text::decimal_digit};
 use crate::LegacyTimeZone;
 use super::{date_calendar::{CalendarField,CalendarFields,CalendarSystem},date_environment::DateEnvironment,date_names::{NameField,NameStyle},date_zone_names::{ZoneDisplay,ZoneNames},error};
 use CalendarField::*;
@@ -211,7 +211,7 @@ fn utf16_limit(text: &str,count: usize) -> Option<usize> {
 fn space_separator(character: char) -> bool { matches!(character,' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}') }
 fn numeric_zone(text: &str,start: usize,sign: i32,count: usize,colon: bool) -> Result<(i32,usize)> {
     let mut position = start;
-    let digit = |position: &mut usize| { let value = text.as_bytes().get(*position).filter(|byte|byte.is_ascii_digit()).map(|byte|i32::from(*byte - b'0')).ok_or_else(mismatch)?;*position += 1;Ok::<_,rtdb_types::Anomaly>(value) };
+    let digit = |position: &mut usize| { let value = text.as_bytes().get(*position).filter(|byte|byte.is_ascii_digit()).map(|byte|i32::from(*byte - b'0')).ok_or_else(mismatch)?;*position += 1;Ok::<_,rtdb_value::error::Anomaly>(value) };
     let mut hours = digit(&mut position)?;
     if text.as_bytes().get(position).is_some_and(u8::is_ascii_digit) { hours = hours * 10 + digit(&mut position)?; }
     else if count > 0 || !colon { return Err(mismatch()); }
@@ -230,12 +230,12 @@ fn zone_number(output: &mut String,offset: i32,field: char,count: usize) {
     write!(output,"{:02}",minutes.abs() / 60).unwrap();
     if field != 'X' || count != 1 { if field == 'X' && count == 3 { output.push(':'); }write!(output,"{:02}",minutes.abs() % 60).unwrap(); }
 }
-fn mismatch() -> rtdb_types::Anomaly { error("transform-error","Timestamp does not match its date pattern") }
+fn mismatch() -> rtdb_value::error::Anomaly { error("transform-error","Timestamp does not match its date pattern") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::CivilDate;
+    use rtdb_value::calendar::CivilDate;
     use rtdb_types::MemoryBudget;
     use super::super::date_environment::DateEnvironmentInput;
     use std::collections::BTreeMap;

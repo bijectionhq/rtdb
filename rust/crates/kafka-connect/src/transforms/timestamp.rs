@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::{BTreeMap,VecDeque}, sync::Arc};
-use rtdb_types::{Result, TimeUnit, Value};
+use rtdb_value::{error::Result, logical::TimeUnit, value::Value};
 use super::{ConnectData, ConnectSchema, SchemaKind, SinkRecord, Transform, error, fields_with_defaults, required, string_map};
 
 use super::super::{DateEnvironment, DatePattern};

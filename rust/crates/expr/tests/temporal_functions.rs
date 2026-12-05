@@ -1,13 +1,13 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{Expr, Schema};
-use rtdb_types::{CivilDate, DateUnit};
-use rtdb_types::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U, Timestamp, Value as V};
+use rtdb_value::calendar::{CivilDate, DateUnit};
+use rtdb_value::{logical::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U}, timestamp::Timestamp, value::Value as V};
 
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }
 fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),name: name.into(),args } }
-fn run(expression: &Expr) -> rtdb_types::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
 fn ts(value: i64,unit: U,zone: Option<&str>) -> V { V::Timestamp { value,unit,timezone: zone.map(str::to_owned) } }
 fn date(year: i32,month: u32,day: u32) -> V { V::calendar_date(CivilDate::from_ymd(year,month,day).unwrap(),DateUnit::Day) }
 fn local(year: i32,month: u32,day: u32,hour: i64,minute: i64) -> V { ts((CivilDate::from_ymd(year,month,day).unwrap().epoch_day()*86_400+hour*3600+minute*60)*1_000_000,U::Microsecond,None) }
@@ -160,7 +160,7 @@ fn date_trunc_reports_the_same_invalid_timezone_in_planning_and_evaluation() {
 
 #[test]
 fn extract_rejections_preserve_field_and_source_type_data() {
-    use rtdb_format::transit::{TransitValue as T, decode_anomaly, encode_anomaly, from_json_value};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_anomaly, rtdb_format::transit::encode_anomaly, rtdb_value::transit_value::from_json_value};
 
     for (field, value, description, source, field_data) in [
         ("TIMEZONE_HOUR", ts(0, U::Microsecond, None), "timestamp without timezone", "timestamp-local", T::Keyword("timezone-hour".into())),

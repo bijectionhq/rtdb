@@ -6,7 +6,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -50,7 +50,7 @@ async fn percentile_filter_preserves_trailing_groups_and_excludes_null_input() {
 async fn discrete_preserves_text_and_decimal_values_while_continuous_emits_double() {
     assert_eq!(query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY s), PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY s DESC) AS test_output_2 FROM (VALUES ('z'),('a'),('m'),(NULL)) t(s)", vec![]).await.unwrap().1, [vec![Value::Utf8("m".into()), Value::Utf8("m".into())]]);
     let (schema, rows) = query("SELECT PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY d), PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY d) FROM (VALUES (CAST(1 AS DECIMAL(8,2))), (CAST(2 AS DECIMAL(8,2)))) t(d)", vec![]).await.unwrap();
-    let decimal = rtdb_types::DecimalValue::new(100i128.to_be_bytes().to_vec(), 8, 2, 128).unwrap();
+    let decimal = rtdb_value::decimal_text::DecimalValue::new(100i128.to_be_bytes().to_vec(), 8, 2, 128).unwrap();
     assert_eq!(rows, [vec![Value::Decimal(decimal.clone()), Value::F64(1.5)]]);
     assert_eq!(schema.fields()[0].data_type, Value::Decimal(decimal).logical_type().maybe());
 }
@@ -111,7 +111,7 @@ async fn percentile_comparator_rejects_list_and_struct_inputs_even_without_compa
 #[tokio::test]
 async fn ordered_decimal_ties_keep_input_order_across_spills_and_minimum_stays_exact() {
     let source = "(VALUES (CAST(9007199254740993 AS DECIMAL(20,0))), (CAST(9007199254740992 AS DECIMAL(20,0)))) t(n)";
-    let expected = Value::Decimal(rtdb_types::DecimalValue::new(9_007_199_254_740_993i128.to_be_bytes().to_vec(), 20, 0, 128).unwrap());
+    let expected = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(9_007_199_254_740_993i128.to_be_bytes().to_vec(), 20, 0, 128).unwrap());
     for direction in ["ASC", "DESC"] {
         assert_eq!(query(&format!("SELECT PERCENTILE_DISC(0) WITHIN GROUP (ORDER BY n {direction}) FROM {source}"), vec![]).await.unwrap().1, [vec![expected.clone()]]);
         assert_eq!(query(&format!("SELECT n FROM {source} ORDER BY n {direction} LIMIT 1"), vec![]).await.unwrap().1, [vec![expected.clone()]]);

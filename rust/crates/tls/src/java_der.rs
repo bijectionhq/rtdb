@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use crate::invalid;
 
 pub(crate) fn valid_oid(bytes: &[u8]) -> Result<()> {

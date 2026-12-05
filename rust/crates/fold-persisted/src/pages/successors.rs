@@ -8,7 +8,7 @@
 use std::{fmt, sync::Arc};
 
 use rtdb_format::log::proto::publication;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 /// The successors the reading database follows.
 #[async_trait::async_trait]

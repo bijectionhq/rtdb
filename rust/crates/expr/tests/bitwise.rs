@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext, arithmetic, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
-use rtdb_types::Value as V;
+use rtdb_value::value::Value as V;
 
 #[test]
 fn bitwise_calls_and_operators_keep_widths_and_narrow_shift_counts_before_masking() {

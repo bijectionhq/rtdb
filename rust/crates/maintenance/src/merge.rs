@@ -10,7 +10,7 @@ mod layout;
 mod planner;
 mod row_heap;
 
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use arrow_schema::{DataType, SchemaRef};
 use bytes::Bytes;
-use rtdb_types::CivilDate;
+use rtdb_value::calendar::CivilDate;
 use rtdb_columnar::{OwnedBatch, from_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
@@ -29,7 +29,7 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_store::ExpectedObject;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, RetainedBytes};
-use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, TableRef, Timestamp};
+use rtdb_value::{error::{AnomalyKind, Result}, time::EventOp, id::{Iid, StatsSeed, TableRef}, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
 use rtdb_fold_persisted::artefact_contracts::SnapshotSource;
@@ -536,7 +536,7 @@ impl CompactionExecutor for SegmentCompactor {
         });
         let runtime = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || runtime.block_on(work)).await.map_err(|error| {
-            rtdb_types::Anomaly::fault("rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"))
+            rtdb_value::error::Anomaly::fault("rtdb.maintenance/compaction-worker", format!("Compaction worker failed: {error}"))
         })?
     }
 }
@@ -756,7 +756,7 @@ impl SegmentCompactor {
 fn revoked_custody(event: &PageEvent, revoked: &std::collections::BTreeSet<[u8; 16]>) -> Result<bool> {
     if revoked.is_empty() || event.op != EventOp::Put { return Ok(false); }
     Ok(match event.put_cell(rtdb_format::CUSTODY_GROUP_COLUMN, &LogicalType::Nothing)?.as_ref() {
-        rtdb_types::Value::Binary(group) | rtdb_types::Value::FixedSizeBinary(group) => {
+        rtdb_value::value::Value::Binary(group) | rtdb_value::value::Value::FixedSizeBinary(group) => {
             <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| revoked.contains(&group))
         }
         _ => false,
@@ -874,7 +874,7 @@ mod tests {
     use rtdb_unit_store::artefact_io::create_file;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
-    use rtdb_types::{Iid, Interval, Value};
+    use rtdb_value::{id::Iid, time::Interval, value::Value};
 
     fn spill_region(limit: u64) -> Arc<SpillRegion> {
         LocalSpillStorage::region_in(&std::env::temp_dir(), limit).unwrap()
@@ -910,7 +910,7 @@ mod tests {
 
     #[tokio::test]
     async fn compact_retains_erase_in_current_without_an_admitted_floor() -> Result<()> {
-        use rtdb_types::kernel::Pos;
+        use rtdb_value::position::Pos;
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -964,7 +964,7 @@ mod tests {
 
     /// [`merged_under`], with the input a fork ancestor's file read under `cap`.
     async fn merged_capped(rows: &[StoredEvent], horizon: Option<Timestamp>, cap: Option<Timestamp>) -> Result<Vec<StoredEvent>> {
-        use rtdb_types::kernel::Pos;
+        use rtdb_value::position::Pos;
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -1004,7 +1004,7 @@ mod tests {
     #[tokio::test]
     async fn an_erasure_rewrite_recomputes_the_bounds_and_bloom_its_erased_rows_set() -> Result<()> {
         use rtdb_format::{bloom::BloomFilter, metadata::MetadataNode};
-        use rtdb_types::kernel::Pos;
+        use rtdb_value::position::Pos;
         use crate::erase_mask::tests::{Paged, mask};
 
         let memory = MemoryBudget::new(8 << 20);
@@ -1153,9 +1153,9 @@ mod tests {
     fn a_memory_refusal_is_recognised_by_its_kind_not_its_code() {
         let refused = MemoryBudget::new(1).reserve(2).map(drop);
         assert_eq!(if_memory_available(refused).unwrap(), None);
-        let storage = rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, "rtdb.storage/memory-limit", "full").with_kind(AnomalyKind::ResourceExhausted);
+        let storage = rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, "rtdb.storage/memory-limit", "full").with_kind(AnomalyKind::ResourceExhausted);
         assert_eq!(if_memory_available::<()>(Err(storage)).unwrap(), None);
-        let code_only = rtdb_types::Anomaly::incorrect("rtdb/memory-budget-exceeded", "a code alone is not a refusal");
+        let code_only = rtdb_value::error::Anomaly::incorrect("rtdb/memory-budget-exceeded", "a code alone is not a refusal");
         assert_eq!(if_memory_available::<()>(Err(code_only)).unwrap_err().code, "rtdb/memory-budget-exceeded");
         assert!(MemoryBudget::new(1).try_reserve(2).is_none());
     }
@@ -1530,12 +1530,12 @@ mod tests {
 
     #[test]
     fn only_the_revoked_groups_version_of_a_key_is_written_as_a_delete() {
-        let fields = StructFields::from([(rtdb_format::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_types::ScalarType::Binary))]);
+        let fields = StructFields::from([(rtdb_format::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
         let event = |system_from, group: [u8; 16]| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(system_from), valid_time: Interval::from_micros(10, 20).unwrap(),
             operation: StoredOperation::Put(StructFields::from([
-                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), rtdb_types::Value::Binary(group.to_vec())),
+                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), rtdb_value::value::Value::Binary(group.to_vec())),
             ])),
             recency: None,
         };
@@ -1623,7 +1623,7 @@ mod tests {
 
     #[test]
     fn retained_compaction_pages_match_spill_geometry_and_event_witnesses() {
-        use rtdb_types::{EventOrigin, EventPosition, TimeUnit, TxId, kernel::Pos};
+        use rtdb_value::{time::{EventOrigin, EventPosition}, logical::TimeUnit, position::{TxId, Pos}};
 
         let memory = MemoryBudget::new(32 << 20);
         let config = MergeConfig { page_size: 3, ..Default::default() };
@@ -1893,7 +1893,7 @@ mod tests {
 
     #[test]
     fn normalization_reuses_a_spill_page_with_nullable_union_components() {
-        use rtdb_types::{ListKind, ScalarType, Value};
+        use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
 
         let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(32 << 20);
@@ -1949,7 +1949,7 @@ mod tests {
 
     #[test]
     fn normalization_splits_and_coalesces_spill_ranges_without_changing_events() {
-        use rtdb_types::{ScalarType, Value};
+        use rtdb_value::{logical::ScalarType, value::Value};
 
         let directory = tempfile::tempdir().unwrap();
         let memory = MemoryBudget::new(32 << 20);
@@ -2025,7 +2025,7 @@ mod tests {
 
     #[test]
     fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {
-        use rtdb_types::{EventPosition, LogicalType, ScalarType, TxId, Value};
+        use rtdb_value::{time::EventPosition, logical::{LogicalType, ScalarType}, position::TxId, value::Value};
         let memory = MemoryBudget::new(1 << 20);
         let events = [12, 11].map(|transaction| StoredEvent {
             position: Some(EventPosition { transaction: TxId(transaction), ordinal: 0 }),
@@ -2038,7 +2038,7 @@ mod tests {
             operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(transaction))])),
             recency: None,
         });
-        let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_types::ScalarType::I64))]);
+        let fields = StructFields::from([("value".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::I64))]);
         let input = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
         let (surviving, _charges) = resolve_same_time(&input.page_events().unwrap(), &memory).unwrap();
         assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), events.map(|event| event.header()));
@@ -2062,13 +2062,13 @@ mod tests {
 
     #[test]
     fn compaction_reserves_encoding_scratch_before_writing_a_page() {
-        let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_types::ScalarType::Binary))]);
+        let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary))]);
         let input = build_event_batch(&[StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
             iid: Iid([1; 16]), system_from: Timestamp(100), valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_types::Value::Binary(vec![7; 1 << 20]))])),
+            operation: StoredOperation::Put(StructFields::from([("payload".into(), rtdb_value::value::Value::Binary(vec![7; 1 << 20]))])),
         }], Some(fields), None).unwrap();
         let file = tempfile::tempfile().unwrap();
         let memory = MemoryBudget::new(1 << 20);
@@ -2101,7 +2101,7 @@ mod tests {
     #[test]
     fn compaction_heap_retains_equal_time_stream_precedence() {
         let event = |entity, system, source| rtdb_format::trie::EventRow {
-            header: rtdb_types::EventHeader {
+            header: rtdb_value::time::EventHeader {
                 position: None,
                 commit_position: 0,
                 iid: Iid([entity; 16]),
@@ -2136,7 +2136,7 @@ mod tests {
         use rtdb_format::data::StoredOperation;
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_fold_core::temporal::HistoryResolver;
-        use rtdb_types::{EntityId, TemporalBounds, TransactionKey, TxId, Value};
+        use rtdb_value::{id::EntityId, time::TemporalBounds, position::{TransactionKey, TxId}, value::Value};
 
         let table = TableRef::new("public", "docs");
         let document = |value| {
@@ -2240,7 +2240,7 @@ mod tests {
 
     #[test]
     fn same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time() {
-        use rtdb_types::{ScalarType, Value};
+        use rtdb_value::{logical::ScalarType, value::Value};
 
         let intervals = [(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (1, 3), (2, 3)];
         let choices = intervals.len() * 2;

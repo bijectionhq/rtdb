@@ -1,6 +1,6 @@
 use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot};
 use rtdb_tx::OrderedClockEvidence;
-use rtdb_types::{Result, Timestamp, TxId};
+use rtdb_value::{error::Result, timestamp::Timestamp, position::TxId};
 
 /// The verified receiver observation stored for an accepted transaction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -17,7 +17,7 @@ use rtdb_identity::Clock as _;
 use crate::registers::name::NameRecord;
 use crate::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, lru::Lru};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::lru::Lru};
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, millis};

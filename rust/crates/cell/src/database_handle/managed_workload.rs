@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_tx::transact::workload;
-use rtdb_types::{MemoryReservation, Result, Timestamp, applied_cut::Cut};
+use {rtdb_types::{MemoryReservation, applied_cut::Cut}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use rtdb_types::transaction_api::{NativeReceipt, request, workload::{Applied, Authority, Evidence, Family, Fence, FundedAppointmentScope, Point, Predecessor, PredecessorEvidence, denied}};
 
 use super::{DatabaseHandle, transaction::{OrderedReceipt, native_receipt, native_transaction}};

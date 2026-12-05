@@ -5,7 +5,7 @@ use prost_reflect::{
     ReflectMessage, Syntax, Value as ProtoValue,
 };
 use rtdb_types::MemoryReservation;
-use rtdb_types::{DecimalValue, ListBuilder, Result, StructFields, Value};
+use rtdb_value::{decimal_text::DecimalValue, list_value::ListBuilder, error::Result, ordered::StructFields, value::Value};
 
 use super::{ConnectData, ConversionContext, MAX_DEPTH, error, overflow};
 use crate::{
@@ -987,7 +987,7 @@ fn check_depth(depth: usize) -> Result<()> {
     Ok(())
 }
 
-fn wrong_type() -> rtdb_types::Anomaly {
+fn wrong_type() -> rtdb_value::error::Anomaly {
     error(
         "conversion-error",
         "Protobuf value does not match its Connect schema",

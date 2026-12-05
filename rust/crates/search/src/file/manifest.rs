@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, LargeListArray, RecordBatch, StructArray, UInt32Array, cast::AsArray, types::{Int32Type, Int64Type, UInt8Type, UInt32Type, UInt64Type}};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{
     NULL_DOC, NO_DOC, DocMatch, KeyedEvent, RowDoc, Section, artefact_digest,

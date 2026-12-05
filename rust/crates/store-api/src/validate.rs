@@ -1,7 +1,7 @@
 use rtdb_types::store::scope::StoreScope;
 use rtdb_types::store::read::KeyRange;
 use rtdb_native_api::error;
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 use tonic::Status;
 
 use crate::v1 as proto;

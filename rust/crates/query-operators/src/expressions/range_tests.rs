@@ -8,7 +8,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_expr::{ArrowParameterCell, EvalContext, ParameterLookup, Parameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, super::admitted_predicate_selection, rtdb_query_functions::Predicate, crate::expression_execution::{ExpressionExecution, OuterRows}, rtdb_query_functions::parameters::BoundParameters};
 

@@ -25,7 +25,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, OrderedAsk, ScanRequest};
 use rtdb_query_scan::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
-use rtdb_types::{AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp};
+use rtdb_value::{error::{AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -1514,7 +1514,7 @@ mod tests {
     use super::*;
     use arrow_array::{Date64Array, Float64Array, StructArray};
     use rtdb_types::MemoryBudget;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     #[tokio::test]
     async fn a_seek_reuses_bound_atoms_and_caches_ineligible_literals() {
@@ -1523,7 +1523,7 @@ mod tests {
         struct Evaluator(AtomicUsize);
         #[async_trait]
         impl ConstantEvaluator for Evaluator {
-            async fn constant(&self, expression: &Expr) -> Result<Option<rtdb_types::Value>> {
+            async fn constant(&self, expression: &Expr) -> Result<Option<rtdb_value::value::Value>> {
                 self.0.fetch_add(1, AtomicOrdering::Relaxed);
                 let Expr::Literal(value) = expression else { unreachable!() };
                 Ok(Some(value.clone()))
@@ -1531,8 +1531,8 @@ mod tests {
         }
         let evaluator = Evaluator(AtomicUsize::new(0));
         let constants = Constants { evaluator: &evaluator, atoms: Exclusive::new(crate::effects::test::RUNTIME.caches, HashMap::new()) };
-        let negative = Expr::Literal(rtdb_types::Value::F64(-0.0));
-        let positive = Expr::Literal(rtdb_types::Value::F64(1.0));
+        let negative = Expr::Literal(rtdb_value::value::Value::F64(-0.0));
+        let positive = Expr::Literal(rtdb_value::value::Value::F64(1.0));
         let first = constants.atom(&negative).await.unwrap();
         assert_eq!(first, None);
         assert_eq!(first, constants.atom(&negative).await.unwrap());

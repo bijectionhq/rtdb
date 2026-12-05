@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{Object,invalid};
 
 impl Object {
@@ -10,7 +10,7 @@ impl Object {
             (Self::Null,Self::Null) => true,(Self::Bool(left),Self::Bool(right)) => left == right,
             (Self::Number(left),Self::Number(right)) => if java { left.java_equal(right) } else { Arc::ptr_eq(left,right) || left.equivalent(right) },
             (Self::String(left),Self::String(right)) | (Self::Keyword(left),Self::Keyword(right)) | (Self::Symbol(left),Self::Symbol(right)) | (Self::KeyFn(left),Self::KeyFn(right)) => left == right,
-            (Self::Uri(left),Self::Uri(right)) => rtdb_types::UriParts::parse(left)?.equivalent(&rtdb_types::UriParts::parse(right)?),
+            (Self::Uri(left),Self::Uri(right)) => rtdb_value::uri::UriParts::parse(left)?.equivalent(&rtdb_value::uri::UriParts::parse(right)?),
             (Self::Character(left),Self::Character(right)) => left == right,(Self::Uuid(left),Self::Uuid(right)) => left == right,
             (Self::Time(left),Self::Time(right)) => left == right,
             (Self::Path(left),Self::Path(right)) => left == right,

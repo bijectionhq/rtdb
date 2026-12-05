@@ -1,5 +1,5 @@
 use std::{cmp::Ordering, mem::size_of};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 struct Candidate<K> {
     index: usize,
@@ -98,7 +98,7 @@ mod tests {
         let mut calls = 0;
         let error = first(100, 10, |_| (), |_, _, _, _| {
             calls += 1;
-            if calls == 20 { Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "cancelled")) } else { Ok(std::cmp::Ordering::Equal) }
+            if calls == 20 { Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "cancelled")) } else { Ok(std::cmp::Ordering::Equal) }
         }).unwrap_err();
         assert_eq!(error.code, "xtdb/operation-cancelled");
     }

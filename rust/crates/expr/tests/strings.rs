@@ -1,7 +1,7 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, scalar_call};
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
 fn call(name: &str, values: &[V]) -> V { scalar_call(name, values, &EvalContext::default()).unwrap() }
@@ -35,14 +35,14 @@ fn test_str_retains_original_variadic_null_numeric_and_keyword_assertions() {
     assert_eq!(call("str", &[text("hello"), text(" "), text("world")]), text("hello world"));
     assert_eq!(call("str", &[text("hello"), V::Null, text("world")]), text("helloworld"));
     assert_eq!(call("str", &[text("number: "), V::F64(42.0)]), text("number: 42.0"));
-    assert_eq!(call("str", &[text("keyword: "), V::Keyword(rtdb_types::Keyword::from_name("foo/bar"))]), text("keyword: :foo/bar"));
+    assert_eq!(call("str", &[text("keyword: "), V::Keyword(rtdb_value::id::Keyword::from_name("foo/bar"))]), text("keyword: :foo/bar"));
     assert_eq!(call("str", &[V::Null]), text(""));
     assert_eq!(rtdb_plan::BuiltinFunction::Str.signature(&[L::Null]).unwrap(), L::Scalar(S::Utf8));
 }
 
 #[test]
 fn keyword_conversion_uses_the_spelling_rules_for_each_operation() {
-    let keyword = |name| V::Keyword(rtdb_types::Keyword::from_name(name));
+    let keyword = |name| V::Keyword(rtdb_value::id::Keyword::from_name(name));
     let target = L::Scalar(S::Keyword);
     for (input, name) in [("foo/bar", "foo/bar"), (":foo/bar", "foo/bar"), ("::foo/bar", ":foo/bar"), (":", ""), ("", "")] {
         let value = text(input);
@@ -76,11 +76,11 @@ fn test_cast_any_to_text_retains_original_collections_binary_and_uri_assertions(
 
 #[test]
 fn reader_text_keeps_nested_extension_and_transit_forms() {
-    let decimal = V::Decimal(rtdb_types::DecimalValue::new(123i128.to_be_bytes().to_vec(), 3, 2, 128).unwrap());
+    let decimal = V::Decimal(rtdb_value::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), 3, 2, 128).unwrap());
     assert_eq!(call("str", &[decimal.clone()]), text("1.23"));
-    assert_eq!(call("str", &[V::list(vec![decimal, V::Keyword(rtdb_types::Keyword::from_name("foo/bar")), V::Uuid([0; 16]), V::Uri("https://example.org/é".into())])]),
+    assert_eq!(call("str", &[V::list(vec![decimal, V::Keyword(rtdb_value::id::Keyword::from_name("foo/bar")), V::Uuid([0; 16]), V::Uri("https://example.org/é".into())])]),
         text("[1.23M :foo/bar #uuid \"00000000-0000-0000-0000-000000000000\" #xt/uri \"https://example.org/%C3%A9\"]"));
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     let value = V::Transit(encode_msgpack(&T::Array(vec![T::Keyword("x".into()), T::String("hello".into())])).unwrap());
     assert_eq!(call("str", &[value.clone()]), text("[:x \"hello\"]"));
     assert_eq!(call("format", &[text("%s"), value]), text("[:x \"hello\"]"));
@@ -89,7 +89,7 @@ fn reader_text_keeps_nested_extension_and_transit_forms() {
 
 #[test]
 fn arrow_list_text_uses_the_elements_logical_objects() {
-    let keyword = |name| V::Keyword(rtdb_types::Keyword::from_name(name));
+    let keyword = |name| V::Keyword(rtdb_value::id::Keyword::from_name(name));
     let record = |name: &str, number| V::Struct([(name.to_owned(), V::I64(number))].into_iter().collect());
     for (values, expected) in [
         (vec![keyword("foo"), keyword("bar")], "[:foo :bar]"),
@@ -109,7 +109,7 @@ fn arrow_list_text_uses_the_elements_logical_objects() {
 
 #[test]
 fn temporal_text_casts_keep_java_spelling_and_format_reads_primitive_units() {
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::logical::TimeUnit as U;
     assert_eq!(call("str", &[V::DateMilli(-1)]), text("1969-12-31"));
     assert_eq!(call("str", &[V::DateMilli(-86_400_001)]), text("1969-12-30"));
     assert_eq!(call("str", &[V::list(vec![V::DateMilli(-1)])]), text("[#time/date \"1969-12-31\"]"));

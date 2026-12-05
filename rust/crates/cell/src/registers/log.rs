@@ -3,7 +3,7 @@ use logkeeper::{Condition, HintStore, RegisterError, RegisterStore, Tag};
 use logkeeper_contract::BoxFuture;
 use rtdb_store::directory::{OUTCOME_UNKNOWN, RegisterObjects};
 use rtdb_store::{Condition as RegisterCondition, PutOutcome};
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 /// The byte-store adapter for Logkeeper heads, keeper hints and head feed registers.
 pub struct LogRegisters(RegisterObjects);

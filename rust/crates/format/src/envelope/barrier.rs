@@ -1,4 +1,4 @@
-use rtdb_types::{Result, Term};
+use {rtdb_value::error::Result, rtdb_types::Term};
 
 use super::seal_header::SealCoordinate;
 use crate::RTDB_EXTENSION_LOG_HEADER;

@@ -6,7 +6,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_store::ObjectRead;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::cow_tree::{DigestPageStore, PageReader};
 

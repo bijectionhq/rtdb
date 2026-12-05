@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_cell::AdapterLifecycle;
-use rtdb_types::{Result, Timestamp, adapter::{AdapterHandoff, AdapterReceipt, SubmitSeal}};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::adapter::{AdapterHandoff, AdapterReceipt, SubmitSeal}};
 use tokio_util::sync::CancellationToken;
 
 use crate::feeds::AdapterReader;

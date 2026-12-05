@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use bytes::{Bytes, BytesMut, BufMut};
 use keyhome::{Key32, KeyBucket, Kms};
 use rtdb_types::source::CredentialRef;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 /// A source's credential, dereferenced from the key home: the connection its kind opens, secret included, encoded by that
 /// kind. Zeroed when dropped, and never printed.

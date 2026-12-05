@@ -13,7 +13,7 @@ use rtdb_format::protected_row::written_basis;
 use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::DatabaseFiles};
 use rtdb_fold_core::temporal::time_map;
-use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
+use {rtdb_value::{id::{EntityId, Iid, TableRef}, error::Result, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_types::MemoryBudget};
 use tokio_util::sync::CancellationToken;
 
 

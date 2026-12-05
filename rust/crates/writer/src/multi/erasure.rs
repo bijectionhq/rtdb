@@ -1,7 +1,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};

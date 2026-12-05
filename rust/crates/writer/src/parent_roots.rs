@@ -26,7 +26,7 @@ use std::{
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, HeadReads, RootFetch, root_digest};
-use rtdb_types::{Result, lru::Lru};
+use {rtdb_value::error::Result, rtdb_types::lru::Lru};
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, RootObject};
 use tokio::runtime::RuntimeFlavor;

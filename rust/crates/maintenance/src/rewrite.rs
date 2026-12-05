@@ -13,10 +13,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_keys::UnitName;
 use rtdb_types::object_keys::legacy_database_id;
-use rtdb_types::{
-    Anomaly, Result, TableRef,
-    kernel::{ObjectName, ObjectRef, Pos, Publication},
-};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_types::kernel::{ObjectName, ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
 const COPY_CHUNK: u64 = 8 << 20;

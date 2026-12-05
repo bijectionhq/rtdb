@@ -4,7 +4,7 @@ use rtdb_unit_store::cache::BufferPool;
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_query_operators::expression_execution::OuterRows;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 
@@ -20,11 +20,11 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
     use rtdb_query_operators::EmittedRelation;
     use arrow_array::RecordBatch;
     use rtdb_columnar::{OwnedBatch, build_array, execution_type, to_field};
-    use rtdb_types::{EntityId, Keyword};
+    use rtdb_value::id::{EntityId, Keyword};
 
     let mut binder = rtdb_plan::Binder::default();
-    let row = binder.field("i", None, rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::I64)).unwrap();
-    let data_type = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary).maybe();
+    let row = binder.field("i", None, rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)).unwrap();
+    let data_type = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary).maybe();
     let field = binder.field("sort_key", None, data_type.clone()).unwrap();
     let input = Arc::new(rtdb_plan::Relation::new(
         Schema::new(vec![row]).unwrap(),
@@ -32,7 +32,7 @@ async fn entity_sort_key_borrows_exact_bound_ids_without_caching_scalar_values()
     ).unwrap());
     let expression = Expr::Call {
         name: "entity_sort_key".into(),
-        args: vec![Expr::Parameter { index: 0, data_type: rtdb_types::LogicalType::Null }],
+        args: vec![Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Null }],
         return_type: data_type,
     };
     let relation = Arc::new(input.project(vec![rtdb_plan::NamedExpr { field, expr: expression }]).unwrap());

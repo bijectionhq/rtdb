@@ -30,7 +30,7 @@ use rtdb_session::Adapter;
 use rtdb_types::store::scope::StoreScope;
 use rtdb_observe::storage_trace::{StoreAppendEvent, trace};
 use sha2::{Digest, Sha256};
-use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::rtdb_v1::At};
 use tonic::Status;
 
 use crate::v1::MAX_WAIT;
@@ -92,7 +92,7 @@ struct StoreRanges<'a> {
     surface: StorePort<'a>,
     scope: Option<&'a StoreScope>,
     database_id: [u8; 16],
-    now: rtdb_types::Timestamp,
+    now: rtdb_value::timestamp::Timestamp,
     cancellation: &'a tokio_util::sync::CancellationToken,
     observation: std::sync::Mutex<RankObservation>,
     retained_basis: Option<Basis>,

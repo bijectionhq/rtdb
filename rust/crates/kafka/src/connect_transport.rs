@@ -5,7 +5,7 @@ use futures::{StreamExt, future::BoxFuture, stream::BoxStream};
 use http::{HeaderMap, Method, StatusCode};
 use rdkafka::ClientConfig;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{AllocationScope, Anomaly, Result, source::KafkaClusterConfig};
+use {rtdb_types::{AllocationScope, source::KafkaClusterConfig}, rtdb_value::error::{Anomaly, Result}};
 use url::Url;
 
 use crate::{client, client_config, config};

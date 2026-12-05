@@ -7,7 +7,7 @@ use rtdb_auth::AuthConfig;
 use rtdb_types::MemoryBudget;
 use rtdb_session::node_runtime::NodeServices;
 use rtdb_pgwire::{ServerConfig, ServerHandle};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use support::{Client, Running, cstring, error_fields, rows, tags};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -627,7 +627,7 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
 
 #[tokio::test]
 async fn transit_copy_msgpack_decodes_across_pages_and_rejects_a_truncated_tail_atomically() {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
 
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -2537,8 +2537,8 @@ impl rtdb_query::IndexAccess for LosesAFile {
     async fn narrow<'a>(&'a self, _: rtdb_query::ScanRequest<'a>, _: &rtdb_query::IndexAsk<'_>) -> Result<Option<rtdb_query::Narrowing<'a>>> {
         if self.armed.swap(false, Ordering::SeqCst) {
             self.lost.fetch_add(1, Ordering::SeqCst);
-            return Err(Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "collected")
-                .with_kind(rtdb_types::AnomalyKind::MissingObject));
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "collected")
+                .with_kind(rtdb_value::error::AnomalyKind::MissingObject));
         }
         Ok(None)
     }

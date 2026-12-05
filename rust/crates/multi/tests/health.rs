@@ -5,7 +5,7 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 struct Fixtures;

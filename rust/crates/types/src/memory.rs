@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
 
-use crate::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, AnomalyKind, Result};
 
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
@@ -119,7 +119,7 @@ impl MemoryBudget {
     ) -> Result<Arc<MemoryReservation>> {
         let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|slots| bytes.checked_add(slots))
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(crate::AnomalyKind::ProgramLimitExceeded))?;
+            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
         self.admit(bytes).map_err(Refusal::into_anomaly)?;
         Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
     }
@@ -164,7 +164,7 @@ impl MemoryBudget {
         let mut count = 1usize;
         let mut budget = self;
         while let Some(parent) = &budget.parent {
-            count = count.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb/allocation-overflow", "Reservation ancestor count exceeds range").with_kind(crate::AnomalyKind::ProgramLimitExceeded))?;
+            count = count.checked_add(1).ok_or_else(|| Anomaly::incorrect("rtdb/allocation-overflow", "Reservation ancestor count exceeds range").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
             budget = parent;
         }
         Ok(count)
@@ -259,7 +259,7 @@ impl MemoryReservation {
             return Err(Anomaly::incorrect("rtdb/reservation-backing", "Reservation depends on other allocations"));
         }
         let bytes = self.bytes.checked_add(other.bytes)
-            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(crate::AnomalyKind::ProgramLimitExceeded))?;
+            .ok_or_else(|| Anomaly::incorrect("rtdb/reservation-size", "Combined reservation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
         self.bytes = bytes;
         other.bytes = 0;
         Ok(())

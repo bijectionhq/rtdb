@@ -1,6 +1,6 @@
 use rtdb_store::ObjectRead;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{ObjectStore, crypt::{lineage, lineage_secrets}, sealing::Passthrough, versioned};

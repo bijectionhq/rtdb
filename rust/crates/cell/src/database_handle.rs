@@ -34,7 +34,7 @@ use rtdb_tx::{
     external_source::{IngestPort, SourceFactories, unknown_source_kind},
     transact::Receipt,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, rtdb_v1::At, source::{SourceBinding, SourceCursor}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, rtdb_types::{HostClock, rtdb_v1::At, source::{SourceBinding, SourceCursor}}};
 use rtdb_writer::{
     IngestActivity, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WritePipeline, run_source_ingest,
 };
@@ -342,7 +342,7 @@ fn no_writer() -> Anomaly {
 
 fn not_held(error: Anomaly) -> Anomaly {
     if error.is(AnomalyKind::NoWriter) {
-        Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node no longer holds the database")
+        Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "This node no longer holds the database")
     } else {
         error
     }
@@ -351,7 +351,7 @@ fn not_held(error: Anomaly) -> Anomaly {
 #[cfg(test)]
 #[tokio::test]
 async fn the_placed_handle_reports_the_writer_epoch_and_confirmed_basis() {
-    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_types::Timestamp(10)));
+    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(10)));
     let id = uuid::Uuid::from_u128(1);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;

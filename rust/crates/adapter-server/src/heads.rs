@@ -33,7 +33,7 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     })
 }
 
-fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_types::Result<proto::RestorableFloor> {
+fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> rtdb_value::error::Result<proto::RestorableFloor> {
     use proto::restorable_floor::Evidence;
     let (position, time_micros, evidence) = match floor {
         FloorEvidence::Exact { floor, witness } => (

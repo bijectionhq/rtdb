@@ -13,7 +13,7 @@ use rtdb_cell::lifecycle_directory::{
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{ServingScope, SuspensionRefusal, TerminalAnswer};
 use rtdb_native_api::admin::v1 as admin;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::protocol::proto::{self, Empty};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Redirect, Unsupported};
@@ -136,9 +136,9 @@ fn order(mode: i32) -> ServingResult<Order> {
     }
 }
 
-fn fork_filter(request: &proto::ForkRequest) -> Option<rtdb_types::lineage::ForkFilter> {
+fn fork_filter(request: &proto::ForkRequest) -> Option<rtdb_value::lineage::ForkFilter> {
     use proto::fork_request::Filter;
-    use rtdb_types::lineage::ForkFilter;
+    use rtdb_value::lineage::ForkFilter;
     request.filter.as_ref().map(|filter| match filter {
         Filter::KeyPrefix(prefix) => ForkFilter::Prefix(prefix.to_vec()),
         Filter::KeyRange(range) => ForkFilter::Range { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) },

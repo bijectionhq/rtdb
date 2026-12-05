@@ -5,7 +5,7 @@ use rtdb_store::directory::{Db, Tagged};
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::suspension::{Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord, SuspensionRegisters};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
 use crate::wire::{SuspensionAnswer, SuspensionRefusal};
@@ -198,7 +198,7 @@ impl CellLifecycle {
         }
     }
 
-    /// Refuses [`rtdb_types::SUSPENDED`] while `db` is suspended: an act that commits on a parked database without a
+    /// Refuses [`rtdb_value::error::SUSPENDED`] while `db` is suspended: an act that commits on a parked database without a
     /// writer, as a cold restore does.
     pub(super) async fn require_unsuspended(&self, db: Db) -> Result<()> {
         self.admission(db).await?.require_unsuspended(&self.db_log(db).db)

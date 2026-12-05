@@ -4,7 +4,7 @@ use rtdb_store::directory::Db;
 use crate::registers::due::DueKind;
 use logkeeper_contract::{Refusal, WriteError};
 use rtdb_log::{log_error, write_error};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::seam::SourceDeclaration;
 use crate::decide::{self, CLAIMED_ID_TAKEN, Outcome, Unbound, claim_refused, create_window, unended};

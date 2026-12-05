@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use rtdb_expr::{compare, compare_in_timezone, evaluate, scalar_call, sql_eq, sql_eq_in_timezone, strict_eq, EvalContext};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
-use rtdb_types::{LogicalType, TimeUnit as U, Value as V};
+use rtdb_value::{logical::{LogicalType, TimeUnit as U}, value::Value as V};
 
 fn timestamp(value: i64, unit: U, timezone: Option<&str>) -> V {
     V::Timestamp { value, unit, timezone: timezone.map(str::to_owned) }
@@ -78,7 +78,7 @@ fn strict_equality_preserves_temporal_categories_zone_labels_and_interval_units(
     assert!(!strict_eq(&V::I64(1), &V::F64(1.0), &equality_scope()).unwrap());
     assert_eq!(scalar_call("===", &[V::Null, V::Null], &EvalContext::default()).unwrap(), V::Bool(true));
     let period = Expr::Literal(V::TimestampTzRange { lower: 0, upper: i64::MAX });
-    assert_eq!(Expr::binary(B::Eq, period.clone(), period).data_type(), LogicalType::Scalar(rtdb_types::ScalarType::Bool));
+    assert_eq!(Expr::binary(B::Eq, period.clone(), period).data_type(), LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool));
 }
 
 #[test]

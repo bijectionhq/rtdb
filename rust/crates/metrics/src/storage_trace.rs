@@ -1,5 +1,5 @@
 use rtdb_observe::storage_trace::{CertifiedRead, PgwirePoint, QueryStage, PointStorageRead, StorageTrace, StoreAppendEvent};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{authority_trace, dst_trace, point_trace};
 

@@ -9,7 +9,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 use rtdb_identity::NodeId;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_maintenance::jobs::{JobBuilder, JobReply, JobRequest, request_job};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;

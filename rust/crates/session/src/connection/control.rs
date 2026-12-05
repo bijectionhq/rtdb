@@ -8,8 +8,8 @@ use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatemen
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_types::transaction_api::submission::UserMetadata;
-use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
-use rtdb_types::{TableRef, copy_format::{CopyFormat, CopyOutFormat}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
+use {rtdb_value::id::TableRef, rtdb_types::copy_format::{CopyFormat, CopyOutFormat}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{NativeSession, NativeSessionBackend, QueryBasis}};
@@ -514,11 +514,11 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 /// Retain `allocation` until returned settings are installed into charged session state or dropped.
 /// `catalog` must be the captured basis when an expression resolves relation names.
 /// Evaluation stays on the caller's future; dropping it cancels SLEEP without installing partial settings.
-pub async fn transaction_settings(options: &TransactionOptions, parameters: &[Value], timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_types::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
+pub async fn transaction_settings(options: &TransactionOptions, parameters: &[Value], timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_value::instant_text::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
     evaluate_transaction_settings(options, Parameters::Values(parameters), timezone, session_timezone, current_time, memory, allocation, catalog).await
 }
 
-async fn evaluate_transaction_settings(options: &TransactionOptions, parameters: Parameters<'_>, timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_types::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
+async fn evaluate_transaction_settings(options: &TransactionOptions, parameters: Parameters<'_>, timezone: &str, session_timezone: &str, current_time: impl Into<rtdb_value::instant_text::Instant>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope, catalog: Option<&dyn rtdb_expr::PgCatalogLookup>) -> Result<TransactionSettings> {
     let initial = EvalContext { parameters, parameter_types: None, current_time: current_time.into(), timezone, outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog };
     let timezone_update = update_string(options.timezone.as_ref(), &initial, "TIMEZONE").await?;
     let timezone = match &timezone_update { OptionUpdate::Set(timezone) => rtdb_expr::normalize_timezone(timezone)?, OptionUpdate::Clear => session_timezone.to_owned(), OptionUpdate::Unchanged => timezone.to_owned() };
@@ -594,7 +594,7 @@ async fn session_parameter_text(expression: &Expr, context: &EvalContext<'_>, al
     Ok(Some(text))
 }
 
-async fn clock_update(option: Option<&ControlValue>, context: &EvalContext<'_>) -> Result<OptionUpdate<rtdb_types::Instant>> {
+async fn clock_update(option: Option<&ControlValue>, context: &EvalContext<'_>) -> Result<OptionUpdate<rtdb_value::instant_text::Instant>> {
     if let Some(ControlValue::TimestampLiteral(text)) = option {
         return rtdb_java_date::parse_sql_timestamp_instant(text,context.timezone).map(OptionUpdate::Set);
     }
@@ -608,7 +608,7 @@ fn control_requires_catalog(expression: &Expr, arguments: Parameters<'_>) -> boo
     fn regclass(value: &Value) -> bool { match value {
         Value::RegClass(_) => true,
         Value::Set(values) => values.iter().any(regclass),
-        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_types::ListView::Values(values) if values.iter().any(regclass)),
+        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(regclass)),
         Value::Struct(fields) => fields.values().any(regclass),
         Value::Map { entries, .. } => entries.iter().any(|(key, value)| regclass(key) || regclass(value)),
         _ => false,
@@ -650,8 +650,8 @@ fn control_argument_bytes(arguments: Parameters<'_>, base: usize) -> Result<usiz
         let retained = if let Some(cell) = arguments.arrow_cell(index) {
             let payload = if let Some((values, range)) = cell.float_list_span() {
                 let width = match values {
-                    rtdb_types::ListView::F32(_) => 4,
-                    rtdb_types::ListView::F64(_) => 8,
+                    rtdb_value::list_value::ListView::F32(_) => 4,
+                    rtdb_value::list_value::ListView::F64(_) => 8,
                     _ => 16,
                 };
                 let len = range.len();
@@ -743,7 +743,7 @@ fn execute_scalar_cell(
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
     use arrow_array::{NullArray, UInt64Array};
     use arrow_schema::{DataType, Field};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     let data_type = cell.field.data_type();
     let plain = cell.field.metadata().is_empty() && matches!(data_type,
@@ -856,7 +856,7 @@ fn wrap_execute_list(item: &arrow_schema::FieldRef, width: Option<i32>, child: a
     let array: arrow_array::ArrayRef = match width {
         Some(width) => Arc::new(FixedSizeListArray::try_new(Arc::clone(item), width, child, None).map_err(error)?),
         None => {
-            let len = i32::try_from(child.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?;
+            let len = i32::try_from(child.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
             Arc::new(ListArray::try_new(Arc::clone(item), OffsetBuffer::new(vec![0, len].into()), child, None).map_err(error)?)
         }
     };
@@ -880,7 +880,7 @@ mod tests {
     use rtdb_expr::{EvalContext, EvaluationScope};
     use rtdb_plan::{Expr, Schema};
     use rtdb_query_functions::parameters::BoundParameters;
-    use rtdb_types::LogicalType;
+    use rtdb_value::logical::LogicalType;
     use super::{ControlArguments, control_requires_catalog, control_string, execute_arguments, session_parameter_text};
 
     #[tokio::test]
@@ -946,7 +946,7 @@ mod tests {
     #[tokio::test]
     async fn execute_forwards_temporal_cells_without_decoding_and_keeps_nanoseconds() {
         use arrow_array::{Date64Array, TimestampNanosecondArray};
-        use rtdb_types::{TimeUnit, Value};
+        use rtdb_value::{logical::TimeUnit, value::Value};
 
         let memory = MemoryBudget::new(1 << 20);
         let arrays: Vec<arrow_array::ArrayRef> = vec![
@@ -977,7 +977,7 @@ mod tests {
 
     #[tokio::test]
     async fn execute_forwards_keyword_and_transit_cells_in_their_canonical_layout() {
-        use rtdb_types::{Keyword, ScalarType, Value};
+        use rtdb_value::{id::Keyword, logical::ScalarType, value::Value};
 
         let memory = MemoryBudget::new(1 << 20);
         let types = [ScalarType::Keyword, ScalarType::Transit].map(|ty| LogicalType::Scalar(ty).maybe());
@@ -1013,7 +1013,7 @@ mod tests {
         let field = Field::new("?_0", column.data_type().clone(), false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![Arc::new(column)]).unwrap(), &memory).unwrap();
-        let expression = Expr::Coalesce(vec![Expr::Literal(rtdb_types::Value::Null), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }]);
+        let expression = Expr::Coalesce(vec![Expr::Literal(rtdb_value::value::Value::Null), Expr::Parameter { index: 0, data_type: LogicalType::Nothing }]);
         for row in 0..2 {
             let parameters = BoundParameters::from_arrow(batch.clone(), row, vec![ty.clone()], &memory).unwrap();
             let allocation = EvaluationScope::new(&memory).unwrap();
@@ -1063,16 +1063,16 @@ mod tests {
         let allocation = EvaluationScope::new(&memory).unwrap();
         let eval = EvalContext { parameters: parameters.evaluator(), allocation: Some(&allocation), ..Default::default() };
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
-        let expected = rtdb_expr::scalar_call("str", &[rtdb_types::Value::FixedSizeList(vec![
-            rtdb_types::Value::F32(-0.0), rtdb_types::Value::Null, rtdb_types::Value::F32(f32::INFINITY),
+        let expected = rtdb_expr::scalar_call("str", &[rtdb_value::value::Value::FixedSizeList(vec![
+            rtdb_value::value::Value::F32(-0.0), rtdb_value::value::Value::Null, rtdb_value::value::Value::F32(f32::INFINITY),
         ].into())], &eval).unwrap();
-        assert_eq!(session_parameter_text(&expression, &eval, &allocation).await.unwrap().map(rtdb_types::Value::Utf8), Some(expected));
+        assert_eq!(session_parameter_text(&expression, &eval, &allocation).await.unwrap().map(rtdb_value::value::Value::Utf8), Some(expected));
         assert!(parameters.evaluator().known(0).is_none());
     }
 
     #[tokio::test]
     async fn set_formats_dense_float_legs_at_their_original_width() {
-        use rtdb_types::Value;
+        use rtdb_value::value::Value;
 
         let memory = MemoryBudget::new(1 << 20);
         let list = Value::list(vec![Value::F32(0.1), Value::Null, Value::F64(f64::from(0.1f32))]);
@@ -1092,9 +1092,9 @@ mod tests {
     #[test]
     fn catalog_detection_reads_only_the_selected_regclass_cells() {
         let memory = MemoryBudget::new(1 << 20);
-        let ty = LogicalType::Scalar(rtdb_types::ScalarType::RegClass).maybe();
+        let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::RegClass).maybe();
         let field = rtdb_columnar::to_field("?_0", &ty).unwrap();
-        let array = rtdb_columnar::build_array(&ty, &[rtdb_types::Value::RegClass(42), rtdb_types::Value::Null]).unwrap();
+        let array = rtdb_columnar::build_array(&ty, &[rtdb_value::value::Value::RegClass(42), rtdb_value::value::Value::Null]).unwrap();
         let batch = OwnedBatch::new(RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap(), &memory).unwrap();
         let expression = Expr::Parameter { index: 0, data_type: LogicalType::Nothing };
         for row in 0..2 {

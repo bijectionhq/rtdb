@@ -3,7 +3,7 @@ use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Db, Pool};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_types::{Anomaly, HostClock, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::HostClock};
 use tokio_util::sync::CancellationToken;
 
 use crate::{lifecycle::DueTimers, registers::{Registers, due::{DueKind, DueMarker}}};
@@ -282,7 +282,7 @@ mod drop_record_tests {
     use rtdb_store::directory::{Db, Pool, registers::{dropped::DropRecord}};
     use crate::registers::{Registers, due::DueKind};
     use rtdb_log::{SignedTime, WitnessSource};
-    use rtdb_types::{Anomaly, Result, Timestamp};
+    use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
     use super::restore_drop_timer_page;
@@ -361,7 +361,7 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     /// The pool's acts as a fired timer asks them: only an erase job is expected, and any act that would reach the
     /// database fails the test.
@@ -457,7 +457,7 @@ mod tests {
                 Box::pin(async move {
                     if db == self.failure && !self.first.swap(true, std::sync::atomic::Ordering::SeqCst) {
                         self.rendezvous.wait().await;
-                        return Err(rtdb_types::Anomaly::fault("rtdb.test/erase", "The first erase failed"));
+                        return Err(rtdb_value::error::Anomaly::fault("rtdb.test/erase", "The first erase failed"));
                     }
                     if db != self.failure { self.rendezvous.wait().await; }
                     self.inner.erase(db).await
@@ -514,7 +514,7 @@ mod tests {
             fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
             fn erase(&self, db: Db) -> Fut<'_, ()> {
                 self.inner.erased.lock().push((db, SystemClock.unix_millis()));
-                Box::pin(async { Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy,
+                Box::pin(async { Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Busy,
                     "rtdb.multi/erase-audit-unfinished", "a pass within the margin, its incident raised")) })
             }
             fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }

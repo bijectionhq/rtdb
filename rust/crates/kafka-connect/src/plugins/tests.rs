@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use super::{ConnectConfig, PluginRegistry, Predicate, PredicateFactory, SinkRecord, Transform, TransformChain, TransformFactory};
 use crate::{ConnectData, date_environment::test_environment};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 const RECORDING_PREDICATE: &str = "xtdb.kafka.connectsrc.RecordingPredicate";
 const RECORDING_TRANSFORM: &str = "xtdb.kafka.connectsrc.RecordingTransform";

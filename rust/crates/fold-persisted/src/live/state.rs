@@ -1,5 +1,5 @@
-use rtdb_types::StructFields;
-use rtdb_types::AnomalyKind;
+use rtdb_value::ordered::StructFields;
+use rtdb_value::error::AnomalyKind;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -12,7 +12,7 @@ use rtdb_columnar::{
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
-use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, IidReader, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
+use {rtdb_value::{position::{Pos, TransactionKey}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value}, rtdb_types::TableIids};
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
@@ -369,12 +369,12 @@ impl LiveTable {
         Ok(false)
     }
 
-    pub fn block_metadata(&self, seed: rtdb_types::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+    pub fn block_metadata(&self, seed: rtdb_value::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         self.block_metadata_with_sketches(None, seed)
     }
 
     /// `seed` begins a fold; an extended `previous` keeps the seed it was begun with.
-    pub fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>, seed: rtdb_types::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
+    pub fn block_metadata_with_sketches(&self, previous: Option<(&rtdb_format::hll::EventSketches, u32)>, seed: rtdb_value::id::StatsSeed) -> Result<(TableMeta, Option<Arc<MemoryReservation>>)> {
         let (hlls, reservation) = if let Some((_, first)) = self.relation.first() {
             let budget = first.arrow_reservation().budget();
             let budget = budget.snapshot_budget().unwrap_or(budget);
@@ -823,7 +823,7 @@ impl StagedWrite {
                 let event = header.position.map(|position| (position.transaction.0, position.ordinal));
                 let (transaction, ordinal) = shift_metadata_position(event, original.0, shift)
                     .ok_or_else(|| invalid("Prepared event has another original order or exhausted its ordinal"))?;
-                Ok(EventPosition { transaction: rtdb_types::TxId(transaction), ordinal })
+                Ok(EventPosition { transaction: rtdb_value::position::TxId(transaction), ordinal })
             }).collect::<Result<Vec<_>>>()?;
             let rebound = rtdb_format::data::append_event_positions(batch.owned(), positions, memory)?;
             write.batch = Some(IndexBatch::from_owned(rebound)?);
@@ -833,7 +833,7 @@ impl StagedWrite {
 
     pub fn assign_event_origins(mut self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         self.segments.take();
-        let commit = rtdb_types::EventOrigin::new_commit();
+        let commit = rtdb_value::time::EventOrigin::new_commit();
         // An origin's source coordinate is the batch's position now that the live index has no block numbering.
         let block = Pos(u64::try_from(self.tx_key.tx_id.0).map_err(|_| invalid("A transaction precedes the log"))?);
         let mut first = 0u64;
@@ -842,7 +842,7 @@ impl StagedWrite {
             if batch.is_empty() { continue; }
             let last = first.checked_add(batch.len() as u64).ok_or_else(|| invalid("Event ordinal overflow"))?;
             if !batch.view().has_origin_column() {
-                let origins = (first..last).map(|ordinal| Some(rtdb_types::EventOrigin::at(commit, ordinal, block)));
+                let origins = (first..last).map(|ordinal| Some(rtdb_value::time::EventOrigin::at(commit, ordinal, block)));
                 let resolved = rtdb_format::data::append_origins(batch.owned(), origins, memory)?;
                 let resolved = IndexBatch::from_owned_rows_of(resolved, std::iter::once(batch.as_ref()))?;
                 table.batch = Some(resolved);
@@ -968,7 +968,7 @@ impl LiveIndex {
 
     /// The live rows of `table` a publication with tail `(lo, hi]` moves into its file: those of every segment the
     /// tail spans, which a flush cut froze, so writer and follower find the same ones.
-    pub fn tail_tables(&self, table: &TableRef, lo: rtdb_types::TxId, hi: rtdb_types::TxId) -> Vec<Arc<LiveTable>> {
+    pub fn tail_tables(&self, table: &TableRef, lo: rtdb_value::position::TxId, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
         self.segments().filter(|segment| segment.span.is_some_and(|(first, last)| first.tx_id > lo && last.tx_id <= hi))
             .filter_map(|segment| segment.tables.get(table).cloned())
             .filter(|table| table.row_count() > 0)
@@ -977,7 +977,7 @@ impl LiveIndex {
 
     /// The tables with rows at or below `hi`: those a flush cut at `hi` publishes, all of which must be published
     /// before the cut is absorbed.
-    pub fn tables_through(&self, hi: rtdb_types::TxId) -> std::collections::BTreeSet<TableRef> {
+    pub fn tables_through(&self, hi: rtdb_value::position::TxId) -> std::collections::BTreeSet<TableRef> {
         self.segments().filter(|segment| segment.span.is_some_and(|(first, _)| first.tx_id <= hi))
             .flat_map(|segment| segment.tables.iter())
             .filter(|(_, table)| table.row_count() > 0)
@@ -1126,7 +1126,7 @@ mod tests {
                 let id = EntityId::Integer(id);
                 StoredEvent {
                     position: None,
-                    origin: Some(rtdb_types::EventOrigin([time as u8; 32])),
+                    origin: Some(rtdb_value::time::EventOrigin([time as u8; 32])),
                     commit_position: 0,
                     entity_key: None,
                     iid: test_iid(&table, &id),
@@ -1139,7 +1139,7 @@ mod tests {
                     recency: recency.then_some(Timestamp(time * 100)),
                 }
             }).enumerate().map(|(offset, mut event)| {
-                event.position = Some(EventPosition { transaction: rtdb_types::TxId(time), ordinal: offset as u64 });
+                event.position = Some(EventPosition { transaction: rtdb_value::position::TxId(time), ordinal: offset as u64 });
                 event
             }).collect::<Vec<_>>();
             let first = rows(0, 1, false);
@@ -1180,7 +1180,7 @@ mod tests {
             StoredOperation::Put(StructFields::new()),
         ];
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_types::TxId(1), ordinal: index as u64 }),
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
             origin: None,
             entity_key: None,
             iid: Iid([index as u8; 16]),

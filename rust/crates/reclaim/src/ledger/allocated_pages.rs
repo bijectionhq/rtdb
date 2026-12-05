@@ -5,7 +5,7 @@ use rtdb_format::cow_page::{PageAddress, RootRef, page_children};
 use rtdb_types::object_keys::PhysicalObjectName;
 use crate::{Edges, Position};
 use rtdb_types::kernel::Edge;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     allocate::{AllocationWriter, StoredAllocation},

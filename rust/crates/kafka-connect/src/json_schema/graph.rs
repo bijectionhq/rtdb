@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::super::json_value::JsonValue as Json;
 use super::super::{ConnectSchema, error, schema_graph::{GraphBuilder, Metadata, Node, NodeId, NodeKind, Scalar}};
 

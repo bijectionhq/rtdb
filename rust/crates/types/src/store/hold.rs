@@ -1,4 +1,4 @@
-use crate::{Timestamp, rtdb_v1::Basis, store_watch_drain::Proof as WatchDrainProof};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, crate::store_watch_drain::Proof as WatchDrainProof};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoreWatchReceiver {

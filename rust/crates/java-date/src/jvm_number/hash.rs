@@ -1,7 +1,7 @@
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive,Zero};
 use super::{Number,Result,invalid};
-fn clojure_long(value: i64) -> i32 { if value == 0 { 0 } else { rtdb_types::murmur3_32(&value.to_le_bytes(),0) as i32 } }
+fn clojure_long(value: i64) -> i32 { if value == 0 { 0 } else { rtdb_value::murmur3::murmur3_32(&value.to_le_bytes(),0) as i32 } }
 
 fn integer(value: &BigInt) -> i32 {
     let (sign,digits) = value.to_u32_digits();

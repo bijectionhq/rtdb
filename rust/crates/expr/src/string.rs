@@ -1,9 +1,9 @@
 use rtdb_plan::BuiltinFunction;
-use rtdb_types::numeric::{integer, number};
+use rtdb_value::numeric::{integer, number};
 use crate::EvalContext;
 use crate::compare::nullish;
 use crate::numeric::{inapplicable, overflow};
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 mod format;
 pub(crate) mod pattern;
@@ -331,13 +331,13 @@ fn check_size(size: usize) -> Result<usize> { if size > i32::MAX as usize { Err(
 fn illegal(message: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression/illegal-argument-exception", message) }
 
 pub(crate) fn float_text(value: f64, single: Option<f32>) -> String {
-    single.map_or_else(|| rtdb_types::java_f64_text(value), rtdb_types::java_f32_text)
+    single.map_or_else(|| rtdb_value::float_text::java_f64_text(value), rtdb_value::float_text::java_f32_text)
 }
 
 #[cfg(test)]
 mod host_locale_tests {
     use super::language_or_root;
-    use rtdb_types::Anomaly;
+    use rtdb_value::error::Anomaly;
     use rtdb_java_date::CaseLanguage;
 
     #[test]

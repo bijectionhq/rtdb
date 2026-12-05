@@ -383,7 +383,7 @@ impl<'a> Candidate<'a> {
     }
 
     /// A store row's erase erases its key's nomination too, which the key index holds under the row's own iid.
-    fn erase_store_key(&mut self, iid: rtdb_types::Iid) {
+    fn erase_store_key(&mut self, iid: rtdb_value::id::Iid) {
         let keys = store_keys_table();
         self.effects.push(Effect::EraseIid { table: keys.clone(), iid });
         self.touched.insert(keys);
@@ -391,7 +391,7 @@ impl<'a> Candidate<'a> {
 
     /// A tallied table's erased row is erased by its id, so that its tallies drop it; an iid no row of the table holds
     /// is still erased, which its notice may name.
-    fn erase_iids(&mut self, table: &TableRef, iids: &[rtdb_types::Iid]) -> Result<()> {
+    fn erase_iids(&mut self, table: &TableRef, iids: &[rtdb_value::id::Iid]) -> Result<()> {
         for iid in iids {
             let id = if self.tallied(table) {
                 self.view.reads.history_iid(table, *iid)?.iter()
@@ -557,7 +557,7 @@ impl<'a> Candidate<'a> {
                         *analyzer = rtdb_text::Analyzer::require(analyzer)?.name().into();
                     }
                     RankedIndexKind::Spatial { geometry_encoding } => {
-                        *geometry_encoding = rtdb_types::SpatialGeometryEncoding::parse(geometry_encoding)?.name().into();
+                        *geometry_encoding = rtdb_value::spatial_geometry::SpatialGeometryEncoding::parse(geometry_encoding)?.name().into();
                     }
                     RankedIndexKind::Ivf { dimensions, recall_bits } => {
                         let recall = f64::from_bits(*recall_bits);

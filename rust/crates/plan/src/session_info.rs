@@ -1,5 +1,5 @@
 use crate::BuiltinFunction as B;
-use rtdb_types::{Anomaly, LogicalType as L, Result, ScalarType as S};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType as L, ScalarType as S}};
 
 pub(crate) fn setting_type(function: B, arguments: &[L], expected: S, output: L) -> Result<L> {
     let mut result = L::Nothing;

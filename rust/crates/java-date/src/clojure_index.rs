@@ -1,4 +1,4 @@
-use rtdb_types::{AllocationScope,Anomaly,Result};
+use {rtdb_types::AllocationScope, rtdb_value::error::{Anomaly, Result}};
 mod hash;
 
 /// Semantic key operations for checked Clojure collection construction.
@@ -126,7 +126,7 @@ impl Iterator for Order<'_> {
     fn next(&mut self) -> Option<usize> { match self { Self::Array(range) => range.next(),Self::Hash(order) => order.next() } }
 }
 
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.types/clojure-index-size","Clojure collection index exceeds addressable storage").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.types/clojure-index-size","Clojure collection index exceeds addressable storage").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 fn grow<T>(values: &mut Vec<T>,required: usize,allocation: Option<&AllocationScope>) -> Result<()> {
     if required <= values.capacity() { return Ok(()); }

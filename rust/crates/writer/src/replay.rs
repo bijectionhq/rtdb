@@ -3,7 +3,7 @@
 use logkeeper_contract::Lsn;
 use rtdb_unit_store::{IoClass, IoRegion};
 use rtdb_tx::replay::{Committed, ReplayError};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{MultiDatabase, seat::Health};
 

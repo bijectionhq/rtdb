@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly, segment_continuity::SegmentContinuation};
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::ColdImage;
 

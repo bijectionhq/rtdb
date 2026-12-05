@@ -1,6 +1,6 @@
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, Converter, PluginRegistry, PluginSpec, SchemaKind};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 const MANIFEST: &str = include_str!("../src/converter/charset/double_byte/iso2022cnkr/charsets.tsv");
 

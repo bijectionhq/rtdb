@@ -16,7 +16,7 @@ use arrow_ipc::{
 };
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 use uuid::{Uuid, Variant};
 

@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use rcgen::SigningKey;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::SignatureScheme;
 use rustls::pki_types::{AlgorithmIdentifier, CertificateDer, alg_id};
 

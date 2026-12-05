@@ -7,7 +7,7 @@ pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
 use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, adapter::Evidence, rtdb_v1::{Basis, Claim}, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{MemoryBudget, MemoryReservation, adapter::Evidence, rtdb_v1::Claim, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}}};
 
 /// The settled transaction observed through the cell's writer port.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,22 +171,22 @@ impl ResolvedEffects {
 #[cfg(test)]
 #[test]
 fn native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis() {
-    let basis = rtdb_types::rtdb_v1::Basis::new([2; 16], 9);
-    let time = rtdb_types::Timestamp(50);
+    let basis = rtdb_value::position::WireBasis::new([2; 16], 9);
+    let time = rtdb_value::timestamp::Timestamp(50);
     let receipt = native_receipt(Receipt {
         key: vec![3; 16],
         basis,
         system_time: time,
         outcome: Outcome::Then,
         replayed: true,
-        erasure: Some(Erasure::Armed { unreadable_by: rtdb_types::Timestamp(60) }),
+        erasure: Some(Erasure::Armed { unreadable_by: rtdb_value::timestamp::Timestamp(60) }),
         decision_clock: None,
         store_reading: None,
         adapter: None,
     }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);
-    assert_eq!(receipt.unreadable_by, Some(rtdb_types::Timestamp(60)));
+    assert_eq!(receipt.unreadable_by, Some(rtdb_value::timestamp::Timestamp(60)));
     assert!(matches!(receipt.outcome, NativeOutcome::Then));
     assert!(receipt.replayed);
 }

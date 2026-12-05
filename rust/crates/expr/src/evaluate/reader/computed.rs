@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use rtdb_types::{NumericCell, ScalarType, decimal_arrow::DecimalParameters};
+use rtdb_value::{numeric_list::NumericCell, logical::ScalarType, decimal_arrow::DecimalParameters};
 
 use crate::admission::Admission;
 use crate::decimal::ScalarDecimal;
@@ -128,7 +128,7 @@ fn decimal_order(
         decimal.compare(&exact(number, frame)?, frame.context).map(Some)?
     } else {
         let (left, right) = (decimal.as_f64(frame.context)?, number.as_f64().expect("floating-point number"));
-        if total { Some(rtdb_types::float_order(left, right)) } else { left.partial_cmp(&right) }
+        if total { Some(rtdb_value::value::float_order(left, right)) } else { left.partial_cmp(&right) }
     };
     Ok(order.map(|order| if reversed { order.reverse() } else { order }))
 }
@@ -174,7 +174,7 @@ fn wide_order(left: &Output<'_>, right: &Output<'_>, frame: &EvaluationFrame<'_>
         Output::Text(..) => Ok(LogicalType::Scalar(ScalarType::Utf8)),
         _ => Ok(output.scalar_type().map_or(LogicalType::Null, LogicalType::Scalar)),
     };
-    Err(rtdb_types::function_type_mismatch("compare", &[ty(left)?, ty(right)?]))
+    Err(rtdb_value::type_edn::function_type_mismatch("compare", &[ty(left)?, ty(right)?]))
 }
 
 pub(super) async fn predicate<'a>(
@@ -237,7 +237,7 @@ pub(super) async fn element<'a>(expr: &'a Expr, frame: &'a EvaluationFrame<'a>) 
     }
     if let Some(cell) = frame.arrow_input(expr) {
         let cell = cell.physical()?;
-        if let Some(span) = rtdb_types::NumericSpan::new(cell.field, cell.array, cell.row..cell.row + 1) {
+        if let Some(span) = rtdb_value::numeric_list::NumericSpan::new(cell.field, cell.array, cell.row..cell.row + 1) {
             if !cell.is_null()? {
                 frame
                     .context
@@ -322,7 +322,7 @@ pub(super) async fn arithmetic<'a>(
             ])
         {
             use crate::numeric::{float_arithmetic, integer_arithmetic};
-            use rtdb_types::numeric::integer_cell;
+            use rtdb_value::numeric::integer_cell;
             if let (Some(a), Some(b)) = (a.integer(), b.integer()) {
                 return integer_cell(integer_arithmetic(op, a, b)?, &ty).map(Output::Number);
             }
@@ -343,7 +343,7 @@ mod tests {
         let schema = Schema::default();
         let frame = EvaluationFrame { schema: &schema, row: ExpressionRow::Values(&[]), context: &context,
             asynchronous: true, replacements: None };
-        let decimal = Value::Decimal(rtdb_types::DecimalValue::new(325_i128.to_be_bytes().to_vec(), 32, 2, 128).unwrap());
+        let decimal = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(325_i128.to_be_bytes().to_vec(), 32, 2, 128).unwrap());
         let divisor = Value::I32(2);
         for op in [BinaryOp::Add, BinaryOp::Subtract, BinaryOp::Multiply, BinaryOp::Divide, BinaryOp::Modulo] {
             let expected = crate::arithmetic(op, &decimal, &divisor).unwrap();
@@ -400,7 +400,7 @@ mod tests {
         let expr = Expr::List(vec![random.clone(), random]);
         let value =
             super::super::execute_async(&expr, &schema, ExpressionRow::Values(&[]), &context).await.unwrap();
-        let Some(rtdb_types::ListView::F64(array)) = value.list_view() else {
+        let Some(rtdb_value::list_value::ListView::F64(array)) = value.list_view() else {
             panic!("expected float components");
         };
         assert!(array.values().iter().all(|number| (0.0..1.0).contains(number)));

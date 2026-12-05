@@ -1,6 +1,6 @@
 use object_store::{Attribute, Attributes, path::Path};
 use rtdb_unit_store::remote::ProviderVersioning;
-use rtdb_types::S3ObjectNamespace;
+use rtdb_value::position::S3ObjectNamespace;
 use uuid::Uuid;
 
 pub(crate) const S3_RETIREMENT_ATTRIBUTE: &str = "rtdb-retirement";

@@ -16,8 +16,8 @@ use rtdb_query_scan::{CandidateIids, IidScope, OrderedIidBuffer};
 use rtdb_fold_persisted::persisted::visit_projected_data_events;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, TemporalBounds};
-use rtdb_types::AnomalyKind;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::TemporalBounds};
+use rtdb_value::error::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -515,7 +515,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::{Interval, LogicalType, ScalarType, StructFields, TableRef, Timestamp, Value};
+    use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 
     use super::*;
     use crate::definition::{Approximate, Method};
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn directory_ranking_funds_only_the_selected_partitions_and_keeps_the_grants() {
         use crate::{file::write_generation, rows::IndexedRows};
-        use rtdb_types::{EventHeader, EventOp};
+        use rtdb_value::time::{EventHeader, EventOp};
 
         let mut rows = IndexedRows::new(2);
         let selected = Partition([1; 32]);

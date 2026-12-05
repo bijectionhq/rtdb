@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext, evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use rtdb_types::{TimeUnit, Value as V};
+use rtdb_value::{logical::TimeUnit, value::Value as V};
 
 fn value(value: V) -> Expr { Expr::Literal(value) }
 fn eq(left: Expr, right: Expr) -> Expr { Expr::binary(BinaryOp::Eq, left, right) }

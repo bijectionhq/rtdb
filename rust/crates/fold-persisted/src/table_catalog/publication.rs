@@ -1,4 +1,4 @@
-use rtdb_types::{TableRef, kernel::{ObjectName, Pos}};
+use {rtdb_value::{id::TableRef, position::Pos}, rtdb_types::kernel::ObjectName};
 
 /// The outcome of deciding a publication against a table's catalog.
 /// Every variant other than `Applied` leaves the catalog unchanged.

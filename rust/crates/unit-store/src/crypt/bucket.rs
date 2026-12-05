@@ -27,7 +27,7 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, Result, kernel::RetirementGrant};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::kernel::RetirementGrant};
 use zeroize::Zeroizing;
 
 use crate::crypt::{

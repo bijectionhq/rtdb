@@ -2,7 +2,7 @@ use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::ColumnBatch;
 
 use rtdb_query_columnar::keys::KeyWork;
-use rtdb_types::{LogicalType, ObjectSort, Result};
+use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_types::ObjectSort};
 
 #[derive(Clone, Copy)]
 pub struct SortOptions {

@@ -1,5 +1,5 @@
 use std::alloc::Layout;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use crate::java_text::{JavaString, JavaText};
 use rtdb_types::AllocationScope;
 use super::{overflow, reserve};
@@ -90,7 +90,7 @@ impl CompiledReplacement {
                 Ok(message) => ReplacementFailure::Java(JavaReplacementFailure { kind, message, replacement: self.replacement.clone() }),
                 Err(error) => ReplacementFailure::Resource(error),
             },
-            ExpansionFailure::Native(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => ReplacementFailure::Resource(error),
+            ExpansionFailure::Native(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => ReplacementFailure::Resource(error),
             ExpansionFailure::Native(error) => match RetainedAnomaly::retain(error, allocation) {
                 Ok(error) => ReplacementFailure::Native(NativeReplacementFailure { replacement: self.replacement.clone(), error }),
                 Err(error) => ReplacementFailure::Resource(error),

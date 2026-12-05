@@ -1,4 +1,4 @@
-use rtdb_types::{LogicalType as L,ScalarType as S};
+use rtdb_value::logical::{LogicalType as L, ScalarType as S};
 
 #[test]
 fn regex_search_requires_three_utf8_legs_unless_the_selected_tuple_is_null() {

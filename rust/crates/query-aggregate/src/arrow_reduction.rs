@@ -8,7 +8,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::AggregateFunction;
 use rtdb_query_columnar::{Column, ColumnBatch};
-use rtdb_types::{Anomaly, CalendarValue, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, calendar_value::CalendarValue, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 use crate::reduction::{NumericCell, ScalarAccumulator, ScalarState, sum_state, without_nullability};
 
@@ -22,7 +22,7 @@ pub fn fixed_scalar_results(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     use AggregateFunction as A;
     use ScalarType as S;
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
     use arrow_array::builder::BooleanBuilder;
 
     let LogicalType::Scalar(scalar) = without_nullability(&field.data_type) else { return Ok(None); };
@@ -62,8 +62,8 @@ pub fn fixed_scalar_results(
         _ => Err(state_error()),
     };
     let time32 = |state: &ScalarAccumulator| time(state)?.map(|value| {
-        i32::try_from(value).map_err(|_| rtdb_types::Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation")
-            .with_kind(rtdb_types::AnomalyKind::NumericValueOutOfRange))
+        i32::try_from(value).map_err(|_| rtdb_value::error::Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation")
+            .with_kind(rtdb_value::error::AnomalyKind::NumericValueOutOfRange))
     }).transpose();
     let duration = |state: &ScalarAccumulator| match (&state.accumulator, function) {
         (_, A::Average) if state.count == 0 => Ok(None),
@@ -92,9 +92,9 @@ pub fn fixed_scalar_results(
         (A::Min | A::Max, S::Time { unit: TimeUnit::Microsecond, bit_width: 64 }) => primitive!(Time64MicrosecondType, time),
         (A::Min | A::Max, S::Time { unit: TimeUnit::Nanosecond, bit_width: 64 }) => primitive!(Time64NanosecondType, time),
         (A::Min | A::Max, S::DateDay) => primitive!(Date32Type, |state| {
-            date_result(state, rtdb_types::DateUnit::Day)?.map(i32::try_from).transpose().map_err(|_| state_error())
+            date_result(state, rtdb_value::calendar::DateUnit::Day)?.map(i32::try_from).transpose().map_err(|_| state_error())
         }),
-        (A::Min | A::Max, S::DateMilli) => primitive!(Date64Type, |state| date_result(state, rtdb_types::DateUnit::Millisecond)),
+        (A::Min | A::Max, S::DateMilli) => primitive!(Date64Type, |state| date_result(state, rtdb_value::calendar::DateUnit::Millisecond)),
         (A::Min | A::Max, S::Timestamp { unit, .. }) => match unit {
             TimeUnit::Second => primitive!(TimestampSecondType, timestamp),
             TimeUnit::Millisecond => primitive!(TimestampMillisecondType, timestamp),
@@ -139,13 +139,13 @@ pub fn fixed_scalar_results(
     }
 }
 
-fn date_result(state: &ScalarAccumulator, unit: rtdb_types::DateUnit) -> Result<Option<i64>> {
+fn date_result(state: &ScalarAccumulator, unit: rtdb_value::calendar::DateUnit) -> Result<Option<i64>> {
     match &state.accumulator {
         ScalarState::Empty => Ok(None),
         ScalarState::TemporalExtremum(value) => Ok(Some(*value)),
         state => {
             if let Some(Value::Date(value)) = state.retained() {
-                match rtdb_types::CalendarDate::new(value.date(), unit).object_value()? {
+                match rtdb_value::calendar::CalendarDate::new(value.date(), unit).object_value()? {
                     Value::DateDay(days) => return Ok(Some(i64::from(days))),
                     Value::DateMilli(millis) => return Ok(Some(millis)),
                     _ => {}
@@ -225,7 +225,7 @@ pub fn byte_scalar_results(
             S::Binary => build!(BinaryBuilder, Binary, value => value),
             S::Keyword => build!(StringBuilder, Keyword, value => value.as_str()),
             S::Uri => build!(StringBuilder, Uri, value => {
-                rtdb_types::UriParts::parse(value)?;
+                rtdb_value::uri::UriParts::parse(value)?;
                 value
             }),
             _ => unreachable!(),
@@ -296,7 +296,7 @@ pub fn admits_discrete_winners(ty: &LogicalType, batches: &[ColumnBatch]) -> boo
             | ScalarType::Keyword | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid
             | ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { .. }
             | ScalarType::Time { .. } | ScalarType::Duration(_) | ScalarType::Decimal { .. }
-            | ScalarType::Interval(rtdb_types::IntervalUnit::YearMonth | rtdb_types::IntervalUnit::MonthDayNano)
+            | ScalarType::Interval(rtdb_value::logical::IntervalUnit::YearMonth | rtdb_value::logical::IntervalUnit::MonthDayNano)
             | ScalarType::IntervalMonthDayMicro
         )) {
             return false;
@@ -443,7 +443,7 @@ pub fn decimal_leaf(field: &ArrowField, logical: Option<&LogicalType>) -> bool {
         return field.metadata().is_empty() && field.is_nullable() && logical.is_none_or(|ty| *ty == LogicalType::Null);
     }
     decimal_storage(field.data_type())
-        && rtdb_columnar::decimal_field_parameters(field).is_ok_and(|parameters| parameters.is_some())
+        && rtdb_value::decimal_arrow::decimal_field_parameters(field).is_ok_and(|parameters| parameters.is_some())
         && logical.is_none_or(|ty| rtdb_query_columnar::stable_read_layout(ty, field))
 }
 
@@ -636,7 +636,7 @@ pub fn temporal_ticks(array: &dyn Array, row: usize) -> Result<i64> {
         DataType::Duration(T::Nanosecond) => ticks!(DurationNanosecondType),
         _ => None,
     };
-    value.ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree"))
+    value.ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree"))
 }
 
 pub struct NumericColumn<'a>(&'a Column);

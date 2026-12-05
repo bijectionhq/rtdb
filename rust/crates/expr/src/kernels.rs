@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use arrow_array::{Array, BooleanArray, Float64Array, Int32Array, Int64Array, PrimitiveArray, StringArray, TimestampMicrosecondArray,
     builder::StringBuilder, types::{ArrowPrimitiveType, Float64Type, Int32Type, Int64Type, TimestampMicrosecondType}};
 use rtdb_plan::{BinaryOp, CastTarget};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 /// The rows a kernel computes, `None` for every row; the others give null.
 pub type Selection<'a> = Option<&'a [bool]>;
@@ -27,28 +27,28 @@ pub fn truncate_interval(field: rtdb_plan::TemporalField, months: i32, days: i32
 
 /// `CAST(text AS target)` for a signed integer `target` from I8 to I64, with the scalar cast's errors.
 /// Casts a physical timestamp cell using scalar cast rules for units and local time.
-pub fn cast_timestamp_ticks(ticks: i64, source: rtdb_types::TimeUnit, source_zoned: bool, unit: rtdb_types::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
+pub fn cast_timestamp_ticks(ticks: i64, source: rtdb_value::logical::TimeUnit, source_zoned: bool, unit: rtdb_value::logical::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     crate::cast::timestamp_raw(ticks, source, source_zoned, unit, zoned, timezone)
 }
 
 /// Casts an epoch day to midnight using the scalar cast's timezone and overflow rules.
-pub fn cast_date_timestamp_ticks(days: i64, unit: rtdb_types::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
+pub fn cast_date_timestamp_ticks(days: i64, unit: rtdb_value::logical::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     crate::cast::date_to_timestamp(days, unit, zoned, timezone)
 }
 
 /// Floors a physical timestamp cell to the epoch day its scalar DATE cast reads, in `timezone` for a zoned cell.
-pub fn cast_timestamp_epoch_day(ticks: i64, unit: rtdb_types::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
+pub fn cast_timestamp_epoch_day(ticks: i64, unit: rtdb_value::logical::TimeUnit, zoned: bool, timezone: &str) -> Result<i64> {
     crate::cast::timestamp_epoch_day(ticks, unit, zoned.then_some(timezone))
 }
 
 /// As `cast_timestamp_epoch_day`, in an already parsed session `zone` for a zoned cell and `None` for a local one.
-pub fn cast_timestamp_epoch_day_in(ticks: i64, unit: rtdb_types::TimeUnit, zone: Option<&rtdb_types::ZoneId>) -> Result<i64> {
+pub fn cast_timestamp_epoch_day_in(ticks: i64, unit: rtdb_value::logical::TimeUnit, zone: Option<&rtdb_value::zone::ZoneId>) -> Result<i64> {
     crate::cast::timestamp_epoch_day_in(ticks, unit, zone)
 }
 
 /// Admits an epoch day as a projected DATE, with the scalar cast's calendar error and expression admission's overflow.
 pub fn admit_epoch_day(days: i64) -> Result<i32> {
-    let mut date = Value::calendar_date(rtdb_types::CivilDate::from_epoch_day(days)?, rtdb_types::DateUnit::Day);
+    let mut date = Value::calendar_date(rtdb_value::calendar::CivilDate::from_epoch_day(days)?, rtdb_value::calendar::DateUnit::Day);
     date.admit_expression_dates()?;
     let Value::DateDay(days) = date else { unreachable!("an admitted day-unit date is a day count") };
     Ok(days)
@@ -61,7 +61,7 @@ pub fn calendar_age(end: AgeOperand<'_>, start: AgeOperand<'_>) -> Result<(i32, 
 
 /// Timestamp ticks plus (`sign` 1) or minus (`sign` -1) an interval in the scalar result's `unit`, moving months and days in
 /// the zone label's local calendar, with the scalar arithmetic's errors.
-pub fn timestamp_interval_ticks(ticks: i64, source: rtdb_types::TimeUnit, unit: rtdb_types::TimeUnit, timezone: Option<&str>,
+pub fn timestamp_interval_ticks(ticks: i64, source: rtdb_value::logical::TimeUnit, unit: rtdb_value::logical::TimeUnit, timezone: Option<&str>,
     (months, days, nanos): (i32, i32, i64), sign: i64) -> Result<i64>
 {
     let ticks = source.rescale_ticks(ticks, unit)?;
@@ -74,8 +74,8 @@ pub fn timestamp_duration_ticks(ticks: i64, duration: i64, subtract: bool) -> Re
 }
 
 /// The duration ticks, in `unit`, of the scalar difference of two timestamps that are both zoned or both local.
-pub fn timestamp_difference_ticks(left: i64, left_unit: rtdb_types::TimeUnit, right: i64, right_unit: rtdb_types::TimeUnit,
-    unit: rtdb_types::TimeUnit) -> Result<i64>
+pub fn timestamp_difference_ticks(left: i64, left_unit: rtdb_value::logical::TimeUnit, right: i64, right_unit: rtdb_value::logical::TimeUnit,
+    unit: rtdb_value::logical::TimeUnit) -> Result<i64>
 {
     let left = left_unit.rescale_ticks(left, unit)?;
     let right = right_unit.rescale_ticks(right, unit)?;
@@ -124,7 +124,7 @@ pub fn round_double(value: f64, scale: i64) -> Result<f64> {
 pub fn abs_integers(values: &Int64Array, result: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = i128::from(values.value(row)).abs();
-        rtdb_types::numeric::integer_cell(value, result)?;
+        rtdb_value::numeric::integer_cell(value, result)?;
         Ok(value as i64)
     })?.into())
 }
@@ -136,7 +136,7 @@ pub fn integer_arithmetic(op: BinaryOp, left: &Int64Array, right: &Int64Array, r
     for row in 0..left.len() {
         if left.is_null(row) || right.is_null(row) || !reads(selection, row) { values.push(None); continue; }
         let value = crate::numeric::integer_arithmetic(op, i128::from(left.value(row)), i128::from(right.value(row)))?;
-        rtdb_types::numeric::integer_cell(value, result)?;
+        rtdb_value::numeric::integer_cell(value, result)?;
         values.push(Some(value as i64));
     }
     Ok(values.into())
@@ -158,7 +158,7 @@ pub fn float_arithmetic(op: BinaryOp, left: &Float64Array, right: &Float64Array,
 pub fn negate_integers(values: &Int64Array, result: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = i128::from(values.value(row)).checked_neg().ok_or_else(crate::numeric::overflow)?;
-        rtdb_types::numeric::integer_cell(value, result)?;
+        rtdb_value::numeric::integer_cell(value, result)?;
         Ok(value as i64)
     })?.into())
 }
@@ -168,10 +168,10 @@ pub fn negate_integers(values: &Int64Array, result: &ScalarType, selection: Sele
 pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
-        if rtdb_types::numeric::integer_cell(i128::from(value), target).is_ok() { return Ok(value); }
+        if rtdb_value::numeric::integer_cell(i128::from(value), target).is_ok() { return Ok(value); }
         let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
         let cell = crate::pg_catalog::cast(&Value::I64(value), &cast, &crate::EvalContext::default())?;
-        rtdb_types::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
+        rtdb_value::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
 }
 
@@ -180,10 +180,10 @@ pub fn cast_integers(values: &Int64Array, target: &ScalarType, selection: Select
 pub fn cast_doubles(values: &Float64Array, target: &ScalarType, selection: Selection<'_>) -> Result<Int64Array> {
     Ok(cells(values, selection, |row| {
         let value = values.value(row);
-        if let Ok(integer) = rtdb_java_date::scalar::float_integer(value) && rtdb_types::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
+        if let Ok(integer) = rtdb_java_date::scalar::float_integer(value) && rtdb_value::numeric::integer_cell(integer, target).is_ok() { return Ok(integer as i64); }
         let cast = CastTarget::Fixed(LogicalType::Scalar(target.clone()));
         let cell = crate::pg_catalog::cast(&Value::F64(value), &cast, &crate::EvalContext::default())?;
-        rtdb_types::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
+        rtdb_value::numeric::integer(&cell).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| crate::numeric::inapplicable("cast", &[&cell]))
     })?.into())
 }
 
@@ -214,7 +214,7 @@ impl Comparable for TimestampMicrosecondType {
 impl Comparable for Float64Type {
     fn equal(left: f64, right: f64) -> bool { left == right }
     fn order(left: f64, right: f64) -> Ordering {
-        if left.is_nan() || right.is_nan() { Ordering::Equal } else { rtdb_types::float_order(left, right) }
+        if left.is_nan() || right.is_nan() { Ordering::Equal } else { rtdb_value::value::float_order(left, right) }
     }
 }
 
@@ -417,7 +417,7 @@ mod tests {
     use super::*;
     use crate::{EvalContext, evaluate};
     use rtdb_plan::{ColumnId, Expr, Field, Schema};
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
 
     struct Random(u64);
     impl Random {

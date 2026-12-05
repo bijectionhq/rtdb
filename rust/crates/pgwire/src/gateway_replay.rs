@@ -1,4 +1,4 @@
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
 // Kind 7 can append a record an older resolver would apply without a marker.

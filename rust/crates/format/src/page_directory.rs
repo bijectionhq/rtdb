@@ -3,7 +3,7 @@ use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use page_sha2::{Digest, Sha256};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, FRAME_DIGEST_LEN as DIGEST_LEN, Result, frame_digest};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{FRAME_DIGEST_LEN as DIGEST_LEN, frame_digest}};
 
 use crate::ipc::PageDecoder;
 

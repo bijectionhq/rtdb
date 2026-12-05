@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{Catalog, QualifiedTable, RelationNode, Statement, TableBinding};
-use rtdb_types::{DecimalValue, LogicalType as T, Result, ScalarType as S, Value as V};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S}, error::Result, value::Value as V};
 use rtdb_xtql::{CompileOptions, compile};
 
 struct EmptyCatalog;
@@ -23,8 +23,8 @@ fn project(expression: &str) -> (T, V) {
 
 #[test]
 fn tagged_timestamp_readers_use_sql_fields_and_full_microsecond_calendar_range() {
-    use rtdb_types::CivilDate;
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::calendar::CivilDate;
+    use rtdb_value::logical::TimeUnit as U;
     let date = CivilDate::from_ymd(280_000,7,1).unwrap();
     let micros = date.epoch_day() * 86_400_000_000;
     assert_eq!(project("#xt/ldt \"280000-07-01T00:00\"").1,V::Timestamp { value: micros,unit: U::Microsecond,timezone: None });
@@ -52,7 +52,7 @@ fn legacy_inst_reader_keeps_partial_fields_millisecond_truncation_and_calendar_c
 
 #[test]
 fn temporal_and_qualified_interval_options_survive_recursive_xtql_targets() {
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::logical::TimeUnit as U;
     assert_eq!(project("(cast [\"05:34:56.123456789\" nil] #xt/type [:list [:time-local :nano]] {:precision 7})").1,
         V::list(vec![V::Time { value: 20_096_123_456_700, unit: U::Nanosecond, bit_width: 64 },V::Null]));
     assert_eq!(project("(cast \"1 10:10:10.111111111\" #xt/type [:ree [:interval :year-month]] {:start-field \"DAY\" :end-field \"SECOND\" :leading-precision 2 :fractional-precision 7})").1,
@@ -73,14 +73,14 @@ fn session_timestamp_alias_binds_xtql_schema_to_compile_options() {
     let options = CompileOptions { default_timezone: "Europe/Paris".into(),..Default::default() };
     let Statement::Query(relation) = compile("(-> (rel [{}] []) (return {:v (cast-tstz \"1970-01-01Z\")}))",&EmptyCatalog,&options).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
-    let expected = V::Timestamp { value: 0,unit: rtdb_types::TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) };
+    let expected = V::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) };
     assert_eq!(expressions[0].expr.data_type(),expected.logical_type());
     assert_eq!(evaluate(&expressions[0].expr,input.schema(),&[],&EvalContext { timezone: "Europe/Paris",..Default::default() }).unwrap(),expected);
 }
 
 #[test]
 fn ignored_temporal_and_integer_interval_options_retain_malformed_values() {
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::logical::TimeUnit as U;
     for option in ["\"unused\"", ":unused", "true", "[1 2]", "{:value false}", "9223372036854775808N", "1E9999M"] {
         assert_eq!(project(&format!("(cast (cast \"1970-01-01T00:00:00.123456789Z\" #xt/type [:timestamp-tz :nano \"UTC\"]) #xt/type [:timestamp-tz :nano \"UTC\"] {{:precision {option}}})")).1,
             V::Timestamp { value: 123_456_789,unit: U::Nanosecond,timezone: Some("UTC".into()) });
@@ -95,7 +95,7 @@ fn ignored_temporal_and_integer_interval_options_retain_malformed_values() {
 
 #[test]
 fn consumed_numeric_options_follow_checked_primitive_long_coercion() {
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::logical::TimeUnit as U;
     for precision in ["2", "2.9", "2.9M", "2N", "0x2N"] {
         assert_eq!(project(&format!("(cast \"PT1.123456789S\" #xt/type [:duration :nano] {{:precision {precision}}})")).1,
             V::Duration { value: 1_120_000_000,unit: U::Nanosecond });
@@ -111,7 +111,7 @@ fn consumed_numeric_options_follow_checked_primitive_long_coercion() {
 
 #[test]
 fn temporal_codegen_and_generated_calls_preserve_distinct_numeric_coercions() {
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::logical::TimeUnit as U;
     for precision in ["18446744073709551618N","18446744073709551618M"] {
         let source = format!("(-> (rel [{{}}] []) (return {{:v (cast \"PT1.123S\" #xt/type [:duration :nano] {{:precision {precision}}})}}))");
         let Statement::Query(relation) = compile(&source,&EmptyCatalog,&CompileOptions::default()).unwrap().statement else { panic!() };
@@ -142,7 +142,7 @@ fn cast_interval_alias_keeps_eager_fractional_type_selection() {
 
 #[test]
 fn untyped_parameters_defer_option_checks_until_runtime_source_selection() {
-    use rtdb_types::TimeUnit as U;
+    use rtdb_value::logical::TimeUnit as U;
     let Statement::Query(relation) = compile("(fn [x] (-> (rel [{}] []) (return {:v (cast x #xt/type [:duration :nano] {:precision :ignored})})))",&EmptyCatalog,&CompileOptions::default()).unwrap().statement else { panic!() };
     let RelationNode::Project { input,expressions } = relation.node() else { panic!() };
     let expression = &expressions[0].expr;
@@ -155,7 +155,7 @@ fn untyped_parameters_defer_option_checks_until_runtime_source_selection() {
 
 #[test]
 fn source_family_and_precision_errors_follow_codegen_consumption_order() {
-    use rtdb_types::{AnomalyCategory as C, TimeUnit as U};
+    use rtdb_value::{error::AnomalyCategory as C, logical::TimeUnit as U};
     for (value, expression, category, code) in [
         (V::IntervalYearMonth(1), "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "xtdb.expression/invalid-cast"),
         (V::IntervalDayTime { days: 1, milliseconds: 0 }, "(cast x #xt/type [:duration :nano] {:precision :invalid})", C::Incorrect, "xtdb.expression/invalid-cast"),

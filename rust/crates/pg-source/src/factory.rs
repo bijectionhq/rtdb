@@ -8,7 +8,7 @@ use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::SourceFactory;
 use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 pub trait PostgresIndexerFactory: Send + Sync {
     fn validate(&self, configuration: &Any) -> Result<()>;

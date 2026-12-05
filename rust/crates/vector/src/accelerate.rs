@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_plan::{BinaryOp, Expr};
 use rtdb_query::{CatalogSnapshot, QueryContext, QueryOptions, IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
 use rtdb_query_scan::CandidateIids;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 
 use crate::{
     definition::{self, CatalogDefinition, VectorDefinition},

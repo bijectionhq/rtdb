@@ -257,7 +257,7 @@ use arrow_array::ArrayRef;
 use arrow_flight::{FlightData, Ticket};
 use prost::Name;
 use rtdb_native_api::v1::{self as v1, at::Selection};
-use rtdb_types::EntityId;
+use rtdb_value::id::EntityId;
 
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
 use super::flight_client::{STORE_RELEASE_HEADER, connect_linked_store_channel};
@@ -1489,12 +1489,12 @@ async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database()
     struct Authority { admits: bool }
 
     impl DeploymentAdminAuthority<rtdb_auth::Principal> for Authority {
-        fn authorize(&self, _: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+        fn authorize(&self, _: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
             assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
             if self.admits {
                 Ok(())
             } else {
-                Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb/deployment-admin-principal", "No grant"))
+                Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb/deployment-admin-principal", "No grant"))
             }
         }
     }
@@ -1670,7 +1670,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
         UInt64Array, cast::AsArray, types::Float32Type,
     };
     use arrow_buffer::{OffsetBuffer, ScalarBuffer};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     fn parameter(values: ArrayRef) -> Vec<u8> {
         let nullable = values.is_nullable();
@@ -1752,7 +1752,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
             ) as ArrayRef,
             DataType::Decimal128(8, 2),
             Value::Decimal(
-                rtdb_types::DecimalValue::new((-123_i128).to_be_bytes().to_vec(), 8, 2, 128)
+                rtdb_value::decimal_text::DecimalValue::new((-123_i128).to_be_bytes().to_vec(), 8, 2, 128)
                     .unwrap(),
             ),
         ),
@@ -1876,7 +1876,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 
     let uri = rtdb_columnar::to_field(
         "address",
-        &rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uri),
+        &rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uri),
     )
     .unwrap();
     let schema = Arc::new(Schema::new(vec![
@@ -1908,7 +1908,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
 #[tokio::test]
 async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     use arrow_array::UInt64Array;
-    use rtdb_types::{TableRef, rtdb_v1::{Claim, ClaimRegion}};
+    use {rtdb_value::id::TableRef, rtdb_types::rtdb_v1::{Claim, ClaimRegion}};
 
     let running = Running::start(Some("secret"), FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
@@ -2060,7 +2060,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
 #[tokio::test]
 async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
     use arrow_array::{Array, BinaryArray, Int32Array, RunArray, StringArray, types::Int32Type};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let running = Running::start(Some("secret"), FlightConfig::default()).await;
     let mut client = Client::connect(&running.server, Some("xtdb:secret")).await;
@@ -2218,7 +2218,7 @@ async fn rtdb_v1_capabilities_paging_and_stable_errors() {
 
 #[tokio::test]
 async fn rtdb_v1_tokens_survive_database_and_flight_restart() {
-    use rtdb_types::{EntityId, TableRef, rtdb_v1::{Claim, ClaimRegion}};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::rtdb_v1::{Claim, ClaimRegion}};
 
     let mut request = input("SELECT n FROM wire_rows WHERE _id = 1 OR _id = 2 ORDER BY _id");
     // The Flight SQL update acknowledgement does not select an applied v1 cut.
@@ -2955,20 +2955,20 @@ impl rtdb_cell::custody_retirement::OriginalCarrierObservations for CustodyMount
     async fn confirmed_writer(
         &self, _: rtdb_types::custody_release::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_cell::custody_retirement::OriginalReceipt> {
-        self.0.get().cloned().ok_or_else(|| rtdb_types::Anomaly::unsupported("test/no-writer", "The fixture writer is not confirmed"))
+        self.0.get().cloned().ok_or_else(|| rtdb_value::error::Anomaly::unsupported("test/no-writer", "The fixture writer is not confirmed"))
     }
 
     async fn registered_response(
         &self, _: rtdb_types::custody_release::CustodyCarrierAuthority, _: rtdb_types::custody_release::CustodyResponsePart,
         _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_cell::custody_retirement::RegisteredCustodyResponse> {
-        Err(rtdb_types::Anomaly::unsupported("test/no-response", "This fixture only mounts the original writer"))
+        Err(rtdb_value::error::Anomaly::unsupported("test/no-response", "This fixture only mounts the original writer"))
     }
 
     async fn registered_carrier(
         &self, _: rtdb_types::custody_release::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_cell::custody_retirement::OriginalCarrierReceipt> {
-        Err(rtdb_types::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
+        Err(rtdb_value::error::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
     }
 }
 
@@ -2977,7 +2977,7 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     use rtdb_types::custody_release::CustodyCarrierAuthority;
     use rtdb_session::custody::release::{CustodyProviderInstallation, CustodyResponseOwner};
     use rtdb_cell::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
-    use rtdb_types::rtdb_v1::Basis;
+    use rtdb_value::position::WireBasis as Basis;
 
     let database_id = support::database_id("xtdb");
     let key = vec![85; 16];

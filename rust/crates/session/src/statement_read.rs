@@ -7,7 +7,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_plan::{Binder, QualifiedTable, Schema, TableBinding};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCpu, QueryCursor, QueryOptions, open_source};
 use rtdb_sql::DeferredStatementSyntax;
-use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, pg::PgType, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{BoundSqlArguments, custody::CustodyScan, connection::{NativeSession, NativeSessionBackend, QueryBasis}, PreparedSql, QueryFiles, QueryHead, ScopedLabels, SharedPlans, StatementOptions, cut};
@@ -86,12 +86,12 @@ impl StatementRead {
         Self(self.0.for_wire_scope_page(cancellation))
     }
 
-    pub fn with_wire_cut(self, time: Timestamp, clock: rtdb_types::Instant) -> Result<Self> {
+    pub fn with_wire_cut(self, time: Timestamp, clock: rtdb_value::instant_text::Instant) -> Result<Self> {
         self.0.with_wire_cut(time, clock).map(Self)
     }
 
     pub fn replace_snapshot(
-        self, read: DatabaseRead, files: Option<QueryFiles>, time: Timestamp, clock: rtdb_types::Instant,
+        self, read: DatabaseRead, files: Option<QueryFiles>, time: Timestamp, clock: rtdb_value::instant_text::Instant,
     ) -> Result<Self> {
         QueryFiles::replace_snapshot(self.0, read, files, time, clock).map(Self)
     }
@@ -154,7 +154,7 @@ impl StatementRead {
         self.0.catalog.table_binding_reserved(&name, memory)
     }
 
-    pub fn visible_time(&self, name: &str) -> Result<Option<rtdb_types::Instant>> {
+    pub fn visible_time(&self, name: &str) -> Result<Option<rtdb_value::instant_text::Instant>> {
         let database = self.0.catalog.database(name)?;
         Ok(database.partitions().first().and_then(|snapshot| snapshot.tx_basis().map(|head| {
             snapshot.system_time_cap().map_or(head.system_time, |cap| cap.min(head.system_time)).into()

@@ -14,7 +14,7 @@ use crate::ReservedReads;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, StoredObject};
 use rtdb_types::store::{Error, ObjectKey};
@@ -308,7 +308,7 @@ impl EncryptingStore {
 
     async fn put_framed_file(
         &self, key: &ObjectKey, source: &Path, with_publication: bool,
-    ) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    ) -> rtdb_types::store::Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
         let source = source.to_path_buf();
         let file = tokio::task::spawn_blocking(move || object::prepare_file(source))
             .await.map_err(|error| Error::Task(error.to_string()))??;
@@ -316,7 +316,7 @@ impl EncryptingStore {
     }
 
     async fn put_prepared_file(&self, key: &ObjectKey, file: object::PreparedFile, with_publication: bool)
-        -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        -> rtdb_types::store::Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
         use object::PreparedFile;
 
         let file = match file {
@@ -406,7 +406,7 @@ impl EncryptingStore {
     }
 
     async fn read_published_frames(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
     ) -> rtdb_types::store::Result<RetainedBytes> {
         reservation.check_range(&range)?;
@@ -700,7 +700,7 @@ impl rtdb_store::ObjectStore for EncryptingStore {
         &self,
         key: &ObjectKey,
         source: &Path,
-    ) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    ) -> rtdb_types::store::Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
         if object::framed(key) {
             return self.put_framed_file(key, source, true).await;
         }
@@ -867,7 +867,7 @@ impl ReservedReads for EncryptingStore {
         self.get_reserved_scan_range(key, range, reservation).await
     }
     async fn get_reserved_versioned_scan_range(
-        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, length: u64,
         range: Range<u64>, reservation: ReadReservation,
     ) -> rtdb_types::store::Result<RetainedBytes> {
         if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
@@ -939,7 +939,7 @@ impl ReservedReads for EncryptingStore {
         }).try_flatten().boxed()
     }
     async fn get_reserved_exact_scan_range(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
     ) -> rtdb_types::store::Result<RetainedBytes> {
         if object::primary_data(key.as_str()) || range.start == 0 && object::run_index(key.as_str()) {
@@ -1365,7 +1365,7 @@ mod tests {
         let fresh = ObjectKey::new("tables/orders/data/l00-rc-b01.arrow")?;
         installed.put_file(&fresh, source.path()).await?;
         let wire = raw.inner.read_object(&fresh, ObjectRead::Whole).await?;
-        let publication = rtdb_types::ServingPublication::from_prefix(&wire).unwrap();
+        let publication = rtdb_value::position::ServingPublication::from_prefix(&wire).unwrap();
         assert_eq!(publication.origin, active_origin);
         let original_envelope = active.operate(&fresh, publication, UnitOperation::Seal(body.clone()))
             .await?.bytes()?;

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, mem::size_of, sync::Arc};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_java_date::java_text::JavaText;
 use super::{AvroDatumPlan, ConversionContext, InputBuffers, SchemaStringFactory, SourcePolicy, error};
 use crate::registry::reader_symbols::InternAuthority;
@@ -57,7 +57,7 @@ impl AvroSchemaRuntime {
     }
 }
 
-fn overflow() -> rtdb_types::Anomaly {
+fn overflow() -> rtdb_value::error::Anomaly {
     error("allocation-overflow", "Avro runtime owner allocation exceeds addressable memory")
 }
 

@@ -62,7 +62,7 @@ pub trait ObjectStore: Send + Sync {
         self.put_if(key, bytes, Condition::AbsentOrIdentical).await?.publication(key).map(drop)
     }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
-    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
         self.put_file(key, source).await?;
         Ok(None)
     }

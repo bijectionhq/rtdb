@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 use base64::Engine;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 use super::{ConnectData, ConnectSchema, SchemaKind, SinkRecord, Transform, error, fields_with_defaults, list, string_map};
 use super::super::{DateEnvironment,DatePattern};
 
@@ -107,7 +107,7 @@ fn integer(value: &Value, long: bool) -> Result<i64> {
     Ok(match value {
         Value::Bool(value) => i64::from(*value), Value::I8(value) => i64::from(*value), Value::I16(value) => i64::from(*value), Value::I32(value) => i64::from(*value), Value::I64(value) => *value,
         Value::F32(value) => if long { *value as i64 } else { i64::from(*value as i32) }, Value::F64(value) => if long { *value as i64 } else { i64::from(*value as i32) },
-        Value::DateDay(value) => i64::from(*value), Value::Time { value, unit: rtdb_types::TimeUnit::Millisecond, .. } | Value::Timestamp { value, unit: rtdb_types::TimeUnit::Millisecond, .. } => *value,
+        Value::DateDay(value) => i64::from(*value), Value::Time { value, unit: rtdb_value::logical::TimeUnit::Millisecond, .. } | Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Millisecond, .. } => *value,
         _ => return Err(error("transform-error", "Value cannot be cast to an integer")),
     })
 }
@@ -156,7 +156,7 @@ pub(super) fn mask(value: Value, replacement: Option<&str>) -> Result<Value> {
     if let Some(replacement) = replacement {
         if matches!(value, Value::Utf8(_)) { return Ok(Value::Utf8(replacement.into())); }
         use std::str::FromStr;
-        let spelling = rtdb_types::decimal_spelling(replacement).map_err(|cause| error("transform-error", cause))?;
+        let spelling = rtdb_value::decimal_text::decimal_spelling(replacement).map_err(|cause| error("transform-error", cause))?;
         let decimal = bigdecimal::BigDecimal::from_str(spelling.ascii()).map_err(|cause| error("transform-error", cause))?;
         let (coefficient, scale) = decimal.as_bigint_and_exponent();
         if matches!(value, Value::Decimal(_)) {
@@ -164,7 +164,7 @@ pub(super) fn mask(value: Value, replacement: Option<&str>) -> Result<Value> {
             let bytes = coefficient.to_signed_bytes_be(); let mut unscaled = vec![if coefficient.sign() == num_bigint::Sign::Minus { 255 } else { 0 }; usize::from(precision / 2)];
             if bytes.len() > unscaled.len() { return Err(error("transform-error", "Decimal mask exceeds its coefficient width")); }
             let start = unscaled.len() - bytes.len(); unscaled[start..].copy_from_slice(&bytes);
-            return Ok(Value::Decimal(rtdb_types::DecimalValue::new(unscaled, i32::from(precision), i32::try_from(scale).map_err(|cause| error("transform-error", cause))?, u16::from(precision) * 4)?));
+            return Ok(Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(unscaled, i32::from(precision), i32::try_from(scale).map_err(|cause| error("transform-error", cause))?, u16::from(precision) * 4)?));
         }
         let target = match value { Value::I8(_) => Target::I8, Value::I16(_) => Target::I16, Value::I32(_) => Target::I32, Value::I64(_) => Target::I64, Value::F32(_) => Target::F32, Value::F64(_) => Target::F64, Value::Utf8(_) => Target::String, _ => return Err(error("transform-error", "Custom mask requires numeric or string input")) };
         if matches!(target, Target::F32 | Target::F64) {
@@ -183,7 +183,7 @@ pub(super) fn mask(value: Value, replacement: Option<&str>) -> Result<Value> {
     Ok(match value {
         Value::Bool(_) => Value::Bool(false), Value::I8(_) => Value::I8(0), Value::I16(_) => Value::I16(0), Value::I32(_) => Value::I32(0), Value::I64(_) => Value::I64(0), Value::F32(_) => Value::F32(0.0), Value::F64(_) => Value::F64(0.0), Value::Utf8(_) => Value::Utf8(String::new()),
         Value::DateDay(_) => Value::DateDay(0), Value::Time { unit, bit_width, .. } => Value::Time { value: 0, unit, bit_width }, Value::Timestamp { unit, timezone, .. } => Value::Timestamp { value: 0, unit, timezone },
-        Value::Decimal(_) => Value::Decimal(rtdb_types::DecimalValue::new(vec![0;16], 32, 0, 128)?),
+        Value::Decimal(_) => Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(vec![0;16], 32, 0, 128)?),
         Value::List(_) => Value::list(Vec::new()), Value::Map { .. } => Value::Map { entries: Vec::new(), sorted: false },
         _ => return Err(error("transform-error", "Input type has no Connect null mask")),
     })
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn decimal_masks_keep_full_scale_and_integer_masks_bound_large_powers() {
         for (text, scale) in [("1E+129", -129), ("1E-129", 129), ("1E+2147483648", i32::MIN), ("1E-2147483647", i32::MAX)] {
-            let source = Value::Decimal(rtdb_types::DecimalValue::new(vec![0; 16], 32, 0, 128).unwrap());
+            let source = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(vec![0; 16], 32, 0, 128).unwrap());
             let Value::Decimal(value) = mask(source, Some(text)).unwrap() else { panic!("expected Decimal") };
             assert_eq!(value.scale, scale);
             assert_eq!(num_bigint::BigInt::from_signed_bytes_be(&value.unscaled), 1.into());

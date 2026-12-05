@@ -8,11 +8,7 @@ use crate::{
     Age, Cuts, Dropped, Edges, DatabaseId, IoPermit, LocalId, Position, Proposal, ReadOutcome,
     RootError, RootId, RootTable, Target,
 };
-use rtdb_types::{
-    Anomaly,
-    kernel::{Cut, Pos},
-    object_keys::legacy_database_id,
-};
+use {rtdb_value::{error::Anomaly, position::Pos}, rtdb_types::{kernel::Cut, object_keys::legacy_database_id}};
 use uuid::Uuid;
 
 use rtdb_types::store::{Error, Result};
@@ -71,7 +67,7 @@ impl SessionRegistration {
         &mut self,
         applied_head: Position,
         edges: &(dyn Edges + Sync),
-    ) -> rtdb_types::Result<Arc<SessionRoots>> {
+    ) -> rtdb_value::error::Result<Arc<SessionRoots>> {
         let root = self.initial_root.ok_or_else(|| {
             Anomaly::fault(
                 "rtdb.storage/reclaim-session-registered",
@@ -87,7 +83,7 @@ impl SessionRegistration {
         if !snapshot.has_session_root(session, root, &target) {
             if snapshot.state().head() != applied_head {
                 return Err(Anomaly::new(
-                    rtdb_types::AnomalyCategory::Conflict,
+                    rtdb_value::error::AnomalyCategory::Conflict,
                     "rtdb.storage/reclaim-session-head",
                     "The session requires an edge snapshot at the ledger head",
                 ));
@@ -99,7 +95,7 @@ impl SessionRegistration {
                 CasOutcome::Committed { .. } => snapshot = self.ledger.read().await?,
                 CasOutcome::Conflict => {
                     return Err(Anomaly::new(
-                        rtdb_types::AnomalyCategory::Conflict,
+                        rtdb_value::error::AnomalyCategory::Conflict,
                         "rtdb.storage/reclaim-session-conflict",
                         "The ledger changed while registering the process session",
                     ));
@@ -162,7 +158,7 @@ impl SessionRoots {
         escalation_age: Age,
         exact: Option<Position>,
         edges: &(dyn Edges + Sync),
-    ) -> rtdb_types::Result<CoverageUpdate> {
+    ) -> rtdb_value::error::Result<CoverageUpdate> {
         let mut pending = self.pending.lock().await;
         if pending.is_none() {
             let mut table = self.table.lock();
@@ -229,7 +225,7 @@ impl SessionRoots {
     }
 
     /// The process owner renews this session while it holds a local view or draining permit.
-    pub async fn renew(&self) -> rtdb_types::Result<Option<CasOutcome>> {
+    pub async fn renew(&self) -> rtdb_value::error::Result<Option<CasOutcome>> {
         if !self.holds_local() {
             return Ok(None);
         }
@@ -245,7 +241,7 @@ impl SessionRoots {
 
 fn refused(error: RootError) -> Anomaly {
     Anomaly::new(
-        rtdb_types::AnomalyCategory::Conflict,
+        rtdb_value::error::AnomalyCategory::Conflict,
         "rtdb.storage/reclaim-session-refused",
         format!("The read root table refused the coverage change: {error:?}"),
     )
@@ -262,7 +258,7 @@ pub struct ReadRoot {
 impl ReadRoot {
     /// Classifies a missing provider object at this cut using the latest authenticated ledger revision.
     /// The caller invokes this after the protected provider operation reports absence.
-    pub async fn classify_missing(&self) -> rtdb_types::Result<ReadOutcome> {
+    pub async fn classify_missing(&self) -> rtdb_value::error::Result<ReadOutcome> {
         let snapshot = IoRegion::without_read_authority(self.session.ledger.read()).await?;
         Ok(crate::classify_session(
             snapshot.state(),

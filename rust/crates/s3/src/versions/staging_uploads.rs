@@ -6,7 +6,7 @@ use rtdb_types::store::{Error, ObjectKey};
 use rtdb_unit_store::publication_log::PublicationLog;
 
 use super::{ByteStream, ProvideErrorMetadata, Result, VersionedInventory, strong_entity_tag, unavailable, valid_object_version};
-use rtdb_types::PhysicalObjectVersion;
+use rtdb_value::position::PhysicalObjectVersion;
 
 pub struct StagedReplayBase {
     pub version: PhysicalObjectVersion,
@@ -380,10 +380,10 @@ impl PublicationLog for StagingWriter {
     }
 }
 
-fn invalid() -> rtdb_types::Anomaly {
+fn invalid() -> rtdb_value::error::Anomaly {
     unavailable("The staging upload scope is closed or its provider record is invalid")
 }
 
-fn contention() -> rtdb_types::Anomaly {
+fn contention() -> rtdb_value::error::Anomaly {
     unavailable("The staging upload scope is busy")
 }

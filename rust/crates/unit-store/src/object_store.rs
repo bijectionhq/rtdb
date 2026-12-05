@@ -59,7 +59,7 @@ pub struct ScanRead {
     pub priority: ReadPriority,
     pub key: ObjectKey,
     pub length: u64,
-    pub version: Option<rtdb_types::PhysicalObjectVersion>,
+    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
     pub ranges: Vec<ScanRange>,
     pub query_memory: Option<Arc<rtdb_types::MemoryBudget>>,
 }
@@ -69,7 +69,7 @@ pub type ScanSink = Box<dyn FnMut(Range<u64>, RetainedBytes) -> Result<()> + Sen
 pub struct ScanFetch {
     pub key: ObjectKey,
     pub length: u64,
-    pub version: Option<rtdb_types::PhysicalObjectVersion>,
+    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
     pub range: Range<u64>,
     pub ends: Vec<u64>,
     pub reservation: ReadReservation,

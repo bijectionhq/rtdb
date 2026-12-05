@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::QueryContext;
 use rtdb_plan::{BoxCursor, BoxPageCursor, OwnedPage, PageBuilder, PageCursor};
 
@@ -36,7 +36,7 @@ mod tests {
     use rtdb_types::MemoryBudget;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{Anomaly, Timestamp, Value};
+    use rtdb_value::{error::Anomaly, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
 

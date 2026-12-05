@@ -15,7 +15,7 @@ use rtdb_types::object_keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND};
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::{Result, kernel::ObjectName};
+use {rtdb_value::error::Result, rtdb_types::kernel::ObjectName};
 
 use super::{CacheSynchronization, Definition, Exclusive, Memo, format_error};
 

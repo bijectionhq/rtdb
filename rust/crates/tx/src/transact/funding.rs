@@ -3,7 +3,7 @@ use super::state::View;
 use crate::{decision_clock::ObservationOrdering, system_time::clock_slot_reading};
 use rtdb_format::decision_clock::DecisionObservation;
 use crate::decision_clock::{DecisionClock, funding_unsupported};
-use rtdb_types::TimedLogCutoff;
+use rtdb_value::time::TimedLogCutoff;
 
 pub(super) mod appointment;
 use appointment::{Appointment, AppointmentCommand, AppointmentSample};

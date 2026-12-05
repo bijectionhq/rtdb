@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 use regex::Regex;
 use super::{ConnectData, ConnectField, ConnectSchema, PluginSpec, Predicate, SchemaKind, SinkRecord, Transform, error};
 mod cast;
@@ -150,7 +150,7 @@ impl Transform for BuiltinTransform {
                 let value = names.iter().map(|name| Ok((name.clone(), fields.get(name).cloned().unwrap_or(Value::Null)))).collect::<Result<StructFields<_>>>()?;
                 let schema = record.value.schema.as_ref().map(|schema| {
                     let selected = names.iter().map(|name| schema.field(name).ok_or_else(|| error("transform-error", format!("Unknown field '{name}'")))).collect::<Result<_>>()?;
-                    Ok::<_, rtdb_types::Anomaly>(Arc::new(ConnectSchema::new(SchemaKind::Struct(selected))))
+                    Ok::<_, rtdb_value::error::Anomaly>(Arc::new(ConnectSchema::new(SchemaKind::Struct(selected))))
                 }).transpose()?;
                 record.key = if schema.is_some() { ConnectData { schema, value: Value::Struct(value) } } else { ConnectData::schemaless(string_map(value)) };
                 return Ok(Some(record));
@@ -184,7 +184,7 @@ impl Transform for BuiltinTransform {
                         InsertValue::Topic => (SchemaKind::String, Some(Value::Utf8(record.topic.clone())), false),
                         InsertValue::Partition => (SchemaKind::I32, Some(Value::I32(record.partition)), false),
                         InsertValue::Offset => (SchemaKind::I64, Some(Value::I64(record.offset)), false),
-                        InsertValue::Timestamp => (SchemaKind::I64, record.timestamp_millis.map(|value| if schema.is_some() { Value::Timestamp { value, unit: rtdb_types::TimeUnit::Millisecond, timezone: Some("UTC".into()) } } else { Value::I64(value) }), true),
+                        InsertValue::Timestamp => (SchemaKind::I64, record.timestamp_millis.map(|value| if schema.is_some() { Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Millisecond, timezone: Some("UTC".into()) } } else { Value::I64(value) }), true),
                         InsertValue::Static(value) => (SchemaKind::String, Some(Value::Utf8(value.clone())), false),
                     };
                     if let Some(schema) = &mut schema {
@@ -225,7 +225,7 @@ impl Transform for BuiltinTransform {
                 let schema = data.schema.as_ref().map(|schema| {
                     let SchemaKind::Struct(fields) = &schema.kind else { return Err(error("transform-error", "ReplaceField requires a Struct schema")); };
                     let mut result = schema.as_ref().clone(); result.kind = SchemaKind::Struct(fields.iter().filter(|field| keep(&field.name)).map(|field| ConnectField { name: renames.get(&field.name).cloned().unwrap_or_else(|| field.name.clone()), schema: Arc::clone(&field.schema) }).collect()); result.default = None;
-                    Ok::<_, rtdb_types::Anomaly>(Arc::new(result))
+                    Ok::<_, rtdb_value::error::Anomaly>(Arc::new(result))
                 }).transpose()?;
                 *data = ConnectData { value: if schema.is_some() { Value::Struct(values) } else { string_map(values) }, schema };
             }

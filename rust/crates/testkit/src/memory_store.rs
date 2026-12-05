@@ -113,7 +113,7 @@ macro_rules! memory_store_fixture {
 
         #[async_trait]
         impl rtdb_unit_store::retirement::Retirement for MemoryStore {
-            fn ledger(&self) -> rtdb_types::Result<Ledger> {
+            fn ledger(&self) -> rtdb_value::error::Result<Ledger> {
                 Ok(self.reclamation.get_or_init(Ledger::memory).clone())
             }
 

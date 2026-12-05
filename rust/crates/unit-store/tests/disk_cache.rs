@@ -29,7 +29,7 @@ struct ObservedStore {
     hold_second_chunk: bool,
     entered: Semaphore,
     release: Semaphore,
-    version: std::sync::Mutex<Option<rtdb_types::PhysicalObjectVersion>>,
+    version: std::sync::Mutex<Option<rtdb_value::position::PhysicalObjectVersion>>,
 }
 impl ObservedStore {
     fn new(hold_first: bool) -> Self {
@@ -698,12 +698,12 @@ async fn versioned_ranges_survive_restart_and_invalidation_excludes_all_versions
     let memory = MemoryBudget::new(8 << 20);
     let (bytes, key) = fixture();
     let remote = observed(&[(&key, &bytes)]).await;
-    let first = rtdb_types::PhysicalObjectVersion {
-        namespace: rtdb_types::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
+    let first = rtdb_value::position::PhysicalObjectVersion {
+        namespace: rtdb_value::position::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
         key: key.to_string(), version: "first".into(),
     };
-    let second = rtdb_types::PhysicalObjectVersion { version: "second".into(), ..first.clone() };
-    let read = |store: Arc<dyn ObjectStore>, version: rtdb_types::PhysicalObjectVersion| {
+    let second = rtdb_value::position::PhysicalObjectVersion { version: "second".into(), ..first.clone() };
+    let read = |store: Arc<dyn ObjectStore>, version: rtdb_value::position::PhysicalObjectVersion| {
         let key = key.clone();
         async move {
             store.get_reserved_versioned_scan_range(&key, &version, 4000, 10..20, ReadReservation::new(10, ())).await
@@ -1283,8 +1283,8 @@ async fn an_observed_read_through_the_cache_asks_the_provider_and_carries_its_ve
     let cache = open(directory.path(), 8 << 20, &MemoryBudget::new(4 << 20));
     let (bytes, key) = fixture();
     let remote = observed(&[(&key, &bytes)]).await;
-    let version = rtdb_types::PhysicalObjectVersion {
-        namespace: rtdb_types::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
+    let version = rtdb_value::position::PhysicalObjectVersion {
+        namespace: rtdb_value::position::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
         key: key.to_string(), version: "published".into(),
     };
     *remote.version.lock().unwrap() = Some(version.clone());

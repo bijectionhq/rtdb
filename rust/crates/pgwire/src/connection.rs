@@ -7,12 +7,12 @@ use rtdb_types::MemoryReservation;
 use rtdb_session::{connection::{NativeSessionBackend, NativeSessionHost}};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::connection::NativeSession;
-use rtdb_types::{Anomaly, AnomalyCategory, PgType, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, pg::PgType};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use crate::{DELEGABLE_PARAMETER, GATEWAY_AWAIT_TOKEN_PARAMETER, GATEWAY_REPLAY_VERSION, GATEWAY_SETTINGS_PARAMETER, ServerConfig, error::{network, protocol}, server::CancellationRegistry, wire::{FlushTiming, Input, Reader, Writer, STARTUP_LIMIT}};
-use rtdb_types::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
+use rtdb_value::pg::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER};
 
 trait Socket: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}
@@ -224,7 +224,7 @@ struct CapabilityIdentity { principal: Arc<dyn SessionIdentity>, read_only: bool
 impl SessionIdentity for CapabilityIdentity {
     fn user(&self) -> Option<&str> { self.principal.user() }
     fn delegable(&self) -> bool { self.principal.delegable() }
-    async fn revalidate(&self, now: rtdb_types::Timestamp) -> Result<()> { self.principal.revalidate(now).await }
+    async fn revalidate(&self, now: rtdb_value::timestamp::Timestamp) -> Result<()> { self.principal.revalidate(now).await }
     fn authorize_database(&self, database: &str, access: DatabaseAccess) -> Result<()> {
         if self.read_only && access == DatabaseAccess::Write { return Err(Anomaly::new(AnomalyCategory::Forbidden, "xtdb.authz/read-only-capability", "This session's capability grants read access only")); }
         self.principal.authorize_database(database, access)

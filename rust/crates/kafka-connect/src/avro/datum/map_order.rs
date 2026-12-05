@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::MapKey;
 
 pub(super) fn indices<'a>(initial: usize, keys: impl IntoIterator<Item = &'a MapKey>) -> Result<Vec<usize>> {

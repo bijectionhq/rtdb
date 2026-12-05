@@ -10,7 +10,7 @@ use arrow_ipc::{FieldNode, MetadataVersion};
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
 use flatbuffers::FlatBufferBuilder;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     PageProjection, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
@@ -827,10 +827,10 @@ fn appended_null_bound(data_type: &DataType, slots: usize) -> Result<usize> {
 #[test]
 fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
     use crate::{data::{EventBatch, PutText, StoredEvent, StoredOperation, build_event_batch}, ipc::{PageDecoder, write_file}};
-    use rtdb_types::{EntityId, Interval, LogicalType, RunEndWidth, ScalarType, StructFields, Timestamp, Value};
+    use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = |id, operation| StoredEvent {
-        position: None, origin: None, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)),
+        position: None, origin: None, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(id)),
         system_from: Timestamp(id), commit_position: 0, valid_time: Interval::ALL, operation, recency: None,
     };
     let events = [

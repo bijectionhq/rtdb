@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, PlainBatch, PlainCommitmentPath};
 
-use crate::{Result, frame_header::FrameOpening, seal_pack::malformed, writer_seal::WriterSeal};
+use {rtdb_value::error::Result, crate::{frame_header::FrameOpening, seal_pack::malformed, writer_seal::WriterSeal}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameProof {

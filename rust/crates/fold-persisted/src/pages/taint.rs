@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::Pos};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, position::Pos};
 
 use super::CatalogEvent;
 use crate::root_metadata::CustodyRevocations;

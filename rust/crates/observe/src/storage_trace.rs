@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use serde::Serialize;
 
 /// Correlates one authenticated loglet decision with the catalog selected for its read.

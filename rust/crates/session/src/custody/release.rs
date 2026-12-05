@@ -6,7 +6,7 @@ use rtdb_cell::database_handle::custody_reads::settlement::SettlementRead;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
@@ -378,10 +378,7 @@ mod tests {
     use rtdb_cell::database_handle::read_files::DatabaseFiles;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
-    use rtdb_types::{
-        EntityId, Interval, MemoryBudget, StructFields, TableRef, Timestamp, Value,
-        rtdb_v1::ClaimSealer,
-    };
+    use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::{MemoryBudget, rtdb_v1::ClaimSealer}};
     use tokio::sync::Mutex;
 
     use super::*;

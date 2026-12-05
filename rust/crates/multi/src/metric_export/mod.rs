@@ -7,7 +7,7 @@ use std::{sync::Arc, time::{Duration, UNIX_EPOCH}};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 use crate::config::ModuleSettings;

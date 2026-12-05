@@ -16,7 +16,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::{Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio::sync::watch::Receiver;
 use tokio_util::sync::CancellationToken;
 

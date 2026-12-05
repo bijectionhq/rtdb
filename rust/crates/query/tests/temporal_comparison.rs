@@ -6,7 +6,7 @@ use rtdb_plan::{AggregateExpr, AggregateFunction, ColumnId, Expr, Field, NamedEx
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn timestamp(value: i64, zoned: bool) -> Value { Value::Timestamp { value, unit: TimeUnit::Second, timezone: zoned.then(|| "UTC".into()) } }
@@ -49,7 +49,7 @@ async fn spilled_sort_uses_session_order_and_extrema_reject_mixed_timestamp_vect
     let input_type = input.schema().fields()[0].data_type.clone();
     let aggregate = Arc::new(Relation::new(schema, RelationNode::Aggregate { input, groups: vec![], aggregates }).unwrap());
     let error = collect(aggregate, &context).await.unwrap_err();
-    assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
     assert_eq!(error.code, "xtdb.group-by/incomparable-min-max-types");
     let from_type = format!("#xt/type {}", input_type.to_edn().unwrap());
     assert_eq!(error.message.as_deref(), Some(format!("Incomparable types in min/max aggregate: {from_type}").as_str()));

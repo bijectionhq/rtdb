@@ -4,7 +4,7 @@ use rtdb_format::log::proto::publication;
 use crate::inventory::CatalogTrie;
 use crate::pages::OutputSketches;
 use rtdb_store::{ObjectRead, ObjectStore};
-use rtdb_types::{Anomaly, MemoryBudget, Result, object_keys::TableSlug};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, object_keys::TableSlug}};
 
 pub(super) struct PublishedSketches;
 

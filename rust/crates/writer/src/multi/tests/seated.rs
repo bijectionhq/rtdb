@@ -711,7 +711,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let mut restorer = cell.storage.reader_database(CHILD).await.unwrap();
     let below = rtdb_store::directory::registers::terminal::TerminalCut { position: position - 1, time_micros: None };
     let refused = restorer.forks().restore_cold_cut(&child, below, born.version, scope.clone()).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
+    assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
     let floor = rtdb_store::directory::registers::terminal::TerminalCut { position, time_micros: None };
     assert_eq!(restorer.forks().restore_cold_cut(&child, floor, born.version, scope).await.unwrap(), (born.clone(), None));
     assert_eq!(child.head().await.unwrap(), born);
@@ -1165,7 +1165,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     };
     let mut restorer = cell.storage.reader_database(DATABASE).await.unwrap();
     let refused = restorer.forks().restore_cold_cut(&handle, target, parked.version, scope).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
+    assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
     assert_eq!(handle.head().await.unwrap(), parked);
 }
 
@@ -1273,8 +1273,8 @@ async fn a_failover_from_a_flush_root_skips_the_publications_the_root_already_fo
     assert_eq!(super::visible_docs(&third).await, 3, "the successor's own publication is applied, not skipped");
 }
 
-async fn witnessed_lower(database: &MultiDatabase) -> rtdb_types::Timestamp {
-    rtdb_types::Timestamp(database.seat.witnessed.latest().unwrap().lo)
+async fn witnessed_lower(database: &MultiDatabase) -> rtdb_value::timestamp::Timestamp {
+    rtdb_value::timestamp::Timestamp(database.seat.witnessed.latest().unwrap().lo)
 }
 
 #[tokio::test]
@@ -1289,8 +1289,8 @@ async fn a_keeper_whose_clock_runs_ahead_never_brings_an_after_t_action_forward(
     writer.apply_transaction(&put(1, 1, "witnessed")).await.unwrap();
 
     // An action due an hour on is not yet due: the quorum's slowest clock bounds now from below.
-    assert_eq!(witnessed_lower(&writer).await, rtdb_types::Timestamp(1_000_000));
-    assert!(witnessed_lower(&writer).await < rtdb_types::Timestamp(1_000_000 + 3_600_000_000));
+    assert_eq!(witnessed_lower(&writer).await, rtdb_value::timestamp::Timestamp(1_000_000));
+    assert!(witnessed_lower(&writer).await < rtdb_value::timestamp::Timestamp(1_000_000 + 3_600_000_000));
 }
 
 #[tokio::test]
@@ -1308,12 +1308,12 @@ async fn the_witnessed_interval_a_writer_folded_survives_replay_into_its_success
     log.set_time(500);
     let (second, _) = fail_over(&cell, &log, [2; 32]).await;
     assert_eq!(second.state().witnessed.as_ref().map(|witness| witness.lo), Some(1_000));
-    assert_eq!(witnessed_lower(&second).await, rtdb_types::Timestamp(1_000));
+    assert_eq!(witnessed_lower(&second).await, rtdb_value::timestamp::Timestamp(1_000));
 }
 
 fn before(key: u8, id: i64, deadline: i64) -> Transact {
     let mut timed = put(key, id, "before the deadline");
-    timed.window.before = Some(rtdb_types::Timestamp(deadline));
+    timed.window.before = Some(rtdb_value::timestamp::Timestamp(deadline));
     timed
 }
 
@@ -1643,7 +1643,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let mut woken = cell.storage.writer_database(CHILD).await.unwrap();
     let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
         .await.unwrap_err();
-    assert_eq!(refused.category, rtdb_types::AnomalyCategory::NotFound, "{refused:?}");
+    assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::NotFound, "{refused:?}");
 }
 
 #[tokio::test]
@@ -1933,7 +1933,7 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
 
     for attempt in ["expired", "retried"] {
         let refused = database.apply_transaction(&put(1, 1, attempt)).await.err().map(|error| (error.category, error.code));
-        assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::segment_log::SEGMENT_EXPIRED.into())), "{attempt}");
+        assert_eq!(refused, Some((rtdb_value::error::AnomalyCategory::Unavailable, rtdb_log::segment_log::SEGMENT_EXPIRED.into())), "{attempt}");
     }
     assert!(database.seat_status().needs_reseal());
 
@@ -1966,5 +1966,5 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
     assert!(writer_equivocated() > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn rather than recovered in place");
     assert!(!writer.db_log.seat().unwrap().writer.holds().await);
-    assert_eq!(writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_types::WRITER_QUARANTINED);
+    assert_eq!(writer.apply_transaction(&put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
 }

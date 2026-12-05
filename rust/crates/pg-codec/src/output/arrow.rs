@@ -5,7 +5,7 @@ use arrow_array::{
 };
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{ListKind, LogicalType};
+use rtdb_value::logical::{ListKind, LogicalType};
 
 use super::{
     Anomaly, ArrayElement, EncodedValue, Format, MemoryBudget, MemoryReservation, PgType, Result,
@@ -226,7 +226,7 @@ fn write_transit(cell: ArrowCell<'_>, output: &mut impl Write) -> Result<()> {
 }
 
 fn transit_streamable(cell: ArrowCell<'_>, depth: usize) -> bool {
-    if depth > rtdb_types::transit_value::MAX_DEPTH {
+    if depth > rtdb_value::transit_value::MAX_DEPTH {
         return false;
     }
     let Ok(cell) = cell.physical() else { return false };
@@ -353,7 +353,7 @@ fn settle(bytes: Vec<u8>, reservation: Arc<MemoryReservation>) -> Result<Option<
 }
 
 fn decimal_parts_text(coefficient: &[u8], scale: i32) -> String {
-    rtdb_types::decimal_parts_text(
+    rtdb_value::decimal_text::decimal_parts_text(
         &num_bigint::BigInt::from_signed_bytes_be(coefficient),
         scale,
     )
@@ -578,7 +578,7 @@ fn validate_unrenderable_leaf(
     memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<()> {
     if cell.field.extension_type_name() == Some("uri") {
-        rtdb_types::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
+        rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
         return Ok(());
     }
     let needs_layout_validation = match cell.sequence_kind() {
@@ -619,8 +619,8 @@ mod tests {
         ArrowCell, ArrowWrite, Format, MemoryBudget, PgType, SessionEnvironment, Value, encode,
         encode_arrow, encode_value, write_arrow_cell,
     };
-    use rtdb_format::transit::TransitValue;
-    use rtdb_types::{DecimalValue, EntityId, Keyword, StructFields};
+    use rtdb_value::transit_value::TransitValue;
+    use rtdb_value::{decimal_text::DecimalValue, id::{EntityId, Keyword}, ordered::StructFields};
 
     #[test]
     fn arrow_array_codecs_emit_the_reference_row_bytes() {
@@ -772,7 +772,7 @@ mod tests {
     #[test]
     fn arrow_integer_and_keyword_cells_use_the_reached_union_leg() {
         let values = [Value::I32(-17), Value::Keyword(Keyword::from_name("active/key")), Value::U32(40)];
-        let logical = rtdb_types::LogicalType::from_legs(values.iter().map(Value::logical_type));
+        let logical = rtdb_value::logical::LogicalType::from_legs(values.iter().map(Value::logical_type));
         let field = rtdb_columnar::to_field("result", &logical).unwrap();
         let array = rtdb_columnar::copy_array(&logical, &values).unwrap();
         let environment = SessionEnvironment::default();

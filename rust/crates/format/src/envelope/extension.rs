@@ -3,7 +3,7 @@
 //! annotation that XTDB loses nothing by ignoring.
 //! Behavioural spec: dev/doc/db.allium (XtdbRefusesRtdbExtensionRecords).
 
-use rtdb_types::TableRef;
+use rtdb_value::id::TableRef;
 
 use super::{ADMITTED_OFFLOAD_STORAGE, ReplicaBody, SourceBody};
 use rtdb_types::object_keys::TrieKey;
@@ -60,5 +60,5 @@ fn rtdb_only_table(name: &str) -> bool {
 
 /// Transaction-metadata tables and retired RTDB-only namespaces.
 fn rtdb_only_table_ref(table: &TableRef) -> bool {
-    table.stores_expiring_transaction_metadata() || TableRef::retired_owned_schema(&table.schema)
+    rtdb_types::stores_expiring_transaction_metadata(table) || TableRef::retired_owned_schema(&table.schema)
 }

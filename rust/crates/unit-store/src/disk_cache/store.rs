@@ -24,7 +24,7 @@ impl CachedStore {
     /// The cache's key for `key`: the store's namespace, then the key.
     fn key(&self, key: &ObjectKey) -> Result<ObjectKey> { ObjectKey::new(format!("{}/{key}", self.namespace)) }
 
-    fn admit_read(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>)
+    fn admit_read(&self, key: &ObjectKey, version: Option<&rtdb_value::position::PhysicalObjectVersion>)
         -> Result<(ObjectKey, crate::io_region::IoAdmission)> {
         let mut cache_key = self.key(key)?;
         if let Some(version) = version { cache_key = super::versioned_key(&cache_key, version)?; }
@@ -33,7 +33,7 @@ impl CachedStore {
     }
 
     async fn read(&self, key: &ObjectKey, length: Option<u64>, range: Range<u64>, reservation: ReadReservation,
-        version: Option<&rtdb_types::PhysicalObjectVersion>, exact: Option<crate::ReadPriority>) -> Result<RetainedBytes> {
+        version: Option<&rtdb_value::position::PhysicalObjectVersion>, exact: Option<crate::ReadPriority>) -> Result<RetainedBytes> {
         let (cache_key, admission) = self.admit_read(key, version)?;
         let size = match length {
             Some(length) => length,
@@ -169,7 +169,7 @@ impl rtdb_store::ObjectStore for CachedStore {
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
         self.put_file_with_publication(key, source).await.map(drop)
     }
-    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+    async fn put_file_with_publication(&self, key: &ObjectKey, source: &Path) -> Result<Option<rtdb_value::position::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         let written = self.remote.store.put_file_with_publication(key, source).await?;
@@ -221,13 +221,13 @@ impl ReservedReads for CachedStore {
         self.read(key, Some(length), range, reservation, None, None).await
     }
     async fn get_reserved_versioned_scan_range(
-        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, length: u64,
         range: Range<u64>, reservation: ReadReservation,
     ) -> Result<RetainedBytes> {
         self.read(key, Some(length), range, reservation, Some(version), None).await
     }
     async fn get_reserved_exact_scan_range(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
     ) -> Result<RetainedBytes> {
         self.read(key, Some(length), range, reservation, version, Some(priority)).await

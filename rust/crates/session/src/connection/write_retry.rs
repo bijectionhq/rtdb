@@ -7,7 +7,7 @@ use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
 use rtdb_cell::database_handle::transaction::OrderedReceipt;
 use rtdb_cell::database_handle::transaction::{OrderedTransaction, ResolvedEffects};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TransactionKey, TxId, Value, rtdb_v1::Claim};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, position::{TransactionKey, TxId}, value::Value}, rtdb_types::rtdb_v1::Claim};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -286,7 +286,7 @@ mod tests {
             let outcome = writer.decisions.pop_front().unwrap();
             let applies = outcome == Outcome::Then;
             let receipt: OrderedReceipt = rtdb_tx::transact::Receipt {
-                key: request.key.clone(), basis: rtdb_types::rtdb_v1::Basis::new([1; 16], writer.decided.len() as u64 + 1),
+                key: request.key.clone(), basis: rtdb_value::position::WireBasis::new([1; 16], writer.decided.len() as u64 + 1),
                 system_time: Timestamp(1), outcome, replayed: false, erasure: None, decision_clock: None, store_reading: None, adapter: None,
             }.into();
             writer.decided.insert(request.key, (fingerprint, receipt.clone()));

@@ -6,7 +6,7 @@ use arrow_buffer::{Buffer, NullBufferBuilder, bit_chunk_iterator::UnalignedBitCh
 use arrow_ipc::reader::{FileDecoder, read_footer_length};
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, EventHeader, EventOp, EventOrigin, EventPosition, Iid, Interval, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 #[cfg(test)]
 use rtdb_types::object_keys::{
@@ -43,7 +43,7 @@ fn schema() -> &'static SchemaRef {
 mod ranged_artefact_tests {
     use super::*;
     use rtdb_types::object_keys::ArtefactId;
-    use rtdb_types::kernel::Pos;
+    use rtdb_value::position::Pos;
 
     #[test]
     fn ranged_artefact_checks_the_builtin_identity_and_version() {
@@ -636,7 +636,7 @@ fn forward_ranges_preserve_bytes_for_plain_and_run_end_iids() {
         writer.append_forward_revisions(0, &events, 1, |row, _, _| Ok((row == 0).then_some([5; 32]))).unwrap();
         writer.finish().unwrap().0
     };
-    assert_eq!(encode(None), encode(Some(rtdb_types::RunEndWidth::I16)));
+    assert_eq!(encode(None), encode(Some(rtdb_value::logical::RunEndWidth::I16)));
 }
 
 #[test]

@@ -3,10 +3,7 @@ use std::sync::Arc;
 use super::transaction::{OrderedReceipt, OrderedTransaction};
 use rtdb_tx::transact::{Receipt, Transact};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{
-    Anomaly, MemoryReservation, Timestamp, applied_cut::Cut,
-    store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff},
-};
+use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_types::{MemoryReservation, applied_cut::Cut, store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff}}};
 
 pub enum StoreWriterCommand {
     Close(StoreWriterFence),

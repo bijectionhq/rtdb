@@ -1,6 +1,6 @@
 //! Pool-domain bindings record the storage domain a pool serves.
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{cas, component, read};

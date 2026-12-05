@@ -3,9 +3,9 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, timestamp::Timestamp};
 use crate::custody_release::CustodyGroupId;
-use crate::rtdb_v1::Basis;
+use rtdb_value::position::WireBasis as Basis;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Point {

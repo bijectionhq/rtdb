@@ -4,7 +4,7 @@ use crate::registers::due::{DueKind, DueMarker};
 use crate::registers::name::NameRecord;
 use rtdb_log::{log_error, restorable_floor::RestorableFloor, scoped_head::RecordedCut, write_error};
 use rtdb_types::log_address;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::{self, Outcome, Place};
 use crate::pool_id;
@@ -83,7 +83,7 @@ impl CellLifecycle {
                 let floor = RestorableFloor::from_head(&old.head).map_err(log_error)?;
                 if floor.position > 0 {
                     let witness = self.storage.kept_fork_seal(db, floor.position).await?.ok_or_else(|| {
-                        Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+                        Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
                             "The moved floor's Exact seal is unavailable")
                     })?;
                     if !witness.genesis.db.same_database(&log.db)

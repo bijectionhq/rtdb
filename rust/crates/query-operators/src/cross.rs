@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_query_columnar::{
     BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, RowExpansion, expanded_column,
     pack_evaluated_column, poll_nested_batch, size_error as column_size_error,
@@ -94,14 +94,14 @@ fn product(left: usize, right: usize) -> Result<usize> {
     left.checked_mul(right).filter(|count|*count <= i32::MAX as usize).ok_or_else(size_error)
 }
 
-fn size_error() -> rtdb_types::Anomaly { invalid("cross-join-size","Cross join page exceeds its supported row or allocation size") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("cross-join-size","Cross join page exceeds its supported row or allocation size") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_plan::{OwnedRow, PageBuilder};
     use std::{collections::VecDeque, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
-    use rtdb_types::{Anomaly, Value};
+    use rtdb_value::{error::Anomaly, value::Value};
 
     struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,closed: Arc<AtomicBool>,memory: Arc<MemoryBudget>,fail_at: Option<usize> }
     #[async_trait]
@@ -123,7 +123,7 @@ mod tests {
         fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
         fn check_cancelled(&self) -> Result<()> {
             if self.cancelled.load(Ordering::Acquire) {
-                return Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled"));
+                return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled"));
             }
             Ok(())
         }
@@ -255,7 +255,7 @@ mod tests {
         for row in 0..result.len {
             assert_eq!(result.columns[0].value(row).unwrap(), Value::Null);
         }
-        let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary).maybe();
+        let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary).maybe();
         let field = rtdb_columnar::to_field("bytes", &ty).unwrap();
         let (array, _reservation) = rtdb_query_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
         assert!(array.as_any().downcast_ref::<BinaryArray>().unwrap().value_data().is_empty());

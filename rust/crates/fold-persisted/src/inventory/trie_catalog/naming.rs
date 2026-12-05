@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{kernel::Pos, Result, Timestamp};
+use rtdb_value::{position::Pos, error::Result, timestamp::Timestamp};
 
 use super::{TrieCatalog, TrieState, invalid};
 

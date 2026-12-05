@@ -8,7 +8,7 @@
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::meta::{FoldMetaEffect, HeldPin};
 use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
 
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
@@ -72,7 +72,7 @@ impl Forks<'_> {
         let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
         let held = match self.database.head().meta.pin(name) {
             Some(held) if held.after != Some(after) => {
-                return Err(Anomaly::incorrect(rtdb_types::PIN_CONFLICT, "The hold id names a hold from another cursor")
+                return Err(Anomaly::incorrect(rtdb_value::error::PIN_CONFLICT, "The hold id names a hold from another cursor")
                     .with_context("pin", name.into()));
             }
             Some(held) => held,

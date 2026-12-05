@@ -2,15 +2,11 @@ use std::sync::Arc;
 use arrow_array::Array;
 use arrow_buffer::i256;
 use arrow_schema::{DataType, Field, Schema, UnionFields};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::ArrowCell;
 
-pub use rtdb_types::decimal_arrow::{
-    DecimalParameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters,
-    decimal_parameters, decimal_scale, decimal_storage_precision, decimal_storage_scale, with_decimal_parameters,
-    with_decimal_scale,
-};
+use rtdb_value::decimal_arrow::decimal_parameters;
 
 /// Validates the decimal coefficients in a computed Arrow result, including reachable nested cells.
 pub fn validate_projected_decimals(field: &Field, array: &dyn Array) -> Result<()> {
@@ -66,7 +62,7 @@ pub(crate) fn fits_precision(coefficient: i256, bound: Option<i256>) -> bool {
 }
 
 pub(crate) fn precision_error() -> Anomaly {
-    Anomaly::incorrect("rtdb/decimal-precision", "Decimal coefficient exceeds its declared precision").with_kind(rtdb_types::AnomalyKind::NumericValueOutOfRange)
+    Anomaly::incorrect("rtdb/decimal-precision", "Decimal coefficient exceeds its declared precision").with_kind(rtdb_value::error::AnomalyKind::NumericValueOutOfRange)
 }
 
 /// Rebuilds a schema's fields bottom-up, preserving container layouts and schema metadata.

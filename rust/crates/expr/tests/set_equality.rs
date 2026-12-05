@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_expr::{CompiledExpr, EvalContext, evaluate, evaluate_async, scalar_call, sql_eq, sql_not_eq_in_timezone, strict_eq};
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
-use rtdb_types::{ListKind, LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn set() -> V { V::Set(vec![]) }
 fn set_type() -> L { L::List { kind: ListKind::Set,element: Box::new(L::Scalar(S::I64)) } }

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas_at, component, read_at, routing_hash};

@@ -47,9 +47,9 @@ pub struct VerifiedCapability { pub principal: String, pub read_only: bool }
 /// Verifies capabilities minted by a party the server trusts to have authenticated their principal.
 pub trait CapabilityVerifier<A>: Send + Sync {
     /// The grant `token` carries for `database`, refused unless it is genuine, unexpired and names `database`.
-    fn verify(&self, token: &str, database: &str) -> rtdb_types::Result<VerifiedCapability>;
-    fn require_installation(&self, _installation: &str, _database: &A) -> rtdb_types::Result<()> {
-        Err(rtdb_types::Anomaly::incorrect("rtdb.pgwire/installation", "This listener cannot verify deployment installations"))
+    fn verify(&self, token: &str, database: &str) -> rtdb_value::error::Result<VerifiedCapability>;
+    fn require_installation(&self, _installation: &str, _database: &A) -> rtdb_value::error::Result<()> {
+        Err(rtdb_value::error::Anomaly::incorrect("rtdb.pgwire/installation", "This listener cannot verify deployment installations"))
     }
 }
 impl<A> Clone for ServerConfig<A> {

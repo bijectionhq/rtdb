@@ -3,7 +3,7 @@ use parking_lot::Mutex;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_unit_store::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
 
 /// Upstream's `RemoteBufferPool` counters and the bytes the disk cache fetched without keeping, in the order `traffic_totals` lists them.

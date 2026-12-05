@@ -4,7 +4,7 @@ use rtdb_format::PlacedAttemptScope;
 use rtdb_format::decision_clock::FundedClockSlot;
 use rtdb_format::funded_control::{ADMISSION, AUTHORITY};
 use rtdb_tx::{TxOp, source::Operation};
-use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, value::Value};
 
 #[path = "hosted_control/authority_wire.rs"]
 mod authority_wire;

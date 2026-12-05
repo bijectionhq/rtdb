@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryReservation;
 use rtdb_plan::QualifiedTable;
 use rtdb_plan::TableStatistics;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::CatalogSnapshot;
 
@@ -127,7 +127,7 @@ impl rtdb_query_operators::join_filters::JoinProbe for crate::QueryContext {
         self.catalog.database(&table.database).ok()?.iids(&table.table).ok()
     }
 
-    fn stats_seed(&self, database: &str) -> Option<rtdb_types::StatsSeed> {
+    fn stats_seed(&self, database: &str) -> Option<rtdb_value::id::StatsSeed> {
         self.catalog.database(database).ok()?.stats_seed().ok()
     }
 }

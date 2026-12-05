@@ -32,7 +32,7 @@ use logkeeper_contract::{
     Checkpoint, Digest32, DurablePoint, EMPTY_CHAIN, Head, Lsn, Next, RootBasis, SegmentId, chain_fold_leaves, root_digest,
 };
 use rtdb_log::fork_child;
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::{Digest, RootPublish}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_types::kernel::{Digest, RootPublish}};
 use uuid::Uuid;
 
 /// The format of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut; format 2 no birth
@@ -122,7 +122,7 @@ impl ForkRoot {
 
     pub fn catalog_root(&self) -> rtdb_types::kernel::ObjectRef {
         rtdb_types::kernel::ObjectRef {
-            name: crate::pages::root_name(crate::pages::database_id(self.catalog_owner()), rtdb_types::kernel::Pos(self.at)),
+            name: crate::pages::root_name(crate::pages::database_id(self.catalog_owner()), rtdb_value::position::Pos(self.at)),
             digest: self.filtered.as_ref().map_or(self.root, |image| image.digest),
         }
     }
@@ -791,7 +791,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::sync::Arc;
 
-    use rtdb_types::kernel::Pos;
+    use rtdb_value::position::Pos;
 
     use super::*;
 
@@ -799,7 +799,7 @@ mod tests {
         RootPublish {
             through: Pos(through), root: [3; 32], codec: 1, chain: [4; 32], fold: [5; 32],
             t_through: Timestamp(17),
-            reader_lease_floor: rtdb_types::Timestamp::MIN,
+            reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
         }
     }

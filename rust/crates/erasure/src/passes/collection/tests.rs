@@ -15,7 +15,7 @@ use rtdb_unit_store::retirements::{self, Retirement};
 use std::sync::Arc;
 use uuid::Uuid;
 use rtdb_testkit::{memory_store::MemoryStore, placed::{FixedWitnesses, TestCell}};
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use super::{Collected, Reclamation};
 
 const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);

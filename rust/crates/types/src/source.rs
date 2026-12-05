@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// A reference to a credential kept in the storage domain's key home. It names the secret and never holds it, so a
 /// fold, a checkpoint or a fork child carries no secret.

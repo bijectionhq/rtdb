@@ -90,7 +90,7 @@ struct NoScopeLookup;
 impl rtdb_auth::WorkloadScopeLookup for NoScopeLookup {
     async fn current(
         &self, _: &rtdb_auth::Principal, _: &str, _: [u8; 16],
-    ) -> rtdb_types::Result<rtdb_auth::CurrentWorkloadScope> {
+    ) -> rtdb_value::error::Result<rtdb_auth::CurrentWorkloadScope> {
         panic!("a request missing its grant or epoch must be refused before the head lookup")
     }
 }
@@ -389,7 +389,7 @@ impl std::fmt::Debug for PoolRoute {
 impl rtdb_adapter_server::AdapterIngress for PoolRoute {
     fn pool(&self) -> &str { "pool" }
 
-    async fn reader(&self, name: &str, _: &rtdb_auth::Principal) -> rtdb_types::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
+    async fn reader(&self, name: &str, _: &rtdb_auth::Principal) -> rtdb_value::error::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
         let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
         Ok(Arc::new(rtdb_session::serving::Attachment::new(
@@ -397,7 +397,7 @@ impl rtdb_adapter_server::AdapterIngress for PoolRoute {
         )))
     }
 
-    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> rtdb_types::Result<rtdb_adapter_server::WriterTarget> {
+    async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> rtdb_value::error::Result<rtdb_adapter_server::WriterTarget> {
         let (ingress, target) = tokio::io::duplex(16 << 10);
         self.writer.accept_pool_relay(Box::new(target), origin.certificate, origin.remote)?;
         Ok(rtdb_adapter_server::WriterTarget::Peer(Box::new(ingress)))
@@ -545,12 +545,12 @@ const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
 
 #[async_trait::async_trait]
 impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
-    async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_types::Result<admin::Deployment> {
+    async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_value::error::Result<admin::Deployment> {
         self.deployments.lock().unwrap().push(format!("create {}", request.deployment));
         Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default(), scope: Some(admin_scope()) })
     }
 
-    async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> rtdb_types::Result<admin::ErasureProof> {
+    async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> rtdb_value::error::Result<admin::ErasureProof> {
         self.deployments.lock().unwrap().push(format!("delete {}", request.deployment));
         let dropped = proto::Dropped { database_id: TENANT.to_wire(), unreadable_by_micros: DROPPED_DEADLINE, caller_label: Some(bytes::Bytes::new()) };
         Ok(admin::ErasureProof { deployment: request.deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: DROPPED_DEADLINE })
@@ -561,7 +561,7 @@ impl rtdb_native_api::deployment::DeploymentLifecycle for RecordedLifecycle {
 struct Administrators;
 
 impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
-    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_native_api::deployment::DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
         assert_eq!(principal.user_id(), Some("xtdb"));
         assert!(matches!(action,
             rtdb_native_api::deployment::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_native_api::deployment::DeploymentAdminAction::Delete { deployment: "ledger" }));
@@ -666,7 +666,7 @@ mod writer_scope {
     use rtdb_store::directory::{Cell, Db, registers::{suspension::{Resume, ScopeRef, Suspension, SuspensionRecord}, terminal::TerminalCut}};
     use rtdb_cell::registers::{Registers};
     use rtdb_testkit::placed::TestCell;
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
     use tokio::sync::Notify;
     use uuid::Uuid;
 
@@ -711,7 +711,7 @@ mod writer_scope {
 
     #[async_trait::async_trait]
     impl AdapterReadDelivery for PausedDelivery {
-        async fn grant(&self, cancellation: &tokio_util::sync::CancellationToken) -> rtdb_types::Result<AdapterReadGrant> {
+        async fn grant(&self, cancellation: &tokio_util::sync::CancellationToken) -> rtdb_value::error::Result<AdapterReadGrant> {
             let grant = self.grant.grant(cancellation).await?;
             self.ready.notify_one();
             self.release.notified().await;
@@ -944,7 +944,7 @@ mod erase {
     use rtdb_session::cut::{QuerySource, Reads};
     use rtdb_testkit::placed::TestCell;
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
-    use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
+    use {rtdb_value::{id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::rtdb_v1::At};
     use tokio_util::sync::CancellationToken;
     use uuid::Uuid;
 
@@ -1081,7 +1081,7 @@ mod erase {
         assert!(erase_strs_cut.position > erase_ints_cut.position);
 
         let check = async |when: &str| {
-            let basis = |position| rtdb_types::rtdb_v1::Basis::new(*DATABASE.as_bytes(), position);
+            let basis = |position| rtdb_value::position::WireBasis::new(*DATABASE.as_bytes(), position);
             for at in [
                 At::Exactly(written.basis),
                 At::Exactly(basis(erase_ints_cut.position)),

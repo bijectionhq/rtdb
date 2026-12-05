@@ -3,7 +3,7 @@
 //! writer registers each pinned root with the domain's collector, and a `ForkReleased` drops the pin once the child
 //! has a registered root of its own or has been disposed.
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
 use super::retention::Retention;
@@ -42,7 +42,7 @@ impl Retention {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+    use rtdb_value::{error::{AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect};

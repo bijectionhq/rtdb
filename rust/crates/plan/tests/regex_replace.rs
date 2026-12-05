@@ -1,5 +1,5 @@
 use rtdb_plan::{RegexForm as F,RegexReplacement};
-use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn text(value: &str) -> F { raw_literal(V::Utf8(value.into())) }
 fn recipe() -> RegexReplacement { RegexReplacement { pattern: text("a"),replacement: text("b"),..Default::default() } }
@@ -44,12 +44,12 @@ fn raw_start_and_occurrence_use_truthiness_and_patterns_wait_for_invocation() {
     }
 }
 
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> rtdb_plan::RegexForm {
+fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> rtdb_plan::RegexForm {
     let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 fn raw_character(value: char) -> rtdb_plan::RegexForm { raw_build(|builder| builder.character(value)) }
 fn raw_symbol(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.symbol(&value)) }
 fn raw_list(values: Vec<rtdb_plan::RegexForm>) -> rtdb_plan::RegexForm { raw_build(|builder| { builder.begin_list()?; for value in values { builder.append_view(value.view())?; } builder.end() }) }

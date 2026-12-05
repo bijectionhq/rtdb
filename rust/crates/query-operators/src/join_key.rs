@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
 use rtdb_query_columnar::ColumnBatch;
 use rtdb_query_columnar::keys::{JoinHash, Key, KeyWork};
@@ -151,12 +151,12 @@ fn maximum_id(relation: &Relation) -> Option<u32> {
     here.max(children)
 }
 
-fn size_error() -> rtdb_types::Anomaly { invalid("join-layout-size", "Join key layout exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("join-layout-size", "Join key layout exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{LogicalType, ScalarType, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
     fn input(id: u32) -> Relation {
         Relation::empty(Schema::new(vec![Field { id: ColumnId(id), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap())

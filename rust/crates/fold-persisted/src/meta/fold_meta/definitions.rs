@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis};
 
 use super::{BranchTable, Carried, CountRange, Cut, Defined, GroupedCount, IndexDefinition, Map};
 

@@ -2,7 +2,7 @@ use std::{ffi::{c_char, c_void}, ptr, sync::{Arc, OnceLock}};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{asn1::Asn1Time, error::ErrorStack, ex_data::Index, ssl::{Ssl, SslContextBuilder, SslRef}, stack::{Stack, StackRef}, x509::{X509, X509Ref}};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{SimpleTrust, invalid};
 
 impl SimpleTrust {

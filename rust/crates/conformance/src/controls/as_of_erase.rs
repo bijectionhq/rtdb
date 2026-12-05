@@ -8,7 +8,7 @@ use rtdb_auth::Clock;
 use rtdb_session::connection::NativeSession;
 use rtdb_session::connection::AutonomousTxOptions;
 use rtdb_tx::{Documents, EntityIds, TxOp};
-use rtdb_types::{EntityId, Keyword, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{id::{EntityId, Keyword, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeSet, sync::{Arc, atomic::{AtomicI64, Ordering}}};
@@ -118,9 +118,9 @@ async fn observe_node(running: &Running, clock: &FixtureClock, fixture: &Fixture
 }
 
 pub(crate) async fn observe(fixture: &Fixture) -> Result<Vec<ObservationReceipt>, Error> {
-    let put_time = rtdb_types::Instant::parse_iso(&fixture.put_system_time)?.as_micros()?;
-    let erase_time = rtdb_types::Instant::parse_iso(&fixture.erase_system_time)?.as_micros()?;
-    let query_time = rtdb_types::Instant::parse_iso(&fixture.query_time)?.as_micros()?;
+    let put_time = rtdb_value::instant_text::Instant::parse_iso(&fixture.put_system_time)?.as_micros()?;
+    let erase_time = rtdb_value::instant_text::Instant::parse_iso(&fixture.erase_system_time)?.as_micros()?;
+    let query_time = rtdb_value::instant_text::Instant::parse_iso(&fixture.query_time)?.as_micros()?;
     if fixture.schema_version != 1 || fixture.timezone != "UTC" || put_time >= erase_time || query_time != erase_time
         || fixture.put_keyword_ids[0] == fixture.put_keyword_ids[1] || !fixture.put_keyword_ids.contains(&fixture.erase_keyword_id)
     {

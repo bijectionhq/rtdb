@@ -37,4 +37,4 @@ pub use tx_resolver::TxResolver;
 
 pub use idempotency_window::{RECEIPT_WINDOW_MICROS, expiration as idempotency_expiration};
 
-pub fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }
+pub fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }

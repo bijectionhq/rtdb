@@ -13,7 +13,7 @@ pub struct BuildInfo {
 /// Identifies the compiled artifact and selected time-zone data, independently of runtime version overrides.
 /// The full revision is absent when the build did not supply `RTDB_REVISION`.
 pub fn compiled_build_info() -> BuildInfo {
-    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), tzdb_version: crate::TZDB_VERSION, tzdb_sha256: crate::TZDB_SHA256 }
+    BuildInfo { schema_version: 1, engine: "rust", version: env!("CARGO_PKG_VERSION"), revision: option_env!("RTDB_REVISION"), tzdb_version: rtdb_value::zone::TZDB_VERSION, tzdb_sha256: rtdb_value::zone::TZDB_SHA256 }
 }
 
 /// The reference version this engine is compatible with: what the reference's own build of the tracked `main` reports.
@@ -39,11 +39,11 @@ fn selected() -> &'static Version { VERSION.get_or_init(|| Version::from_sources
 
 /// Installs the process version from the server's startup `XTDB_VERSION` and `GIT_SHA` overrides, before anything reports it.
 /// - Errors: the version was already reported or installed with different values.
-pub fn install_runtime_version(xtdb_version: Option<&str>, git_sha: Option<&str>) -> crate::Result<()> {
+pub fn install_runtime_version(xtdb_version: Option<&str>, git_sha: Option<&str>) -> rtdb_value::error::Result<()> {
     let version = Version::from_sources(xtdb_version, git_sha, option_env!("RTDB_REVISION"));
     let installed = VERSION.get_or_init(|| Version { number: version.number.clone(), revision: version.revision.clone() });
     if installed.number == version.number && installed.revision == version.revision { Ok(()) }
-    else { Err(crate::Anomaly::fault("rtdb.version/already-selected", "The process version was reported before its overrides were installed")) }
+    else { Err(rtdb_value::error::Anomaly::fault("rtdb.version/already-selected", "The process version was reported before its overrides were installed")) }
 }
 
 /// Returns the process version, shared by SQL version functions and the native command line:

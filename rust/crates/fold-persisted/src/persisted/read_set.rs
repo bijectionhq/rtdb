@@ -9,11 +9,8 @@ use crate::table_catalog::Admission;
 use rtdb_types::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_fold_core::temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
-use rtdb_types::{
-    Anomaly, AnomalyKind, EntityId, ErasePredicate, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef,
-    Timestamp, TypedRange, Value, rtdb_v1::LabelScope,
-};
-use rtdb_types::lineage::ForkFilter;
+use {rtdb_value::{error::{Anomaly, AnomalyKind, OverloadCause, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::{ErasePredicate, MemoryBudget, MemoryReservation, kernel::LabelScope}};
+use rtdb_value::lineage::ForkFilter;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -905,7 +902,7 @@ impl<'a> Reader<'a> {
         let iids = self.snapshot.iids(&table);
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys {
-            let iid = iids.of(&rtdb_types::EntityId::Binary(key.clone()));
+            let iid = iids.of(&rtdb_value::id::EntityId::Binary(key.clone()));
             let events = self.events(&table, (iid, iid), charge).await?;
             // An erased key is listed nowhere: its row's versions read as nothing, and its erase as no version.
             if events.is_empty() || events.iter().any(|event| matches!(event.operation, StoredOperation::Erase)) { continue; }
@@ -1051,7 +1048,7 @@ mod tests {
     fn put(iid: u8, system_from: i64, valid: (i64, i64), cells: StructFields<Value>) -> StoredEvent {
         StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
-            system_from: Timestamp(system_from), valid_time: rtdb_types::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
+            system_from: Timestamp(system_from), valid_time: rtdb_value::time::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
             operation: StoredOperation::Put(cells), recency: None,
         }
     }

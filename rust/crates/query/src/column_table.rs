@@ -12,7 +12,7 @@ use arrow_buffer::ArrowNativeType;
 use arrow_schema::DataType;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::Expr;
-use rtdb_types::{LogicalType, Result};
+use rtdb_value::{logical::LogicalType, error::Result};
 use std::sync::Arc;
 
 pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Option<BoxBatchCursor>> {
@@ -127,7 +127,7 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
     Ok(single_batch(Some(result), Arc::clone(context)))
 }
 
-fn size_error() -> rtdb_types::Anomaly {
+fn size_error() -> rtdb_value::error::Anomaly {
     invalid("column-table-size", "Column table exceeds addressable memory")
 }
 

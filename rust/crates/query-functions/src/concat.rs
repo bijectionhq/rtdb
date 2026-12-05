@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, SelectedRows, owned_projection_bytes, plain_scalar}, super::size_error};
 use rtdb_query_columnar::BatchWork;
@@ -117,7 +117,7 @@ impl<'a> TextInput<'a> {
                 let bytes = column.sources.len().checked_mul(size_of::<Option<TextSource<'_>>>()).ok_or_else(size_error)?;
                 let reservation = match memory.reserve(bytes) {
                     Ok(reservation) => reservation,
-                    Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
                     Err(error) => return Err(error),
                 };
                 let mut sources = Vec::with_capacity(column.sources.len());

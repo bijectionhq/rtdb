@@ -3,7 +3,7 @@ use arrow_array::{Array, ArrayRef, NullArray, PrimitiveArray, RunArray, UnionArr
 use arrow_buffer::{ArrowNativeType, Buffer, ScalarBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
-use rtdb_types::{LogicalType as L, Result, RunEndWidth};
+use rtdb_value::{logical::{LogicalType as L, RunEndWidth}, error::Result};
 use crate::interleave::{Padding, undefined_cells};
 use crate::read_allocation::null_copy_bytes;
 use crate::values::pack_runs as pack_run_values;
@@ -163,15 +163,15 @@ fn undefined_union(source: &Field, target: &Field, event: bool) -> bool {
 
 enum RelayoutError {
     Incompatible,
-    Anomaly(rtdb_types::Anomaly),
+    Anomaly(rtdb_value::error::Anomaly),
 }
 
-impl From<rtdb_types::Anomaly> for RelayoutError {
-    fn from(error: rtdb_types::Anomaly) -> Self { Self::Anomaly(error) }
+impl From<rtdb_value::error::Anomaly> for RelayoutError {
+    fn from(error: rtdb_value::error::Anomaly) -> Self { Self::Anomaly(error) }
 }
 
 impl RelayoutError {
-    fn into_anomaly(self) -> rtdb_types::Anomaly {
+    fn into_anomaly(self) -> rtdb_value::error::Anomaly {
         match self {
             RelayoutError::Incompatible => incompatible(),
             RelayoutError::Anomaly(error) => error,
@@ -350,7 +350,7 @@ fn gather_result_union(
     for row in 0..rows {
         let cell = crate::ArrowCell { field: source, array: array.as_ref(), row }.physical()?;
         if cell.is_undefined()? {
-            return Err(rtdb_types::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+            return Err(rtdb_value::error::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
         }
         let absent = cell.is_null()?;
         let leg = if targets.is_none() { 0 } else {
@@ -605,13 +605,13 @@ fn union_leg<'a>(
     })
 }
 
-fn incompatible() -> rtdb_types::Anomaly { super::fault("page-outside-declared-type", "Page physical layout differs from its declared type") }
+fn incompatible() -> rtdb_value::error::Anomaly { super::fault("page-outside-declared-type", "Page physical layout differs from its declared type") }
 
 #[test]
 fn union_relayout_copies_only_the_selected_children_of_a_nullable_list() {
     use arrow_array::cast::AsArray;
     use arrow_buffer::NullBuffer;
-    use rtdb_types::{ListKind, ScalarType, Value};
+    use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
 
     let width = 1 << 20;
     let element = L::from_legs([L::Scalar(ScalarType::I64), L::Scalar(ScalarType::FixedSizeBinary(width))]);

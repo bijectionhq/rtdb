@@ -3,7 +3,7 @@ use arrow_array::{Array, ArrayRef, BooleanArray, MapArray, PrimitiveArray, RunAr
 use arrow_buffer::{ArrowNativeType, BooleanBufferBuilder, NullBuffer, NullBufferBuilder, OffsetBuffer, ScalarBuffer, bit_iterator::BitSliceIterator};
 use arrow_data::{ArrayData, transform::{Capacities, MutableArrayData}};
 use arrow_schema::{DataType, Field, UnionFields};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// Interleaves cells of arrays sharing one layout; a dense union gathers each leg's children in bulk, where Arrow's
 /// generic path would extend the union one cell at a time.
@@ -270,7 +270,7 @@ fn copy_nested_cells(arrays: &[&dyn Array], cells: Selection<'_>, padding: Paddi
 
 pub(crate) fn run_selection_end<R: RunEndIndexType>(length: usize) -> Result<R::Native> {
     R::Native::from_usize(length).ok_or_else(|| {
-        Anomaly::incorrect("rtdb/run-end-selection-width", "Selected rows exceed the run-end width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+        Anomaly::incorrect("rtdb/run-end-selection-width", "Selected rows exceed the run-end width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
     })
 }
 

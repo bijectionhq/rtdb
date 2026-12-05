@@ -10,7 +10,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::Format;
 use rtdb_types::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
-use rtdb_types::{ListKind, LogicalType, Result, StructFields, TableRef, Value};
+use rtdb_value::{logical::{ListKind, LogicalType}, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
 use super::{io_error, protocol};
 
@@ -79,7 +79,7 @@ fn visit(
     rtdb_pg_codec::visit_transit_sequence(reader, size, format, io_error, consume)
 }
 
-fn expected_document() -> rtdb_types::Anomaly {
+fn expected_document() -> rtdb_value::error::Anomaly {
     protocol("COPY Transit values must be documents")
 }
 
@@ -190,7 +190,7 @@ fn compatible(ty: &LogicalType) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::transit::{self, TransitValue as T};
+    use {rtdb_format::transit, rtdb_value::transit_value::TransitValue as T};
     use rtdb_tx::{Documents, TxOp, source::SourceTransaction};
     use std::io::Write;
 

@@ -7,7 +7,7 @@ use rtdb_types::MemoryReservation;
 use rtdb_format::ipc::RecordSpans;
 use rtdb_plan::Schema;
 use rtdb_observe::{TraceSpan, TraceValue};
-use rtdb_types::{LogicalType, Result, ScalarType};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use {crate::{batch_join::JoinWork, invalid}, rtdb_query_columnar::{Column, ColumnBatch, relayout_output}, crate::join_key::hash_join_row, rtdb_query_columnar::keys::{JoinHash, KeyColumns}, crate::spill::{SpillFile, SpillReader, SpillWriter}};
 use crate::join_storage::partition_count;
@@ -53,7 +53,7 @@ pub fn compatible_schema(schema: &Schema) -> bool {
                 | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid
             ) => true,
             LogicalType::Maybe(ty) => compatible(ty),
-            LogicalType::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::FixedSizeList(_), element } => compatible(element),
+            LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), element } => compatible(element),
             LogicalType::Struct(fields) => fields.values().all(compatible),
             _ => false,
         }
@@ -61,7 +61,7 @@ pub fn compatible_schema(schema: &Schema) -> bool {
     schema.fields().iter().all(|field| compatible(&field.data_type))
 }
 
-pub fn layout_error() -> rtdb_types::Anomaly {
+pub fn layout_error() -> rtdb_value::error::Anomaly {
     invalid("join-spill-layout", "Join spill input requires another Arrow layout")
 }
 
@@ -357,4 +357,4 @@ impl Partitions {
     }
 }
 
-fn size_error() -> rtdb_types::Anomaly { invalid("join-size", "Join spill exceeds supported row or allocation bounds") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size", "Join spill exceeds supported row or allocation bounds") }

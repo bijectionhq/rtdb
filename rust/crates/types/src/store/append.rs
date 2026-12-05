@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::Anomaly, timestamp::Timestamp, position::WireBasis as Basis};
 
 pub type AppendDecision = std::result::Result<AppendReceipt, AppendError>;
 
@@ -155,12 +155,12 @@ pub trait StoreAppendPort {
     type Seeds;
     type Transaction;
 
-    fn check_writes(writes: &[StoreWrite], bounds: &[StoreBound], derives: &[Vec<u8>]) -> crate::Result<()>;
+    fn check_writes(writes: &[StoreWrite], bounds: &[StoreBound], derives: &[Vec<u8>]) -> rtdb_value::error::Result<()>;
     fn has_native_index_maintenance(writes: &[StoreWrite]) -> bool;
-    fn admit_close(close: AppendClose) -> crate::Result<Self::Close>;
-    fn check_closes(closes: &[Self::Close]) -> crate::Result<()>;
+    fn admit_close(close: AppendClose) -> rtdb_value::error::Result<Self::Close>;
+    fn check_closes(closes: &[Self::Close]) -> rtdb_value::error::Result<()>;
     fn is_fact_close(close: &Self::Close) -> bool;
-    fn admit_epoch_seeds(seeds: EpochSeeds) -> crate::Result<Self::Seeds>;
+    fn admit_epoch_seeds(seeds: EpochSeeds) -> rtdb_value::error::Result<Self::Seeds>;
     fn transaction(
         append: AdmittedAppend<Self::Close, Self::Seeds>,
         memory: std::sync::Arc<crate::MemoryReservation>,

@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{kernel::Pos, EntityId, LineageKeys, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
+use {rtdb_value::{position::{Pos, TransactionKey, TxId}, id::{EntityId, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value}, rtdb_types::LineageKeys};
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
 fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: TxId(id), system_time: Timestamp(100 + id) } }
@@ -29,7 +29,7 @@ fn stage(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64) -> StagedW
 fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_release() {
     use rtdb_format::data::StoredEvent;
     use rtdb_fold_persisted::live::IndexBatch;
-    use rtdb_types::{DecimalValue, Iid};
+    use rtdb_value::{decimal_text::DecimalValue, id::Iid};
     let memory = MemoryBudget::new(16 << 20);
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {
         let value = Value::Decimal(DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap());

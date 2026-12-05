@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 use prost::Message;
 use crate::protocol::Subscription;
 use rtdb_types::feed_key::MAX_FEED_KEY;
-use rtdb_types::AnomalyCategory;
+use rtdb_value::error::AnomalyCategory;
 
 use super::*;
 

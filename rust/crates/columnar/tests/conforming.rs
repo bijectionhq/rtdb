@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, Int64Array, NullArray, RecordBatch, StringArray, StructArray, UnionArray, cast::AsArray};
@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field, Schema, TimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_ids};
 use rtdb_columnar::{OwnedBatch, conform_batch, copy_array, read_value, to_field};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{DecimalValue, LogicalType, ScalarType, Value};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]
 fn normalizing_nested_union_ids_preserves_the_slice_and_shares_value_buffers() {
@@ -161,7 +161,7 @@ fn declared_conformance_does_not_charge_shared_result_buffers_again() {
 #[test]
 fn run_end_width_conformance_rebases_the_selected_runs() {
     use arrow_array::{Int32Array, RunArray, types::{Int16Type, Int32Type}};
-    use rtdb_types::RunEndWidth;
+    use rtdb_value::logical::RunEndWidth;
 
     let memory = MemoryBudget::new(128 * 1024);
     let repeated = "v".repeat(8192);
@@ -193,7 +193,7 @@ fn run_end_width_conformance_rebases_the_selected_runs() {
 fn sliced_list_conformance_rebases_nested_run_ends() {
     use arrow_array::{Int32Array, ListArray, RunArray, cast::AsArray, types::{Int16Type, Int32Type}};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
-    use rtdb_types::RunEndWidth;
+    use rtdb_value::logical::RunEndWidth;
 
     let list_type = |width| LogicalType::list(LogicalType::RunEndEncoded {
         width, value: Box::new(LogicalType::Scalar(ScalarType::I64).maybe()),
@@ -535,7 +535,7 @@ fn declared_schema_metadata_is_reserved_before_exact_or_adapted_clones() {
         let source = OwnedBatch::new(source, &memory).unwrap();
         let error = conform_batch(source, &target, &memory).err().unwrap();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
-        assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
         assert_eq!(memory.used_bytes(), 0);
     }
 }
@@ -584,7 +584,7 @@ fn nulls_already_in_a_nullable_leg_read_as_null_and_rewrite_into_the_null_leg() 
 fn a_nullable_vector_union_conforms_to_its_declared_plain_layout_with_typed_components() {
     use arrow_array::{ArrayRef, FixedSizeListArray, Float32Array};
     let memory = MemoryBudget::new(1 << 22);
-    let vector = LogicalType::List { kind: rtdb_types::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32).maybe()) };
+    let vector = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(2), element: Box::new(LogicalType::Scalar(ScalarType::F32).maybe()) };
     let vector_field = to_field(rtdb_columnar::leg_name(&vector).unwrap(), &vector).unwrap();
     let null_field = to_field(rtdb_columnar::leg_name(&LogicalType::Null).unwrap(), &LogicalType::Null).unwrap();
     let DataType::FixedSizeList(item, _) = vector_field.data_type() else { panic!("vector layout") };
@@ -698,7 +698,7 @@ fn arrow_surface_conformance_admits_repeated_union_offsets_before_copying() {
 
     let limited = MemoryBudget::new(256 << 10);
     let error = conform_batch(source.clone(), &target, &limited).err().unwrap();
-    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
     assert!(limited.peak_bytes() < value.len() * 3);
     assert_eq!(limited.used_bytes(), 0);
 
@@ -723,7 +723,7 @@ fn arrow_surface_conformance_admits_typed_null_padding_before_copying() {
 
     let error = conform_batch(source, &target, &limited).err().unwrap();
 
-    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
     assert!(limited.peak_bytes() < (64 << 10));
     assert_eq!(limited.used_bytes(), 0);
 }

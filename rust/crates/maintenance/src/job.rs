@@ -8,7 +8,7 @@ use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_store::ExpectedObject;
 use rtdb_types::kernel::{Edge, Name};
 use rtdb_format::trie::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::ObjectName};
 
 use rtdb_fold_core::erase_mask::{ErasedSource, NoErasures};
 use crate::erase_mask::{EraseMask, ScopedErase};
@@ -397,7 +397,7 @@ fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, maske
     if !l0.is_empty() {
         let inputs = files.iter().filter(|file| file.meta.class == FileClass::Current && file.meta.level == 1 && file.meta.part.is_empty())
             .cloned().chain(l0).collect();
-        let recency_mode = if table.stores_expiring_transaction_metadata() { RecencyMode::Preserve } else { RecencyMode::Partition };
+        let recency_mode = if rtdb_types::stores_expiring_transaction_metadata(table) { RecencyMode::Preserve } else { RecencyMode::Partition };
         let inputs: Vec<CompactionInput> = inputs;
         let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
         jobs.push(CompactionJob {

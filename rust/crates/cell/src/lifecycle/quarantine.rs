@@ -2,7 +2,7 @@ use logkeeper_contract::{BatchSeal, Head, Lsn, Predecessor, SegmentGenesis, Segm
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::{Db, registers::quarantine::{QuarantineBound, QuarantineStatus, quarantined}};
 use rtdb_log::{log_error, write_error, segment_continuity::SegmentContinuation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::CellLifecycle;
 use crate::decide::Outcome;

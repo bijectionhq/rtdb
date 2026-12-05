@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeBinaryArray, Int16Array, Int32Array, Int64Array, RunArray, builder::FixedSizeBinaryBuilder, make_array, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::DataType;
-use rtdb_types::{Anomaly, Iid, IidReader, LogicalType, Result, RunEndWidth, ScalarType};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}, logical::{LogicalType, RunEndWidth, ScalarType}};
 
 pub enum IidView<'a> {
     Plain(&'a FixedSizeBinaryArray),
@@ -118,4 +118,4 @@ pub fn build_iids(iids: &[Iid], encoding: Option<RunEndWidth>) -> Result<ArrayRe
     Ok(make_array(data))
 }
 
-fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "IID array exceeds its run-end width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "IID array exceeds its run-end width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

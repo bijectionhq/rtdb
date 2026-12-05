@@ -11,11 +11,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNo
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{
-    EntityId, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp,
-    TransactionKey, TxId, Value,
-    kernel::{Cut, DatabaseId, Pos},
-};
+use {rtdb_value::{id::{EntityId, Iid, TableRef}, time::Interval, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value}, rtdb_types::kernel::{Cut, DatabaseId}};
 use tokio_util::sync::CancellationToken;
 
 use super::{descriptor_scan, live_table};

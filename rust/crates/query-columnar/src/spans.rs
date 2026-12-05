@@ -2,7 +2,7 @@ use std::{mem::size_of, ops::Range, sync::Arc};
 
 use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_types::{LogicalType, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
 use crate::{BatchWork, size_error};

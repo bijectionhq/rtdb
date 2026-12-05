@@ -4,7 +4,7 @@ use arrow_array::Int64Array;
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use rtdb_types::MemoryReservation;
-use rtdb_types::{Iid, Interval, Result, Timestamp};
+use rtdb_value::{id::Iid, time::Interval, error::Result, timestamp::Timestamp};
 
 use super::{
     LEAF_LAYOUT_VERSION, format_error,
@@ -168,7 +168,7 @@ pub(super) fn decode(
     }).collect()
 }
 
-fn invalid() -> rtdb_types::Anomaly {
+fn invalid() -> rtdb_value::error::Anomaly {
     format_error("Invalid ordered index correction page")
 }
 
@@ -196,8 +196,8 @@ mod tests {
             valid: Interval::from_micros(12, 40).unwrap(),
             tuple: keys.row(0),
         };
-        let id = rtdb_types::EntityId::String("complete-identity".into());
-        let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&id);
+        let id = rtdb_value::id::EntityId::String("complete-identity".into());
+        let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&id);
         let handle = id.handle_bytes();
         let address = AddressRef {
             iid,

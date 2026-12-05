@@ -1,4 +1,4 @@
-use rtdb_types::{LogicalType as L,ScalarType as S};
+use rtdb_value::logical::{LogicalType as L, ScalarType as S};
 
 #[test]
 fn unregistered_generic_names_have_only_strict_null_or_unbound_specializations() {

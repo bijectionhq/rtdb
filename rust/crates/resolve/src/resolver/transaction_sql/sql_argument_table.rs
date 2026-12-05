@@ -6,7 +6,7 @@ use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_query::QueryContext;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::TableRef};
 
 use rtdb_tx::{SqlArguments, values::{BoundArgumentRow, plain_scalar_field}};
 

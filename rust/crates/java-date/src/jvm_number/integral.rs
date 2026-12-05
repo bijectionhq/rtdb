@@ -1,6 +1,6 @@
 use num_bigint::BigInt;
 use num_traits::{Signed,Zero};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use super::{Binary,Cast,Dispatch,Error,Number,Result,arithmetic::{align_decimal,decimal_error},comparison::decimal_compare,invalid};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

@@ -26,7 +26,7 @@ use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycleAttachment};
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::feeds::{AdapterRow, AdapterWork};
 use rtdb_session::{feeds::{AdapterReadDelivery, AdapterReadGrant}};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
@@ -45,9 +45,9 @@ pub use rtdb_native_api::flight::exchange::RequestOrigin;
 pub trait AdapterIngress: Debug + Send + Sync {
     fn pool(&self) -> &str;
 
-    async fn reader(&self, name: &str, principal: &Principal) -> rtdb_types::Result<Arc<dyn AdapterAttachment>>;
+    async fn reader(&self, name: &str, principal: &Principal) -> rtdb_value::error::Result<Arc<dyn AdapterAttachment>>;
 
-    async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin) -> rtdb_types::Result<WriterTarget>;
+    async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin) -> rtdb_value::error::Result<WriterTarget>;
 }
 
 pub enum WriterTarget {
@@ -156,7 +156,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             let range = read.range.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))?;
             let table = range.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
             Ok(rtdb_session::feeds::AdapterRange {
-                table: rtdb_types::TableRef::new(&table.schema, &table.name),
+                table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
                 start: range.start.to_vec(),
                 end: range.end.as_ref().map(|end| end.to_vec()),
                 after: read.after.as_ref().map(|after| after.to_vec()),
@@ -214,7 +214,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
 
 /// The physical work of a read: a complete scan of each requested table from its catalog, and what the read's key-ordered
 /// seeks decoded, exactly. The page limits bound the rows below the versions a scan holds.
-fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
+fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_value::id::TableRef, AdapterWork>) -> proto::PhysicalReadEstimate {
     use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
 
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
@@ -231,7 +231,7 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Adap
     let mut rows = 0u64;
     for read in &request.ranges {
         let table = read.range.as_ref().and_then(|range| range.table.as_ref())
-            .map(|table| rtdb_types::TableRef::new(&table.schema, &table.name));
+            .map(|table| rtdb_value::id::TableRef::new(&table.schema, &table.name));
         let Some((_, _, scanned, _, _)) = tables.iter().find(|(named, _, _, _, _)| Some(*named) == table.as_ref()) else { return unavailable };
         let limit = page_limit(read.limit, request.stream_all).map_or(u64::MAX, |limit| limit.get() as u64);
         rows = rows.saturating_add((*scanned).min(limit));
@@ -307,8 +307,8 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: database.to_wire(), position, time_micros: None };
     match (error.code.as_str(), at) {
-        (rtdb_types::CUT_RETIRED, Some(position)) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
-        (rtdb_types::CUT_UNSEALABLE, _) => at.or_else(|| error.context.get("position").and_then(|value| value.as_u64()))
+        (rtdb_value::error::CUT_RETIRED, Some(position)) => Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(position)) }),
+        (rtdb_value::error::CUT_UNSEALABLE, _) => at.or_else(|| error.context.get("position").and_then(|value| value.as_u64()))
             .map_or_else(|| refusal_of(error), |position| unsealable_cut(cut(position))),
         _ => refusal_of(error),
     }
@@ -317,7 +317,7 @@ fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> R
 /// The Exact seal of the batch holding `cut`, or a refusal naming the cut.
 async fn exact_evidence<D: AdapterAttachment>(call: &AdapterReadCall<D>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let exact = call.adapter().adapter_exact_seal(cut.position, &call.cancellation).await.map_err(|error| {
-        if error.code == rtdb_types::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
+        if error.code == rtdb_value::error::CUT_UNSEALABLE { unsealable_cut(cut.clone()) } else { refusal_of(&error) }
     })?;
     sealed_exactly(exact, cut)
 }
@@ -375,7 +375,7 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
         key.update(b"\0");
         key.update(&request.retry_key);
         let erase = rtdb_types::adapter_erase::EraseRows {
-            table: rtdb_types::TableRef::new(&table.schema, &table.name),
+            table: rtdb_value::id::TableRef::new(&table.schema, &table.name),
             key: key.finalize().to_vec(),
             permit_digest,
             selector,
@@ -407,21 +407,21 @@ impl<D: AdapterLifecycleAttachment> AdapterEraseRoute<D> for NodeErase {
 }
 
 /// The entity id `id` names, refusing `InvalidPredicate` for one with no id or a uuid not of 16 bytes.
-fn erase_id(id: &proto::EraseId) -> Result<rtdb_types::EntityId, Reason> {
+fn erase_id(id: &proto::EraseId) -> Result<rtdb_value::id::EntityId, Reason> {
     use proto::erase_id::Id;
-    use rtdb_types::EntityId;
+    use rtdb_value::id::EntityId;
     Ok(match id.id.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))? {
         Id::Integer(integer) => EntityId::Integer(*integer),
         Id::String(string) => EntityId::String(string.clone()),
         Id::Uuid(uuid) => EntityId::Uuid(uuid.as_ref().try_into().map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?),
-        Id::Keyword(keyword) => EntityId::Keyword(rtdb_types::Keyword::from_name(keyword)),
+        Id::Keyword(keyword) => EntityId::Keyword(rtdb_value::id::Keyword::from_name(keyword)),
         Id::Binary(binary) => EntityId::Binary(binary.to_vec()),
     })
 }
 
 fn unmatched_key(key: rtdb_types::adapter_erase::EraseKey) -> proto::UnmatchedKey {
     use proto::{erase_id::Id, unmatched_key::Key};
-    use rtdb_types::EntityId;
+    use rtdb_value::id::EntityId;
     let key = match key {
         rtdb_types::adapter_erase::EraseKey::Bytes(bytes) => Key::Bytes(bytes.into()),
         rtdb_types::adapter_erase::EraseKey::Id(id) => Key::Id(proto::EraseId {
@@ -680,7 +680,7 @@ impl<D: AdapterAttachment> AdapterChangesRoute<D> for NodeChanges {
         // The service admits no label-scoped principal to the adapter today; its scope filters the feed should it be.
         let scope = call.principal.label_scope().map(|scope| scope.labels().clone());
         let read = AdapterChangesRequest {
-            table: rtdb_types::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
+            table: rtdb_value::id::TableRef::new(&table.schema, &table.name), ranges, after: request.after, through: request.through, scope,
         };
         let changes = call.adapter()
             .adapter_changes(read, &call.cancellation)
@@ -912,7 +912,7 @@ impl<D: AdapterLifecycleAttachment> AdapterWriteCall<D> {
 }
 
 impl AdapterCall<()> {
-    fn bind<A>(self, database: A) -> rtdb_types::Result<AdapterCall<A>>
+    fn bind<A>(self, database: A) -> rtdb_value::error::Result<AdapterCall<A>>
     where
         A: Deref,
         A::Target: AdapterAttachment,
@@ -1512,7 +1512,7 @@ mod tests {
     fn an_expired_cursor_names_the_last_restore_below_the_floor_or_confirms_there_was_none() {
         use proto::refusal::cursor_expired::Restores;
 
-        let restore = rtdb_session::feeds::ExpiredRestore { cap: 3, at: 10, cap_time: Some(rtdb_types::Timestamp(300)) };
+        let restore = rtdb_session::feeds::ExpiredRestore { cap: 3, at: 10, cap_time: Some(rtdb_value::timestamp::Timestamp(300)) };
         let floor = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: 12, time_micros: Some(1_200) };
         let Reason::CursorExpired(missed) = cursor_expired(floor.clone(), Some(restore)) else { panic!("a cursor below the floor expires") };
         assert_eq!(missed.floor, Some(floor.clone()), "the floor's cut carries its batch time");
@@ -1527,7 +1527,7 @@ mod tests {
     fn an_unwritten_cut_and_a_pending_seal_have_distinct_wire_refusals() {
         let database = DatabaseId([3; 16]);
         let cut = proto::Cut { database_id: database.to_wire(), position: 7, time_micros: None };
-        let error = Anomaly::new(rtdb_types::AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "Unwritten cut")
+        let error = Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, rtdb_value::error::CUT_UNSEALABLE, "Unwritten cut")
             .with_context("position", cut.position.into());
         let wire_reason = |reason| {
             let frame = read_refusal_frame(database, reason).unwrap();
@@ -1547,7 +1547,7 @@ mod tests {
     fn a_read_estimate_reports_the_seeks_decoded_work_beside_a_complete_scan() {
         use proto::{physical_read_estimate::Estimate, work_bound::Bound};
 
-        let table = rtdb_types::TableRef::new("public", "bytes");
+        let table = rtdb_value::id::TableRef::new("public", "bytes");
         let ranged = |limit| proto::ReadRange {
             range: Some(proto::KeyRange {
                 table: Some(proto::Table { schema: "public".into(), name: "bytes".into() }),

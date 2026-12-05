@@ -1,13 +1,13 @@
 use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema};
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 use super::{BatchExpressions, BatchFilter, fixture_context, typed_predicate_mask};
 use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, rtdb_query_columnar::BatchProject};
 use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
-use rtdb_types::{LogicalType,ScalarType,Timestamp};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 
@@ -325,7 +325,7 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
 async fn cancellation_in_a_later_column_releases_the_unpublished_page() {
     rtdb_session::install_expression_effects();
     let execution = execution();
-    let sleep = Expr::Call { name: "sleep".into(),args: vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_types::TimeUnit::Millisecond })],return_type: LogicalType::Null };
+    let sleep = Expr::Call { name: "sleep".into(),args: vec![Expr::Literal(Value::Duration { value: 1000, unit: rtdb_value::logical::TimeUnit::Millisecond })],return_type: LogicalType::Null };
     let baseline = execution.context.memory().used_bytes();
     let mut cursor = cursor(Some(vec![1,2]),vec![Expr::Literal(Value::Utf8("retained".repeat(1024))),sleep],&execution);
     let mut pending = Box::pin(cursor.next_batch());
@@ -335,12 +335,12 @@ async fn cancellation_in_a_later_column_releases_the_unpublished_page() {
     drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
 }
 
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> rtdb_plan::RegexForm {
+fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> rtdb_plan::RegexForm {
     let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 
 type ConjunctRow<'a> = (Option<i64>, Option<i64>, Option<&'a str>);
 

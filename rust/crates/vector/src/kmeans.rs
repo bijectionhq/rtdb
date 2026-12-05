@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 /// A partition with at most this many rows is one cluster: its members are all candidates.

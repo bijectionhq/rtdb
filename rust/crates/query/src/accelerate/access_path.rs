@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use futures::{TryStreamExt, stream::FuturesOrdered};
 use rtdb_plan::{BinaryOp, Expr, Scan, ScanPath};
 use rtdb_query_scan::{CandidateIids, CandidateScores, OrderedScan, PreparedSearchQuery, QueryWinners, RankProjection, ScanMatch, basis::bounds};
-use rtdb_types::{Anomaly, AnomalyKind, Iid, Result, TemporalBounds, Value};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, id::Iid, time::TemporalBounds, value::Value};
 
 use crate::{CatalogSnapshot, DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, OrderedAsk, RankedNarrowing, RowNarrowing, VerifiedRankRow};
 
@@ -158,7 +158,7 @@ impl AccessPathSelection<'_> {
                 }
                 Ok(None) => {}
                 // An unaffordable ranked selection leaves the query to the plain scan, as above.
-                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {}
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -196,7 +196,7 @@ impl AccessPathSelection<'_> {
                                 |existing: &CandidateIids| existing.contains(iid))
                     }, &execution.context.memory) {
                         // An unaffordable candidate set leaves the query to the plain scan, as above.
-                        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => continue,
+                        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => continue,
                         result => result?,
                     };
                 }
@@ -268,7 +268,7 @@ pub(crate) fn nearest_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<Ind
 }
 
 pub(crate) fn spatial_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> {
-    use rtdb_types::SpatialGeometryEncoding;
+    use rtdb_value::spatial_geometry::SpatialGeometryEncoding;
 
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } =>

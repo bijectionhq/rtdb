@@ -4,11 +4,11 @@ mod tests {
     use arrow_array::{Array, StructArray};
     use arrow_schema::{DataType, Field as ArrowField};
     use rtdb_types::MemoryBudget;
-    use rtdb_types::LogicalType;
+    use rtdb_value::logical::LogicalType;
     use rtdb_plan::{Field, Schema};
     use crate::{ApplyPages, Column, ColumnBatch, SelectedColumn};
     use arrow_array::{Int64Array, cast::AsArray};
-    use rtdb_types::{ScalarType, Value};
+    use rtdb_value::{logical::ScalarType, value::Value};
 
     #[test]
     fn apply_document_shares_a_declared_list_without_cached_logical_metadata() {

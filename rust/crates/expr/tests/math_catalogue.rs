@@ -1,7 +1,7 @@
 use rtdb_expr::{EvalContext, scalar_call};
-use rtdb_types::{DecimalValue, LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
-fn call(name: &str, args: &[V]) -> rtdb_types::Result<V> { scalar_call(name, args, &EvalContext::default()) }
+fn call(name: &str, args: &[V]) -> rtdb_value::error::Result<V> { scalar_call(name, args, &EvalContext::default()) }
 
 #[test]
 fn numeric_catalogue_dispatches_logarithm_hyperbolic_double_and_modulo_calls() {

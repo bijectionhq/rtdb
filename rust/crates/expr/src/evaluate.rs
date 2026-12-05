@@ -1,5 +1,5 @@
-use rtdb_types::numeric::{integer, integer_value, number};
-use rtdb_types::StructFields;
+use rtdb_value::numeric::{integer, integer_value, number};
+use rtdb_value::ordered::StructFields;
 use crate::{arithmetic_in_timezone, compare::predicate_order};
 use crate::compare::{nullish,sql_eq_scoped,sql_not_eq_scoped};
 use crate::numeric::{inapplicable, overflow};
@@ -7,8 +7,8 @@ use arrow_array::RecordBatch;
 use rtdb_columnar::{OwnedBatch, copy_array, estimate_builder_bytes, to_field};
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
-use rtdb_types::{Anomaly, ListValue, LogicalType, Result, Value};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, list_value::ListValue, logical::LogicalType, value::Value};
+use rtdb_value::instant_text::Instant;
 use std::cmp::Ordering;
 use std::sync::Arc;
 
@@ -125,12 +125,12 @@ enum ListEvent {
 
 /// A completed list slice retaining all cell evaluation charges until it is dropped.
 pub struct ListBatch {
-    values: rtdb_types::ListValue,
+    values: rtdb_value::list_value::ListValue,
     scope: crate::EvaluationScope,
     backing: Option<Arc<rtdb_types::MemoryReservation>>,
 }
 impl ListBatch {
-    pub fn values(&self) -> &rtdb_types::ListValue { &self.values }
+    pub fn values(&self) -> &rtdb_value::list_value::ListValue { &self.values }
     pub fn backing(&self) -> Option<&Arc<rtdb_types::MemoryReservation>> { self.backing.as_ref() }
 
     /// Transfers the Arrow column and page grant. Shared buffers carry their source grant.
@@ -203,7 +203,7 @@ impl IndexedListBatches {
         let end = self.position + count;
         let array = arrow_array::Int64Array::from_iter_values((self.position..end).map(|index| self.series.at(index)));
         let field = Arc::new(arrow_schema::Field::new("value", arrow_schema::DataType::Int64, false));
-        let values = rtdb_types::ListValue::from_numeric_arrow(field, Arc::new(array)).expect("i64 series is numeric");
+        let values = rtdb_value::list_value::ListValue::from_numeric_arrow(field, Arc::new(array)).expect("i64 series is numeric");
         self.position = end;
         Ok(Some(ListBatch { values, scope, backing: None }))
     }
@@ -314,7 +314,7 @@ fn unary_value(op: UnaryOp, value: Value) -> Result<Value> {
             } else if let Some(number) = number(&value) {
                 let LogicalType::Scalar(ty) = value.logical_type() else { return Err(inapplicable("negate", &[&value])); };
                 if let Value::Decimal(decimal) = &value { crate::numeric::decimal_value(-crate::numeric::decimal(decimal), decimal.precision, decimal.scale, decimal.bit_width) }
-                else { Ok(rtdb_types::numeric::floating_value(-number, &ty)) }
+                else { Ok(rtdb_value::numeric::floating_value(-number, &ty)) }
             } else { Err(inapplicable("negate", &[&value])) }
         }
         UnaryOp::BitNot => {
@@ -346,7 +346,7 @@ fn binary_value(op: BinaryOp, left: Value, right: Value, context: &EvalContext<'
             match (left,right) {
                 (Value::Utf8(mut a),Value::Utf8(b)) => { a.push_str(&b);Ok(Value::Utf8(a)) },
                 (Value::Binary(mut a),Value::Binary(b)) => { a.extend(b);Ok(Value::Binary(a)) },
-                (a @ Value::List(_),b @ Value::List(_)) => Err(rtdb_types::Anomaly::incorrect("xtdb.error/illegal-arg", format!("No matching clause: {}", vector_type_text(&a.logical_type().join(&b.logical_type()))))),
+                (a @ Value::List(_),b @ Value::List(_)) => Err(rtdb_value::error::Anomaly::incorrect("xtdb.error/illegal-arg", format!("No matching clause: {}", vector_type_text(&a.logical_type().join(&b.logical_type()))))),
                 (a,b) => Err(inapplicable("concat",&[&a,&b])),
             }
         }
@@ -408,7 +408,7 @@ macro_rules! expression_body {
             let nanos = i64::try_from(value.nanoseconds()).map_err(|_| Anomaly::incorrect(
                 "xtdb.expression/overflow-error", "data exception - overflow error",
             ))?;
-            Ok(Value::Duration { value: nanos / 1000, unit: rtdb_types::TimeUnit::Microsecond })
+            Ok(Value::Duration { value: nanos / 1000, unit: rtdb_value::logical::TimeUnit::Microsecond })
         }
         Expr::Column { id, .. } => row.value(schema, *id, context),
         Expr::Parameter { index, .. } => retained_clone(context.parameters.get(*index)?
@@ -452,7 +452,7 @@ macro_rules! expression_body {
                 }
                 ResolvedFunction::Known(ScalarFunction::Temporal(TemporalFunction::DateBin)) => {
                     let stride = $eval!(&args[0])?;
-                    let origin = if let Some(origin) = args.get(2) { $eval!(origin)? } else { Value::Timestamp { value: 0,unit: rtdb_types::TimeUnit::Microsecond,timezone: Some("UTC".into()) } };
+                    let origin = if let Some(origin) = args.get(2) { $eval!(origin)? } else { Value::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some("UTC".into()) } };
                     if nullish(&stride) || nullish(&origin) { return Ok(Value::Null); }
                     let source = $eval!(&args[1])?;
                     $call!(function, &[stride,source,origin])
@@ -513,7 +513,7 @@ macro_rules! expression_body {
         Expr::Subscript { expr, index, .. } => $call!(crate::functions::ResolvedFunction::Known(crate::functions::ScalarFunction::Nth), &[$eval!(expr)?, $eval!(index)?]),
         Expr::List(items) => {
             context.reserve(items.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(overflow)?)?;
-            let mut values = rtdb_types::ListBuilder::with_capacity(items.len());
+            let mut values = rtdb_value::list_value::ListBuilder::with_capacity(items.len());
             for item in items { values.push($eval!(item)?); }
             Ok(Value::List(values.finish()))
         }
@@ -618,9 +618,9 @@ pub fn validate_projection_value(value: &Value) -> Result<()> {
         Value::Decimal(value) => crate::decimal::validate_write(value),
         Value::Set(values) => values.iter().try_for_each(validate_projection_value),
         Value::List(values) | Value::FixedSizeList(values) => match values.view() {
-            rtdb_types::ListView::Values(values) => values.iter().try_for_each(validate_projection_value),
-            rtdb_types::ListView::Numeric(values) => rtdb_columnar::validate_projected_decimals(values.field(), values.array().as_ref()),
-            rtdb_types::ListView::Scalars(values) => rtdb_columnar::validate_projected_decimals(values.field(), values.array().as_ref()),
+            rtdb_value::list_value::ListView::Values(values) => values.iter().try_for_each(validate_projection_value),
+            rtdb_value::list_value::ListView::Numeric(values) => rtdb_columnar::validate_projected_decimals(values.field(), values.array().as_ref()),
+            rtdb_value::list_value::ListView::Scalars(values) => rtdb_columnar::validate_projected_decimals(values.field(), values.array().as_ref()),
             _ => Ok(()),
         },
         Value::Struct(fields) => fields.values().try_for_each(validate_projection_value),
@@ -675,8 +675,8 @@ pub fn evaluate_batch(expr: &CompiledExpr, batch: &RecordBatch, context: &EvalCo
 }
 
 /// The reference's `VectorType` spelling, which its concat reports for an operand type it doesn't concatenate.
-pub(crate) fn vector_type_text(data_type: &rtdb_types::LogicalType) -> String {
-    use rtdb_types::{LogicalType as L, ScalarType as S};
+pub(crate) fn vector_type_text(data_type: &rtdb_value::logical::LogicalType) -> String {
+    use rtdb_value::logical::{LogicalType as L, ScalarType as S};
     match data_type {
         L::Null => "<Null>".into(),
         L::Maybe(inner) => format!("[:? {}]", vector_type_text(inner)),

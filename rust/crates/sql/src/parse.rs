@@ -1,5 +1,5 @@
 use rtdb_plan::{Identifier, SourceSpan};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
 use std::{ops::ControlFlow, sync::Arc};
 use sqlparser::ast::VisitMut;
 use sqlparser::{ast as ast, parser::{Parser, ParserError}, tokenizer::{Location, Span, Token, TokenWithSpan, TokenizeBufferError, Tokenizer}};
@@ -482,7 +482,7 @@ pub(super) fn parse_statement_syntax<'input>(
         Token::Word(word) => {
             let name = if word.quote_style.is_some() { word.value.clone() } else { word.value.to_lowercase() };
             matches!(name.as_str(),
-                "_valid_time" | "_system_time" | rtdb_types::ARCHIVE_TX_FROM | rtdb_types::ARCHIVE_TX_TO
+                "_valid_time" | "_system_time" | rtdb_value::time::ARCHIVE_TX_FROM | rtdb_value::time::ARCHIVE_TX_TO
             ).then_some(name)
         }
         _ => None,

@@ -1,7 +1,7 @@
 use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 
 use rtdb_types::MemoryReservation;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::{
     ipc::PageDecoder,

@@ -1,10 +1,10 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{io::{Read, Seek, SeekFrom}, sync::Arc};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_columnar::{build_array, from_field, read_value, to_field};
 use rtdb_format::{columns, ipc};
-use rtdb_types::{DecimalValue, ListKind, LogicalType, ScalarType, Value};
+use rtdb_value::{decimal_text::DecimalValue, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 fn decimal(width: u16, scale: i32) -> (LogicalType, Value) {
     let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 3, scale, bit_width: width });

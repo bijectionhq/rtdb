@@ -10,6 +10,7 @@ default = ["ingest"]
 ingest = ["dep:rtdb-tx", "dep:rtdb-unit-store", "dep:serde"]
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-unit-store = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true

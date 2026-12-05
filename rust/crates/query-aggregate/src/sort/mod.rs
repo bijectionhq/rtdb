@@ -2,7 +2,7 @@ use std::{cmp::Ordering, sync::Arc};
 use rtdb_types::MemoryReservation;
 use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 mod batches;
 mod legacy_sort;
@@ -103,7 +103,7 @@ impl KeyTypes {
 /// Only then does the stable sort of a block's first rows and the remaining input place first what a stable sort of everything does.
 /// Interval comparisons can refuse months, and integers compare exactly among themselves but through doubles against inexact numbers.
 fn orders_consistently(types: &[LogicalType]) -> bool {
-    use rtdb_types::ScalarType as S;
+    use rtdb_value::logical::ScalarType as S;
     types.iter().all(|ty| {
         let legs = ty.legs();
         let interval = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro)));
@@ -117,11 +117,11 @@ fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
     types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error))
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-pub fn sort_size_error() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect("rtdb.query/sort-size", "Sort state exceeds addressable memory")
-        .with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+pub fn sort_size_error() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect("rtdb.query/sort-size", "Sort state exceeds addressable memory")
+        .with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }

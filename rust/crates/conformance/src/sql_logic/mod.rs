@@ -5,7 +5,7 @@ pub(crate) use engine::Running;
 
 use md5::Md5;
 use rtdb_unit_store::layout::CURRENT_STORAGE_VERSION;
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};

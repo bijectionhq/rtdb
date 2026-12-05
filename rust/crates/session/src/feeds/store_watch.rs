@@ -4,7 +4,7 @@ use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_types::store::read::KeyRange;
-use rtdb_types::{Anomaly, MemoryBudget, Result, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_types::MemoryBudget};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 

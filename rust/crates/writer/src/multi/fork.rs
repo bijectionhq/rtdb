@@ -19,9 +19,9 @@ use rtdb_types::applied_cut::Cut;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_types::lineage::{Digest, ForkFilter, LineageDbId};
+use rtdb_value::lineage::{Digest, ForkFilter, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::kernel::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
@@ -84,7 +84,7 @@ impl Forks<'_> {
     pub async fn filtered_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::{ForkPin, open_fork, write_root};
         use rtdb_fold_persisted::pages::CatalogEvent;
-        use rtdb_types::kernel::Pos;
+        use rtdb_value::position::Pos;
 
         filter.check()?;
         let cold = origin.cold(window)?;
@@ -106,7 +106,7 @@ impl Forks<'_> {
         let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
         let memory = &self.database.catalogs.memory;
         for table in head.catalog.tables() {
-            if *table == rtdb_fold_core::temporal::time_map::receipts_table() || table.stores_expiring_transaction_metadata() {
+            if *table == rtdb_fold_core::temporal::time_map::receipts_table() || rtdb_types::stores_expiring_transaction_metadata(table) {
                 continue;
             }
             let rows = rtdb_fold_persisted::persisted::filtered_fork_rows(

@@ -1,5 +1,5 @@
 use crate::{Edn, EdnKind, FormAllocation, error, literal};
-use rtdb_types::{MemoryBudget, Result, TableRef, Value};
+use {rtdb_types::MemoryBudget, rtdb_value::{error::Result, id::TableRef, value::Value}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -141,7 +141,7 @@ fn parse_query(&self, form: &Edn) -> Result<Query> {
 
 fn parse_expr(&self, form: &Edn) -> Result<Expr> {
     Ok(match &form.kind {
-        EdnKind::Symbol(name) if name == "xtdb/end-of-time" => Expr::Literal(Value::Timestamp { value: i64::MAX, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
+        EdnKind::Symbol(name) if name == "xtdb/end-of-time" => Expr::Literal(Value::Timestamp { value: i64::MAX, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }),
         EdnKind::Symbol(name) => Expr::Variable(self.symbol_name(name)),
         EdnKind::List(_) => {
             let (op, args) = form_list(form, "xtql/malformed-call")?;

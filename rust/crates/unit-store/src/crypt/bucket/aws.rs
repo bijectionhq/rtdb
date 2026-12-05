@@ -17,7 +17,7 @@ use aws_sdk_s3::{
     operation::get_object::GetObjectError,
     primitives::ByteStream,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use zeroize::Zeroizing;
 
 use super::{BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture};

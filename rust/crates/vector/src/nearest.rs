@@ -9,9 +9,7 @@ use arrow_array::{Array, Float32Array, Float64Array};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{ArrowCell, EntityIdRef};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, ListValue, NumericCell, NumericSpan, Result, Value,
-};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::EntityId, list_value::ListValue, numeric_list::{NumericCell, NumericSpan}, value::Value};
 
 mod native;
 pub use native::NativeNearest;
@@ -310,7 +308,7 @@ fn read_vector<'a>(cell: ArrowCell<'a>, query: &NearestQuery, fallback_memory: O
             return Ok(Some(vector));
         }
         if packed_vector_element(element)
-            && rtdb_columnar::decimal_field_parameters(list.field).is_ok()
+            && rtdb_value::decimal_arrow::decimal_field_parameters(list.field).is_ok()
             && let Some(span) = list.numeric_list_span_range(0..range.len())
         {
             let has_null = if matches!(element.data_type(), DataType::Union(..)) {

@@ -9,7 +9,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, EventBatch, PageEvent};
 use rtdb_fold_core::temporal::HistoryResolver;
-use rtdb_types::{Anomaly, AnomalyKind, EventHeader, EventOp, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::{Iid, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -511,14 +511,14 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
     use crate::pack::PackPages;
-    use rtdb_types::{StructFields, Value};
+    use rtdb_value::{ordered::StructFields, value::Value};
 
     fn put(id: i64, system: i64, valid: Interval, key: i64) -> StoredEvent {
         StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&Value::I64(id).entity_id().unwrap()),
+            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&Value::I64(id).entity_id().unwrap()),
             system_from: Timestamp(system),
             valid_time: valid,
             operation: StoredOperation::Put(StructFields::from([
@@ -665,7 +665,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_ordered_cut_selects_one_of_two_tied_transactions() {
-        use rtdb_types::{EventPosition, TxId};
+        use rtdb_value::{time::EventPosition, position::TxId};
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));
         let memory = MemoryBudget::new(32 << 20);
@@ -692,7 +692,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_removes_only_the_complete_key_at_a_shared_iid() {
-        use rtdb_types::EntityId;
+        use rtdb_value::id::EntityId;
 
         let pages = PackPages::empty();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20, &rtdb_testkit::TestHostClock));

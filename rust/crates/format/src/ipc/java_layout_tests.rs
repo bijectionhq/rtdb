@@ -97,9 +97,9 @@ fn a_reference_undefined_union_cell_reads_as_its_absent_field() {
     let index = schema.index_of("op").unwrap();
     let values = (0..page.num_rows()).map(|row| rtdb_columnar::read_value(schema.field(index), page.column(index).as_ref(), row).unwrap()).collect::<Vec<_>>();
     let structs = values.iter().filter_map(|value| value.field("struct")).collect::<Vec<_>>();
-    assert_eq!(structs.iter().filter(|value| matches!(value, rtdb_types::Value::Null)).count(), 4, "{values:?}");
+    assert_eq!(structs.iter().filter(|value| matches!(value, rtdb_value::value::Value::Null)).count(), 4, "{values:?}");
     let present = structs.iter().filter_map(|value| value.field("a")).collect::<Vec<_>>();
-    assert_eq!(present, [&rtdb_types::Value::I64(1), &rtdb_types::Value::Bool(true)]);
+    assert_eq!(present, [&rtdb_value::value::Value::I64(1), &rtdb_value::value::Value::Bool(true)]);
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn a_page_with_reference_undefined_union_cells_decodes_in_place() {
 fn rewriting_reference_files_reproduces_their_bytes() {
     for (name, bytes) in REFERENCE_FILES {
         let mut file = crate::ipc::ArrowFile::open(bytes.into(), None).unwrap();
-        let pages = (0..file.page_count()).map(|page| file.read_page(page)).collect::<rtdb_types::Result<Vec<_>>>().unwrap();
+        let pages = (0..file.page_count()).map(|page| file.read_page(page)).collect::<rtdb_value::error::Result<Vec<_>>>().unwrap();
         let written = crate::ipc::write_file(file.schema().as_ref(), &pages).unwrap();
         assert!(written == bytes, "{name}: {} bytes against {}, first difference at {:?}", written.len(), bytes.len(), written.iter().zip(bytes).position(|(a, b)| a != b));
         let mut sink = crate::ipc::ArrowFileWriter::new(tempfile::tempfile().unwrap(), file.schema().as_ref()).unwrap();

@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use futures::{StreamExt, stream::BoxStream};
 use rtdb_expr::{IndexedListBatches, ListBatch};
 use rtdb_plan::OrdinalityScope;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{QueryContext, context::cancelled, invalid};
 
 pub(crate) enum ListEvent { Opened(Option<IndexedListBatches>), Batch(ListBatch) }
@@ -70,7 +70,7 @@ impl rtdb_query_columnar::BatchCursor for ListCursor {
     }
 }
 
-fn ordinality_overflow() -> rtdb_types::Anomaly { invalid("ordinality-overflow", "Row ordinality exceeds the signed 64-bit range") }
+fn ordinality_overflow() -> rtdb_value::error::Anomaly { invalid("ordinality-overflow", "Row ordinality exceeds the signed 64-bit range") }
 
 pub(crate) struct BatchOrdinality {
     input: rtdb_query_columnar::BoxBatchCursor,

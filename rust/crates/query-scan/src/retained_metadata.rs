@@ -9,7 +9,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
+use rtdb_value::{id::{EntityId, Iid, TableRef}, logical::{LogicalType, TimeUnit}, error::Result, value::Value};
 
 use rtdb_query_columnar::{BoxBatchCursor, Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
 use crate::{PartitionRead, ScanEvaluator, invalid, projects_retained_metadata};
@@ -95,9 +95,9 @@ impl<W: ScanEvaluator> MetadataRead<'_, W> {
     }
 
     async fn transaction_metadata_time(
-        &mut self, snapshot: &Snapshot, head: rtdb_types::TransactionKey,
+        &mut self, snapshot: &Snapshot, head: rtdb_value::position::TransactionKey,
     ) -> Result<Option<Value>> {
-        let clock_id = snapshot.iids(&TableRef::new("xt", "txs")).of(&rtdb_types::EntityId::Integer(head.tx_id.0));
+        let clock_id = snapshot.iids(&TableRef::new("xt", "txs")).of(&rtdb_value::id::EntityId::Integer(head.tx_id.0));
         for iids in [Some([clock_id].into()), None] {
             let complete_history = iids.is_none();
             let Some(mut clock) = self.retention_scan(
@@ -337,7 +337,7 @@ fn read_event_cell(cell: Option<FundedArrowCell<'_>>) -> Result<Value> {
     }
 }
 
-fn projection_size() -> rtdb_types::Anomaly { invalid("transaction-metadata", "The projection exceeds addressable memory") }
+fn projection_size() -> rtdb_value::error::Anomaly { invalid("transaction-metadata", "The projection exceeds addressable memory") }
 
 fn reserve_rows(memory: &Arc<MemoryBudget>, len: usize, cell_bytes: usize) -> Result<Arc<MemoryReservation>> {
     let bound = len.checked_mul(cell_bytes).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(projection_size)?;
@@ -353,7 +353,7 @@ fn reserve_more(charge: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()>
 #[test]
 fn retained_metadata_views_sliced_unsigned_sources_as_signed_arrow() {
     use arrow_array::{Array, UInt8Array, UInt16Array, UInt32Array, UInt64Array};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     let cases: [(ScalarType, ArrayRef, Value); 4] = [
         (ScalarType::U8, Arc::new(UInt8Array::from(vec![Some(0), Some(u8::MAX), None])), Value::I8(-1)),
@@ -401,7 +401,7 @@ fn retained_metadata_views_sliced_unsigned_sources_as_signed_arrow() {
 #[test]
 fn retained_metadata_mixes_a_funded_unsigned_view_with_a_packed_receipt() {
     use arrow_array::UInt64Array;
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     let memory = MemoryBudget::new(1 << 20);
     let logical = LogicalType::Scalar(ScalarType::U64);
@@ -431,7 +431,7 @@ fn retained_metadata_mixes_a_funded_unsigned_view_with_a_packed_receipt() {
 
 #[test]
 fn retained_metadata_gathers_original_run_children_beside_receipts_and_missing_rows() {
-    use rtdb_types::{RunEndWidth, ScalarType, StructFields};
+    use rtdb_value::{logical::{RunEndWidth, ScalarType}, ordered::StructFields};
 
     let memory = MemoryBudget::new(1 << 20);
     let int = LogicalType::Scalar(ScalarType::I64);
@@ -472,7 +472,7 @@ fn retained_metadata_gathers_original_run_children_beside_receipts_and_missing_r
 
 #[test]
 fn retained_encoded_metadata_still_reserves_the_original_cell_decode_bound() {
-    use rtdb_types::{RunEndWidth, ScalarType};
+    use rtdb_value::logical::{RunEndWidth, ScalarType};
 
     let logical = LogicalType::Scalar(ScalarType::Utf8).run_end_encoded(RunEndWidth::I16).unwrap();
     let field = Arc::new(rtdb_columnar::to_field("user_metadata", &logical).unwrap());

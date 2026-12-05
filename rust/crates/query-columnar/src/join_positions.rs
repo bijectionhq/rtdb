@@ -1,7 +1,7 @@
 use std::{ops::Range, sync::Arc};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 pub struct JoinPositions<T> {
     pub rows: Vec<T>,
@@ -136,6 +136,6 @@ impl ProbeRuns {
     }
 }
 
-fn size_error() -> rtdb_types::Anomaly {
+fn size_error() -> rtdb_value::error::Anomaly {
     crate::invalid("join-size", "Join output exceeds addressable memory")
 }

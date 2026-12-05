@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use rcgen::{CertificateParams, DistinguishedName, KeyPair, PublicKeyData};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;

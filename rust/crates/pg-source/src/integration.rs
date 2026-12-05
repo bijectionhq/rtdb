@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_types::MemoryBudget;
 use rtdb_types::source::{PgPosition, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart, SourceWrite};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 use crate::{ConfirmationState, Remote, SourceConfig, SslMode, snapshot::SnapshotReader, stream::ChangeStream, wire::Connection};
 
 fn mirror_config(slot: &str, publication: &str) -> SourceConfig {
@@ -84,13 +84,13 @@ struct RecordingPort {
 
 #[async_trait::async_trait]
 impl IngestPort for RecordingPort {
-    async fn ingest(&self, batch: IngestBatch) -> rtdb_types::Result<Ingested> {
+    async fn ingest(&self, batch: IngestBatch) -> rtdb_value::error::Result<Ingested> {
         let cursor = batch.end.clone();
         self.batches.lock().unwrap().push(batch);
         Ok(Ingested::AlreadyIngested { cursor })
     }
 
-    async fn restart(&self, bound_at: u64, _: Option<SourceCursor>) -> rtdb_types::Result<SourceStart> {
+    async fn restart(&self, bound_at: u64, _: Option<SourceCursor>) -> rtdb_value::error::Result<SourceStart> {
         self.restarts.lock().unwrap().push(bound_at);
         Ok(SourceStart { bound_at: bound_at + 1, cursor: None })
     }
@@ -114,7 +114,7 @@ async fn a_committed_change_maps_through_the_indexer_to_rows_at_its_lsn() {
     assert!(rows.iter().all(|row| row.position == SourcePosition::Pg(PgPosition::Stream { lsn: actual.lsn.0 })));
     assert!(matches!(rows[3].write, SourceWrite::Delete { .. }));
     let SourceWrite::Put { valid_from, ref doc, .. } = rows[0].write else { panic!("a put") };
-    assert_eq!(valid_from, rtdb_types::Timestamp(1_577_836_800_000_000), "the row's own _valid_from");
+    assert_eq!(valid_from, rtdb_value::timestamp::Timestamp(1_577_836_800_000_000), "the row's own _valid_from");
     assert!(!doc.contains_key("_id") && !doc.contains_key("_valid_from"));
 }
 
@@ -155,7 +155,7 @@ async fn a_driver_ingests_its_snapshot_batch_by_batch_then_the_stream_and_restar
         SourceWrite::Put { id, .. } => id.clone(),
         SourceWrite::Delete { .. } => panic!("a snapshot reads puts"),
     }).collect::<Vec<_>>();
-    assert_eq!(first, vec![rtdb_types::EntityId::Integer(1), rtdb_types::EntityId::Integer(2)], "a snapshot reads by primary key");
+    assert_eq!(first, vec![rtdb_value::id::EntityId::Integer(1), rtdb_value::id::EntityId::Integer(2)], "a snapshot reads by primary key");
 
     control.query(&format!("INSERT INTO {table} VALUES (3, 'streamed')")).await.unwrap();
     wait_for(|| port.batches.lock().unwrap().iter().any(|batch| batch.rows.iter().any(|row| matches!(row.position, SourcePosition::Pg(PgPosition::Stream { .. }))))).await;

@@ -17,7 +17,7 @@ use rtdb_tx::{
         TransactState, TransactionRecord, workload, Frame,
     },
 };
-use rtdb_types::{Result, Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,

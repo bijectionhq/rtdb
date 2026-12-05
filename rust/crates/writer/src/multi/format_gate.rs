@@ -2,7 +2,7 @@
 //! reads it.
 
 use futures::future::BoxFuture;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{pipeline::Writes, Record, WriterEpoch};
 

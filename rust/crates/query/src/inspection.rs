@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, CatalogInspection, ColumnId, Expr, Field, InspectionRequest, InspectionTable, Scan, Schema};
-use rtdb_types::{Anomaly, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid};
 use rtdb_plan::{OwnedRow, PageBuilder};
@@ -126,7 +126,7 @@ fn arrow_batch(batch: &OwnedBatch, projection: &[Field], memory: &Arc<MemoryBudg
 }
 
 fn flip(op: BinaryOp) -> BinaryOp { match op { BinaryOp::Lt => BinaryOp::Gt, BinaryOp::LtEq => BinaryOp::GtEq, BinaryOp::Gt => BinaryOp::Lt, BinaryOp::GtEq => BinaryOp::LtEq, op => op } }
-fn integer(value: &Value) -> Result<i64> { rtdb_types::numeric::integer(value).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| invalid("inspection-bound", "Log bounds must be integers")) }
+fn integer(value: &Value) -> Result<i64> { rtdb_value::numeric::integer(value).and_then(|value| i64::try_from(value).ok()).ok_or_else(|| invalid("inspection-bound", "Log bounds must be integers")) }
 fn range(values: &[(BinaryOp, Value)], parse: impl Fn(&Value) -> Result<i64>) -> Result<Option<(i64, i64)>> {
     let mut lower = None;
     let mut upper = None;
@@ -146,7 +146,7 @@ mod tests {
     use super::*;
     use arrow_array::{ArrayRef, RecordBatch, StringArray, TimestampMicrosecondArray};
     use arrow_schema::{Field as ArrowField, Schema as ArrowSchema};
-    use rtdb_types::{ScalarType, TimeUnit};
+    use rtdb_value::logical::{ScalarType, TimeUnit};
 
     #[test]
     fn inspection_output_metadata_keeps_nulls_edn_and_utc_timestamps_on_their_buffers() {

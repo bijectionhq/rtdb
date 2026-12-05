@@ -18,11 +18,11 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let unknown = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
-    assert_eq!(unknown.code, rtdb_types::UNKNOWN_TABLE);
+    assert_eq!(unknown.code, rtdb_value::error::UNKNOWN_TABLE);
 
     put_adapter_key(&mut writer, 1, b"subject").await;
     let refused = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::NOT_ERASABLE, "a table that never declared itself erasable refuses the erase");
+    assert_eq!(refused.code, rtdb_value::error::NOT_ERASABLE, "a table that never declared itself erasable refuses the erase");
 
     writer.apply_transaction(&erasable(2)).await.unwrap();
     let first = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
@@ -89,7 +89,7 @@ async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_k
     let head = writer.head().cut().basis;
 
     let refused = crate::passes::adapter_erase::erase_rows(&mut writer, erase).await.unwrap_err();
-    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::NotFound, rtdb_types::KEY_EXPIRED));
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::NotFound, rtdb_value::error::KEY_EXPIRED));
     assert_eq!(writer.head().cut().basis, head, "the retry transacts no new erase");
     assert_eq!(visible_adapter_rows(&writer).await, 1);
 }
@@ -130,7 +130,7 @@ async fn an_erase_refused_key_expired_is_issued_again_under_a_new_key_and_its_ro
     record_erase_frame(&writer, &uncertain.key, [5; 32]).await;
 
     let refused = crate::passes::adapter_erase::erase_rows(&mut writer, uncertain).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::KEY_EXPIRED, "an attempt whose outcome RTDB cannot tell is not run again");
+    assert_eq!(refused.code, rtdb_value::error::KEY_EXPIRED, "an attempt whose outcome RTDB cannot tell is not run again");
     let again = crate::passes::adapter_erase::erase_rows(&mut writer, adapter_erase(11, IssuerAndDescendants)).await.expect("the same erase under a new key commits");
     assert!(again.erase_by >= again.system_time);
     assert_eq!(visible_adapter_rows(&writer).await, 0);
@@ -168,14 +168,14 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
     parent.apply_transaction(&erasable(2)).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
-    parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
-    parent.forks().fork(rtdb_types::lineage::LineageDbId(SIBLING), at).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(SIBLING), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     cell.child_for(SIBLING, DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
 
     let forbidden = crate::passes::adapter_erase::erase_rows(&mut child, adapter_erase(9, Family)).await.unwrap_err();
-    assert_eq!((forbidden.category, forbidden.code.as_str()), (AnomalyCategory::Forbidden, rtdb_types::ERASE_FAMILY_FORBIDDEN));
+    assert_eq!((forbidden.category, forbidden.code.as_str()), (AnomalyCategory::Forbidden, rtdb_value::error::ERASE_FAMILY_FORBIDDEN));
     crate::passes::adapter_erase::erase_rows(&mut parent, adapter_erase(9, Family)).await.expect("the lineage root erases across its family");
     parent.forks().retained_root(None).await.unwrap();
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
@@ -195,7 +195,7 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     put_adapter_key(&mut parent, 1, b"subject").await;
     parent.apply_transaction(&erasable(2)).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
-    parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
+    parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
     let mut successor = cell.writer(CHILD, 1).await;
@@ -262,7 +262,7 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
     crate::passes::adapter_erase::erase_rows(&mut writer, erase(3, b"one")).await.unwrap();
     crate::passes::adapter_erase::erase_rows(&mut writer, erase(4, b"two")).await.unwrap();
     let error = crate::passes::adapter_erase::erase_rows(&mut writer, erase(5, b"three")).await.unwrap_err();
-    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
+    assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_value::error::OverloadCause::Erase.code()),
         "two erases wait for their erase job, above a backlog of one");
 
     writer.forks().retained_root(None).await.unwrap();

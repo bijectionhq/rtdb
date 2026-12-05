@@ -5,7 +5,7 @@ use arrow_array::{Array, Date32Array, Date64Array, IntervalDayTimeArray, Interva
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind};
-use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_value::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::BatchExpressions, rtdb_query_columnar::single_batch};
 use rtdb_query_functions::parameters::BoundParameters;
@@ -665,7 +665,7 @@ async fn date_bin_leaves_a_failing_qualified_interval_to_the_row_evaluator() {
         let expected = cells.iter().map(|cell| {
             let value = cell.map_or(Value::Null, |ticks| timestamp(ticks, TimeUnit::Microsecond, Some("UTC")));
             rtdb_expr::evaluate_projection(&bin, &schema, &[value], &rtdb_expr::EvalContext::default())
-        }).collect::<rtdb_types::Result<Vec<_>>>();
+        }).collect::<rtdb_value::error::Result<Vec<_>>>();
         let batch = dataset(vec![arrow(TimestampMicrosecondArray::from(cells.to_vec()).with_timezone("UTC"), &ts)], 2);
         let page = cursor(execution("UTC"), schema.clone(), batch, vec![bin.clone()]).next_batch().await;
         match expected {
@@ -699,7 +699,7 @@ async fn assert_projection_parity(timezone: &str, schema: &Schema, batch: impl F
         let rows = (0..input.len).map(|row| input.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
         let context = rtdb_expr::EvalContext { timezone, ..Default::default() };
         let expected = rows.iter().map(|values| rtdb_expr::evaluate_projection(cast, schema, values, &context))
-            .collect::<rtdb_types::Result<Vec<_>>>();
+            .collect::<rtdb_value::error::Result<Vec<_>>>();
         let execution = execution(timezone);
         let memory = Arc::clone(execution.context.memory());
         let mut cursor = cursor(execution, schema.clone(), input, vec![cast.clone()]);

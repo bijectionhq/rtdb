@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Value};
+use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_types::{MemoryBudget, MemoryReservation}};
 use super::{Backing, RegexForm, RegexFormKind, RegexFormView, RegexLiteralKind, RegexLiteralView};
 use super::storage::*;
 

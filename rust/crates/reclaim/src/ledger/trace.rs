@@ -4,11 +4,8 @@ use crate::{
 #[cfg(test)]
 use crate::{DisposalImage, erase::disposal::TerminalReadback};
 use rtdb_observe::diagnostic_trace;
-use rtdb_types::hex_bytes;
-use rtdb_types::{
-    Result,
-    kernel::{Cut, Intake, KeyName, ObjectName, Pos, Settled},
-};
+use rtdb_value::ordered_hex::hex_bytes;
+use {rtdb_value::{error::Result, position::Pos}, rtdb_types::kernel::{Cut, Intake, KeyName, ObjectName, Settled}};
 use serde_json::{Value, json};
 
 pub(super) enum CasChange {
@@ -533,7 +530,7 @@ mod tests {
             session: None,
             grants: Vec::new(),
         };
-        let unknown = Err(rtdb_types::Anomaly::fault(
+        let unknown = Err(rtdb_value::error::Anomaly::fault(
             "test",
             "provider reply unavailable",
         ));

@@ -1,6 +1,6 @@
 use arrow_array::{Array, UnionArray};
 use arrow_schema::DataType;
-use rtdb_types::{Anomaly, ListKind, ListValue, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, list_value::ListValue, value::Value};
 
 /// Bounds allocations made by `build_array` and `copy_array`, including temporary value clones and Arrow container capacities.
 /// Sum this bound for each column before building a batch; existing input values require their own reservation.
@@ -111,7 +111,7 @@ fn cell_cost(logical: &LogicalType, value: &Value) -> Result<usize> {
                 for value in values { bytes = add(bytes, cell_cost(element, value)?)?; }
             }
             Value::List(values) | Value::FixedSizeList(values) => match values.view() {
-                rtdb_types::ListView::Values(values) => {
+                rtdb_value::list_value::ListView::Values(values) => {
                     for value in values { bytes = add(bytes, cell_cost(element, value)?)?; }
                 }
                 _ => {
@@ -200,7 +200,7 @@ fn value_depth(value: &Value) -> usize {
         Value::Struct(fields) => fields.values().map(value_depth).max().unwrap_or(0),
         Value::Set(values) => values.iter().map(value_depth).max().unwrap_or(0),
         Value::List(values) | Value::FixedSizeList(values) => match values.view() {
-            rtdb_types::ListView::Values(values) => values.iter().map(value_depth).max().unwrap_or(0),
+            rtdb_value::list_value::ListView::Values(values) => values.iter().map(value_depth).max().unwrap_or(0),
             _ => usize::from(!values.is_empty()),
         },
         Value::Map { entries, .. } => entries.iter().map(|(key, value)| value_depth(key).max(value_depth(value))).max().unwrap_or(0) + 1,
@@ -219,7 +219,7 @@ fn clone_cost(value: &Value) -> Result<usize> {
         Value::Set(values) => {
             for value in values { bytes = add(bytes, clone_cost(value)?)?; }
         }
-        Value::List(values) | Value::FixedSizeList(values) => if let rtdb_types::ListView::Values(values) = values.view() {
+        Value::List(values) | Value::FixedSizeList(values) => if let rtdb_value::list_value::ListView::Values(values) = values.view() {
             for value in values { bytes = add(bytes, clone_cost(value)?)?; }
         },
         Value::Map { entries, .. } => for (key, value) in entries {
@@ -239,12 +239,12 @@ fn clone_cost(value: &Value) -> Result<usize> {
 fn map_node_cost() -> Result<usize> { add(multiply(add(std::mem::size_of::<Value>(), std::mem::size_of::<String>())?, 2)?, 64) }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn multiply(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(overflow) }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-bound", "Array builder allocation bound cannot be represented").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-bound", "Array builder allocation bound cannot be represented").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {
     use super::{add, cell_cost, packed_number_cost};
-    use rtdb_types::{ListValue, Value};
+    use rtdb_value::{list_value::ListValue, value::Value};
 
     #[test]
     fn packed_child_estimates_match_the_exact_scalar_allocation_bound() {

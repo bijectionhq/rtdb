@@ -2,18 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{
-    EntityId, TableRef, Timestamp, Value,
-    custody_release::CustodyGroupId,
-    rtdb_v1::{Basis, Claim, ValidTime, ValidTimeBound},
-    transaction_api::{
-        DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus,
-        request::{
-            Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation,
-            GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window,
-        },
-    },
-};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::{custody_release::CustodyGroupId, rtdb_v1::{Claim, ValidTime, ValidTimeBound}, transaction_api::{DecisionClockEvidence, FUNDED_APPOINTMENT, NativeOutcome, NativeReceipt, NativeTxStatus, request::{Cell, CountRange, CustodyPlacement, CustodyTarget, Declaration, DerivedCustodyReservation, GroupedCount, Guard, Op, RankedIndexKind, ReservationRequest, Row, Transact, Version, When, Window}}}};
 use tonic::Status;
 
 use crate::{error, v1 as proto};
@@ -257,7 +246,7 @@ fn declaration(
                             rtdb_columnar::from_field(field).map_err(error::anomaly)?,
                         ))
                     })
-                    .collect::<Result<rtdb_types::StructFields<_>, Status>>()?;
+                    .collect::<Result<rtdb_value::ordered::StructFields<_>, Status>>()?;
                 if columns.len() != schema.fields().len() {
                     return Err(error::incorrect("Duplicate column in schema"));
                 }
@@ -570,7 +559,7 @@ pub fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(), Stat
 #[cfg(test)]
 mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray};
-    use rtdb_types::Interval;
+    use rtdb_value::time::Interval;
 
     use super::*;
 

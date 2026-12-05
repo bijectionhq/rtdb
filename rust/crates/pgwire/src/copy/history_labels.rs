@@ -7,7 +7,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use crate::error::protocol;
@@ -123,7 +123,7 @@ fn dictionary_bound() -> Anomaly {
     Anomaly::incorrect(
         "rtdb.pgwire/history-label-bound",
         "History label dictionary exceeds its bound",
-    ).with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+    ).with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }
 
 fn label_id(spelling: &str) -> [u8; 16] {

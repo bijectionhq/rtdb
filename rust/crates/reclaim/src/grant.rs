@@ -1,6 +1,6 @@
 use std::{borrow::Borrow, collections::BTreeSet};
 
-use rtdb_types::kernel::{Intake, Pos, Settled};
+use {rtdb_types::kernel::{Intake, Settled}, rtdb_value::position::Pos};
 
 use crate::graph::{Reach, reach};
 use crate::state::AllocationStatus;

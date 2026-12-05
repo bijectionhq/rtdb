@@ -57,8 +57,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
 #[cfg(test)]
 use rtdb_query_scan::gather;
 use rtdb_format::trie::{PageSummary};
-use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
-    AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
+use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventHeader, EventOp, Interval, TemporalBounds}, error::{AnomalyKind, Result}, id::{EntityId, Iid}, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
@@ -103,7 +102,7 @@ impl ScanFilter {
                 | Expr::Binary { op: BinaryOp::And | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq, .. });
             range &= range_operator || match expr {
                 Expr::Column { .. } | Expr::Literal(_) => true,
-                Expr::Parameter { data_type, .. } => *data_type != rtdb_types::LogicalType::Nothing,
+                Expr::Parameter { data_type, .. } => *data_type != rtdb_value::logical::LogicalType::Nothing,
                 _ => false,
             };
             total &= range_operator || match expr {
@@ -136,8 +135,8 @@ impl ScanFilter {
         Ok(Some(Self { schema, predicate: predicate.clone(), admission: Admission::of(predicate), compiled, _reservation: reservation }))
     }
 
-    fn total_scalar(data_type: &rtdb_types::LogicalType) -> bool {
-        use rtdb_types::{LogicalType, ScalarType};
+    fn total_scalar(data_type: &rtdb_value::logical::LogicalType) -> bool {
+        use rtdb_value::logical::{LogicalType, ScalarType};
         match data_type {
             LogicalType::Null => true,
             LogicalType::Maybe(inner) => Self::total_scalar(inner),
@@ -346,7 +345,7 @@ pub(crate) fn include_iid(scan: &mut Scan) -> Result<usize> {
     let id = scan.columns.iter().map(|field| field.id.0).max().unwrap_or(0)
         .checked_add(1).ok_or_else(|| invalid("scan-column", "Column identifier space is exhausted"))?;
     scan.columns.push(rtdb_plan::Field { id: rtdb_plan::ColumnId(id), name: "_iid".into(), qualifier: None,
-        qualified_only: false, unnamed: true, data_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::FixedSizeBinary(16)) });
+        qualified_only: false, unnamed: true, data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16)) });
     Ok(position)
 }
 
@@ -549,7 +548,7 @@ impl PartitionNarrowing for PushdownFilters {
         self.0.path_matches(schema, lower, upper, canonical)
     }
 
-    fn page_matches(&self, schema: &[rtdb_plan::Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: rtdb_types::StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
+    fn page_matches(&self, schema: &[rtdb_plan::Field], columns: &rtdb_format::metadata::LeafStatistics<'_>, seed: rtdb_value::id::StatsSeed, memory: &Arc<MemoryBudget>) -> Result<bool> {
         self.0.page_matches(schema, columns, seed, memory)
     }
 
@@ -564,7 +563,7 @@ impl PartitionFilter for ScanFilter {
 
 #[async_trait]
 impl ScanBasis for Execution {
-    fn current_time(&self) -> rtdb_types::Instant { self.context.current_time }
+    fn current_time(&self) -> rtdb_value::instant_text::Instant { self.context.current_time }
 
     fn system_basis(&self, database: &str, snapshot: &Snapshot) -> Result<SystemBasis> {
         Ok(match self.context.catalog.read_admission(database)? {
@@ -579,7 +578,7 @@ impl ScanBasis for Execution {
         let scope = self.scope()?;
         async fn value(
             expression: &rtdb_plan::Expr,
-            fallback: rtdb_types::Instant,
+            fallback: rtdb_value::instant_text::Instant,
             execution: &Execution,
             scope: &rtdb_expr::EvaluationScope,
         ) -> Result<Timestamp> {
@@ -671,7 +670,7 @@ mod tests {
     fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
         use rtdb_format::IidPrefixRange;
         use rtdb_format::trie::select_point_pages;
-        use rtdb_types::kernel::Pos;
+        use rtdb_value::position::Pos;
 
         let iid = |prefix: [u8; 4], rest: u8| {
             let mut bytes = [rest; 16];
@@ -716,7 +715,7 @@ mod tests {
         Ok(SemanticPages { batches, memory })
     }
 
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
     use super::*;
     use rtdb_unit_store::ReservedReads;
     use std::ops::Range;
@@ -736,7 +735,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_types::store::Result as StorageResult;
     use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
-    use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
+    use rtdb_value::{id::{EntityId, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, position::{TransactionKey, TxId, Pos}};
     use tokio_util::sync::CancellationToken;
 
 
@@ -840,7 +839,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let probe = Expr::Literal(Value::list(vec![Value::F64(1.0)]));
         let limit = Expr::Literal(Value::I64(4));
         let call = Expr::Call { name: "APPROXIMATE_NEAREST".into(), args: vec![scan.columns[0].expression(), probe.clone(), limit.clone()],
-            return_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool) };
+            return_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool) };
         let positive = Expr::binary(BinaryOp::And, Expr::Literal(Value::Bool(true)), call.clone());
         let Some(IndexAsk::Nearest { column, probe: bound_probe, limit: bound_limit }) = nearest_ask(&scan, &positive) else {
             panic!("Expected an index request for the positive nearest predicate");
@@ -854,17 +853,17 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (state, table, _) = live_table();
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (scan, _, _) = descriptor_scan(state.value().snapshot(), table, storage);
-        let region = Expr::Parameter { index: 0, data_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary) };
+        let region = Expr::Parameter { index: 0, data_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Binary) };
         let matching = |operation: &str| Expr::Call {
             name: "spatial_match".into(),
             args: vec![scan.columns[0].expression(), region.clone(), Expr::Literal(Value::Utf8("tagged-wkb-v1".into())),
                 Expr::Literal(Value::Utf8(operation.into()))],
-            return_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool),
+            return_type: rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool),
         };
         let intersects = matching("intersects");
 
         assert!(matches!(spatial_ask(&scan, &intersects),
-            Some(IndexAsk::Spatial { encoding: rtdb_types::SpatialGeometryEncoding::TaggedWkb, region: found, .. }) if found == &region));
+            Some(IndexAsk::Spatial { encoding: rtdb_value::spatial_geometry::SpatialGeometryEncoding::TaggedWkb, region: found, .. }) if found == &region));
         assert!(spatial_ask(&scan, &matching("disjoint")).is_none());
         assert!(spatial_ask(&scan, &Expr::unary(UnaryOp::Not, intersects)).is_none());
     }
@@ -961,7 +960,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     fn fixture_l0(live: &rtdb_fold_persisted::live::LiveIndex) -> TrieKey {
         let committed = live.latest_completed_tx().expect("the fixture has a committed cut");
-        TrieKey::l0(rtdb_types::kernel::Pos(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
+        TrieKey::l0(rtdb_value::position::Pos(u64::try_from(committed.tx_id.0).unwrap())).unwrap()
     }
 
     pub(super) fn live_table() -> (PartitionState, TableRef, Vec<StoredEvent>) {
@@ -1644,7 +1643,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             ("v".into(), LogicalType::Scalar(ScalarType::Utf8)),
         ]);
         let pages = [&events[..1], &events[1..]].map(|events| {
-            build_event_batch(events, Some(fields.clone()), Some(rtdb_types::RunEndWidth::I32)).unwrap()
+            build_event_batch(events, Some(fields.clone()), Some(rtdb_value::logical::RunEndWidth::I32)).unwrap()
         });
         let data = write_file(pages[0].schema_ref(), &pages).unwrap();
         let store = Arc::new(MemoryStore::default());
@@ -1789,7 +1788,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn fts_arrow_point_scan_gathers_the_selected_persisted_event() {
         use crate::{ResolvedSearchRow, IndexAccess, ScanRequest, SearchRowLocation};
 
-        struct Point { trie: TrieKey, version: rtdb_types::RowVersion }
+        struct Point { trie: TrieKey, version: rtdb_value::time::RowVersion }
         #[async_trait]
         impl IndexAccess for Point {
             fn serves(&self, ask: &IndexAsk<'_>) -> crate::IndexSupport {
@@ -2057,7 +2056,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert!(snapshot.trie_catalog().iter_tries(&table).all(|trie| trie.artefact(rtdb_types::object_keys::ENTITY_HISTORY_KIND,
             &rtdb_types::object_keys::entity_history_id(), rtdb_types::object_keys::ENTITY_HISTORY_VERSION).is_none()));
         let (mut scan, execution, _) = descriptor_scan(snapshot, table, Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)));
-        let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
+        let at = |micros| TemporalFilter::At(Expr::Literal(Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }));
         (scan.valid_time, scan.system_time) = (at(150), at(150));
         scan.access.restrict([events[1].iid].into());
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
@@ -2171,7 +2170,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
-        let origins = [0, 1, 2].map(|row| rtdb_types::EventOrigin::at([1; 16], row, trie.through()));
+        let origins = [0, 1, 2].map(|row| rtdb_value::time::EventOrigin::at([1; 16], row, trie.through()));
         let mut first = events[0].clone();
         first.entity_key = Some(vec![1].into());
         first.origin = Some(origins[0]);
@@ -2285,7 +2284,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         earlier.system_from = Timestamp(75);
         events.insert(2, earlier);
         let memory = MemoryBudget::new(1 << 20);
-        for layout in [None, Some(rtdb_types::RunEndWidth::I16)] {
+        for layout in [None, Some(rtdb_value::logical::RunEndWidth::I16)] {
             let batch = build_event_batch(&events, Some(put_fields.clone()), layout).unwrap();
             let cached = ScanPage { batch: IndexBatch::new(batch, &memory).unwrap(), bound: 0 };
             assert_eq!(cached.point_ordinals(events[1].iid).unwrap(), 1..3);
@@ -2676,7 +2675,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn vector_payloads_keep_their_arrow_children_through_join_and_sort_spills() {
         use arrow_array::{Float32Array, Float64Array};
         use rtdb_plan::{BinaryOp, JoinKind, Relation, RelationNode, SortExpr};
-        use rtdb_types::ListKind;
+        use rtdb_value::logical::ListKind;
 
         let nan32 = f32::from_bits(0x7fc0_2357);
         let nan64 = f64::from_bits(0x7ff8_0000_0000_4321);

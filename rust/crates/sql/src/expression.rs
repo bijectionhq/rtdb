@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{AggregateExpr, AggregateFunction, BinaryOp, BuiltinFunction as B, CastTarget, Expr, Field, FunctionId, PercentileFraction, PercentileKind, Relation, Schema, SortExpr, SqlNotice, UnaryOp, Unresolved};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 use sqlparser::ast::{self as ast, Spanned};
 
 use crate::PrepareOptions;
@@ -174,10 +174,10 @@ impl ExpressionBinder<'_, '_> {
                     (_, Value::Utf8(text)) if CustomStringLiteral::from_type(&value.data_type).is_some() => {
                         match CustomStringLiteral::from_type(&value.data_type).expect("guarded custom literal type") {
                             CustomStringLiteral::Uri => {
-                                rtdb_types::UriParts::parse(text).map_err(|failure| error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null"))))?;
+                                rtdb_value::uri::UriParts::parse(text).map_err(|failure| error(format!("Cannot parse uri: {}", failure.message.as_deref().unwrap_or("null"))))?;
                                 Expr::Literal(Value::Uri(text.clone()))
                             }
-                            CustomStringLiteral::Keyword => Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name(text.strip_prefix(':').unwrap_or(text)))),
+                            CustomStringLiteral::Keyword => Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name(text.strip_prefix(':').unwrap_or(text)))),
                             CustomStringLiteral::Duration => Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse(text)
                                 .map_err(|message| error(format!("Cannot parse duration: {text} - failed with message {message}")))?),
                         }
@@ -345,7 +345,7 @@ impl ExpressionBinder<'_, '_> {
                 match name {
                     ScalarName::PgSleep | ScalarName::PgSleepFor => {
                         let source = args.into_iter().next().expect("validated PG_SLEEP arity");
-                        let target = CastTarget::Fixed(LogicalType::Scalar(ScalarType::Duration(rtdb_types::TimeUnit::Millisecond)));
+                        let target = CastTarget::Fixed(LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Millisecond)));
                         call(B::Sleep.into(), vec![Expr::Cast { expr: Box::new(source), target }])?
                     }
                     ScalarName::Series(series) => self.series(series, args)?,
@@ -607,7 +607,7 @@ pub(crate) fn character_length_function(units: &ast::CharacterLengthUnits) -> Re
     if unit.value == accepted {
         Ok(function)
     } else {
-        Err(rtdb_types::Anomaly::incorrect("xtdb.error/illegal-arg", format!("No matching clause: {}", unit.value)))
+        Err(rtdb_value::error::Anomaly::incorrect("xtdb.error/illegal-arg", format!("No matching clause: {}", unit.value)))
     }
 }
 
@@ -615,7 +615,7 @@ pub(crate) fn string_operator_function(name: &str) -> Result<&str> {
     match name.strip_prefix("position/") {
         Some("CHARACTERS") => Ok("position"),
         Some("OCTETS") => Ok("octet_position"),
-        Some(units) => Err(rtdb_types::Anomaly::incorrect("xtdb.error/illegal-arg", format!("No matching clause: {units}"))),
+        Some(units) => Err(rtdb_value::error::Anomaly::incorrect("xtdb.error/illegal-arg", format!("No matching clause: {units}"))),
         None => Ok(name),
     }
 }

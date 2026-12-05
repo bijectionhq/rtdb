@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
 use rtdb_sql::{PrepareOptions, prepare};
-use rtdb_types::{LogicalType, Result, ScalarType};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 struct CatalogFixture;
 impl Catalog for CatalogFixture {

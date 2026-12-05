@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::CatalogMetric;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 struct ReservedText { value: String, _reservation: Arc<MemoryReservation>, limit: usize }
 impl ReservedText {
@@ -140,4 +140,4 @@ fn labels(tags: &std::collections::BTreeMap<String, String>, extra: Option<(&str
     output
 }
 fn number(value: f64) -> String { if value.is_nan() { "NaN".into() } else if value == f64::INFINITY { "+Inf".into() } else if value == f64::NEG_INFINITY { "-Inf".into() } else { value.to_string() } }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/render-limit", "Metrics output exceeds its allocation bound").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.metrics/render-limit", "Metrics output exceeds its allocation bound").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

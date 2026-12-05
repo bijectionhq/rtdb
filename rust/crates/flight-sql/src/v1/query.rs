@@ -19,7 +19,7 @@ use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restar
 #[cfg(test)]
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_types::{Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, LabelScope}};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{rtdb_v1::{At, ClaimEvidence}, kernel::LabelScope}};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 
@@ -723,7 +723,7 @@ fn sql_reads(call: &Call, request: &proto::QueryRequest) -> Reads {
 #[cfg(test)]
 mod tests {
     use rtdb_session::{QueryFiles, ScopedLabels};
-    use rtdb_types::{MemoryBudget, TableRef, Value};
+    use {rtdb_types::MemoryBudget, rtdb_value::{id::TableRef, value::Value}};
     use super::*;
     use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch};
 
@@ -758,7 +758,7 @@ mod tests {
         use rtdb_fold_persisted::PartitionState;
         use rtdb_fold_persisted::live::TransactionBuffer;
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::{Interval, StructFields, TransactionKey, TxId};
+        use rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}};
         use tokio_util::sync::CancellationToken;
 
         let docs = TableRef::new("public", "docs");

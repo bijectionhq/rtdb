@@ -2,10 +2,7 @@ use rtdb_tx::transact::{
     Receipt, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
 };
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{
-    Result,
-    store::append::{AppendDecision, AppendError, AppendOutcome, AppendReceipt, AppendRefusal},
-};
+use {rtdb_value::error::Result, rtdb_types::store::append::{AppendDecision, AppendError, AppendOutcome, AppendReceipt, AppendRefusal}};
 
 use super::transaction::OrderedReceipt;
 

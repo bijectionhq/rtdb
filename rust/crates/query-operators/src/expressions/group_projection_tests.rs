@@ -3,7 +3,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch};
-use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
 use crate::expression_execution::{ExpressionExecution, OuterRows};
 

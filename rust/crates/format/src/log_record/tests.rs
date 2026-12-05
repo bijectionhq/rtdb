@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::{Timestamp, kernel::{DatabaseId, ObjectRef, Pos}};
+use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectRef}};
 
 fn object(kind: ObjectKind) -> ObjectId {
     ObjectId {
@@ -173,7 +173,7 @@ fn files() -> Vec<crate::log::proto::publication::File> {
     use crate::log::proto::publication;
     vec![publication::File {
         data: Some(publication::PhysicalObject { sealed: None, name: Some(name(4).into()), sha256: Some(vec![5; 32]), length: Some(16), version: None }),
-        trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(8)).unwrap().to_string()),
+        trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(8)).unwrap().to_string()),
         ..Default::default()
     }]
 }
@@ -186,7 +186,7 @@ fn root_publish() -> kernel::RootPublish {
         chain: [3; 32],
         fold: [4; 32],
         t_through: Timestamp(-5),
-        reader_lease_floor: rtdb_types::Timestamp::MIN,
+        reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
         writer_history_floor: 0,
     }
 }

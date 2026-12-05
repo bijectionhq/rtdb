@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
-use rtdb_types::StructFieldsIter;
+use rtdb_value::ordered::StructFields;
+use rtdb_value::ordered::StructFieldsIter;
 use std::{iter::FusedIterator, ops::Range, slice};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 use super::storage::{FormId, LiteralId, FormStorage, RawKind, LiteralKind};
 
 #[cfg(test)]
@@ -69,7 +69,7 @@ impl<'a> RegexFormPairs<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum LiteralSource<'a> { Legacy(&'a Value), Packed(rtdb_types::ListView<'a>, usize), Stored(&'a FormStorage, LiteralId) }
+enum LiteralSource<'a> { Legacy(&'a Value), Packed(rtdb_value::list_value::ListView<'a>, usize), Stored(&'a FormStorage, LiteralId) }
 /// An immutable physical literal borrow from an external Value or canonical raw root.
 #[derive(Clone, Copy)]
 pub struct RegexLiteralView<'a>(LiteralSource<'a>);
@@ -112,13 +112,13 @@ impl<'a> RegexLiteralView<'a> {
     }
 }
 #[derive(Clone, Copy)]
-enum LeafSource<'a> { Borrowed(&'a Value), Packed(rtdb_types::ListView<'a>, usize) }
+enum LeafSource<'a> { Borrowed(&'a Value), Packed(rtdb_value::list_value::ListView<'a>, usize) }
 
 #[derive(Clone, Copy)]
 pub struct RegexLeaf<'a>(LeafSource<'a>);
 
 impl<'a> RegexLeaf<'a> {
-    pub fn packed_float(self) -> Option<rtdb_types::FloatComponent> {
+    pub fn packed_float(self) -> Option<rtdb_value::list_value::FloatComponent> {
         match self.0 {
             LeafSource::Packed(values, index) => values.typed_float(index),
             LeafSource::Borrowed(_) => None,
@@ -134,7 +134,7 @@ impl<'a> RegexLeaf<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum LiteralSequence<'a> { Legacy(&'a [Value]), Fixed(rtdb_types::ListView<'a>), Stored(&'a FormStorage, &'a [LiteralId]) }
+enum LiteralSequence<'a> { Legacy(&'a [Value]), Fixed(rtdb_value::list_value::ListView<'a>), Stored(&'a FormStorage, &'a [LiteralId]) }
 /// A borrowed ordered physical sequence; no child Value is reconstructed.
 #[derive(Clone, Copy)]
 pub struct RegexLiterals<'a>(LiteralSequence<'a>);
@@ -143,7 +143,7 @@ impl<'a> RegexLiterals<'a> {
     pub fn is_empty(self) -> bool { self.len() == 0 }
     pub fn get(self, index: usize) -> Option<RegexLiteralView<'a>> {
         match self.0 {
-            LiteralSequence::Legacy(values) | LiteralSequence::Fixed(rtdb_types::ListView::Values(values)) => values.get(index).map(RegexLiteralView::new),
+            LiteralSequence::Legacy(values) | LiteralSequence::Fixed(rtdb_value::list_value::ListView::Values(values)) => values.get(index).map(RegexLiteralView::new),
             LiteralSequence::Fixed(values) => (index < values.len()).then_some(RegexLiteralView(LiteralSource::Packed(values, index))),
             LiteralSequence::Stored(storage, values) => values.get(index).map(|id| RegexLiteralView(LiteralSource::Stored(storage, *id))),
         }

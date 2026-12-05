@@ -1,6 +1,6 @@
 use bigdecimal::BigDecimal;
 use num_bigint::BigInt;
-use rtdb_types::{Anomaly, Result, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 use std::{cmp::Ordering, str::FromStr};
 
 fn unsupported() -> Anomaly { Anomaly::unsupported("rtdb.conformance/slt-format", "Value has no qualified pinned SLT formatter") }
@@ -82,10 +82,10 @@ fn real(value: &Value, maximum: usize) -> Result<String> {
 
 fn integer(value: &Value) -> Result<String> {
     if matches!(value, Value::Utf8(_)) { return Ok("0".into()); }
-    if let Some(value) = rtdb_types::numeric::integer(value) { return Ok((value as i64).to_string()); }
+    if let Some(value) = rtdb_value::numeric::integer(value) { return Ok((value as i64).to_string()); }
     match value {
         Value::F32(_) | Value::F64(_) | Value::Decimal(_) => {
-            let number = rtdb_types::numeric::number(value).ok_or_else(unsupported)?;
+            let number = rtdb_value::numeric::number(value).ok_or_else(unsupported)?;
             if number < i64::MIN as f64 || number > i64::MAX as f64 {
                 return Err(Anomaly::incorrect("rtdb.conformance/slt-integer-format", "Pinned long coercion exceeds signed 64 bits"));
             }
@@ -115,13 +115,13 @@ fn text(value: &Value, nested: bool) -> Result<String> {
         Value::U8(value) => value.to_string(), Value::U16(value) => value.to_string(), Value::U32(value) => value.to_string(), Value::U64(value) => value.to_string(),
         Value::F32(value) => java_float(f64::from(*value), value.to_string(), format!("{value:e}")), Value::F64(value) => float_text(*value),
         Value::Decimal(value) => {
-            let text = rtdb_types::decimal_text(value);
+            let text = rtdb_value::decimal_text::decimal_text(value);
             if nested { format!("{text}M") } else { text }
         }
         Value::Keyword(value) => format!(":{}", value.as_str()),
         Value::Uuid(value) => uuid::Uuid::from_bytes(*value).to_string(), Value::Uri(value) => value.clone(),
-        Value::DateDay(day) => rtdb_types::CivilDate::from_epoch_day(i64::from(*day))?.to_string(),
-        Value::DateMilli(value) => rtdb_types::CivilDate::from_epoch_day(value.div_euclid(rtdb_types::MILLIS_PER_DAY))?.to_string(),
+        Value::DateDay(day) => rtdb_value::calendar::CivilDate::from_epoch_day(i64::from(*day))?.to_string(),
+        Value::DateMilli(value) => rtdb_value::calendar::CivilDate::from_epoch_day(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?.to_string(),
         Value::Time { value, unit, .. } => {
             let nanos = nanos(*value, *unit);
             if !(0..86_400_000_000_000).contains(&nanos) { return Err(unsupported()); }
@@ -130,9 +130,9 @@ fn text(value: &Value, nested: bool) -> Result<String> {
         Value::Timestamp { value, unit, timezone } => {
             let nanos = nanos(*value, *unit);
             let seconds = i64::try_from(nanos.div_euclid(1_000_000_000)).map_err(|_| unsupported())?;
-            let zone = timezone.as_deref().map(rtdb_types::ZoneId::parse).transpose()?;
+            let zone = timezone.as_deref().map(rtdb_value::zone::ZoneId::parse).transpose()?;
             let offset = zone.map(|zone| zone.offset_at(seconds)).transpose()?;
-            let local = rtdb_types::CivilDateTime::from_epoch_nanos(nanos + i128::from(offset.map_or(0, |offset| offset.seconds())) * 1_000_000_000)?;
+            let local = rtdb_value::calendar::CivilDateTime::from_epoch_nanos(nanos + i128::from(offset.map_or(0, |offset| offset.seconds())) * 1_000_000_000)?;
             let text = format!("{}T{}", local.date(), local_time(local.second_of_day(), local.nano()));
             match (zone, offset) {
                 (Some(zone), Some(offset)) => { let name = zone.to_string(); format!("{text}{offset}{}", if name == offset.to_string() { String::new() } else { format!("[{name}]") }) },
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(cell(b'R', &Value::F64(f64::NAN)).unwrap(), "NaN");
     }
     fn decimal(coefficient: i128, scale: i32) -> Value {
-        Value::Decimal(rtdb_types::DecimalValue::new(coefficient.to_be_bytes().to_vec(), 32, scale, 128).unwrap())
+        Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), 32, scale, 128).unwrap())
     }
     #[test] fn decimal_fixed_format_checks_expansion_before_rounding() {
         for (coefficient, scale, expected) in [(1, i32::MAX, "0.000"), (-1, i32::MAX, "-0.000"), (0, i32::MIN, "0.000"), (99995, 4, "10.000"), (-5, 4, "-0.001"), (4, 4, "0.000")] {
@@ -239,8 +239,8 @@ mod tests {
         assert_eq!(cell(b'T', &Value::Time { value: 123_000_000, unit: TimeUnit::Nanosecond, bit_width: 64 }).unwrap(), "00:00:00.123");
     }
     #[test] fn temporal_formatter_preserves_wide_dates_and_future_region_rules() {
-        let day = rtdb_types::CivilDate::from_ymd(300_000,7,1).unwrap().epoch_day();
-        assert_eq!(cell(b'T',&Value::DateDay(i32::MAX)).unwrap(),rtdb_types::CivilDate::from_epoch_day(i64::from(i32::MAX)).unwrap().to_string());
+        let day = rtdb_value::calendar::CivilDate::from_ymd(300_000,7,1).unwrap().epoch_day();
+        assert_eq!(cell(b'T',&Value::DateDay(i32::MAX)).unwrap(),rtdb_value::calendar::CivilDate::from_epoch_day(i64::from(i32::MAX)).unwrap().to_string());
         let timestamp = Value::Timestamp { value: day * 86_400 - 7200,unit: TimeUnit::Second,timezone: Some("Europe/Paris".into()) };
         assert_eq!(cell(b'T',&timestamp).unwrap(),"+300000-07-01T00:00+02:00[Europe/Paris]");
         assert!(cell(b'T',&Value::list(vec![timestamp])).is_err());

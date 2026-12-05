@@ -8,7 +8,7 @@ use logkeeper_contract::{
     FenceCertificate, Head, HeadReads, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, Next, ReadResult, Refusal,
     RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::{LogLimits, restorable_floor::RestorableFloor, scoped_head::{ADOPT, BirthOrigin, HeadObservation, PARK_CUT, RecordedCut, ScopedHeadRegisters}};

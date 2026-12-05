@@ -7,10 +7,7 @@ use rtdb_columnar::{
 };
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
-use rtdb_types::{
-    Anomaly, EventHeader, EventOp, LogicalType, OrderedSet, Result, StructFields, TableIids, Timestamp, Value,
-    absent_type, declare_column_types,
-};
+use {rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp}, logical::LogicalType, ordered::{OrderedSet, StructFields}, timestamp::Timestamp, value::Value}, rtdb_types::{TableIids, absent_type, declare_column_types}};
 
 #[derive(Debug)]
 pub struct IndexBatch {

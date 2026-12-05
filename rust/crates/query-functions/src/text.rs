@@ -12,7 +12,7 @@ use rtdb_expr::kernels::{
     text_substring, text_trim,
 };
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
-use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{AnomalyKind, Result}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar}, super::binary::{Input, SignedInput}, super::concat::operand_count, super::size_error};
 use rtdb_query_columnar::BatchWork;

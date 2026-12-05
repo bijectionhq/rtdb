@@ -1,8 +1,8 @@
-use rtdb_types::numeric::{integer, number};
-use rtdb_types::float_order;
+use rtdb_value::numeric::{integer, number};
+use rtdb_value::value::float_order;
 use crate::numeric::{exact_decimal, inapplicable};
 use crate::temporal::{date_days, timestamp_units, IntervalParts};
-use rtdb_types::{Anomaly, ListView, NumericCell, NumericSpan, Result, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::ListView, numeric_list::{NumericCell, NumericSpan}, logical::TimeUnit, value::Value};
 use std::cmp::Ordering;
 use crate::EvaluationScope;
 
@@ -11,7 +11,7 @@ pub(crate) fn nullish(value: &Value) -> bool { matches!(value, Value::Null | Val
 fn contains_set(value: &Value) -> bool {
     match value {
         Value::Set(_) => true,
-        Value::List(values) => matches!(values.view(), rtdb_types::ListView::Values(values) if values.iter().any(contains_set)),
+        Value::List(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(contains_set)),
         Value::Struct(fields) => fields.values().any(contains_set),
         _ => false,
     }
@@ -31,14 +31,14 @@ fn admit_equality(left: &Value, right: &Value, allocation: Option<&EvaluationSco
     validate_equality_values(left, right)
 }
 fn validate_equality_values(left: &Value, right: &Value) -> Result<()> {
-    fn shape(value: &Value) -> rtdb_types::LogicalType {
-        use rtdb_types::{ListKind, LogicalType as T};
+    fn shape(value: &Value) -> rtdb_value::logical::LogicalType {
+        use rtdb_value::logical::{ListKind, LogicalType as T};
         match value {
             Value::Set(_) => T::List { kind: ListKind::Set, element: Box::new(T::Nothing) },
             Value::List(values) => T::list(match values.view() {
-                rtdb_types::ListView::Values([]) => T::Nothing,
-                rtdb_types::ListView::Values([value]) => shape(value),
-                rtdb_types::ListView::Values(values) => T::join_all(&values.iter().map(shape).collect::<Vec<_>>()),
+                rtdb_value::list_value::ListView::Values([]) => T::Nothing,
+                rtdb_value::list_value::ListView::Values([value]) => shape(value),
+                rtdb_value::list_value::ListView::Values(values) => T::join_all(&values.iter().map(shape).collect::<Vec<_>>()),
                 view if view.is_empty() => T::Nothing,
                 _ => T::Null,
             }),
@@ -256,7 +256,7 @@ fn emitted_eq(left: &Value, right: &Value, allocation: Option<&EvaluationScope>)
         return Ok(left.months == right.months && left.days == right.days && left.nanos == right.nanos);
     }
     if let (Value::Uri(left),Value::Uri(right)) = (left,right) {
-        return Ok(rtdb_types::UriParts::parse(left)?.equivalent(&rtdb_types::UriParts::parse(right)?));
+        return Ok(rtdb_value::uri::UriParts::parse(left)?.equivalent(&rtdb_value::uri::UriParts::parse(right)?));
     }
     Ok(left == right)
 }
@@ -419,7 +419,7 @@ pub fn compare_in_timezone(left: &Value, right: &Value, nulls_first: bool, timez
 #[cfg(test)]
 mod numeric_lists {
     use super::*;
-    use rtdb_types::{DecimalValue, ListValue};
+    use rtdb_value::{decimal_text::DecimalValue, list_value::ListValue};
 
     #[test]
     fn cross_category_numeric_lists_follow_scalar_comparison_rules() {

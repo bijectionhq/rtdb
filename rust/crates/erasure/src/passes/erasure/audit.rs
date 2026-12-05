@@ -10,7 +10,7 @@ use rtdb_fold_core::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
+use {rtdb_types::{MemoryBudget, kernel::UnitSeal}, rtdb_value::{error::Result, id::TableRef}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

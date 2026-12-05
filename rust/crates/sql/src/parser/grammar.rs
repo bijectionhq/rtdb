@@ -9,7 +9,7 @@ mod ownership_tests;
 
 use std::fmt;
 use std::sync::Arc;
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget};
+use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::Anomaly};
 pub(crate) use token::{ExpectedSymbol, TokenSet, TokenType};
 pub(super) use source::pinned_symbol;
 

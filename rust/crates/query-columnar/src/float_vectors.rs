@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, NullArray, Uni
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, UnionFields};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, FloatComponent, ListKind, ListView, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListView}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use crate::size_error;
 
@@ -116,7 +116,7 @@ pub fn pack_float_vectors(
         for value in cells {
             let len = value.list_view().map_or(0, |view| view.len());
             end += len;
-            offsets.push(i32::try_from(end).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+            offsets.push(i32::try_from(end).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
         }
         Arc::new(ListArray::try_new(construction_item, OffsetBuffer::new(ScalarBuffer::from(offsets)), child, nulls).map_err(arrow_error)?)
     };
@@ -172,7 +172,7 @@ fn dense_child(
             },
         };
         tags.push(tag);
-        offsets.push(i32::try_from(offset).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+        offsets.push(i32::try_from(offset).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
     }
     let children = fields.iter().map(|(_, field)| -> ArrayRef {
         match field.data_type() {

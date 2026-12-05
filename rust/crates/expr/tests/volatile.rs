@@ -2,7 +2,7 @@ use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call_async};
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
     let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use rand_core::RngCore;
 use rtdb_types::runtime::{ExpressionEffects, RuntimePause};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 struct Runtime;
 

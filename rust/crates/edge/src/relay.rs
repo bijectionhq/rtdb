@@ -8,11 +8,11 @@ use crate::front::FlightIngress;
 
 use rtdb_identity::Certified;
 use logkeeper_contract::{HeadVersion, KeyDigest};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use rtdb_cell::lifecycle::CellLifecycle;
 use rtdb_cell::peer::{self, Answer, Handler, Request, Transport, Verdict};
-use rtdb_types::lineage::LineageDbId;
+use rtdb_value::lineage::LineageDbId;
 
 /// What the node's end of the peer protocol asks of the node: its pool's handovers, its drain and the cell's acts.
 #[async_trait::async_trait]

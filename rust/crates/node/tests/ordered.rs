@@ -18,7 +18,7 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_query::QueryCursor;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
-use rtdb_types::{Result, TableRef, Timestamp, Value, kernel::ObjectName};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_types::kernel::ObjectName};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -191,7 +191,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let (at, root) = {
         let parent = placed.serving("xtdb");
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         (at, root)
     };
     placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();

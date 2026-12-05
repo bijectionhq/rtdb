@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::json_value::JsonValue as Json;
 use super::{ConnectData, ConnectSchema, ConversionContext, error};
 
@@ -56,9 +56,9 @@ impl JsonPlan {
 }
 #[cfg(test)]
 mod tests {
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
     use super::*;
-    use rtdb_types::{TimeUnit, Value};
+    use rtdb_value::{logical::TimeUnit, value::Value};
     #[test]
     fn recursive_json_schema_values_keep_local_document_references() {
         let plan = JsonPlan::parse(r##"{"type":"object","title":"Node","properties":{"value":{"type":"integer"},"next":{"oneOf":[{"type":"null"},{"$ref":"#"}]}}}"##, &BTreeMap::new(), &BTreeMap::new()).unwrap();

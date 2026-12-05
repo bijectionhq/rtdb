@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_types::{Iid, TableRef};
+use rtdb_value::id::{Iid, TableRef};
 use super::{PublicationDecision, classify_publication};
 use super::state::{Erase, ErasureState, key_name};
 
@@ -226,8 +226,8 @@ pub fn record_applied_rotation<'a>(
     record_rotation(state, readback.through, manifest, plan, replacements)
 }
 
-pub fn retirement_deadline(deadline: rtdb_types::transaction_api::settlement::EraseBy) -> Option<rtdb_types::Timestamp> {
-    use rtdb_types::{Timestamp, transaction_api::settlement::EraseBy};
+pub fn retirement_deadline(deadline: rtdb_types::transaction_api::settlement::EraseBy) -> Option<rtdb_value::timestamp::Timestamp> {
+    use {rtdb_value::timestamp::Timestamp, rtdb_types::transaction_api::settlement::EraseBy};
 
     match deadline {
         EraseBy::Passed => Some(Timestamp::MIN),

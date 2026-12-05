@@ -17,7 +17,7 @@ use crate::registers::Registers;
 use rtdb_store::directory::registers::dropped::DropRecord;
 use crate::registers::name::NameRecord;
 use rtdb_store::directory::registers::suspension::{Suspension, SuspensionRecord};
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result, tenant_access::TenantAccess};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{HostClock, tenant_access::TenantAccess}};
 use uuid::Uuid;
 
 use crate::control::{Acts, RETRY_FOR, name_database};

@@ -11,7 +11,7 @@ use rtdb_observe::ExecutionSample;
 use rtdb_plan::{Catalog, Expr, PhysicalNode, Relation, RelationNode, Schema};
 use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_plan::{BoxCursor, OwnedRow, row_bytes};
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 use rtdb_types::rtdb_v1::ClaimFootprint;
 
 use crate::{QueryContext, context::{Execution, cancelled}, invalid, trace::CursorTrace};
@@ -521,7 +521,7 @@ fn projected_parameter(mut relation: &Relation, mut position: usize) -> Option<u
     }
 }
 
-fn parameter_projection_size() -> rtdb_types::Anomaly {
+fn parameter_projection_size() -> rtdb_value::error::Anomaly {
     invalid("parameter-size", "Projected parameters exceed addressable memory")
 }
 
@@ -661,7 +661,7 @@ fn direct_parameter_type(ty: &LogicalType) -> bool {
         LogicalType::Union(legs) => legs.iter().all(direct_parameter_type),
         LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 |
             ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Binary | ScalarType::FixedSizeBinary(_) | ScalarType::Uuid
-            | ScalarType::DateDay | ScalarType::Timestamp { unit: rtdb_types::TimeUnit::Microsecond, .. }) => true,
+            | ScalarType::DateDay | ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, .. }) => true,
         _ => false,
     })
 }
@@ -1062,7 +1062,7 @@ mod tests {
     #[tokio::test]
     async fn an_untraced_query_opens_without_a_trace_parent_and_reads_its_rows() -> Result<()> {
         let memory = MemoryBudget::new(1 << 24);
-        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), rtdb_types::Timestamp(10), "UTC",
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(&memory), rtdb_value::timestamp::Timestamp(10), "UTC",
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
         let query = PreparedQuery::new_in(parameter_values()?, &memory)?;
         for value in [7, 8] {
@@ -1088,7 +1088,7 @@ mod tests {
     }
 
     async fn rows(query: &PreparedQuery, memory: &Arc<MemoryBudget>, value: Value) -> Result<Vec<Vec<Value>>> {
-        let context = QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_types::Timestamp(10), "UTC",
+        let context = QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_value::timestamp::Timestamp(10), "UTC",
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())?;
         let mut cursor = query.execute_columns(context, vec![value]).await?;
         let mut rows = Vec::new();
@@ -1127,7 +1127,7 @@ mod tests {
     fn queries_of_a_kept_plan_share_its_result_schema() -> Result<()> {
         let statement = MemoryBudget::new(1 << 24);
         let kept = PreparedQuery::new_in(parameter_values()?, &statement)?;
-        let context = |memory: &Arc<MemoryBudget>| QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_types::Timestamp(10), "UTC",
+        let context = |memory: &Arc<MemoryBudget>| QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_value::timestamp::Timestamp(10), "UTC",
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new());
         let (first_memory, second_memory) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let first = kept.recharged(&first_memory)?.result_schema(&*context(&first_memory)?)?;
@@ -1160,7 +1160,7 @@ mod tests {
         let scan = |table: &str, column: u32| -> Result<Arc<Relation>> {
             let id = Field { id: ColumnId(column), name: "_id".into(), qualifier: None, qualified_only: false, unnamed: false,
                 data_type: LogicalType::Scalar(ScalarType::I64) };
-            let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", table) }, None, Default::default());
+            let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", table) }, None, Default::default());
             Ok(Arc::new(Relation::scan(Scan { table, columns: vec![id], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
                 clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![], nullness: Default::default(), })?))
         };
@@ -1176,7 +1176,7 @@ mod tests {
     async fn columns_and_ordered_pages_share_a_funded_zero_field_schema() -> Result<()> {
         use rtdb_query_columnar::{BatchCursor, ColumnBatch};
         use std::collections::BTreeMap;
-        use rtdb_types::Timestamp;
+        use rtdb_value::timestamp::Timestamp;
 
         struct Pages(std::vec::IntoIter<ColumnBatch>);
         #[async_trait]

@@ -9,9 +9,11 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 
 ## 1. Foundation
 
-**Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-types`.
+**Crates.** `rtdb-columnar`, `rtdb-format`, `rtdb-java-date`, `rtdb-observe`, `rtdb-pg-codec`, `rtdb-text`, `rtdb-types`, `rtdb-value`.
 
 **Owns.** Shared identities, values, time values, errors, budgets, columnar primitives, compatibility routines, tokenization and persisted encodings.
+`rtdb-value` owns passive values, time, identities, numeric text and error values.
+Its default features are empty, and Arrow-backed values opt in via `arrow`.
 `rtdb-format` owns the trie encoding and layout, the immutable copy-on-write page codec, and the plaintext log record encoding in `log_record`.
 `rtdb-observe` defines observation traits and the values they carry.
 `rtdb-pg-codec` encodes and decodes PostgreSQL values shared by the source and pgwire.

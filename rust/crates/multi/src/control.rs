@@ -6,7 +6,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_native_api::grant_roots::GrantRootAdmin;
 use rtdb_store::directory::Cell;
 use rtdb_cell::registers::Registers;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 

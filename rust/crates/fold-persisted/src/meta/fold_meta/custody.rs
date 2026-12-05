@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -259,8 +259,8 @@ impl Custody {
 
     /// Each revoked custody group, whoever created it, with the revocation's position: the groups whose protected
     /// versions every read hides and every rewrite drops.
-    pub fn revoked_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_types::kernel::Pos)> + '_ {
-        self.groups.iter().filter_map(|(id, group)| Some((*id, rtdb_types::kernel::Pos(group.revoked?.position()))))
+    pub fn revoked_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_value::position::Pos)> + '_ {
+        self.groups.iter().filter_map(|(id, group)| Some((*id, rtdb_value::position::Pos(group.revoked?.position()))))
     }
 
     pub fn revocation(&self, group: CustodyGroupId) -> Option<Basis> {

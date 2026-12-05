@@ -7,7 +7,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field};
 use rtdb_plan::CastTarget;
-use rtdb_types::{ListValue, ListView, LogicalType, Result, ScalarType};
+use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}, error::Result};
 
 use crate::numeric::overflow;
 
@@ -72,7 +72,7 @@ pub fn cast_bound_float_list(
     cell: rtdb_columnar::ArrowCell<'_>, target: &LogicalType, allocation: &crate::EvaluationScope,
     backing: Option<&Arc<rtdb_types::MemoryReservation>>,
 ) -> Result<Option<(LogicalType, ArrayRef, bool)>> {
-    use rtdb_types::ListKind;
+    use rtdb_value::logical::ListKind;
 
     let target = match target { LogicalType::Maybe(target) => target.as_ref(), target => target };
     let LogicalType::List { kind: ListKind::List, element } = target else { return Ok(None); };
@@ -154,7 +154,7 @@ fn primitive_view<T: ArrowPrimitiveType>(values: &dyn Array) -> PrimitiveArray<T
     PrimitiveArray::new(values.values().clone(), nulls)
 }
 
-/// Maps each component through binary64, as `rtdb_types::numeric::number` reads it.
+/// Maps each component through binary64, as `rtdb_value::numeric::number` reads it.
 /// A component already of the target width is copied, as the scalar cast returns it unchanged.
 fn convert<T: ArrowPrimitiveType>(values: &dyn Array, through: impl Fn(f64) -> T::Native) -> PrimitiveArray<T> {
     fn each<S: ArrowPrimitiveType, T: ArrowPrimitiveType>(values: &dyn Array, cast: impl Fn(S::Native) -> T::Native) -> PrimitiveArray<T> {

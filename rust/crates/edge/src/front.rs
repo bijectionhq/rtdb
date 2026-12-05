@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_types::{Anomaly, AnomalyCategory, CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, Result, VERIFIED_INSTALLATION_PARAMETER};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, pg::{CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, VERIFIED_INSTALLATION_PARAMETER}};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{LazyConfigAcceptor, server::TlsStream};
@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use rtdb_cell::peer::{Verdict, catalog_name};
-use rtdb_types::lineage::LineageDbId;
+use rtdb_value::lineage::LineageDbId;
 
 /// ALPN of pgwire over direct TLS (PostgreSQL 17 `sslnegotiation=direct`).
 pub const PGWIRE_ALPN: &[u8] = b"postgresql";

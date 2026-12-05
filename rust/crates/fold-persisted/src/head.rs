@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_unit_store::ObjectStore;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId, Pos, WireBasis as Basis}}, rtdb_types::{LineageKeys, kernel::{DatabaseId, ObjectRef}}};
 
 use crate::inventory::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
@@ -398,10 +398,7 @@ mod tests {
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, log::proto::publication};
     use rtdb_types::object_keys::TrieKey;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::{
-        EntityId, Interval, LogicalType, ScalarType, StructFields, Value,
-        kernel::{Pos, ObjectName, ObjectRef, Publication},
-    };
+    use {rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value, position::Pos}, rtdb_types::kernel::{ObjectName, ObjectRef, Publication}};
 
     use super::*;
     use crate::live::{StagedWrite, TableWrite};
@@ -700,9 +697,9 @@ mod tests {
 
         let (_, unfunded) = erased_head_with(&store, PageCache::new(MemoryBudget::new(0)));
         let refused = unfunded.make_event_resident(&rewrite).await.unwrap_err();
-        assert!(refused.is(rtdb_types::AnomalyKind::ResourceExhausted), "a retryable refusal, not a fold without the sketches");
+        assert!(refused.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "a retryable refusal, not a fold without the sketches");
         let refused = unfunded.apply_catalog_event(Pos(6), &rewrite).await.unwrap_err();
-        assert!(refused.is(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert!(refused.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
     }
 
     #[test]

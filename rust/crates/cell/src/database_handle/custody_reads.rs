@@ -10,7 +10,7 @@ use super::read_capture::CapturedHead;
 use rtdb_fold_persisted::{meta::FoldMeta, snapshot::Snapshot};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_unit_store::crypt::CustodyVault;
-use rtdb_types::{Anomaly, Result, StructFields, Value, custody_release::CustodyGroupId};
+use {rtdb_value::{error::{Anomaly, Result}, ordered::StructFields, value::Value}, rtdb_types::custody_release::CustodyGroupId};
 
 /// Read authority for the custody keys of one database's fork family.
 pub struct CustodyReadKeys(CustodyVault);

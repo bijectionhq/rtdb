@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc, time::Instant};
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::transport::{BrokerTransport, HttpBody, HttpClient};
 use rtdb_java_date::java_text::JavaText;
 use serde::{Deserialize, Serialize};
@@ -611,11 +611,11 @@ mod configuration_tests {
             assert!(configured(mode, "invalid").is_err());
             let mut converter = configured(mode, "true").unwrap();
             let mut context = ConversionContext::new(rtdb_types::MemoryBudget::new(1 << 24));
-            assert_eq!(converter.decode("events", None, &mut context).await.unwrap().value, rtdb_types::Value::Null);
+            assert_eq!(converter.decode("events", None, &mut context).await.unwrap().value, rtdb_value::value::Value::Null);
             let writer = document(&mut converter, r#""int""#, &mut context).await;
             let key = converter.bind_reader("events", 1, writer, None, &mut context).await.unwrap();
             let Decoded::Data(value) = converter.bindings.get_mut(&key).unwrap().decode(&[14], &converter.options, &mut converter.next_avro_union, None, &mut context).unwrap() else { panic!("expected decoded primitive") };
-            assert_eq!(value.value, rtdb_types::Value::I32(7));
+            assert_eq!(value.value, rtdb_value::value::Value::I32(7));
         }
     }
 

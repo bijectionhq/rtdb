@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_types::MemoryBudget;
 use rtdb_auth::{Clock, SessionIdentity};
-use rtdb_types::{Result, Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;

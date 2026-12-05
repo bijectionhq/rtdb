@@ -1,6 +1,6 @@
 use std::{fs::File, io::{ErrorKind, Read}, mem::size_of};
 
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::super::invalid;
 
@@ -66,7 +66,7 @@ impl Decoder {
 
 enum Step { Scalar(char, usize), Refill, Full }
 
-fn malformed() -> rtdb_types::Anomaly { invalid("Kafka ConfigProvider file is not valid UTF-8") }
+fn malformed() -> rtdb_value::error::Anomaly { invalid("Kafka ConfigProvider file is not valid UTF-8") }
 
 fn decode(input: &[u8], remaining_units: usize) -> Result<Step> {
     let Some(&first) = input.first() else { return Ok(Step::Refill); };

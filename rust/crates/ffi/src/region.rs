@@ -3,7 +3,7 @@ use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_host::{command::{self, Arguments}, embedded::EmbeddedNode};
 use rtdb_host::ServerHandle;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::runtime::Runtime;
 
 struct Admission { closing: AtomicBool, calls: RwLock<()> }

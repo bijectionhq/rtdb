@@ -3,8 +3,8 @@ use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::engine::general_purpose::STANDARD;
 use prost::Message;
-use rtdb_types::{Anomaly, Result, TimeBasis, TxBasis, TxId};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TxBasis, TxId}};
+use rtdb_value::instant_text::Instant;
 
 use crate::generated::xtdb::proto::basis as proto;
 
@@ -94,7 +94,7 @@ mod tests {
     fn an_undecodable_time_basis_is_an_invalid_basis() {
         for token in ["not base64!", "rtdb-snapshot-v3:e30", "AAAA", "ChAKBHh0ZGISCAoGCIDCr"] {
             let error = decode_time_basis(token).unwrap_err();
-            assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Incorrect, "xtdb.basis/invalid-basis"), "{token}");
+            assert_eq!((error.category, error.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.basis/invalid-basis"), "{token}");
         }
     }
 
@@ -131,7 +131,7 @@ mod tests {
         ] {
             let token = wire_token(vec![prost_types::Timestamp { seconds, nanos }]);
             let error = decode_time_basis(&token).unwrap_err();
-            assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+            assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
             assert_eq!(error.code, "xtdb.basis/invalid-basis");
             assert_eq!(error.message, Some(format!("Invalid basis: {message}")));
         }

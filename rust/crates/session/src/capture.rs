@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 use async_trait::async_trait;
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_types::applied_cut::Cut;
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use crate::connection::SessionCapture;
 
@@ -41,7 +41,7 @@ impl<A, R> CaptureResidency<A, R> {
 
 #[async_trait]
 impl<A: Send + Sync + 'static, R: HeldQueryRead> rtdb_query::StatementResidency for CaptureResidency<A, R> {
-    async fn resident(&self, database: &str, tables: &[rtdb_types::TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
+    async fn resident(&self, database: &str, tables: &[rtdb_value::id::TableRef]) -> Result<Option<rtdb_query::StatementPartitions>> {
         if database == self.database { return Ok(Some(rtdb_query::StatementPartitions::from_read(self.capture.read.resident(tables).await?.into_engine_read()))); }
         if !self.others.contains(database) {
             return Err(Anomaly::fault("rtdb/capture-residency", "The statement scans a database its context did not capture"));
@@ -108,7 +108,7 @@ impl<A, R> PartialEq for QueryCapture<A, R> {
 impl<A, R> Eq for QueryCapture<A, R> {}
 
 impl<A: Send + Sync + 'static, R: HeldQueryRead> SessionCapture for QueryCapture<A, R> {
-    fn clock_floor(&self) -> Option<rtdb_types::Instant> {
+    fn clock_floor(&self) -> Option<rtdb_value::instant_text::Instant> {
         match self {
             Self::Log(db_log) => Some(db_log.read.cut().system_time.into()),
             Self::Transaction(_) => None,

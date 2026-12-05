@@ -11,6 +11,7 @@ aws = ["dep:aws-sdk-s3", "dep:aws-sdk-kms"]
 remote = ["dep:object_store", "dep:percent-encoding"]
 
 [dependencies]
+rtdb-value.workspace = true
 rtdb-keys.workspace = true
 tracing.workspace = true
 tokio-util.workspace = true

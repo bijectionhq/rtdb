@@ -2,8 +2,8 @@ use bigdecimal::{BigDecimal, RoundingMode};
 use num_bigint::{BigInt, Sign};
 use num_traits::{Signed, Zero};
 use rtdb_plan::BinaryOp;
-use rtdb_types::decimal_parts_text;
-use rtdb_types::{Anomaly, DecimalValue, NumericCell, Result, ScalarType, Value, decimal_arrow::DecimalParameters};
+use rtdb_value::decimal_text::decimal_parts_text;
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, numeric_list::NumericCell, logical::ScalarType, value::Value, decimal_arrow::DecimalParameters};
 use std::cmp::Ordering;
 use std::str::FromStr;
 use crate::numeric::{division_by_zero, inapplicable, overflow};
@@ -49,8 +49,8 @@ impl ScalarDecimal {
 
     pub(crate) fn from_text(text: &str, params: DecimalParameters, context: &crate::EvalContext<'_>) -> Result<Self> {
         context.reserve(text.len().checked_mul(4).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
-        let spelling = rtdb_types::decimal_spelling(text).map_err(|_| {
-            rtdb_types::function_type_mismatch("decimal", &[rtdb_types::LogicalType::Scalar(ScalarType::Utf8)])
+        let spelling = rtdb_value::decimal_text::decimal_spelling(text).map_err(|_| {
+            rtdb_value::type_edn::function_type_mismatch("decimal", &[rtdb_value::logical::LogicalType::Scalar(ScalarType::Utf8)])
         })?;
         let mantissa = spelling.ascii().split(['e', 'E']).next().unwrap();
         let significant = mantissa.bytes().filter(u8::is_ascii_digit).skip_while(|&byte| byte == b'0');
@@ -101,7 +101,7 @@ impl ScalarDecimal {
 
     pub(crate) fn as_f64(&self, context: &crate::EvalContext<'_>) -> Result<f64> {
         reserve_work(context, self.digit_bound())?;
-        Ok(rtdb_types::decimal_bytes_to_f64(&self.coefficient.to_signed_bytes_be(), self.scale))
+        Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&self.coefficient.to_signed_bytes_be(), self.scale))
     }
 
     pub(crate) fn compare(&self, other: &Self, context: &crate::EvalContext<'_>) -> Result<Ordering> {
@@ -179,7 +179,7 @@ pub(crate) fn validate_coefficient(bytes: &[u8], precision: i32, bit_width: u16)
     physical_digits(bit_width)?;
     if bytes.len() != usize::from(bit_width / 8) { return Err(overflow()); }
     if precision <= 0 || digits(&BigInt::from_signed_bytes_be(bytes)) > precision as usize {
-        return Err(Anomaly::incorrect("rtdb/decimal-precision", "Decimal coefficient exceeds its declared precision").with_kind(rtdb_types::AnomalyKind::NumericValueOutOfRange));
+        return Err(Anomaly::incorrect("rtdb/decimal-precision", "Decimal coefficient exceeds its declared precision").with_kind(rtdb_value::error::AnomalyKind::NumericValueOutOfRange));
     }
     Ok(())
 }
@@ -231,12 +231,12 @@ pub(crate) fn rescale_coefficient(value: BigInt, source_scale: i64, target_scale
 }
 
 pub(crate) fn from_bigdecimal(value: BigDecimal, precision: i32, scale: i32, bit_width: u16) -> Result<DecimalValue> {
-    let params = rtdb_types::decimal_arrow::DecimalParameters { precision, scale, bit_width };
+    let params = rtdb_value::decimal_arrow::DecimalParameters { precision, scale, bit_width };
     let bytes = cast_coefficient(value, params)?;
     DecimalValue::new(bytes[32 - usize::from(bit_width / 8)..].to_vec(), precision, scale, bit_width)
 }
 
-pub(crate) fn cast_coefficient(value: BigDecimal, params: rtdb_types::decimal_arrow::DecimalParameters) -> Result<[u8; 32]> {
+pub(crate) fn cast_coefficient(value: BigDecimal, params: rtdb_value::decimal_arrow::DecimalParameters) -> Result<[u8; 32]> {
     let (value, source_scale) = value.into_bigint_and_scale();
     let source_scale = i32::try_from(source_scale).map_err(|_| overflow())?;
     let digits_limit = write_digits(params.precision, params.bit_width)?;
@@ -316,7 +316,7 @@ pub fn decimal_long_value(value: &DecimalValue) -> i64 {
 
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.
 pub fn decimal_to_f64(value: &DecimalValue) -> f64 {
-    rtdb_types::decimal_bytes_to_f64(&value.unscaled, value.scale)
+    rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale)
 }
 
 pub(crate) fn compare_parts(left: &BigInt, left_scale: i64, right: &BigInt, right_scale: i64) -> Ordering {

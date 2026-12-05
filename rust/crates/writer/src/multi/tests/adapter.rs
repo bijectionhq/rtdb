@@ -5,7 +5,7 @@ use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_types::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::ADAPTER_FENCED;
+use rtdb_value::error::ADAPTER_FENCED;
 
 use super::*;
 
@@ -35,7 +35,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_fold_persisted::persisted::history::ForkFrom;
     use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
     use rtdb_tx::log_entry::RecordLog;
-    use rtdb_types::lineage::ForkFilter;
+    use rtdb_value::lineage::ForkFilter;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -254,7 +254,7 @@ async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
     pipeline.adapter_handoff(Some(epoch)).await.unwrap();
     let successor = crate::WritePipeline::new(cell.writer(DATABASE, 2).await);
     let stale = successor.transact_at_epoch(request, epoch, Timestamp::MAX).await.unwrap_err();
-    assert_eq!(stale.code, rtdb_types::WRITER_EPOCH_STALE);
+    assert_eq!(stale.code, rtdb_value::error::WRITER_EPOCH_STALE);
 }
 
 #[tokio::test]
@@ -323,7 +323,7 @@ async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_wri
     use logkeeper_contract::{UnknownCause, WriteError};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
-    use rtdb_types::{AnomalyCategory, WRITER_QUARANTINED};
+    use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

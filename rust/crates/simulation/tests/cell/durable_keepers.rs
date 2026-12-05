@@ -25,7 +25,7 @@ use rtdb_simulation::{
     sched::run_seed,
     scheduler::{Effect, Io, Outcome, Owner},
 };
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use tokio::time::Instant;
 
 const QUIET_MS: u64 = 1_000;

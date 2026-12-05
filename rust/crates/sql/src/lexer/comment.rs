@@ -1,4 +1,4 @@
-use rtdb_types::{AllocationScope, Result};
+use {rtdb_types::AllocationScope, rtdb_value::error::Result};
 use super::{Cursor, size_error};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

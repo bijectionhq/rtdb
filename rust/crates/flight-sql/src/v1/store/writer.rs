@@ -114,7 +114,7 @@ impl Service {
         let fence = StoreWriterFence { epoch: request.epoch, writer: Some(assignment) };
         let permission = PlacementFence::Claim { epoch: request.epoch, assignment };
         let not_before = request.reading_floor_micros.map(|floor| {
-            floor.checked_add(1).filter(|_| floor >= 0).map(rtdb_types::Timestamp)
+            floor.checked_add(1).filter(|_| floor >= 0).map(rtdb_value::timestamp::Timestamp)
                 .ok_or_else(|| error::incorrect("The Store reading floor must allow a later clock sample"))
         }).transpose()?;
         let command = StoreWriterCommand::Claim { fence, attempt, not_before };

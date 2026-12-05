@@ -6,7 +6,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{LogicalType, ScalarType, StatsSeed, UriParts, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, id::StatsSeed, uri::UriParts, value::Value};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum ScalarKey<'a> {
@@ -111,7 +111,7 @@ impl<'a> ScalarColumn<'a> {
 
 pub fn plain_key_metadata(field: &Field) -> bool {
     field.metadata().is_empty() || (!field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
-        && rtdb_columnar::decimal_field_parameters(field).is_ok())
+        && rtdb_value::decimal_arrow::decimal_field_parameters(field).is_ok())
 }
 
 impl<'a> ScalarKey<'a> {
@@ -212,7 +212,7 @@ impl<'a> ScalarKey<'a> {
 
     /// The two hashes a persisted value bloom written under `seed` holds for this key.
     pub fn bloom_hashes(self, seed: StatsSeed) -> (i32, i32) {
-        (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_types::murmur3_32, seed.bloom.1) as i32)
+        (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_value::murmur3::murmur3_32, seed.bloom.1) as i32)
     }
 
     pub fn equal(self, other: Self) -> Option<bool> {
@@ -244,9 +244,9 @@ impl<'a> ScalarKey<'a> {
     pub fn ordered_compare(self, other: Self) -> Option<Ordering> {
         Some(match (self, other) {
             (Self::Signed(left), Self::Signed(right)) => left.cmp(&right),
-            (Self::Signed(left), Self::Float(right)) => rtdb_types::float_order(left as f64, right),
-            (Self::Float(left), Self::Signed(right)) => rtdb_types::float_order(left, right as f64),
-            (Self::Float(left), Self::Float(right)) => rtdb_types::float_order(left, right),
+            (Self::Signed(left), Self::Float(right)) => rtdb_value::value::float_order(left as f64, right),
+            (Self::Float(left), Self::Signed(right)) => rtdb_value::value::float_order(left, right as f64),
+            (Self::Float(left), Self::Float(right)) => rtdb_value::value::float_order(left, right),
             (Self::Bool(left), Self::Bool(right)) => left.cmp(&right),
             (Self::Text(left), Self::Text(right)) => left.as_bytes().cmp(right.as_bytes()),
             (Self::Bytes(left), Self::Bytes(right)) => left.cmp(right),
@@ -276,13 +276,13 @@ impl<'a> ScalarKey<'a> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{StatsSeed, Value};
+    use rtdb_value::{id::StatsSeed, value::Value};
 
     use super::ScalarKey;
 
     #[test]
     fn join_hashes_stay_unseeded_while_bloom_hashes_follow_the_stats_seed() {
-        let seed = StatsSeed::derive(&[1; 32]).unwrap();
+        let seed = StatsSeed::from_subkey([1; 32]);
         for value in [Value::I64(7), Value::Utf8("x".into()), Value::F64(-0.0), Value::Uuid([3; 16])] {
             let key = ScalarKey::from_value(&value).unwrap();
             assert_eq!(key.hash() as i32, rtdb_columnar::hash_value(&value, 0).unwrap(), "{value:?}");

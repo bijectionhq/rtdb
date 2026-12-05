@@ -4,7 +4,7 @@ use logkeeper_contract::Scope;
 use logkeeper_proto::{BucketSummary, HintBucket, KeeperHint, hint_members_key};
 use rtdb_cell::pool_watch::{KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval, KeeperWatchPage, PoolKeeperId};
 use rtdb_store::{Tag, TaggedRead, directory::RegisterObjects};
-use rtdb_types::{Result, feed_key::FeedInterval};
+use {rtdb_value::error::Result, rtdb_types::feed_key::FeedInterval};
 
 use super::KEEPER_HINTS_EVERY;
 
@@ -39,7 +39,7 @@ impl KeeperSnapshot {
     async fn refresh(
         &self, store: &RegisterObjects, cell: &str, zones: &rtdb_log::keeper::Zones, now: u64,
     ) -> Result<Self> {
-        let unavailable = || rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints",
+        let unavailable = || rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints",
             "A pool watch could not read the keeper directory");
         let mut buckets = BTreeMap::new();
         let mut members = BTreeMap::new();
@@ -54,7 +54,7 @@ impl KeeperSnapshot {
                         TaggedRead::Missing => None,
                     },
                     None => store.get_tagged(&key).await?.map(|(bytes, tag)| {
-                        Ok::<_, rtdb_types::Anomaly>((tag, Arc::new(BucketSummary::decode(&bytes).ok_or_else(unavailable)?)))
+                        Ok::<_, rtdb_value::error::Anomaly>((tag, Arc::new(BucketSummary::decode(&bytes).ok_or_else(unavailable)?)))
                     }).transpose()?,
                 };
                 let Some((tag, summary)) = held else {

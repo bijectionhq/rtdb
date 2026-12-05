@@ -6,8 +6,8 @@
 
 use num_bigint::BigInt;
 use num_traits::{Signed,ToPrimitive,Zero};
-use rtdb_types::{Anomaly, decimal_parts_to_f64, float_integer};
-use rtdb_types::decimal_parts_text as decimal_text;
+use rtdb_value::{error::Anomaly, decimal_float::{decimal_parts_to_f64, float_integer}};
+use rtdb_value::decimal_text::decimal_parts_text as decimal_text;
 mod text;
 #[cfg(feature = "arrow")]
 pub use text::{decimal_coefficient_display, write_decimal_coefficient};
@@ -60,7 +60,7 @@ impl Number {
     pub fn integer(text: &str) -> Result<Self> { Ok(Self::BigInt(integer(text)?)) }
     /// Parses Java BigDecimal syntax and retains its signed 32-bit scale.
     pub fn decimal(text: &str) -> Result<Self> {
-        let spelling = rtdb_types::decimal_spelling(text)?;
+        let spelling = rtdb_value::decimal_text::decimal_spelling(text)?;
         let mantissa = spelling.ascii().split(['e','E']).next().ok_or_else(invalid)?;
         Ok(Self::Decimal { coefficient: integer(&mantissa.replace('.',""))?,scale: spelling.scale() })
     }
@@ -115,7 +115,7 @@ impl Number {
     pub fn text(&self) -> String {
         match self {
             Self::Byte(value) => value.to_string(),Self::Short(value) => value.to_string(),Self::Int(value) => value.to_string(),Self::Long(value) => value.to_string(),Self::BigInt(value) => value.to_string(),
-            Self::Float(value) => rtdb_types::java_f32_text(*value),Self::Double(value) => rtdb_types::java_f64_text(*value),
+            Self::Float(value) => rtdb_value::float_text::java_f32_text(*value),Self::Double(value) => rtdb_value::float_text::java_f64_text(*value),
             Self::Decimal { coefficient,scale } => decimal_text(coefficient,*scale),Self::Ratio { numerator,denominator } => format!("{numerator}/{denominator}"),
         }
     }
@@ -213,7 +213,7 @@ impl Number {
 fn integer(text: &str) -> Result<BigInt> {
     let (negative,digits) = match text.as_bytes().first() { Some(b'-') => (true,&text[1..]),Some(b'+') => (false,&text[1..]),_ => (false,text) };
     if digits.is_empty() { return Err(invalid()); }
-    let digits = digits.chars().map(|ch|rtdb_types::decimal_digit(ch).map(|digit|char::from(b'0' + digit)).ok_or_else(invalid)).collect::<Result<String>>()?;
+    let digits = digits.chars().map(|ch|rtdb_value::decimal_text::decimal_digit(ch).map(|digit|char::from(b'0' + digit)).ok_or_else(invalid)).collect::<Result<String>>()?;
     let value = BigInt::parse_bytes(digits.as_bytes(),10).ok_or_else(invalid)?;
     Ok(if negative { -value } else { value })
 }

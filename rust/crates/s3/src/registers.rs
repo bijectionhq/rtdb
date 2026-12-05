@@ -8,7 +8,7 @@ use object_store::{
 };
 use rtdb_unit_store::remote::{RemoteStore, TaggedDelete};
 use rtdb_store::{ObjectStore, Tag};
-use rtdb_types::{Anomaly, Result, store::Error};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::store::Error};
 
 pub async fn open(bucket: &str, prefix: &str) -> Result<Arc<dyn ObjectStore>> {
     let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;

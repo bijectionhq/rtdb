@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_types::{AnomalyCategory, Result};
+use rtdb_value::error::{AnomalyCategory, Result};
 
 #[async_trait]
 pub trait SearchStageOwner: Send + Sync {

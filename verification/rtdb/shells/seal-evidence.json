@@ -197,7 +197,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "missing terminal evidence retries through lifecycle routing": "fn\\s+retryable\\(refusal:\\s*&Anomaly\\)\\s*->\\s*bool\\s*\\{\\s*matches!\\(refusal\\.code\\.as_str\\(\\),\\s*\\\"rtdb\\.multi/stopping\\\"\\s*\\|\\s*\\\"rtdb\\.multi/peer-io\\\"\\s*\\|\\s*\\\"rtdb\\.multi/peer-unreachable\\\"\\s*\\|\\s*rtdb_types::TERMINAL_UNSEALED\\)\\s*\\|\\|\\s*refusal\\.code\\.as_str\\(\\)\\s*==\\s*rtdb_types::NOT_HELD\\s*\\|\\|\\s*refusal\\.code\\.starts_with\\(\\\"rtdb\\.overload\\\"\\)\\s*\\}"
+        "missing terminal evidence retries through lifecycle routing": "fn\\s+retryable\\(refusal:\\s*&Anomaly\\)\\s*->\\s*bool\\s*\\{\\s*matches!\\(refusal\\.code\\.as_str\\(\\),\\s*\\\"rtdb\\.multi/stopping\\\"\\s*\\|\\s*\\\"rtdb\\.multi/peer-io\\\"\\s*\\|\\s*\\\"rtdb\\.multi/peer-unreachable\\\"\\s*\\|\\s*rtdb_value::error::TERMINAL_UNSEALED\\)\\s*\\|\\|\\s*refusal\\.code\\.as_str\\(\\)\\s*==\\s*rtdb_value::error::NOT_HELD\\s*\\|\\|\\s*refusal\\.code\\.starts_with\\(\\\"rtdb\\.overload\\\"\\)\\s*\\}"
       }
     },
     {

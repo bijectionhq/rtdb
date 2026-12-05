@@ -28,7 +28,7 @@ impl Table {
         result.longest = self.longest;
         Ok(result)
     }
-    pub fn retain(&self, context: &mut ConversionContext) -> rtdb_types::Result<()> {
+    pub fn retain(&self, context: &mut ConversionContext) -> rtdb_value::error::Result<()> {
         context.retain(Arc::clone(&self.charge))?;
         for name in self.primary.iter().flatten() { name.retain(context)?; }
         for head in &self.buckets {

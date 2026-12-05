@@ -5,7 +5,7 @@ pub mod request;
 mod survivor_readiness;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 
 pub use derivative_retirement::{
     DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,

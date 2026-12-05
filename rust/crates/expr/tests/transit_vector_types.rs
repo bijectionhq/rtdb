@@ -1,8 +1,8 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,sql_eq,strict_eq};
-use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
 use rtdb_plan::{BinaryOp,Expr,Schema,field_type};
-use rtdb_types::{AnomalyCategory,Result,Value as V};
+use rtdb_value::{error::{AnomalyCategory, Result}, value::Value as V};
 
 fn tag(name: &str,value: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(value) } }
 fn keyword(value: &str) -> T { T::Keyword(value.into()) }
@@ -128,7 +128,7 @@ fn vector_type_invalid_spec_context_preserves_canonical_objects_without_semantic
         let scope = EvaluationScope::new(&MemoryBudget::new(64 << 20)).unwrap();
         let error = field(T::Map(vec![(keyword("chosen"),ty(spec))]),json,&scope).unwrap_err();
         assert_eq!(error.category,AnomalyCategory::Incorrect);assert_eq!(error.code,"invalid-type");assert_eq!(error.message.as_deref(),Some("Invalid type"));
-        assert_eq!(rtdb_format::transit::from_json_value(&error.context["type-spec"]).unwrap(),expected);
+        assert_eq!(rtdb_value::transit_value::from_json_value(&error.context["type-spec"]).unwrap(),expected);
         let wire = tag("xt/error",T::Array(vec![keyword("incorrect"),keyword("invalid-type"),text("Invalid type"),T::Map(vec![(keyword("type-spec"),expected)])]));
         assert_eq!(rtdb_format::transit::encode_anomaly(&error).unwrap(),encode_msgpack(&wire).unwrap());
     }

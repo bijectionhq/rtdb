@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The writer format this build writes, and the highest one it reads.
 /// Every change to an on-disk encoding raises it; `dev/doc/bounded-writer-cutover.md` §11.4 registers what each brought.
@@ -202,7 +202,7 @@ mod tests {
         require_format(FORMAT_VERSION).unwrap();
         let refused = require_format(FORMAT_VERSION + 1).unwrap_err();
         assert_eq!(refused.code, FORMAT_UNSUPPORTED);
-        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Unsupported);
+        assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Unsupported);
     }
 
     #[test]
@@ -210,7 +210,7 @@ mod tests {
         for floor in 1..FORMAT_VERSION {
             let refused = require_format(floor).unwrap_err();
             assert_eq!(refused.code, FORMAT_BELOW_FLOOR, "format {floor}");
-            assert_eq!(refused.category, rtdb_types::AnomalyCategory::Unsupported);
+            assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Unsupported);
         }
     }
 

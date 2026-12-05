@@ -136,7 +136,7 @@ impl rtdb_types::HostClock for TestHostClock {
 async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     use rtdb_identity::{Certified, NodeId as CertifiedNode, Scope};
     use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
-    use rtdb_types::lineage::LineageDbId;
+    use rtdb_value::lineage::LineageDbId;
 
     let cluster = Cluster::new().await;
     let pool = Pool::new("pool-a");

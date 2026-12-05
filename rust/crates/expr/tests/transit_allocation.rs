@@ -1,8 +1,8 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call,sql_eq,strict_eq};
-use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
 use rtdb_plan::{BinaryOp,Expr,Schema,field_type};
-use rtdb_types::{DecimalValue,Value as V};
+use rtdb_value::{decimal_text::DecimalValue, value::Value as V};
 
 fn tagged(tag: &str,representation: T) -> T { T::Tagged { tag: tag.into(),representation: Box::new(representation) } }
 fn stored(value: &T,json: bool) -> V { V::Transit(if json { encode_json(value).unwrap() } else { encode_msgpack(value).unwrap() }) }

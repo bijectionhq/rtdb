@@ -15,7 +15,7 @@ use rtdb_fold_persisted::persisted::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
-use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, TableRef, Timestamp, Value};
+use {rtdb_value::{id::{EntityId, Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::MemoryBudget};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

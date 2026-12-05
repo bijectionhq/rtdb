@@ -8,7 +8,7 @@ use arrow_array::{Int64Array, RecordBatch, TimestampMicrosecondArray};
 #[cfg(not(verus_keep_ghost))]
 use rtdb_columnar::selected_cell;
 #[cfg(not(verus_keep_ghost))]
-use rtdb_types::{Result, TransactionKey};
+use rtdb_value::{error::Result, position::TransactionKey};
 
 /// A confirmation or decision observation must identify the requested
 /// transaction and history revision in the same unique row.

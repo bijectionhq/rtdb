@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{DEFAULT_HISTORY_WINDOW, HeldPin, MAX_HISTORY_WINDOW, Map, PinnedRoot, scoped_hold::HeldScope};
 

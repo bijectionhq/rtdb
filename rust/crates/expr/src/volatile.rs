@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use rtdb_types::runtime::{ExpressionEffects, expression_effects};
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 fn effects() -> Result<&'static dyn ExpressionEffects> {
     expression_effects().ok_or_else(|| Anomaly::unsupported("rtdb.expr/no-runtime", "This expression requires a host effect provider"))
@@ -30,7 +30,7 @@ pub(crate) fn sleep_millis(value: &Value) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::TimeUnit::*;
+    use rtdb_value::logical::TimeUnit::*;
 
     #[test]
     fn expression_clj_sleep_preserves_its_literal_unit_multiplier() {

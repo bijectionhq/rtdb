@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rtdb_store::directory::obligations::{ObligationReason, Owing};
 use crate::registers::due::DueKind;
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 
 /// The cadence of the sampled erasure-verification sweep.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);

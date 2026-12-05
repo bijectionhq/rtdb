@@ -1,7 +1,7 @@
-use rtdb_types::{OrderedSet, StructFields};
-use rtdb_types::AnomalyKind;
+use rtdb_value::ordered::{OrderedSet, StructFields};
+use rtdb_value::error::AnomalyKind;
 #[cfg(test)]
-use rtdb_types::IidReader;
+use rtdb_value::id::IidReader;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use rtdb_columnar::{
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value}, rtdb_types::TableIids};
 
 use crate::live::{IndexBatch, LiveTable, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
@@ -577,7 +577,7 @@ fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     use arrow_array::Int64Array;
 
     let memory = MemoryBudget::new(16 << 20);
-    let key = TransactionKey { tx_id: rtdb_types::TxId(7), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(7), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "docs");
     let header = |id: i64, from: i64| EventHeader {
@@ -636,7 +636,7 @@ fn a_denied_append_keeps_the_transaction_schema_and_budget_unchanged() {
     let batch = IndexBatch::copy_events(&[event.clone()], &StructFields::new(), &memory).unwrap();
     let first = document_type_bytes("_id", &batch.put_types()["_id"], None).unwrap();
     let budget = MemoryBudget::new(table.schema.len() + table.table.len() + 4096 + first);
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
     let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&budget)).unwrap();
 
     assert_eq!(transaction.append_batch(&table, batch.owned().clone()).unwrap_err().code, "rtdb/memory-budget-exceeded");
@@ -794,7 +794,7 @@ fn batches_built_from_other_batches_rows_keep_the_headers_and_put_types_a_fresh_
     same_as_fresh(mismatched.as_ref());
 
     let table = TableRef::new("public", "docs");
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
     let staged = StagedWrite::new(key, None, BTreeMap::from([
         (table.clone(), TableWrite::new(StructFields::new(), Some(Arc::clone(&second)))),
     ])).unwrap().assign_event_origins(&memory).unwrap();
@@ -863,7 +863,7 @@ fn pending_runs_preserve_nested_intervals_with_arrow_alignment() {
 #[cfg(test)]
 #[test]
 fn repeated_appends_merge_column_types_as_a_fresh_merge_does_in_field_order() {
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);
     let nested = |names: [&str; 2]| LogicalType::Struct(names.into_iter().map(|name| (name.to_owned(), int.clone())).collect());
     let ab = StructFields::from([("a".to_owned(), int.clone()), ("b".to_owned(), nested(["x", "y"]))]);
@@ -884,7 +884,7 @@ fn repeated_appends_merge_column_types_as_a_fresh_merge_does_in_field_order() {
 #[cfg(test)]
 #[test]
 fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_unchanged_ones() {
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let a = StructFields::from([("a".to_owned(), int.clone())]);
@@ -918,7 +918,7 @@ fn appended_versions_keep_their_own_column_types_and_declarations_while_sharing_
 #[cfg(test)]
 #[test]
 fn table_write_declarations_join_the_written_types_as_declare_column_types_does() {
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     let int = LogicalType::Scalar(ScalarType::I64);
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let written = StructFields::from([("b".to_owned(), LogicalType::from_legs([text.clone(), int.clone()])), ("a".to_owned(), int.clone())]);
@@ -933,7 +933,7 @@ fn table_write_declarations_join_the_written_types_as_declare_column_types_does(
 #[cfg(test)]
 mod row_column_type_tests {
     use super::*;
-    use rtdb_types::{ListKind, ScalarType};
+    use rtdb_value::logical::{ListKind, ScalarType};
 
     #[test]
     fn event_schema_preserves_field_order_and_joins_rows_with_missing_or_retyped_cells() {
@@ -992,7 +992,7 @@ mod row_column_type_tests {
 #[cfg(test)]
 mod chunk_tests {
     use super::*;
-    use rtdb_types::EntityId;
+    use rtdb_value::id::EntityId;
 
 
 
@@ -1108,7 +1108,7 @@ mod chunk_tests {
                 operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::Utf8(key))])), recency: None };
             let batch = IndexBatch::copy_events(&[event], &StructFields::new(), &memory).unwrap();
             let write = TableWrite::new(StructFields::new(), Some(batch));
-            let transaction = TransactionKey { tx_id: rtdb_types::TxId(id), system_time: Timestamp(id) };
+            let transaction = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id) };
             let staged = StagedWrite::new(transaction, live.latest_completed_tx(), BTreeMap::from([(table.clone(), write)])).unwrap();
             live = live.apply(&staged).unwrap_or_else(|error| panic!("row {id}: {error:?}"));
             if id == 99 { saved = Some(live.clone()); }
@@ -1147,12 +1147,12 @@ mod cut_tests {
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None };
         let batch = IndexBatch::copy_events(&[event], &StructFields::new(), memory).unwrap();
-        let key = TransactionKey { tx_id: rtdb_types::TxId(id), system_time: Timestamp(id) };
+        let key = TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id) };
         let staged = StagedWrite::new(key, live.latest_completed_tx(), BTreeMap::from([(table.clone(), TableWrite::new(StructFields::new(), Some(batch)))])).unwrap();
         live.apply(&staged).unwrap()
     }
 
-    fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: rtdb_types::TxId(id), system_time: Timestamp(id) } }
+    fn key(id: i64) -> TransactionKey { TransactionKey { tx_id: rtdb_value::position::TxId(id), system_time: Timestamp(id) } }
 
     #[test]
     fn a_flush_cut_freezes_one_segment_and_absorb_drops_exactly_its_rows() {
@@ -1163,8 +1163,8 @@ mod cut_tests {
         assert_eq!(sealed.last_writes(), &BTreeMap::from([(docs.clone(), key(3)), (other.clone(), key(2))]));
         assert_eq!(sealed.batch_times().keys().copied().collect::<Vec<_>>(), [1, 2, 3]);
 
-        assert_eq!(sealed.tables_through(rtdb_types::TxId(2)), [docs.clone(), other.clone()].into());
-        assert_eq!(sealed.tables_through(rtdb_types::TxId(0)), Default::default());
+        assert_eq!(sealed.tables_through(rtdb_value::position::TxId(2)), [docs.clone(), other.clone()].into());
+        assert_eq!(sealed.tables_through(rtdb_value::position::TxId(0)), Default::default());
 
         let frozen = sealed.freeze(key(2)).unwrap();
         assert_eq!(frozen.tables().map(|(table, _)| table.clone()).collect::<Vec<_>>(), [docs.clone(), other.clone()]);
@@ -1188,7 +1188,7 @@ fn a_live_table_holding_an_erase_says_so_and_one_without_does_not() {
     let fields = StructFields::from([("v".into(), Value::I64(7).logical_type().maybe())]);
     let live_of = |operations: Vec<StoredOperation>| {
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_types::TxId(1), ordinal: index as u64 }),
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
             origin: None, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(1), commit_position: 0,
             valid_time: Interval::ALL, operation, recency: None,
         }).collect();

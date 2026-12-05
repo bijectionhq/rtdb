@@ -14,7 +14,7 @@ use arrow_data::layout;
 use arrow_schema::{DataType, Field, FieldRef, Schema, UnionFields, UnionMode};
 use arrow_select::take::take;
 use rtdb_columnar::{copy_nullable_cells, copy_selected_cells};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{allocation_add, invalid};
 

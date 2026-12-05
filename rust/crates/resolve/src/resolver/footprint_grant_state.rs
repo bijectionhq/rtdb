@@ -9,9 +9,7 @@ use arrow_buffer::OffsetBuffer;
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, EntityId, Result, StructFields, TableRef, Timestamp, Value,
-};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use sha2::{Digest, Sha256};
 
 use rtdb_tx::footprint_grant::{
@@ -782,7 +780,7 @@ mod tests {
     async fn rotation_can_publish_one_funded_waiter_without_changing_event_bytes() -> Result<()> {
         use rtdb_fold_persisted::PartitionState;
         use rtdb_fold_persisted::live::TransactionBuffer;
-        use rtdb_types::{TransactionKey, TxId};
+        use rtdb_value::position::{TransactionKey, TxId};
 
         let memory = MemoryBudget::new(1 << 24);
         let context = grant_test_context(&memory);
@@ -831,7 +829,7 @@ mod tests {
     #[test]
     fn rotation_releases_its_copy_when_only_the_ordinary_writes_fit() -> Result<()> {
         use rtdb_fold_persisted::PartitionState;
-        use rtdb_types::{TransactionKey, TxId};
+        use rtdb_value::position::{TransactionKey, TxId};
 
         let table = ss8_footprint_grants_table();
         let base = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;

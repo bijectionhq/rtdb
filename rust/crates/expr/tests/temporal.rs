@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext, arithmetic_in_timezone, cast, cast_target, evaluate, scalar_call};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema, UnaryOp};
-use rtdb_types::{IntervalUnit as I, LogicalType as T, ScalarType as S, TimeUnit as U, Value as V};
+use rtdb_value::{logical::{IntervalUnit as I, LogicalType as T, ScalarType as S, TimeUnit as U}, value::Value as V};
 
 fn date(text: &str) -> V {
     let value = chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
@@ -161,7 +161,7 @@ fn date_subtraction_checks_each_epoch_day_and_the_difference() {
 fn unsupported_interval_duration_casts_keep_pinned_error_identity() {
     for (source, interval_unit) in [(V::IntervalYearMonth(0), "year-month"), (V::IntervalDayTime { days: 0, milliseconds: 0 }, "day-time")] {
         let error = cast(&source, &T::Scalar(S::Duration(U::Nanosecond)), "UTC").unwrap_err();
-        assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
         assert_eq!(error.code, "xtdb.expression/invalid-cast");
         assert_eq!(error.context.get("interval-unit"), Some(&serde_json::json!(interval_unit)));
     }

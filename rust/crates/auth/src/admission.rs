@@ -1,4 +1,4 @@
-use rtdb_types::{Result, Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use super::{Credentials, DatabaseAccess, GrantKind, Principal, Scope, VerifiedLabelScope, VerifiedWorkloadGrant, forbidden};
 

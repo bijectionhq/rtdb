@@ -1,10 +1,10 @@
 use arrow_array::{Array, Float32Array, Float64Array, cast::AsArray, types::{Float16Type, Float32Type, Float64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{Anomaly, FloatComponent, ListValue, ListView, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::{FloatComponent, ListValue, ListView}, value::Value};
 
 use crate::compare::nullish;
-use rtdb_types::numeric::number;
+use rtdb_value::numeric::number;
 
 pub(crate) fn cosine_distance(left: &Value, right: &Value) -> Result<Value> {
     if nullish(left) || nullish(right) {
@@ -296,7 +296,7 @@ fn arrow_number(cell: ArrowCell<'_>) -> Result<f64> {
         DataType::Float16 if cell.field.metadata().is_empty() => cell.array.as_primitive::<Float16Type>().value(cell.row).to_f64(),
         DataType::Float32 if cell.field.metadata().is_empty() => f64::from(cell.array.as_primitive::<Float32Type>().value(cell.row)),
         DataType::Float64 if cell.field.metadata().is_empty() => cell.array.as_primitive::<Float64Type>().value(cell.row),
-        ty if rtdb_columnar::decimal_parameters(ty).is_some() => rtdb_columnar::decimal_cell_as_f64(cell.field, cell.array, cell.row)?,
+        ty if rtdb_value::decimal_arrow::decimal_parameters(ty).is_some() => rtdb_columnar::decimal_cell_as_f64(cell.field, cell.array, cell.row)?,
         _ => return Err(invalid_component()),
     };
     value.is_finite().then_some(value).ok_or_else(invalid_component)
@@ -313,7 +313,7 @@ mod tests {
     use arrow_array::{Array, FixedSizeListArray, ListArray, types::{Float32Type, UInt64Type}};
     use arrow_schema::Field;
     use rtdb_columnar::{ArrowCell, read_execution_value};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     use super::{CosineVector, VectorInput, cosine_distance, score_pair};
 
@@ -321,7 +321,7 @@ mod tests {
     fn packed_text_has_no_float_prefix() {
         let array = std::sync::Arc::new(arrow_array::StringArray::from(vec!["text"]));
         let field = std::sync::Arc::new(arrow_schema::Field::new("v", arrow_schema::DataType::Utf8, false));
-        let list = rtdb_types::ListValue::from_scalar_arrow(field, array).unwrap();
+        let list = rtdb_value::list_value::ListValue::from_scalar_arrow(field, array).unwrap();
         assert!(super::VectorInput::Stored(list.view()).prefix(1).is_none());
     }
 
@@ -329,7 +329,7 @@ mod tests {
     fn wave4_cosine_slice_has_identical_bits_and_left_first_errors() {
         use super::{VectorInput, score_pair};
         use arrow_array::{Float32Array, Float64Array};
-        use rtdb_types::ListView;
+        use rtdb_value::list_value::ListView;
 
         let left = Float32Array::from(vec![None, Some(-0.0), Some(1e30), Some(-1e-30)]);
         let right = Float64Array::from(vec![Some(2e300), Some(3e-300), Some(-1.0), None]);

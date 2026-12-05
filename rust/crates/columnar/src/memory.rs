@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, RunArray, UI
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
 use arrow_data::ArrayData;
 use arrow_schema::DataType;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
 
@@ -781,4 +781,4 @@ fn allocation_overhead(data: &ArrayData) -> Result<usize> {
     Ok(size)
 }
 
-fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-overflow", "Arrow allocation bound exceeds usize").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn allocation_overflow() -> Anomaly { Anomaly::incorrect("rtdb/allocation-overflow", "Arrow allocation bound exceeds usize").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

@@ -1,7 +1,7 @@
 mod columns;
 mod selected;
 
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{cmp::Reverse, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, NullArray, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, UInt32Array, UInt64Array, UnionArray,
@@ -10,7 +10,7 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{BatchBuilder, IidView, OwnedBatch, build_array_refs, build_iids, build_struct_array, copy_array_refs, estimate_builder_bytes_refs, iid_data_type, retain_array, retain_buffer, struct_field_cell, to_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, EventHeader, EventOp, EventOrigin, EventPosition, Iid, Interval, LogicalType, Result, RunEndWidth, ScalarType, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
 use rtdb_types::kernel::Coord;
 
 use arrow_array::cast::AsArray;
@@ -620,7 +620,7 @@ impl EventBatch {
     /// Summarizes one page using authenticated history positions supplied by its caller.
     pub fn summary(
         &self,
-        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_types::kernel::Pos>,
+        mut position_of: impl FnMut(EventHeader) -> Option<rtdb_value::position::Pos>,
     ) -> Result<Option<crate::trie::Summary>> {
         let read = self.prepare_page_events()?;
         crate::trie::try_summarize((0..self.len()).map(|index| {
@@ -939,7 +939,7 @@ pub fn build_event_batch(events: &[StoredEvent], put_fields: Option<StructFields
 #[test]
 fn retained_and_header_only_fingerprints_match_the_canonical_event() {
     let mask = StoredEvent {
-        position: Some(EventPosition { transaction: rtdb_types::TxId(5), ordinal: 1 }),
+        position: Some(EventPosition { transaction: rtdb_value::position::TxId(5), ordinal: 1 }),
         origin: Some(EventOrigin([4; 32])),
         entity_key: None, iid: Iid([9; 16]), system_from: Timestamp(12), commit_position: 0,
         valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: Some(Timestamp(20)),
@@ -1829,7 +1829,7 @@ mod tests {
         let row = batch.borrow_event(0)?;
         assert_eq!(row.put_cell("value", &LogicalType::Scalar(ScalarType::I64))?.as_ref(), &Value::I64(13));
 
-        events[0].position = Some(EventPosition { transaction: rtdb_types::TxId(3), ordinal: 1 });
+        events[0].position = Some(EventPosition { transaction: rtdb_value::position::TxId(3), ordinal: 1 });
         assert!(owned_ordinal_event_batch(&events, &[u64::MAX], Some(fields), false, &memory).is_err());
         Ok(())
     }
@@ -1837,7 +1837,7 @@ mod tests {
     #[test]
     fn canonical_compaction_preserves_governed_identity_and_origin() -> Result<()> {
         let memory = MemoryBudget::new(1 << 20);
-        let origin = EventOrigin::at([7; 16], 12, rtdb_types::kernel::Pos(19));
+        let origin = EventOrigin::at([7; 16], 12, rtdb_value::position::Pos(19));
         let entity = b"complete identity".as_slice();
         let events = [StoredEvent {
             position: None,
@@ -1959,14 +1959,14 @@ mod tests {
             assert!(EventCoordinates::new(&mixed).is_err());
         }
     }
-    use rtdb_types::{EntityId, ScalarType};
+    use rtdb_value::{id::EntityId, logical::ScalarType};
 
     #[test]
     fn summary_uses_the_authenticated_history_coordinate() {
         let events = [
             StoredEvent {
                 position: Some(EventPosition {
-                    transaction: rtdb_types::TxId(17),
+                    transaction: rtdb_value::position::TxId(17),
                     ordinal: 1,
                 }),
                 origin: None,
@@ -1980,7 +1980,7 @@ mod tests {
             },
             StoredEvent {
                 position: Some(EventPosition {
-                    transaction: rtdb_types::TxId(19),
+                    transaction: rtdb_value::position::TxId(19),
                     ordinal: 2,
                 }),
                 origin: None,
@@ -1996,8 +1996,8 @@ mod tests {
         let batch = EventBatch::new(build_event_batch(&events, None, None).unwrap()).unwrap();
         let summary = batch
             .summary(|header| match header.position?.transaction.0 {
-                17 => Some(rtdb_types::kernel::Pos(40)),
-                19 => Some(rtdb_types::kernel::Pos(85)),
+                17 => Some(rtdb_value::position::Pos(40)),
+                19 => Some(rtdb_value::position::Pos(85)),
                 _ => None,
             })
             .unwrap()
@@ -2005,7 +2005,7 @@ mod tests {
 
         assert_eq!(
             summary.position_range(),
-            Some((rtdb_types::kernel::Pos(40), rtdb_types::kernel::Pos(85)))
+            Some((rtdb_value::position::Pos(40), rtdb_value::position::Pos(85)))
         );
         assert_eq!(summary.iid_range(), (events[0].iid, events[1].iid));
         assert!(summary.may_hold_erase());
@@ -2057,7 +2057,7 @@ mod tests {
         let documents = StructArray::try_new(vec![Field::new("v", DataType::Utf8, false)].into(), vec![strings], None).unwrap();
         let selected = Arc::new(documents.slice(0, 1));
         let memory = MemoryBudget::new(1 << 17);
-        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
         assert!(selected.get_array_memory_size() > memory.limit_bytes());
 
         let batch = owned_put_batch(selected, &[header], None, &memory).unwrap();
@@ -2080,7 +2080,7 @@ mod tests {
         let source_memory = MemoryBudget::new(1 << 22);
         let source = OwnedBatch::new(source, &source_memory).unwrap();
         let memory = MemoryBudget::new(1 << 17);
-        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let batch = owned_put_batch(Arc::clone(source.batch().column(0)), &[header], Some(source.reservation().bytes()), &memory).unwrap();
         drop(source);
@@ -2098,16 +2098,16 @@ mod tests {
         let strings = Arc::new(StringArray::from(vec!["selected", other.as_str()]));
         let documents = StructArray::try_new(vec![Field::new("v", DataType::Utf8, false)].into(), vec![strings], None).unwrap();
         let memory = MemoryBudget::new(16 << 10);
-        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
+        let header = EventHeader { position: None, commit_position: 0, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, op: EventOp::Put };
 
         let error = funded_put_batch(Arc::new(documents.slice(0, 1)), &[header], &memory).unwrap_err();
-        assert_eq!(error.kind, Some(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert_eq!(error.kind, Some(rtdb_value::error::AnomalyKind::ResourceExhausted));
         assert_eq!(memory.used_bytes(), 0);
     }
 
     fn page(value: Value) -> Vec<PageEvent> {
         let document = StructFields::from([("v".into(), value.clone())]);
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(1)), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
         let types = StructFields::from([("v".into(), value.logical_type())]);
         EventBatch::new(build_event_batch(&[event], Some(types), None).unwrap()).unwrap().page_events().unwrap()
     }

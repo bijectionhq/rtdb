@@ -2,13 +2,13 @@
 
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_types::frame_header::{
     ForkBirth, ForkBirthRecord, ForkFilterOpening, FrameHeader, FrameKind, FrameOpening,
     fork_filter_digest, hiding_digest, record_leaf,
 };
 use rtdb_types::kernel::UnitSeal;
-use rtdb_types::lineage::ForkFilter;
+use rtdb_value::lineage::ForkFilter;
 use rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_types::store::{Error, ObjectKey};
 use zeroize::Zeroizing;

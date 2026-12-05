@@ -112,7 +112,7 @@ async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
     registers.shared().quarantines().record(x.lifecycle.cell(), db, &incident).await.unwrap();
 
     let refused = y.lifecycle.wake(db, true).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_types::WRITER_QUARANTINED);
+    assert_eq!(refused.code, rtdb_value::error::WRITER_QUARANTINED);
     assert_eq!(head(&x.log, db).await, before);
     assert!(y.lifecycle.writing().is_empty());
 }
@@ -149,7 +149,7 @@ async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_cha
             assert_eq!(accepted.unwrap_err().code, "rtdb.multi/quarantine-head-outside-bound");
             assert_eq!(head(&x.log, db).await, before);
             assert!(quarantines.quarantine(x.lifecycle.cell(), db).await.unwrap().unwrap().active());
-            assert_eq!(x.lifecycle.drop_name(name).await.unwrap_err().code, rtdb_types::WRITER_QUARANTINED);
+            assert_eq!(x.lifecycle.drop_name(name).await.unwrap_err().code, rtdb_value::error::WRITER_QUARANTINED);
             assert_eq!(x.lifecycle.drop_quarantined(name, db).await.unwrap(), Outcome::Done);
             assert!(matches!(head(&x.log, db).await.value, Head::End { root: None, .. }));
         } else {
@@ -1973,9 +1973,9 @@ mod suspension {
         let parked = head(&x.log, db).await;
         let decision = TerminalDecision::successor(Db(uuid::Uuid::new_v4()), suspension.fence, [5; 32]);
         let terminal = x.lifecycle.seal_terminal("n", decision.clone(), false).await.unwrap_err();
-        assert_eq!(terminal.code, rtdb_types::SUSPENDED);
+        assert_eq!(terminal.code, rtdb_value::error::SUSPENDED);
         let handoff = y.lifecycle.seal_handoff(db, parked.version, key(1)).await.unwrap_err();
-        assert_eq!(handoff.code, rtdb_types::SUSPENDED);
+        assert_eq!(handoff.code, rtdb_value::error::SUSPENDED);
         assert_eq!(head(&x.log, db).await, parked);
     }
 
@@ -2151,7 +2151,7 @@ mod suspension {
         let scope = x.lifecycle.serving_scope(db).await.unwrap().r#ref;
         let to = TerminalCut { position: 0, time_micros: None };
         let refused = x.lifecycle.restore("n", scope, to, None, None, None).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_types::SUSPENDED);
+        assert_eq!(refused.code, rtdb_value::error::SUSPENDED);
     }
 
     #[tokio::test]
@@ -2179,6 +2179,6 @@ mod suspension {
             assert!(matches!(answer, Some(SuspensionAnswer::Suspended { .. })));
         }));
         let to = TerminalCut { position: 0, time_micros: None };
-        assert_eq!(x.lifecycle.restore("n", scope, to, None, None, None).await.unwrap_err().code, rtdb_types::SUSPENDED);
+        assert_eq!(x.lifecycle.restore("n", scope, to, None, None, None).await.unwrap_err().code, rtdb_value::error::SUSPENDED);
     }
 }

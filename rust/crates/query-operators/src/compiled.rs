@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWrite
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
-use rtdb_types::{Anomaly, AnomalyKind, LogicalType as L, Result};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType as L};
 
 use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
 use crate::invalid;
@@ -366,7 +366,7 @@ fn prepared_from_signature(expression: &Expr) -> bool {
 #[cfg(test)]
 mod tests {
     use rtdb_plan::{ColumnId, Field, RelationNode};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     use super::*;
 
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn a_kept_node_keeps_its_template_charged_to_the_keeper_and_an_unkept_node_builds_it_each_time() {
         let schema = Arc::new(parameter_values(L::Scalar(ScalarType::I64)).schema().clone());
-        let build = || Ok(OperatorTemplate::Scan { filter: Some(Predicates::new(Arc::clone(&schema), vec![Expr::Literal(rtdb_types::Value::Bool(true))].into())) });
+        let build = || Ok(OperatorTemplate::Scan { filter: Some(Predicates::new(Arc::clone(&schema), vec![Expr::Literal(rtdb_value::value::Value::Bool(true))].into())) });
         let keeper = MemoryBudget::new(1 << 24);
         let kept = Operators::default();
         assert!(kept.keep(&keeper));
@@ -503,7 +503,7 @@ mod tests {
         let keeper = MemoryBudget::new(64);
         let operators = Operators::default();
         operators.keep(&keeper);
-        let template = operators.template(|| Ok(OperatorTemplate::Scan { filter: Some(Predicates::new(schema, vec![Expr::Literal(rtdb_types::Value::Bool(true))].into())) })).unwrap();
+        let template = operators.template(|| Ok(OperatorTemplate::Scan { filter: Some(Predicates::new(schema, vec![Expr::Literal(rtdb_value::value::Value::Bool(true))].into())) })).unwrap();
         assert!(matches!(*template, OperatorTemplate::Scan { filter: Some(_) }));
         assert!(operators.kept_template().is_none());
         assert_eq!(keeper.used_bytes(), 0);

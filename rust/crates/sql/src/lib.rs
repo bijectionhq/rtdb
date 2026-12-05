@@ -37,7 +37,7 @@ pub use batch::{BatchExecution, BatchPrepare, BatchStatement, ExecutableSyntax, 
 pub use batch::{ExtendedParse, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, parse_extended_statement};
 
 use rtdb_plan::{Catalog, PreparedStatement};
-use rtdb_types::{LogicalType, MemoryBudget, Result};
+use {rtdb_value::{logical::LogicalType, error::Result}, rtdb_types::MemoryBudget};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -74,7 +74,7 @@ pub fn prepare_in(sql: &str, catalog: &dyn Catalog, options: &PrepareOptions, me
 
 pub(crate) fn prepare_with(sql: &str, catalog: &dyn Catalog, options: &PrepareOptions, forms: bind::FormAllocation<'_>) -> Result<PreparedStatement> {
     let mut statements = parse::parse_with(sql, forms)?;
-    if statements.len() != 1 { return Err(rtdb_types::Anomaly::incorrect("xtdb/sql-error", "A prepared statement must contain exactly one SQL statement")); }
+    if statements.len() != 1 { return Err(rtdb_value::error::Anomaly::incorrect("xtdb/sql-error", "A prepared statement must contain exactly one SQL statement")); }
     statements.remove(0).bind(catalog, options)
 }
 

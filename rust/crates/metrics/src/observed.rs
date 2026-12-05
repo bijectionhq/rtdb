@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::{MemoryBudget, MemoryReservation, Result};
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 use crate::{MetricRegistration, Registry, overflow, step::ObservedCounter, wall_time_millis};
 
 /// Reads the current process-wide totals, one per series, in registration order.

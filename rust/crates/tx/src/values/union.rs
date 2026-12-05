@@ -5,7 +5,7 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::{arrow_relayout_bound, copy_selected_cells, estimate_copy_cell_bytes, from_field, leg_name, relayout_arrow_column, retain_array, retain_buffer, to_field};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{Anomaly, LogicalType, Result};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use super::{normalized_document_array, normalized_field, overflow};
 

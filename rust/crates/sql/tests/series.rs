@@ -8,7 +8,7 @@ use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{Result, Timestamp, Value as V};
+use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -177,7 +177,7 @@ fn series_and_unnest_wildcards_assign_labels_within_each_wildcard() {
     assert_eq!(labels("SELECT GENERATE_SERIES(1,3),RANGE(1,3)"), ["_column_1","_column_2"]);
     let context = context();
     let Statement::Query(plan) = prepare("SELECT * FROM RANGE(1,3) WITH ORDINALITY AS g(value,position)", &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("query") };
-    assert_eq!(plan.schema().fields()[1].data_type, rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::I64));
+    assert_eq!(plan.schema().fields()[1].data_type, rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64));
     for source in ["SELECT _column_1 FROM RANGE(1,3) AS g", "SELECT * FROM RANGE(1,3) AS g(x,y)", "SELECT * FROM RANGE(1,3) WITH ORDINALITY AS g(x)", "SELECT * FROM unknown(1,3) AS g", r#"SELECT * FROM "range"(1,3) AS g"#, "SELECT * FROM a.b.RANGE(1,3) AS g", "SELECT * FROM RANGE(1,3,1,TRUE) AS g"] {
         assert!(prepare(source, &context.catalog, &PrepareOptions::default()).is_err(), "{source}");
     }
@@ -214,5 +214,5 @@ async fn list_tables_discard_nonlist_payloads_but_preserve_controls_and_polymorp
 fn non_list_extensions_advertise_null_table_elements() {
     let context = context();
     let Statement::Query(relation) = prepare("SELECT * FROM UNNEST(PERIOD(DATE '2020-01-01',DATE '2020-01-03')) AS t(x)",&context.catalog,&PrepareOptions::default()).unwrap().statement else { panic!("query") };
-    assert_eq!(relation.schema().fields()[0].data_type,rtdb_types::LogicalType::Null);
+    assert_eq!(relation.schema().fields()[0].data_type,rtdb_value::logical::LogicalType::Null);
 }

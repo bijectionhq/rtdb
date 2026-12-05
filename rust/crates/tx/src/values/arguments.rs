@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, cast::AsArra
 use arrow_schema::{DataType, Field, Schema, UnionMode};
 use rtdb_columnar::{ArrowCell, BatchBuilder, OwnedBatch, arrow_relayout_bound, copy_evaluated_cells, copy_selected_cells, estimate_copy_cell_bytes, estimate_read_cell_bytes, read_value_as, relayout_arrow_column, to_field, validate_readable_column};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
 use crate::source::canonical;
 use super::{ArgumentChunk, SourceArgumentLayout, SqlArguments, normalized_document_array, normalized_field, overflow, plain_scalar_field};
@@ -243,7 +243,7 @@ fn validate_argument_uris(field: &Field, array: &dyn Array) -> Result<()> {
         } else if let Some(items) = cell.sequence() {
             for child in items { validate(child)?; }
         } else if cell.field.data_type() == &DataType::Utf8 && has_uri(cell.field) {
-            rtdb_types::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
+            rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row))?;
         }
         Ok(())
     }
@@ -308,7 +308,7 @@ fn can_copy_argument(ty: &LogicalType) -> bool {
 
 #[test]
 fn decoding_one_argument_chunk_preserves_compatible_arrow_inputs() {
-    use rtdb_types::{ScalarType, Value};
+    use rtdb_value::{logical::ScalarType, value::Value};
     let memory = MemoryBudget::new(1 << 20);
     let binary = LogicalType::Scalar(ScalarType::Binary);
     let uri = LogicalType::Scalar(ScalarType::Uri);
@@ -340,7 +340,7 @@ fn decoding_one_argument_chunk_preserves_compatible_arrow_inputs() {
 fn canonical_temporal_arguments_keep_storage_and_clear_masked_payloads_in_source_ipc() {
     use arrow_array::{Date64Array, TimestampNanosecondArray};
     use arrow_buffer::NullBuffer;
-    use rtdb_types::{TimeUnit, Value};
+    use rtdb_value::{logical::TimeUnit, value::Value};
 
     let memory = MemoryBudget::new(1 << 24);
     let zone = "America/New_York";
@@ -368,7 +368,7 @@ fn canonical_temporal_arguments_keep_storage_and_clear_masked_payloads_in_source
 fn canonical_annotated_byte_arguments_gather_visible_cells_in_row_layout() {
     use arrow_array::{BinaryArray, StringArray};
     use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let memory = MemoryBudget::new(1 << 20);
     let offsets = OffsetBuffer::new(vec![0_i32, 4, 7].into());
@@ -395,7 +395,7 @@ fn canonical_annotated_byte_arguments_gather_visible_cells_in_row_layout() {
 
 #[test]
 fn canonical_dense_float_vectors_keep_their_buffers_and_encode_as_their_rows_would() {
-    use rtdb_types::{ListValue, Value};
+    use rtdb_value::{list_value::ListValue, value::Value};
     let memory = MemoryBudget::new(1 << 20);
     let vector = |values: Vec<f32>| Value::FixedSizeList(ListValue::from_f32(arrow_array::Float32Array::from(values)));
     let rows = vec![vec![vector(vec![1.0, -0.0, f32::MAX])], vec![vector(vec![0.5, f32::MIN_POSITIVE, 3.0])]];
@@ -422,12 +422,12 @@ fn canonical_dense_float_vectors_keep_their_buffers_and_encode_as_their_rows_wou
 
 #[test]
 fn canonical_argument_ipc_matches_rows_with_nullable_vectors_and_extension_fields() {
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
     let memory = MemoryBudget::new(1 << 24);
     let null = Value::Null;
     let f32_list = Value::FixedSizeList(vec![Value::F32(f32::from_bits(0x7fc00003)), null.clone(), Value::F32(-0.0)].into());
     let f64_list = Value::list(vec![Value::F64(f64::from_bits(0x7ff8000000000003)), null.clone(), Value::F64(-0.0)]);
-    let keyword = Value::Keyword(rtdb_types::Keyword::from_name("ns/name"));
+    let keyword = Value::Keyword(rtdb_value::id::Keyword::from_name("ns/name"));
     let uri = Value::Uri("https://example.com/é".into());
     let rows = vec![
         vec![null.clone(), f64_list.clone(), uri.clone(), keyword.clone()],
@@ -465,7 +465,7 @@ fn argument_ipc_gathers_float_union_positions_with_an_unused_conflicting_alias()
     use arrow_array::{Float32Array, Float64Array, UnionArray};
     use arrow_buffer::ScalarBuffer;
     use arrow_schema::UnionFields;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let memory = MemoryBudget::new(1 << 24);
     let fields = UnionFields::try_new([5, 3, 8], [
@@ -491,7 +491,7 @@ fn argument_ipc_gathers_float_union_positions_with_an_unused_conflicting_alias()
 
 #[test]
 fn canonical_nullable_float_vectors_keep_their_buffers_and_ipc_bytes() {
-    use rtdb_types::{ListValue, Value};
+    use rtdb_value::{list_value::ListValue, value::Value};
 
     let memory = MemoryBudget::new(1 << 20);
     let vector = Value::FixedSizeList(ListValue::from_f32(arrow_array::Float32Array::from(vec![
@@ -516,7 +516,7 @@ fn canonical_nullable_float_vectors_keep_their_buffers_and_ipc_bytes() {
 
 #[test]
 fn canonical_mixed_float_vectors_stay_columnar_in_source_arguments() {
-    use rtdb_types::{ListValue, Value};
+    use rtdb_value::{list_value::ListValue, value::Value};
 
     let memory = MemoryBudget::new(1 << 20);
     let values = vec![
@@ -543,7 +543,7 @@ fn canonical_argument_ipc_remaps_a_null_in_a_dense_float_union() {
     use arrow_array::{Float32Array, Float64Array, UnionArray};
     use arrow_buffer::ScalarBuffer;
     use arrow_schema::UnionFields;
-    use rtdb_types::{ListKind, ScalarType, Value};
+    use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
     let memory = MemoryBudget::new(1 << 24);
     let f32 = LogicalType::Scalar(ScalarType::F32);
     let f64 = LogicalType::Scalar(ScalarType::F64);
@@ -576,7 +576,7 @@ fn canonical_argument_ipc_remaps_a_null_in_a_dense_float_union() {
 
 #[test]
 fn canonical_argument_ipc_widens_float_vector_children_when_pages_join() {
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
     let memory = MemoryBudget::new(1 << 24);
     let left = Value::list(vec![Value::F32(-0.0), Value::F32(1.0)]);
     let right = Value::list(vec![Value::F64(f64::from_bits(0x7ff8000000000009)), Value::Null]);
@@ -605,7 +605,7 @@ fn canonical_argument_ipc_widens_float_vector_children_when_pages_join() {
 fn canonical_source_arguments_keep_nested_buffers_and_match_row_padding() {
     use arrow_array::Int64Array;
     use arrow_buffer::NullBuffer;
-    use rtdb_types::{ListKind, StructFields};
+    use rtdb_value::{logical::ListKind, ordered::StructFields};
 
     let memory = MemoryBudget::new(1 << 24);
     let item = LogicalType::Scalar(ScalarType::I64);
@@ -637,7 +637,7 @@ fn canonical_source_arguments_keep_nested_buffers_and_match_row_padding() {
 
 #[test]
 fn canonical_source_arguments_align_nested_list_elements_and_missing_fields() {
-    use rtdb_types::{StructFields, Value};
+    use rtdb_value::{ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(1 << 24);
     let page = |items, name: &str| {
@@ -667,7 +667,7 @@ fn canonical_source_arguments_align_nested_list_elements_and_missing_fields() {
 
 #[test]
 fn canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors() {
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let memory = MemoryBudget::new(1 << 20);
     let vector = Value::FixedSizeList(vec![Value::F32(-0.0), Value::Null, Value::F64(2.0)].into());
@@ -692,7 +692,7 @@ fn canonical_fixed_float_union_arguments_preserve_padding_under_null_vectors() {
 #[test]
 fn canonical_source_map_arguments_keep_buffers_and_match_row_bytes() {
     use arrow_array::StringArray;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let memory = MemoryBudget::new(1 << 20);
     for sorted in [false, true] {
@@ -727,7 +727,7 @@ fn canonical_source_map_arguments_keep_buffers_and_match_row_bytes() {
 fn canonical_source_arguments_expand_plain_scalar_runs_when_coalescing_unencoded_rows() {
     use arrow_array::{Int32Array, Int64Array, RunArray, types::{Int32Type, Int64Type}};
     use arrow_buffer::NullBuffer;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let memory = MemoryBudget::new(1 << 20);
     let ends = Int32Array::from(vec![2, 4, 5]);
@@ -756,7 +756,7 @@ fn canonical_source_arguments_preserve_the_null_map_key_error() {
     use arrow_array::{Int64Array, ListArray, MapArray, NullArray, StringArray, UnionArray};
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::UnionFields;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let memory = MemoryBudget::new(1 << 20);
     let legs = UnionFields::try_new([0, 1, 2], [

@@ -6,7 +6,7 @@ use arrow_array::{
     types::{ArrowPrimitiveType, Float32Type, Float64Type},
 };
 use arrow_schema::FieldRef;
-use rtdb_types::{ListValue, PgType, Result, Value};
+use rtdb_value::{list_value::ListValue, pg::PgType, error::Result, value::Value};
 
 use crate::{
     Format, bind::{float32, float64}, invalid,
@@ -158,7 +158,7 @@ mod tests {
     use arrow_schema::DataType;
     use rtdb_columnar::ArrowCell;
     use rtdb_types::MemoryBudget;
-    use rtdb_types::PgType;
+    use rtdb_value::pg::PgType;
     use std::sync::Arc;
 
     #[test]

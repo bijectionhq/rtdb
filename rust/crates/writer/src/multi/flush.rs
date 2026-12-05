@@ -27,11 +27,7 @@ use rtdb_unit_store::upload_tags::UploadTag;
 use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
-    TableRef,
-    kernel::{RootPublish, ObjectName, ObjectRef, Pos},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{StatsSeed, TableRef}, timestamp::Timestamp, position::{TxId, Pos}}, rtdb_types::{MemoryBudget, kernel::{RootPublish, ObjectName, ObjectRef}}};
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{WriterEpoch, MultiDatabase};
@@ -1067,7 +1063,7 @@ mod scan_tests {
             assert_eq!(fault.category, AnomalyCategory::Fault);
             assert_eq!(fault.code, "rtdb/flush-chain");
         }
-        assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_types::HISTORY_WINDOW);
+        assert_eq!(flush_chain_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_value::error::HISTORY_WINDOW);
         assert_eq!(flush_chain_scan_error(ScanError::Read(SegmentLogError::Unavailable)).code, "rtdb/log-unavailable");
     }
 }

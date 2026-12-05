@@ -10,7 +10,7 @@ use arrow_array::{
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{Anomaly, EventOp, Iid, Interval, Result, StatsSeed, Timestamp, Value, frame_digest};
+use {rtdb_value::{error::{Anomaly, Result}, time::{EventOp, Interval}, id::{Iid, StatsSeed}, timestamp::Timestamp, value::Value}, rtdb_types::frame_digest};
 
 use rtdb_format::{
     data::{ENTITY_KEY_FIELD, EventBatch},
@@ -203,7 +203,7 @@ fn without_entity_keys(column: &dyn Array, slotted: &[bool]) -> Result<ArrayRef>
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{LogicalType, ScalarType, StructFields};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields};
 
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn a_governed_slot_keeps_no_entity_key() {
         let governed = |entity: &'static [u8], iid: Iid, at: i64, name: &str| StoredEvent {
-            entity_key: Some(Arc::from(entity)), origin: Some(rtdb_types::EventOrigin::at([2; 16], 1, rtdb_types::kernel::Pos(u64::try_from(at).unwrap()))),
+            entity_key: Some(Arc::from(entity)), origin: Some(rtdb_value::time::EventOrigin::at([2; 16], 1, rtdb_value::position::Pos(u64::try_from(at).unwrap()))),
             ..put(iid, at, name)
         };
         let batch = build_event_batch(&[governed(b"kept", Iid([1; 16]), 10, "alpha"), governed(b"erased identity", ERASED, 20, "secret")],

@@ -1,6 +1,6 @@
 use rtdb_columnar::{build_array, to_field};
 use rtdb_format::bloom::{BloomFilter, from_column};
-use rtdb_types::{LogicalType, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]
 fn semantic_build_keys_intersect_persisted_jvm_column_blooms() {

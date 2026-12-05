@@ -1,7 +1,7 @@
 use std::{any::Any, future::Future, marker::PhantomData, sync::Arc};
 
 use futures::future::BoxFuture;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::tree::DecodedPage;
 

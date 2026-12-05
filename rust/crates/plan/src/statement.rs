@@ -1,5 +1,5 @@
 use crate::{ColumnId, Expr, Identifier, QualifiedTable, Relation, TemporalFilter};
-use rtdb_types::{LogicalType, Value};
+use rtdb_value::{logical::LogicalType, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -76,8 +76,8 @@ impl SettingValue {
 impl QuerySettings {
     /// Bounds owned setting values, including unadmitted literal text, for the lifetime of the prepared query.
     /// Size overflow returns an allocation anomaly.
-    pub fn retained_bytes(&self) -> rtdb_types::Result<usize> {
-        let overflow = || rtdb_types::Anomaly::incorrect("rtdb.plan/settings-size", "Query setting allocation overflow").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+    pub fn retained_bytes(&self) -> rtdb_value::error::Result<usize> {
+        let overflow = || rtdb_value::error::Anomaly::incorrect("rtdb.plan/settings-size", "Query setting allocation overflow").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
         [&self.clock_time,&self.snapshot_token,&self.snapshot_time].into_iter().flatten().try_fold(std::mem::size_of::<Self>(),|bytes,value| {
             let retained = match value { SettingValue::Literal(value) => value.retained_bytes()?,SettingValue::TimestampLiteral(text) => text.capacity(),_ => 0 };
             bytes.checked_add(retained).ok_or_else(overflow)

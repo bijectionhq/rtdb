@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field as ArrowField, Fields, UnionMode};
 use rtdb_columnar::{ArrowCell, from_field, to_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema};
-use rtdb_types::{LogicalType, Result, Value};
+use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 use {rtdb_query_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, stable_read_layout}, super::{projection::ProjectionInput, size_error}};
 
@@ -266,8 +266,8 @@ fn merged_group<'a>(
                 let old = from_field(&old.expect("The record's old fields were bound")[old_index])?;
                 let patch = from_field(&patch[patch_index])?;
                 rtdb_plan::BuiltinFunction::Patch.signature(&[
-                    LogicalType::Struct(rtdb_types::StructFields::from([(field.name().clone(), old)])),
-                    LogicalType::Struct(rtdb_types::StructFields::from([(field.name().clone(), patch)])),
+                    LogicalType::Struct(rtdb_value::ordered::StructFields::from([(field.name().clone(), old)])),
+                    LogicalType::Struct(rtdb_value::ordered::StructFields::from([(field.name().clone(), patch)])),
                 ]).map(|ty| rtdb_plan::field_type(&ty, field.name()))?
             }
             _ => from_field(field)?,
@@ -378,7 +378,7 @@ mod tests {
     use super::*;
     use arrow_array::RecordBatch;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
 
     #[test]
     fn record_projection_uniform_patch_reuses_children_under_a_small_merge_budget() {

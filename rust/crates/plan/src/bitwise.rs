@@ -1,5 +1,5 @@
 use crate::{BinaryOp, BuiltinFunction as B};
-use rtdb_types::{Anomaly, LogicalType as L, Result, ScalarType as S};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType as L, ScalarType as S}};
 
 pub(crate) fn binary_function(op: BinaryOp) -> Option<B> {
     Some(match op {

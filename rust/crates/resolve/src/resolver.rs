@@ -1,5 +1,5 @@
 use rtdb_types::transaction_api::submission::is_reserved_write_schema;
-use rtdb_types::transit_value::AnomalyTransitContext;
+use rtdb_value::transit_value::AnomalyTransitContext;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -10,14 +10,14 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 #[cfg(test)]
 use rtdb_format::decision_clock::DecisionObservation;
 use rtdb_tx::decision_clock::DecisionObserver;
-use rtdb_format::transit::{self, TransitValue as T};
+use {rtdb_format::transit, rtdb_value::transit_value::TransitValue as T};
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, Interval, Result, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::Interval, id::TableRef, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value}, rtdb_types::SourcePosition};
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
 
@@ -677,21 +677,21 @@ fn check_writer_table(table: &TableRef) -> Result<()> {
 fn check_table(table: &TableRef) -> Result<()> {
     if is_reserved_write_schema(&table.schema) {
         return Err(Anomaly::incorrect("xtdb/forbidden-table", format!("Cannot write to table: {}", table_name(table)))
-            .with_context("table", transit::to_json_value(&T::table_ref(table))?));
+            .with_context("table", rtdb_value::transit_value::to_json_value(&T::table_ref(table))?));
     }
     Ok(())
 }
 fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
     if from >= to {
         return Err(Anomaly::incorrect("xtdb.indexer/invalid-valid-times", "Invalid valid times")
-            .with_context("valid-from", transit::to_json_value(&T::instant(from.into())?)?)
-            .with_context("valid-to", transit::to_json_value(&T::instant(to.into())?)?));
+            .with_context("valid-from", rtdb_value::transit_value::to_json_value(&T::instant(from.into())?)?)
+            .with_context("valid-to", rtdb_value::transit_value::to_json_value(&T::instant(to.into())?)?));
     }
     Interval::new(from, to)
 }
 fn time_value(time: Timestamp) -> Value { Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 fn tx_key_context(key: TransactionKey) -> Result<serde_json::Value> {
-    transit::to_json_value(&T::Tagged { tag: "xtdb/tx-key".into(), representation: Box::new(T::Map(vec![
+    rtdb_value::transit_value::to_json_value(&T::Tagged { tag: "xtdb/tx-key".into(), representation: Box::new(T::Map(vec![
         (T::Keyword("tx-id".into()), T::Integer(key.tx_id.0)),
         (T::Keyword("system-time".into()), T::instant(key.system_time.into())?),
     ])) })
@@ -713,7 +713,7 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_columnar::EntityIdRef;
-    use rtdb_types::{EventOp, Iid};
+    use rtdb_value::{time::EventOp, id::Iid};
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use super::*;
 
@@ -812,7 +812,7 @@ mod tests {
         drop(cursor);
 
         let request = SourceTransaction::new(Vec::new(), SubmitOptions::default(), &memory).unwrap();
-        resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request).await
+        resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request).await
             .expect("a catalog older than the latest retirement is resolved without a storage admission");
         assert_eq!(tickets(), 0);
     }
@@ -837,7 +837,7 @@ mod tests {
         let mut resolve_sql = async |resolver: &mut TxResolver, sql: &str, args: Option<Vec<Value>>| {
             let args = args.map(|args| rtdb_tx::SqlArguments::from_rows(vec![args], &memory).unwrap());
             let request = SourceTransaction::new(vec![rtdb_tx::TxOp::Sql { sql: sql.into(), args }], SubmitOptions::default(), &memory).unwrap();
-            let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
+            let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
             assert!(resolved.result().committed(), "{sql}: {:?}", resolved.result().error());
             state.apply(resolved.writes()).unwrap();
             resolver.take_head().unwrap();
@@ -985,7 +985,7 @@ mod tests {
         let error = check_table(&table).unwrap_err();
         assert_eq!(error.code, "xtdb/forbidden-table");
         assert_eq!(error.message.as_deref(), Some("Cannot write to table: information_schema/columns"));
-        assert_eq!(transit::from_json_value(&error.context["table"]).unwrap(), T::table_ref(&table));
+        assert_eq!(rtdb_value::transit_value::from_json_value(&error.context["table"]).unwrap(), T::table_ref(&table));
         assert!(check_table(&TableRef::new("public", "columns")).is_ok());
     }
 
@@ -1008,7 +1008,7 @@ mod tests {
         assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
         let durable = transit::decode_anomaly(&transit::encode_anomaly(&error).unwrap()).unwrap();
         for (field, text) in [("valid-from", "1970-01-01T00:00:00Z"), ("valid-to", "1969-12-31T23:59:59.999999Z")] {
-            assert_eq!(transit::from_json_value(&durable.context[field]).unwrap(), T::Tagged { tag: "time/instant".into(), representation: Box::new(T::String(text.into())) });
+            assert_eq!(rtdb_value::transit_value::from_json_value(&durable.context[field]).unwrap(), T::Tagged { tag: "time/instant".into(), representation: Box::new(T::String(text.into())) });
         }
     }
 
@@ -1089,7 +1089,7 @@ mod tests {
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         drop(hold);
         let error = tx.writes.append_arrow_deletes(&table, bad_page).unwrap_err();
-        assert!(error.is(rtdb_types::AnomalyKind::InvalidEntityId));
+        assert!(error.is(rtdb_value::error::AnomalyKind::InvalidEntityId));
         assert_eq!(error.code, "xtdb/invalid-id");
 
         let owned = TableRef::new("rtdb_owned_v1", "items");

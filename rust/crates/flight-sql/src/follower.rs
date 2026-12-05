@@ -5,7 +5,7 @@ use std::{
 
 use rtdb_session::node_runtime::{Database, Node};
 use rtdb_session::serving::MultiFollower;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 /// The trusted cell owner's exact assignment for one local Multi replica.

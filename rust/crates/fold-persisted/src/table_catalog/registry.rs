@@ -1,8 +1,8 @@
-use rtdb_types::{StructFields, absent_type, add_declarations, merge_column_types};
+use {rtdb_value::ordered::StructFields, rtdb_types::{absent_type, add_declarations, merge_column_types}};
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_types::catalog::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
-use rtdb_types::{Anomaly, LogicalType, Result, TableRef};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,13 +40,13 @@ impl SketchGeneration {
 /// Every sketch the table holds after it was taken from rows applied after `at`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SketchDrop {
-    pub at: rtdb_types::kernel::Pos,
-    pub through: rtdb_types::Timestamp,
+    pub at: rtdb_value::position::Pos,
+    pub through: rtdb_value::timestamp::Timestamp,
 }
 
 impl SketchDrop {
     /// Whether this drop covers an inherited erase admitted at `t_e`.
-    pub fn covers(&self, t_e: rtdb_types::Timestamp) -> bool { self.through >= t_e }
+    pub fn covers(&self, t_e: rtdb_value::timestamp::Timestamp) -> bool { self.through >= t_e }
 }
 
 impl TableMeta {
@@ -103,7 +103,7 @@ pub struct DefinitionKey {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DefinitionRow {
     pub relation: String,
-    pub iid: rtdb_types::Iid,
+    pub iid: rtdb_value::id::Iid,
 }
 
 /// A definition version the registry holds: its ordinal, the row that put it, and the system time a later event on
@@ -112,7 +112,7 @@ pub struct DefinitionRow {
 pub struct HeldDefinition {
     pub ordinal: u32,
     pub row: DefinitionRow,
-    pub ended: Option<rtdb_types::Timestamp>,
+    pub ended: Option<rtdb_value::timestamp::Timestamp>,
 }
 
 /// An event a staged write applies to a definition catalog's row, in the order the write holds them.
@@ -121,9 +121,9 @@ pub struct HeldDefinition {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DefinitionEvent {
     /// A put of the definition version `key`.
-    Put { key: DefinitionKey, row: DefinitionRow, at: rtdb_types::Timestamp, onward: bool },
+    Put { key: DefinitionKey, row: DefinitionRow, at: rtdb_value::timestamp::Timestamp, onward: bool },
     /// A delete or erase of the row, in the definition catalog of `scope`.
-    End { scope: String, row: DefinitionRow, at: rtdb_types::Timestamp, onward: bool },
+    End { scope: String, row: DefinitionRow, at: rtdb_value::timestamp::Timestamp, onward: bool },
 }
 
 impl TableCatalog {
@@ -216,7 +216,7 @@ impl TableCatalog {
     /// holds none: no read is served below the floor, so none resolves them, and every replica folding the same log
     /// to the same floor prunes the same ones.
     /// Their ordinals stay below the allocator's high-water mark, so none is given again.
-    pub fn without_definitions_ended_by(&self, floor: rtdb_types::Timestamp) -> Option<Self> {
+    pub fn without_definitions_ended_by(&self, floor: rtdb_value::timestamp::Timestamp) -> Option<Self> {
         let ended: Vec<DefinitionKey> = self.definitions.iter()
             .filter(|(_, held)| held.ended.is_some_and(|ended| ended <= floor)).map(|(key, _)| key.clone()).collect();
         if ended.is_empty() { return None; }
@@ -345,7 +345,7 @@ impl TableCatalog {
     }
     /// This registry after a `SketchesDropped` at `at` that names `table` through `through`: its column sketches
     /// dropped, and the drop recorded. A table the registry holds no statistics for has no sketch to drop.
-    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_types::kernel::Pos, through: rtdb_types::Timestamp) -> Self {
+    pub fn with_sketches_dropped(&self, table: &TableRef, at: rtdb_value::position::Pos, through: rtdb_value::timestamp::Timestamp) -> Self {
         let mut next = self.clone();
         if let Some(meta) = next.tables.get_mut(table) {
             meta.hlls.clear();
@@ -358,7 +358,7 @@ impl TableCatalog {
     /// The tables whose sketches a writer drops before it publishes a root: each holding statistics that an erase in
     /// another database of the lineage issued names after the table's last drop, with that erase's time.
     /// A table's sketches go whether or not this registry still holds any, since another replica may hold them.
-    pub fn sketch_drops(&self, inherited_erase: impl Fn(&TableRef) -> Option<rtdb_types::Timestamp>) -> Vec<rtdb_types::catalog::DroppedSketches> {
+    pub fn sketch_drops(&self, inherited_erase: impl Fn(&TableRef) -> Option<rtdb_value::timestamp::Timestamp>) -> Vec<rtdb_types::catalog::DroppedSketches> {
         self.entries.values().filter_map(|entry| {
             let meta = self.tables.get(&entry.table)?;
             let t_e = inherited_erase(&entry.table)?;
@@ -412,7 +412,7 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_types::{Iid, TableRef, Timestamp, kernel::Pos};
+    use rtdb_value::{id::{Iid, TableRef}, timestamp::Timestamp, position::Pos};
 
     use super::*;
     use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};

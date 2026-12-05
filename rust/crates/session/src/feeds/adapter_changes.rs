@@ -19,7 +19,7 @@ use rtdb_cell::database_handle::retained_batches::FeedHistory;
 use rtdb_cell::database_handle::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::kernel::LabelScope};
 
 use super::adapter_read::ADAPTER_READ_BYTES;
 
@@ -202,7 +202,7 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
         // from no erased version: a range of one key delivers it as that key's erase, and a wider range as an erase of
         // the whole range, with every key the range still held at the erase put again in the same batch.
         let point = hi.as_ref().filter(|hi| **hi == [lo.as_slice(), &[0u8][..]].concat())
-            .map(|_| erasures.iid(&rtdb_types::EntityId::Binary(lo.clone())));
+            .map(|_| erasures.iid(&rtdb_value::id::EntityId::Binary(lo.clone())));
         let named = held.iter().filter_map(|(_, events)| events.first().map(|event| event.iid)).collect::<BTreeSet<_>>();
         let unnamed = erasures.entries()
             .filter(|(iid, t_e)| *t_e > after_time && *t_e <= through_time && !named.contains(iid))
@@ -250,7 +250,7 @@ fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent]
     events.iter().filter(|event| event.system_from < time).any(|event| readable(head, table, event, labels))
 }
 
-fn written(cells: &rtdb_types::StructFields<Value>) -> Option<u64> {
+fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
     super::adapter_read::written(cells).map(Basis::position)
 }
 

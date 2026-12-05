@@ -5,9 +5,9 @@ use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::meta::FoldMetaEffect;
 use rtdb_log::segment_log::{SegmentLog, Entry, Epoch, PreparedFrame, commitment::StoredFrame, opened_charge, unframe};
 use logkeeper_contract::Lsn;
-use rtdb_types::{frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, lineage::ForkFilter};
+use {rtdb_types::frame_header::{ForkBirthRecord, FrameHeader, FrameKind}, rtdb_value::lineage::ForkFilter};
 use crate::transact::{Effect, TransactionRecord};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 /// A database log read and written in the writer's records.
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn erases_and_custody_revocations_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
-        use rtdb_types::{EntityId, Interval, TableRef};
+        use rtdb_value::{id::{EntityId, TableRef}, time::Interval};
         let table = TableRef::new("public", "notes");
         let id = EntityId::Integer(1);
 
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn a_settle_masks_iff_the_effects_it_settles_erase() {
-        use rtdb_types::{EntityId, Interval, StructFields, TableRef, Value};
+        use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, value::Value};
         let table = TableRef::new("public", "notes");
         let put = Effect::Put { table: table.clone(), valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::I64(1))]) };
         let erase = Effect::Erase { table, id: EntityId::Integer(1) };
@@ -286,9 +286,9 @@ mod tests {
 
     fn root_publish() -> Record {
         Record::RootPublish(rtdb_types::kernel::RootPublish {
-            through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
-            t_through: rtdb_types::Timestamp(4),
-            reader_lease_floor: rtdb_types::Timestamp::MIN,
+            through: rtdb_value::position::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
+            t_through: rtdb_value::timestamp::Timestamp(4),
+            reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
         })
     }

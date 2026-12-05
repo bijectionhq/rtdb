@@ -22,7 +22,7 @@ use rdkafka::{
     util::current_time_millis,
 };
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value;
 use url::Url;
 use zeroize::Zeroizing;

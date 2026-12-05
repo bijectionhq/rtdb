@@ -4,7 +4,7 @@ use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit};
 use rtdb_columnar::EXTENSION_NAME_KEY;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{ColumnId, Expr, NamedExpr, PhysicalNode, PhysicalOperator, Schema, SortExpr};
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
 

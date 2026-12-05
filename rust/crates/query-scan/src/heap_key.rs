@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use rtdb_format::data::PieceKey;
-use rtdb_types::EventHeader;
+use rtdb_value::time::EventHeader;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Head {
@@ -75,7 +75,7 @@ impl PartialOrd for OrderedHead {
 mod tests {
     use std::collections::BinaryHeap;
 
-    use rtdb_types::{Iid, Timestamp, kernel::Coord};
+    use {rtdb_value::{id::Iid, timestamp::Timestamp}, rtdb_types::kernel::Coord};
 
     use super::*;
 

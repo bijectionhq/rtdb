@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use imbl::OrdMap;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, ObjectRef}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_types::kernel::{ObjectName, ObjectRef}};
 use serde::{Deserialize, Serialize};
 
 use super::{BoundedCatalog, PageRef, PageStore, RootImage, TopPage, WireRef, corrupt, decode, encode, page_key};
@@ -245,7 +245,7 @@ async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchIma
 
 impl crate::sketch::SketchCatalog for BoundedCatalog {
     fn reached_sketch(
-        &self, table: &TableRef, issuer: rtdb_types::kernel::DatabaseId, position: rtdb_types::kernel::Pos, t_e: Timestamp,
+        &self, table: &TableRef, issuer: rtdb_types::kernel::DatabaseId, position: rtdb_value::position::Pos, t_e: Timestamp,
     ) -> Result<Option<ObjectKey>> {
         let Some(oid) = self.table_catalog().entry(table).map(|entry| entry.oid) else { return Ok(None); };
         let undropped = if self.database_id() != issuer {

@@ -15,11 +15,11 @@ use crate::registers::Registers;
 use rtdb_identity::Clock as _;
 use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, admit_pool};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_types::lineage::LineageDbId;
+use rtdb_value::lineage::LineageDbId;
 
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]

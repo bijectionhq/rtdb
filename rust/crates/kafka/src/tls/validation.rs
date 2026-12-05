@@ -2,7 +2,7 @@ use std::{cmp::Ordering, collections::BTreeSet, ptr, sync::Arc};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{asn1::{Asn1BitString, Asn1Object, Asn1TimeRef}, nid::Nid, stack::Stack, x509::{X509, X509Ref}};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::invalid;
 mod native;
 pub(crate) mod pkix;

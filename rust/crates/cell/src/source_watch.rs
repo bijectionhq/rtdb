@@ -10,7 +10,7 @@ use rtdb_store::directory::{Cell, Db, Pool, registers::source_watch::{
 }};
 use crate::registers::{Registers, member::MemberKey, due::{DueKind, DueMarker}};
 use rtdb_tx::external_source::{SourceFactories, SourceWatch, unknown_source_kind};
-use rtdb_types::{Anomaly, HostClock, Result, source::{SourceBinding, SourceCursor}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{HostClock, source::{SourceBinding, SourceCursor}}};
 use sha2::{Digest, Sha256};
 use tokio::{sync::Semaphore, task::JoinHandle};
 use tokio_util::sync::{CancellationToken, DropGuard};

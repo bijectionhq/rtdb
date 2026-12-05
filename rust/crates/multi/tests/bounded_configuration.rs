@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_types::MemoryBudget;
 use rtdb_host::config::{ConfigurationEnvironment, EnvironmentValue, NodeConfiguration, ParsedConfiguration};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 struct Environment(BTreeMap<String, String>);
 impl ConfigurationEnvironment for Environment {

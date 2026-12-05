@@ -104,7 +104,7 @@ pub(crate) fn next_ordinal(ordinal: u64) -> Option<u64> {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     use super::*;
 

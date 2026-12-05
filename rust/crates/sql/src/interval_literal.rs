@@ -1,5 +1,5 @@
 use regex::{Captures, Regex};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum IntervalLiteralError { NoMatch, Invalid(String) }

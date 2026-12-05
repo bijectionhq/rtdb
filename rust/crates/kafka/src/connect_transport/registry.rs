@@ -5,7 +5,7 @@ use material::Material;
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 use zeroize::Zeroizing;
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{Reserve, error};
 const MAXIMUM_STORE_FILE: usize = 4 * 1024 * 1024;
 
@@ -43,10 +43,10 @@ fn verifies_names(tls: &BTreeMap<&str, &str>, registry_hostname_policy: bool) ->
     !registry_hostname_policy || !matches!(tls.get("endpoint.identification.algorithm").copied(), None | Some("" | "none"))
 }
 
-fn tls_error(cause: crate::tls::TlsConfigError) -> rtdb_types::Anomaly {
+fn tls_error(cause: crate::tls::TlsConfigError) -> rtdb_value::error::Anomaly {
     match cause {
-        crate::tls::TlsConfigError::Invalid(message) => rtdb_types::Anomaly::new_nullable(
-            rtdb_types::AnomalyCategory::Incorrect,
+        crate::tls::TlsConfigError::Invalid(message) => rtdb_value::error::Anomaly::new_nullable(
+            rtdb_value::error::AnomalyCategory::Incorrect,
             "xtdb.kafka-connect-source/invalid-plugin-config",
             message,
         ),
@@ -78,11 +78,11 @@ mod tests {
     fn registry_tls_reclassification_preserves_optional_messages_and_other_errors() {
         for message in [None, Some(String::new()), Some("invalid TLS configuration".into())] {
             let error = tls_error(crate::tls::TlsConfigError::Invalid(message.clone()));
-            assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+            assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
             assert_eq!(error.code, "xtdb.kafka-connect-source/invalid-plugin-config");
             assert_eq!(error.message, message);
             assert!(error.context.is_empty());
-            let cause = rtdb_types::Anomaly::new_nullable(rtdb_types::AnomalyCategory::Busy, "rtdb/memory-budget-exceeded", message).with_context("source", "budget".into());
+            let cause = rtdb_value::error::Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Busy, "rtdb/memory-budget-exceeded", message).with_context("source", "budget".into());
             assert_eq!(tls_error(crate::tls::TlsConfigError::Other(cause.clone())), cause);
         }
     }

@@ -19,7 +19,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_keys::keyrings::PublicationKeys;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::{ObjectRef, Pos}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{MemoryBudget, kernel::ObjectRef}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -292,8 +292,8 @@ impl<'a> ErasePlan<'a> {
     /// The keyed iids of every entity of `table` a put at or below `t_e` holds under `predicate`, in `member`'s newest
     /// root and every named root of it.
     async fn predicate_iids(
-        &self, member: &Member, table: &rtdb_types::TableRef, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
-    ) -> Result<BTreeSet<rtdb_types::Iid>> {
+        &self, member: &Member, table: &rtdb_value::id::TableRef, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
+    ) -> Result<BTreeSet<rtdb_value::id::Iid>> {
         let buffers = self.storage.unshared_buffers(self.storage.options().buffer_bytes);
         let cancellation = CancellationToken::new();
         let mut iids = BTreeSet::new();
@@ -454,7 +454,7 @@ async fn reach_tables(catalog: &BoundedCatalog, tables: &[TableRef], reached: &m
 #[cfg(test)]
 mod tests {
     use rtdb_format::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, TemporalMetadata, TrieMetadata};
-    use rtdb_types::{Iid, kernel::{DatabaseId, ObjectName}};
+    use {rtdb_value::id::Iid, rtdb_types::kernel::{DatabaseId, ObjectName}};
 
     use super::*;
 

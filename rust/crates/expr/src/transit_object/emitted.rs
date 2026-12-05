@@ -1,6 +1,6 @@
-use rtdb_types::CalendarValue;
+use rtdb_value::calendar_value::CalendarValue;
 use num_bigint::BigInt;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 use crate::compare::emitted_byte_buffer;
 use super::{Object, number::Number};
 
@@ -14,7 +14,7 @@ impl Object {
             (Self::Reg(left), Value::Oid(right)) => left.kind == super::RegKind::Oid && left.oid == *right,
             (Self::Reg(left), Value::RegClass(right)) => left.kind == super::RegKind::RegClass && left.oid == *right,
             (Self::Reg(left), Value::RegProc(right)) => left.kind == super::RegKind::RegProc && left.oid == *right,
-            (Self::Uri(left), Value::Uri(right)) => rtdb_types::UriParts::parse(left)?.equivalent(&rtdb_types::UriParts::parse(right)?),
+            (Self::Uri(left), Value::Uri(right)) => rtdb_value::uri::UriParts::parse(left)?.equivalent(&rtdb_value::uri::UriParts::parse(right)?),
             (Self::Time(super::Time::Interval { months, days, nanos }), right) => crate::temporal::IntervalParts::of(right).is_some_and(|right| *months == right.months && *days == right.days && *nanos == right.nanos),
             _ => false,
         })
@@ -26,7 +26,7 @@ fn emitted_number(value: &Value,allocation: &crate::EvaluationScope) -> Result<O
         Value::I8(value) => Number::Byte(*value), Value::I16(value) => Number::Short(*value),
         Value::I32(value) | Value::DateDay(value) => Number::Int(*value),
         Value::I64(value) => Number::Long(*value),
-        Value::DateMilli(value) => Number::Long(value.div_euclid(rtdb_types::MILLIS_PER_DAY)),
+        Value::DateMilli(value) => Number::Long(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
         Value::Time { value, .. } | Value::Timestamp { value, .. } | Value::Duration { value, .. } => Number::Long(*value),
         Value::F32(value) => Number::Float(*value), Value::F64(value) => Number::Double(*value),
         Value::Decimal(value) => {

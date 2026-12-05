@@ -5,15 +5,7 @@ use std::sync::Arc;
 use aes_siv::{KeyInit, siv::Aes256Siv};
 use async_trait::async_trait;
 use ring::{hkdf, rand::{SecureRandom, SystemRandom}};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, Timestamp,
-    rtdb_v1::{
-        Basis, Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, LabelScope, Layer, MAIN_BRANCH,
-        MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name,
-    },
-    kernel::DatabaseId,
-    read_tokens::{CustodyReadProof, PageToken},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{rtdb_v1::{Claim, ClaimEvidence, ClaimRegion, ClaimScope, ClaimVerifier, Layer, MAIN_BRANCH, MAX_CLAIM_PAYLOAD_BYTES, valid_branch_name}, kernel::{LabelScope, DatabaseId}, read_tokens::{CustodyReadProof, PageToken}}};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -795,10 +787,7 @@ fn invalid_metadata() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{
-        EntityId, TableRef,
-        rtdb_v1::{ClaimFootprint, ClaimRegion, ClaimScope, Layer},
-    };
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::rtdb_v1::{ClaimFootprint, ClaimRegion, ClaimScope, Layer}};
 
     struct Keys(Vec<Vec<u8>>);
 

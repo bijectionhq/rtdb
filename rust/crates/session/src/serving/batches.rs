@@ -5,7 +5,7 @@ use rtdb_fold_persisted::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
-use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_types::MemoryBudget};
 
 #[cfg(test)]
 mod tests {
@@ -27,7 +27,7 @@ mod tests {
         use rtdb_types::store::ObjectKey;
         use rtdb_unit_store::ObjectStore;
         use rtdb_format::trie::TrieConfig;
-        use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};
+        use {rtdb_value::{time::Interval, ordered::StructFields, position::{TransactionKey, TxId}}, rtdb_types::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 22);
@@ -103,7 +103,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let labels = rtdb_types::rtdb_v1::LabelScope::default();
+        let labels = rtdb_types::kernel::LabelScope::default();
         let database_id = head.cut().basis.database_id();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(database_id, 2), system_time: Timestamp(20) }).await.unwrap();
@@ -125,7 +125,7 @@ mod tests {
         let restore = rtdb_fold_persisted::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = rtdb_cell::database_handle::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
-        let labels = rtdb_types::rtdb_v1::LabelScope::default();
+        let labels = rtdb_types::kernel::LabelScope::default();
         let tip = head.cut();
         let cap = storage.projected(&head, &memory, &labels,
             Cut { basis: Basis::new(tip.basis.database_id(), 2), system_time: Timestamp(20) }).await.unwrap();

@@ -1,6 +1,6 @@
-use rtdb_types::numeric::{integer, number};
+use rtdb_value::numeric::{integer, number};
 use rtdb_plan::BinaryOp;
-use rtdb_types::{Anomaly, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value};
 use crate::{cast::cast, numeric::{division_by_zero, inapplicable, overflow, signed_quotient}, timezone::{Zone, zone}};
 
 pub(crate) fn interval_overflow() -> Anomaly {
@@ -77,11 +77,11 @@ fn offset_at(value: i64, unit: TimeUnit, zone: &Zone) -> Result<i32> {
 }
 
 fn local_near(local_seconds: i64, zone: &Zone, preferred_offset: i32) -> Result<i64> {
-    let offset = zone.offset_for_local(local_seconds, Some(rtdb_types::FixedOffset::from_seconds(preferred_offset)?))?;
+    let offset = zone.offset_for_local(local_seconds, Some(rtdb_value::zone::FixedOffset::from_seconds(preferred_offset)?))?;
     local_seconds.checked_sub(i64::from(offset.seconds())).ok_or_else(overflow)
 }
 fn calendar_days(day: i64, parts: IntervalParts, sign: i64) -> Result<i64> {
-    Ok(rtdb_types::CivilDate::from_epoch_day(day)?.plus_months(i64::from(parts.months) * sign)?.plus_days(i64::from(parts.days) * sign)?.epoch_day())
+    Ok(rtdb_value::calendar::CivilDate::from_epoch_day(day)?.plus_months(i64::from(parts.months) * sign)?.plus_days(i64::from(parts.days) * sign)?.epoch_day())
 }
 fn calendar_units(value: i64, unit: TimeUnit, parts: IntervalParts, sign: i64) -> Result<i64> {
     if parts.months == 0 && parts.days == 0 { return Ok(value); }
@@ -91,7 +91,7 @@ fn calendar_units(value: i64, unit: TimeUnit, parts: IntervalParts, sign: i64) -
 fn add_interval(value: &Value, parts: IntervalParts, result: &ScalarType, sign: i64) -> Result<Value> {
     if matches!(result, ScalarType::DateDay | ScalarType::DateMilli) {
         let days = calendar_days(date_days(value).ok_or_else(|| inapplicable("interval arithmetic", &[value]))?, parts, sign)?;
-        return Ok(Value::calendar_date(rtdb_types::CivilDate::from_epoch_day(days)?, if *result == ScalarType::DateDay { rtdb_types::DateUnit::Day } else { rtdb_types::DateUnit::Millisecond }));
+        return Ok(Value::calendar_date(rtdb_value::calendar::CivilDate::from_epoch_day(days)?, if *result == ScalarType::DateDay { rtdb_value::calendar::DateUnit::Day } else { rtdb_value::calendar::DateUnit::Millisecond }));
     }
     let ScalarType::Timestamp { unit, timezone } = result else { return Err(inapplicable("interval arithmetic", &[value])); };
     let value = timestamp_units(value, *unit, false, "UTC")?;
@@ -181,7 +181,7 @@ fn arithmetic_value(op: BinaryOp, left: &Value, right: &Value, target: &ScalarTy
     if let Some(parts) = IntervalParts::of(right) { return add_interval(left, parts, target, if op == B::Add { 1 } else { -1 }); }
     if let Some(parts) = IntervalParts::of(left) { return add_interval(right, parts, target, 1); }
     if *target == ScalarType::I32 {
-        let overflow = || rtdb_types::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error");
+        let overflow = || rtdb_value::error::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error");
         let day = |value| date_days(value).and_then(|day| i32::try_from(day).ok()).ok_or_else(overflow);
         return Ok(Value::I32(day(left)?.checked_sub(day(right)?).ok_or_else(overflow)?));
     }

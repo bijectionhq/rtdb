@@ -1,5 +1,5 @@
 use std::fmt;
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use super::{ConversionContext, error};
 
 mod owned;

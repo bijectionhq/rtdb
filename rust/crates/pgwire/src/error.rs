@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind};
+use rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind};
 
 pub(crate) fn protocol(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb.pgwire/protocol-violation", message).with_context("sql-state", "08P01".into()) }
 pub(crate) fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "xtdb.pgwire/connection-error", error.to_string()) }
@@ -90,11 +90,11 @@ mod tests {
 
     #[test]
     fn invalid_entity_ids_retain_their_sqlstate_and_wire_error() {
-        let error = rtdb_types::Value::DateDay(0).entity_id().unwrap_err();
+        let error = rtdb_value::value::Value::DateDay(0).entity_id().unwrap_err();
         let untyped = Anomaly { kind: None, ..error.clone() };
         assert_eq!(classify(&error), ("08P01", false));
 
-        for format in [rtdb_types::PgType::Json, rtdb_types::PgType::JsonLd, rtdb_types::PgType::Transit] {
+        for format in [rtdb_value::pg::PgType::Json, rtdb_value::pg::PgType::JsonLd, rtdb_value::pg::PgType::Transit] {
             assert_eq!(rtdb_pg_codec::encode_error(&error, format).unwrap(), rtdb_pg_codec::encode_error(&untyped, format).unwrap());
         }
         let stored = rtdb_format::transit::encode_anomaly(&untyped).unwrap();
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn an_out_of_range_integer_cell_reports_numeric_value_out_of_range() {
-        let error = rtdb_pg_codec::integer_in_range(rtdb_types::PgType::Int2, i128::from(i16::MAX) + 1).unwrap_err();
+        let error = rtdb_pg_codec::integer_in_range(rtdb_value::pg::PgType::Int2, i128::from(i16::MAX) + 1).unwrap_err();
         assert_eq!(error.code, "rtdb.pgwire/integer-out-of-range");
         assert_eq!(state(&error), "22003");
     }

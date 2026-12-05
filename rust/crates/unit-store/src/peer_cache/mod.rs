@@ -90,7 +90,7 @@ impl PeerFetch {
             .filter(|(node, _)| *node != self.this)
             .map(|(node, address)| (node.to_string(), address))
             .collect();
-        rtdb_types::affinity::rank(key.as_str(), &peers, |(node, _)| node.as_str()).first().map(|(_, address)| *address)
+        rtdb_value::affinity::rank(key.as_str(), &peers, |(node, _)| node.as_str()).first().map(|(_, address)| *address)
     }
 
     /// The whole cached object `key` from its preferred peer, without asking the provider its size, or `None` on any

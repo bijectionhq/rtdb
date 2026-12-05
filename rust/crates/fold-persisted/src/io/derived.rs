@@ -8,7 +8,7 @@ use rtdb_unit_store::{ObjectStore, allocation::ObjectAllocator};
 use rtdb_keys::UnitName;
 use rtdb_types::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_types::kernel::ObjectName};
 use crate::artefact_contracts::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use crate::table_catalog::Decision;
@@ -126,7 +126,7 @@ mod tests {
     use rtdb_format::PublishRecord;
     use rtdb_types::object_keys::PhysicalObjectName;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::{kernel::Pos, Timestamp, kernel::ObjectName};
+    use {rtdb_value::{position::Pos, timestamp::Timestamp}, rtdb_types::kernel::ObjectName};
 
     use super::*;
     use crate::inventory::{CatalogTrie, TrieCatalog};

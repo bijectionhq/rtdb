@@ -1,9 +1,9 @@
 pub(super) use super::framing_bytes::{join_bytes, split_header, strip_prefix};
 use super::prost_port::{GeneratedProst, ProstPort};
 use super::{PlacedAttempt, ReplicaBody, ReplicaEnvelope, SourceBody, invalid};
-pub(super) use rtdb_types::Result;
+pub(super) use rtdb_value::error::Result;
 
-pub(super) fn unknown_header(header: u8, kind: &str) -> rtdb_types::Anomaly {
+pub(super) fn unknown_header(header: u8, kind: &str) -> rtdb_value::error::Anomaly {
     invalid(format!("Unknown {kind} message header: {header}"))
 }
 

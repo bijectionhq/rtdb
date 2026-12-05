@@ -1,7 +1,7 @@
-use rtdb_types::CalendarValue;
+use rtdb_value::calendar_value::CalendarValue;
 use arrow_array::Array;
 use arrow_schema::Field;
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 /// Returns the opened-vector type, reinterpreting unsigned integer storage at its signed width.
 /// Child layouts and nullability are retained; union legs that become equal are joined.

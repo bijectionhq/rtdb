@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use super::*;
 use super::super::{AvroOutput, SchemaKind};
 use rtdb_types::MemoryBudget;
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 fn plan(text: &str) -> Arc<AvroDatumPlan> { Arc::new(AvroDatumPlan::parse(text, &[], &BTreeMap::new()).unwrap()) }
 fn context() -> ConversionContext { ConversionContext::new(MemoryBudget::new(1 << 28)) }

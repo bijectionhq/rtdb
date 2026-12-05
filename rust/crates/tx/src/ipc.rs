@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::OwnedStream;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use rtdb_format::transaction_result::RetainedBytes;
@@ -34,7 +34,7 @@ impl Output {
         let (capacity, reservation) = reserve_growth(&self.reservation, capacity, required)?;
         let additional = capacity - self.len();
         self.data.try_reserve_exact(additional)
-            .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))?;
+            .map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
         self.reservation = reservation;
         Ok(())
     }
@@ -140,7 +140,7 @@ impl Write for DigestOutput<'_> {
             };
             let count = (end - self.prefix.len()).min(bytes.len());
             self.prefix.try_reserve_exact(count).map_err(|error| {
-                io::Error::other(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))
+                io::Error::other(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))
             })?;
             let (prefix, rest) = bytes.split_at(count);
             self.prefix.extend_from_slice(prefix);

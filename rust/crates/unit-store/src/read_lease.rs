@@ -197,11 +197,11 @@ mod tests {
 
     #[test]
     fn an_expired_clocked_lease_reports_the_read_expiry_kind() {
-        let anomaly = rtdb_types::Anomaly::from(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked });
-        assert_eq!(anomaly.kind, Some(rtdb_types::AnomalyKind::ReadExpired));
+        let anomaly = rtdb_value::error::Anomaly::from(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked });
+        assert_eq!(anomaly.kind, Some(rtdb_value::error::AnomalyKind::ReadExpired));
         assert_eq!(anomaly.code, "rtdb.storage/read-lease-expired");
         // A provider withdrawing its serving view closes the read, which a placed session replays elsewhere.
-        let anomaly = rtdb_types::Anomaly::from(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider });
+        let anomaly = rtdb_value::error::Anomaly::from(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider });
         assert_eq!(anomaly.code, "rtdb.storage/closed");
     }
 }

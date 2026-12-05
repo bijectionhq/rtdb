@@ -4,7 +4,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PlacedAttempt, envelope::{ReplicaBody, ReplicaEnvelope}};
 use rtdb_format::generated::xtdb::log::proto::{self, AcceptanceStage};
 use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, Timestamp};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::SourcePosition};
 
 use crate::overflow;
 use rtdb_format::transaction_result::TransactionResult;
@@ -66,7 +66,7 @@ impl ResolvedTx {
         self.inline_replica.as_ref()?.acceptance_stage()?.clock_upper_micros.map(Timestamp)
     }
 
-    pub fn prepare_inline_replica(&mut self, writer: Option<&WriterPublication<'_>>, until: Timestamp, log_before: Option<rtdb_types::TimedLogCutoff>, memory: &Arc<MemoryBudget>) -> Result<()> {
+    pub fn prepare_inline_replica(&mut self, writer: Option<&WriterPublication<'_>>, until: Timestamp, log_before: Option<rtdb_value::time::TimedLogCutoff>, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (writer, maximum) = if log_before.is_some() {
             writer.and_then(|writer| writer.maximum_timed_original_bytes.map(|maximum| (writer, maximum)))
                 .ok_or_else(|| Anomaly::unsupported(
@@ -87,7 +87,7 @@ impl ResolvedTx {
             clock_certificate_sha256: log_before.map(|cutoff| cutoff.certificate_sha256().to_vec()),
         }))?;
         if ReplicaEnvelope::maximum_encoded_len(body.body()) > maximum {
-            return Err(Anomaly::incorrect("rtdb.owned/replica-inline-bound", "The resolved transaction exceeds the writer's inline replica limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+            return Err(Anomaly::incorrect("rtdb.owned/replica-inline-bound", "The resolved transaction exceeds the writer's inline replica limit").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
         }
         // The effect and receipt are encoded, and the candidate can still be discarded.
         // Round up the sampled clock because its microsecond coordinate was truncated.

@@ -3,7 +3,7 @@ use arrow_array::RecordBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{CompiledExpr,EvalContext,EvaluationScope,ExpressionInvocation,evaluate_batch};
 use rtdb_plan::{Expr,RegexForm as F,RegexReplacement,Schema};
-use rtdb_types::Value as V;
+use rtdb_value::value::Value as V;
 
 fn string(value: &str) -> F { raw_literal(V::Utf8(value.into())) }
 fn call(name: &str,args: Vec<F>) -> F { raw_list(std::iter::once(raw_symbol(name.into())).chain(args).collect()) }
@@ -151,7 +151,7 @@ fn host_classifications_admit_exact_numbers_without_scale_expansion_and_release_
 
 #[test]
 fn host_classifications_reject_undefined_literal_carriers_without_reading_quoted_contents() {
-    let decimal = rtdb_types::DecimalValue::new(vec![0;16],1,0,128).unwrap();
+    let decimal = rtdb_value::decimal_text::DecimalValue::new(vec![0;16],1,0,128).unwrap();
     for value in [V::I8(1),V::I16(1),V::I32(1),V::U8(1),V::U16(1),V::U32(1),V::U64(1),V::F16(0),V::F32(1.0),V::Decimal(decimal),V::Transit(vec![0xff])] {
         let expression = replace(call("str",vec![call("number?",vec![raw_literal(value.clone())])]));
         assert_eq!(ExpressionInvocation::prepare(&expression,&Schema::default(),&EvalContext::default()).err().unwrap().code,"rtdb.expr/regex-host-form");
@@ -166,7 +166,7 @@ fn host_classifications_reject_undefined_literal_carriers_without_reading_quoted
 #[test]
 fn host_call_admission_rejects_unknown_carriers_before_arguments_and_ignores_quoted_children() {
     let failing = call("subs",vec![string("x"),raw_literal(V::I64(-1))]);
-    let decimal = rtdb_types::DecimalValue::new(vec![0;16],1,0,128).unwrap();
+    let decimal = rtdb_value::decimal_text::DecimalValue::new(vec![0;16],1,0,128).unwrap();
     for raw in [raw_literal(V::I8(1)),raw_literal(V::F32(1.0)),raw_literal(V::U64(1)),raw_literal(V::Decimal(decimal)),raw_literal(V::Transit(vec![0xff])),raw_tagged("unresolved-host-class".into(), F::default())] {
         let function = call("quote",vec![raw.clone()]);
         let expression = replace(raw_list(vec![function,failing.clone()]));
@@ -404,12 +404,12 @@ fn empty_batches_prepare_invalid_unit_patterns_and_release_their_retained_text()
     assert_eq!(memory.used_bytes(),0);
 }
 
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> rtdb_plan::RegexForm {
+fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> rtdb_plan::RegexForm {
     let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 fn raw_symbol(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.symbol(&value)) }
 fn raw_big_integer(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.big_integer(&value)) }
 fn raw_decimal(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.decimal(&value)) }

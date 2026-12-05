@@ -169,8 +169,8 @@ fn finish_assignment(assigned: i64) -> Result<i64, TimeRefusal> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub fn time_refusal(reason: TimeRefusal) -> rtdb_types::Anomaly {
-    use rtdb_types::Anomaly;
+pub fn time_refusal(reason: TimeRefusal) -> rtdb_value::error::Anomaly {
+    use rtdb_value::error::Anomaly;
     match reason {
         TimeRefusal::NotAfterPredecessor { predecessor } => Anomaly::incorrect(
             "invalid-system-time",
@@ -199,15 +199,15 @@ const MAX_CLOCK_SLOT_WAIT_MICROS: i64 = CLOCK_SLOT_WIDTH + CLOCK_SLOT_LEAD;
 /// reach `reading`, or `None` when the reading lies further ahead than any
 /// slot this node issues.
 #[cfg(not(verus_keep_ghost))]
-pub fn clock_slot_wait(reading: rtdb_types::Timestamp, now: rtdb_types::Timestamp) -> Option<std::time::Duration> {
+pub fn clock_slot_wait(reading: rtdb_value::timestamp::Timestamp, now: rtdb_value::timestamp::Timestamp) -> Option<std::time::Duration> {
     let delay = reading.0.saturating_sub(now.0);
     if delay > MAX_CLOCK_SLOT_WAIT_MICROS { return None; }
     Some(std::time::Duration::from_micros(delay.max(0) as u64))
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub fn clock_slot_reading(observed: rtdb_types::Timestamp) -> Option<rtdb_types::Timestamp> {
-    next_grid_reading(observed.0).map(rtdb_types::Timestamp)
+pub fn clock_slot_reading(observed: rtdb_value::timestamp::Timestamp) -> Option<rtdb_value::timestamp::Timestamp> {
+    next_grid_reading(observed.0).map(rtdb_value::timestamp::Timestamp)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -282,10 +282,10 @@ pub fn original_funded_seat(
 #[cfg(not(verus_keep_ghost))]
 pub fn clock_slot_time(
     slot: rtdb_format::decision_clock::FundedClockSlot,
-    head: Option<rtdb_types::TransactionKey>,
-    appended: rtdb_types::Timestamp,
+    head: Option<rtdb_value::position::TransactionKey>,
+    appended: rtdb_value::timestamp::Timestamp,
     observed: rtdb_format::decision_clock::DecisionObservation,
-) -> Option<rtdb_types::Timestamp> {
+) -> Option<rtdb_value::timestamp::Timestamp> {
     use crate::decision_clock::ObservationOrdering;
 
     let head = head?;
@@ -300,7 +300,7 @@ mod trace_tests;
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use rtdb_types::{Timestamp, TransactionKey, TxId};
+    use rtdb_value::{timestamp::Timestamp, position::{TransactionKey, TxId}};
 
     use super::{
         TimeRefusal, TimeReq, assign, clock_slot_reading, clock_slot_time, clock_slot_wait,

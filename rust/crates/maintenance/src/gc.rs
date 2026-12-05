@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, TableRef};
+use rtdb_value::{error::Anomaly, id::TableRef};
 use std::time::Duration;
 
 pub trait CollectionObserver: Send + Sync {

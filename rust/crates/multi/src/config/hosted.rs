@@ -5,7 +5,7 @@ use serde_json::Value;
 #[cfg(any(feature = "multi", test))]
 use super::invalid;
 #[cfg(any(feature = "multi", test))]
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 /// Structural contract shared by the Multi launcher and image release consumers.
 pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
@@ -33,7 +33,7 @@ pub(super) fn check_local(document: &Yaml) -> Result<()> {
 pub(super) fn require_kms_key_home(storage: Option<&super::DomainStorageSettings>) -> Result<()> {
     match storage.map(|storage| &storage.key_service) {
         Some(super::KeyServiceSettings::Buckets { .. }) => Ok(()),
-        Some(super::KeyServiceSettings::Files(_)) | None => Err(rtdb_types::Anomaly::incorrect("rtdb.server/hosted-key-home",
+        Some(super::KeyServiceSettings::Files(_)) | None => Err(rtdb_value::error::Anomaly::incorrect("rtdb.server/hosted-key-home",
             "A hosted node keeps its keys under AWS KMS: domainStorage.keyService needs kmsKeyArn and the key buckets")),
     }
 }

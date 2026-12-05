@@ -3,7 +3,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
 };
 
-use rtdb_types::kernel::{Intake, Pos};
+use {rtdb_types::kernel::Intake, rtdb_value::position::Pos};
 
 use crate::state::State;
 use crate::{

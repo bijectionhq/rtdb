@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use prost::Message;
 use prost_types::Any;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 pub use serde_yaml::Value as Yaml;
 
 use crate::database::proto::{self as db, database_config::{Log, Storage}};
@@ -167,7 +167,7 @@ pub fn decode_external_source(value: Yaml) -> Result<Any> {
             let mut ignore_tables = Vec::new();
             for value in fields.sequence("ignoreTables")?.unwrap_or_default() {
                 let dotted = scalar_string(&value, "ignoreTables")?;
-                let table = rtdb_types::TableRef::parse(&dotted)?;
+                let table = rtdb_value::id::TableRef::parse(&dotted)?;
                 let normalized = format!("{}.{}", table.schema, table.table);
                 if !ignore_tables.contains(&normalized) { ignore_tables.push(normalized); }
             }

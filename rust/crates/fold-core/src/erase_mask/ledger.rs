@@ -1,4 +1,4 @@
-use rtdb_types::{Iid, Result, TableRef, kernel::Pos};
+use rtdb_value::{id::{Iid, TableRef}, error::Result, position::Pos};
 use serde::{Deserialize, Serialize};
 
 /// One erase of a table: where it committed, and how many pages of the subjects it removed its source holds.

@@ -1,5 +1,5 @@
 use std::{fmt, sync::Arc};
-use rtdb_types::{Anomaly,LogicalType as L,MemoryBudget,MemoryReservation,Result,ScalarType as S,Value};
+use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType as L, ScalarType as S}, value::Value}, rtdb_types::{MemoryBudget, MemoryReservation}};
 use ::serde::{Deserialize,Serialize};
 
 mod view;
@@ -161,4 +161,4 @@ impl RegexReplacement {
 }
 
 fn metadata_error(message: &str) -> Anomaly { Anomaly::fault("xtdb.error/unknown",message) }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.plan/regex-metadata-size","Regex metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.plan/regex-metadata-size","Regex metadata exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

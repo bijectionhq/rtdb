@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use arrow_array::{Array, FixedSizeBinaryArray, builder::FixedSizeBinaryBuilder};
 use arrow_buffer::Buffer;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Iid, Result};
+use rtdb_value::{id::Iid, error::Result};
 
 pub struct OrderedIidBuffer {
     values: Vec<[u8; 16]>,
@@ -219,8 +219,8 @@ impl<'a> IidScope<'a> {
     }
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
 #[cfg(test)]

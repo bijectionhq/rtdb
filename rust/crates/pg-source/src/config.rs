@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use prost::Message;
 use prost_types::Any;
 use rtdb_format::postgres::proto::{DirectMirrorConfig, PostgresSourceConfig};
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 pub const CONFIG_TYPE: &str = "proto.xtdb.com/xtdb.postgres.proto.PostgresSourceConfig";
 pub const DIRECT_MIRROR_TYPE: &str = "proto.xtdb.com/xtdb.postgres.proto.DirectMirrorConfig";

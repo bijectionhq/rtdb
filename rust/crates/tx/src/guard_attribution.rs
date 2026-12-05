@@ -18,7 +18,7 @@ pub fn guard_time_at(index: usize, after_bootstrap: bool, submitted_at: i64) -> 
 
 #[cfg(not(verus_keep_ghost))]
 mod original {
-    use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
+    use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, TxId}};
 
     const TX_ID: &str = "legacy-guard-original-tx-id";
     const SYSTEM_TIME: &str = "legacy-guard-original-system-time-micros";

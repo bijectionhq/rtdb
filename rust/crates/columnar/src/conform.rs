@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, cast::AsArray, make_array};
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionMode};
-use rtdb_types::{Anomaly, LogicalType as L, Result};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType as L};
 
 use crate::{OwnedBatch, ResultArrayFunding, from_field, leg_name, retain_result_array};
 use rtdb_types::{MemoryBudget, MemoryReservation};
@@ -222,10 +222,10 @@ fn layout(target: &L, source: &L) -> Result<L> {
         return Ok(target.clone().maybe());
     }
     Ok(match (target, source) {
-        (L::Scalar(rtdb_types::ScalarType::U8), L::Scalar(rtdb_types::ScalarType::I8))
-        | (L::Scalar(rtdb_types::ScalarType::U16), L::Scalar(rtdb_types::ScalarType::I16))
-        | (L::Scalar(rtdb_types::ScalarType::U32), L::Scalar(rtdb_types::ScalarType::I32))
-        | (L::Scalar(rtdb_types::ScalarType::U64), L::Scalar(rtdb_types::ScalarType::I64)) => source.clone(),
+        (L::Scalar(rtdb_value::logical::ScalarType::U8), L::Scalar(rtdb_value::logical::ScalarType::I8))
+        | (L::Scalar(rtdb_value::logical::ScalarType::U16), L::Scalar(rtdb_value::logical::ScalarType::I16))
+        | (L::Scalar(rtdb_value::logical::ScalarType::U32), L::Scalar(rtdb_value::logical::ScalarType::I32))
+        | (L::Scalar(rtdb_value::logical::ScalarType::U64), L::Scalar(rtdb_value::logical::ScalarType::I64)) => source.clone(),
         (L::Maybe(target), L::Maybe(source)) => layout(target, source)?.maybe(),
         (L::Maybe(target), source) => layout(target, source)?.maybe(),
         (target, L::Maybe(source)) if !matches!(target, L::Union(_)) => layout(target, source)?.maybe(),

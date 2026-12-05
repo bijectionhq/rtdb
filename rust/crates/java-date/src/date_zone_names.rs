@@ -1,5 +1,5 @@
 use std::{collections::BTreeSet,sync::Arc};
-use rtdb_types::{MemoryBudget, MemoryReservation, Result, timezone_names};
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::{error::Result, zone::timezone_names}};
 use crate::LegacyTimeZone;
 use super::{date_locale::LocaleData,date_names::insensitive_prefix,locale_data::{self,Family,LocaleValue},error};
 
@@ -139,8 +139,8 @@ fn message(pattern: &str,value: &str) -> Result<String> {
     Ok(result)
 }
 fn java_hash(value: &str) -> u32 { let hash = value.encode_utf16().fold(0u32,|hash,value|hash.wrapping_mul(31).wrapping_add(u32::from(value)));hash ^ (hash >> 16) }
-fn missing() -> rtdb_types::Anomaly { error("invalid-date-locale","Selected locale lacks required timezone-name resources") }
-fn overflow() -> rtdb_types::Anomaly { error("allocation-overflow","Timezone-name allocation exceeds range") }
+fn missing() -> rtdb_value::error::Anomaly { error("invalid-date-locale","Selected locale lacks required timezone-name resources") }
+fn overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow","Timezone-name allocation exceeds range") }
 const SHORT_IDS: &[&str] = &["ACT","AET","AGT","ART","AST","BET","BST","CAT","CNT","CST","CTT","EAT","ECT","IET","IST","JST","MIT","NET","NST","PLT","PNT","PRT","PST","SST","VST","EST","MST","HST"];
 
 #[cfg(test)]

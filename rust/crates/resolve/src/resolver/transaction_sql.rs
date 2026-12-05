@@ -5,7 +5,7 @@ use rtdb_types::MemoryReservation;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::{ArrowDocuments, transact::check_search_index_name, values::BoundArgumentRow};
-use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::Interval, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 use super::{
     admit_sql_syntax, check_table, footprint_grant_state, interval,
@@ -124,7 +124,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
                 check_search_index_name(&name)?;
                 if if_not_exists && self.reads.index_exists(&self.writes, self.decision_time, "search_indexes", &name).await? { return Ok(()); }
-                let document = rtdb_types::StructFields::from([
+                let document = rtdb_value::ordered::StructFields::from([
                     ("_id".into(), Value::Utf8(name)), ("schema_name".into(), Value::Utf8(table.table.schema.clone())), ("table_name".into(), Value::Utf8(table.table.table.clone())),
                     ("columns".into(), Value::list(columns.into_iter().map(Value::Utf8).collect())), ("analyzer".into(), Value::Utf8(analyzer.name().into())),
                     ("version".into(), Value::I64(self.writes.tx_key().tx_id.0)), ("history".into(), Value::Bool(history)),
@@ -133,7 +133,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             }
             Mutation::DropSearchIndex { name } => {
                 check_search_index_name(&name)?;
-                return self.writes.buffer.delete(TableRef::new("xt", "search_indexes"), &rtdb_types::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                return self.writes.buffer.delete(TableRef::new("xt", "search_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::CreateOrderedIndex { name, table, columns, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
@@ -162,7 +162,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if !self.reads.index_exists(&self.writes, self.decision_time, "ordered_indexes", &name).await? {
                     return Err(Anomaly::incorrect("xtdb/index-not-found", format!("Index {name} does not exist")));
                 }
-                return self.writes.buffer.delete(TableRef::new("xt", "ordered_indexes"), &rtdb_types::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                return self.writes.buffer.delete(TableRef::new("xt", "ordered_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
                 if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
@@ -195,7 +195,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
                 if !self.reads.index_exists(&self.writes, self.decision_time, "vector_indexes", &name).await? {
                     return Err(Anomaly::incorrect("xtdb/index-not-found", format!("Index {name} does not exist")));
                 }
-                return self.writes.buffer.delete(TableRef::new("xt", "vector_indexes"), &rtdb_types::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
+                return self.writes.buffer.delete(TableRef::new("xt", "vector_indexes"), &rtdb_value::id::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::GrantRole { user, role, revoke } => {
                 if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("xtdb/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }

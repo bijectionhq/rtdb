@@ -55,7 +55,7 @@ link:crates/query-scan/README.adoc[rtdb-query-scan] — Scan sources, accelerati
 
 
 
-`rtdb-types` also owns passive lineage values and rendezvous ranking shared by the cell and cache.
+`rtdb-value` owns passive values, time, errors, lineage identities and rendezvous ranking shared by the cell and cache.
 
 Semantic types, event headers, temporal ceilings, schemas, immutable tries, metadata, and wire codecs are passive objects.
 Temporal calculators and batch builders are single-writer transients that publish only completed values.

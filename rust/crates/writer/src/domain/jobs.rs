@@ -28,9 +28,7 @@ use rtdb_fold_persisted::artefact_contracts::ArtefactSource;
 use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey, TxId, kernel::{LineageId, ObjectRef, Pos},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TransactionKey, TxId, Pos}}, rtdb_types::{StorageEpoch, kernel::{LineageId, ObjectRef}}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -140,7 +138,7 @@ impl DomainStorage {
 
     /// Every erase of `db_id`'s lineage chain through `ledger`, as the scoped erases of each table a merge drops by
     /// system time and event ordinal.
-    async fn scoped_erases(&self, db_id: Uuid, catalog: &BoundedCatalog, ledger: &LedgerMark, table: &rtdb_types::TableRef)
+    async fn scoped_erases(&self, db_id: Uuid, catalog: &BoundedCatalog, ledger: &LedgerMark, table: &rtdb_value::id::TableRef)
         -> Result<Vec<ScopedErase>>
     {
         let chain = self.lineage_chain(db_id, catalog).await?;
@@ -157,7 +155,7 @@ impl DomainStorage {
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
-    pub(crate) async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_types::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
+    pub(crate) async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_value::id::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let erased = self.chain_erasures_now(db_id, &catalog).await?;
         partition_of(&catalog, root.through, tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
@@ -174,7 +172,7 @@ impl DomainStorage {
 
 /// The partition `catalog`, exact at `through`, holds, with `tables` resident, or every table where `None`.
 pub(super) async fn partition_of(
-    catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_types::TableRef]>, lineage_keys: rtdb_types::LineageKeys,
+    catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_value::id::TableRef]>, lineage_keys: rtdb_types::LineageKeys,
     erased: Arc<rtdb_fold_core::erase_mask::LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     {
@@ -196,7 +194,7 @@ impl DomainStorage {
 
     #[expect(clippy::too_many_arguments, reason = "the job's coordinates, each from a different source at the one caller")]
     async fn build_compaction(
-        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &rtdb_types::TableRef, output: &str,
+        &self, db_id: Uuid, root: JobRoot, ledger: &LedgerMark, table: &rtdb_value::id::TableRef, output: &str,
         store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };

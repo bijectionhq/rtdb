@@ -2,7 +2,7 @@ use std::sync::Arc;
 use super::*;
 use super::super::{Avro, AvroPlan, AvroResolution, ConversionContext};
 use rtdb_types::MemoryBudget;
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 fn options(values: &[(&str, &str)]) -> BTreeMap<String, String> {
     values.iter().map(|(key, value)| ((*key).into(), (*value).into())).collect()

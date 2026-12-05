@@ -1,7 +1,7 @@
 use std::{ffi::{CStr, c_char, c_void}, fs::File, io::Read, ptr, sync::{Arc, Mutex}};
 use openssl_sys::{SSL_CTX, X509, X509_CRL, X509_STORE};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use crate::tls::NativeTls;
 use super::{DECODE_BYTES_PER_INPUT_BYTE, DECODE_FIXED_BYTES, overflow};
 

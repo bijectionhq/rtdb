@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use rtdb_auth::{AddressBlock, AuthConfig, GrantedAccess, ManagedWorkloadOidcConfig, Method, MethodRule, OidcConfig, PasswordHash, ScopedAudienceIssuerConfig, Secret, WorkloadGrantConfig, WorkloadIssuerConfig};
 use rtdb_format::config::{Yaml, YamlFields, scalar_string};
 use rtdb_types::transaction_api::workload::Point;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use super::invalid;
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig { AuthConfig::SingleRootUser { password: environment("XTDB_PASSWORD").map(Secret::new) } }
@@ -160,7 +160,7 @@ impl rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>
             return Ok(());
         }
         Err(Anomaly::new(
-            rtdb_types::AnomalyCategory::Forbidden,
+            rtdb_value::error::AnomalyCategory::Forbidden,
             "rtdb/deployment-admin-principal",
             "The authenticated principal has no deployment administration grant",
         ))

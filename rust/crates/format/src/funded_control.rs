@@ -1,5 +1,5 @@
 use crate::PlacedAttemptScope;
-use rtdb_types::{Anomaly, EntityId, FUNDED_RECEIPTS_TABLE, Result, StructFields, TableRef, Timestamp, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::FUNDED_RECEIPTS_TABLE};
 
 pub const AUTHORITY: &str = "bj_installation";
 pub const ADMISSION: &str = "bj_fact_root_admission";

@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch, RecordBatchOptions, StructArray,
 use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
 
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{invalid, projection::{self, ConfiguredField, Descriptors, Preparation}};
 use crate::data::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD};
@@ -135,7 +135,7 @@ mod tests {
 
     use arrow_array::{cast::AsArray, types::TimestampMicrosecondType};
     use arrow_buffer::Buffer;
-    use rtdb_types::{EventPosition, Iid, Interval, LogicalType, ScalarType, StructFields, Timestamp, TxId, Value};
+    use rtdb_value::{time::{EventPosition, Interval}, id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, position::TxId, value::Value};
 
     use crate::{data::{EventBatch, PutText, StoredEvent, StoredOperation, build_event_batch}, ipc::{ArrowFile, inspect_file, read_block}};
 

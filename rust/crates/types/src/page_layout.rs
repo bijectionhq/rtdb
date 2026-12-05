@@ -1,6 +1,6 @@
 //! The page and chunk descriptors passed to the unit sealer.
 
-use crate::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The page length of an object that is not a columnar file.
 pub const FIXED_PAGE_BYTES: u64 = 64 * 1024;

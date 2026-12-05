@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_types::MemoryBudget;
 use crate::Clock;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use url::Url;
 
 use crate::{
@@ -255,7 +255,7 @@ mod tests {
 
     use crate::SessionIdentity;
     use rtdb_types::transaction_api::workload::Point;
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
     use serde_json::{Value, json};
 
     use super::*;

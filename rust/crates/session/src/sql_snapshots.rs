@@ -9,7 +9,7 @@
 //! issuing principal, history and storage generation. An XTDB node refuses a sealed token as an invalid basis.
 
 use rtdb_query::QueryContext;
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, TimeBasis};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TimeBasis}, rtdb_types::CatalogCut};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
@@ -55,7 +55,7 @@ fn invalid_basis(detail: impl std::fmt::Display) -> Anomaly {
 mod tests {
     use super::*;
     use std::{collections::BTreeMap, sync::Arc};
-    use rtdb_types::Instant;
+    use rtdb_value::instant_text::Instant;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_fold_persisted::snapshot::Snapshot;
@@ -63,7 +63,7 @@ mod tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, SqlSnapshotView};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion, Timestamp, TransactionKey, TxId};
+    use {rtdb_types::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion}, rtdb_value::{timestamp::Timestamp, position::{TransactionKey, TxId}}};
 
     fn cut() -> CatalogCut {
         CatalogCut { storage_version: StorageVersion(2), storage_epoch: StorageEpoch(7), replica_epoch: StorageEpoch(1), through: ReplicaPosition(20) }

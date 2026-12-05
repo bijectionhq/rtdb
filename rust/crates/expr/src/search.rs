@@ -1,9 +1,9 @@
 use rtdb_plan::BuiltinFunction;
 use crate::EvalContext;
 use crate::compare::nullish;
-use rtdb_types::numeric::integer;
+use rtdb_value::numeric::integer;
 use rtdb_text::{Analyzer, Corpus, Query, Scorer, stored_length};
-use rtdb_types::{Anomaly, Result, Value, text_pair_fingerprint};
+use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_types::text_pair_fingerprint};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SearchFunction {
@@ -193,7 +193,7 @@ mod tests {
         use std::sync::Arc;
         use arrow_array::StringArray;
         use arrow_schema::{DataType, Field};
-        use rtdb_types::{ListValue, Value};
+        use rtdb_value::{list_value::ListValue, value::Value};
 
         let arguments = [Value::list(vec![Value::Utf8("id".into())]), Value::list(vec![Value::Utf8("document".into())])];
         let context = crate::EvalContext::default();

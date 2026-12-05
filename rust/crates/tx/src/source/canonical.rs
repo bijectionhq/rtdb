@@ -4,7 +4,7 @@ use arrow_array::ArrayRef;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{ArrowCell, arrow_relayout_bound, from_field, leg_name, relayout_arrow_column};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{LogicalType, OrderedSet, Result};
+use rtdb_value::{logical::LogicalType, ordered::OrderedSet, error::Result};
 
 pub(crate) fn selectable(field: &Field) -> bool {
     fn supported(field: &Field, masked: bool) -> bool {
@@ -92,8 +92,8 @@ pub(crate) fn selectable_cell(cell: ArrowCell<'_>, packed_null_bytes: bool) -> b
     }
     if let Some((field, array, range)) = physical.sequence_range() {
         let packed = packed_null_bytes
-            && matches!(physical.sequence_kind(), Some(rtdb_types::ListKind::List | rtdb_types::ListKind::FixedSizeList(_)))
-            && rtdb_types::ListValue::supports_numeric_arrow(field);
+            && matches!(physical.sequence_kind(), Some(rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_)))
+            && rtdb_value::list_value::ListValue::supports_numeric_arrow(field);
         let map = matches!(physical.field.data_type(), DataType::Map(..));
         return range.map(|row| ArrowCell { field, array, row }).all(|child| {
             if map && child.structure().and_then(|mut fields| fields.next()).is_none_or(|key| !matches!(key.is_null(), Ok(false))) {

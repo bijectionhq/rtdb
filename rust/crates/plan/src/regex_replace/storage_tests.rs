@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use super::*;
-use rtdb_types::{CalendarDate, CivilDate, DateUnit};
-use rtdb_types::{DecimalValue, Keyword, TimeUnit};
+use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
+use rtdb_value::{decimal_text::DecimalValue, id::Keyword, logical::TimeUnit};
 
 fn literal(value: &Value) -> RegexForm { let mut builder = RegexFormBuilder::new_untracked(); builder.literal(value).unwrap(); builder.finish().unwrap() }
 

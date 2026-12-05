@@ -12,7 +12,7 @@ use rtdb_auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;

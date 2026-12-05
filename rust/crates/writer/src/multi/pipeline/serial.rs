@@ -1,5 +1,5 @@
 use rtdb_tx::transact::{Receipt, ScopedTransact, Transact};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 use super::{AttemptError, MultiDatabase, Planned, obligation_sink, receipt_for};
 

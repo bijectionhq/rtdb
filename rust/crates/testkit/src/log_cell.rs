@@ -21,7 +21,7 @@ macro_rules! log_cell_fixture {
         use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
         use rtdb_log::{DatabaseLog, LogLimits};
         use rtdb_unit_store::ObjectStore;
-        use rtdb_types::{Anomaly, AnomalyCategory, Result};
+        use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
         use uuid::Uuid;
 
         use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
@@ -130,7 +130,7 @@ macro_rules! log_cell_fixture {
             /// Creates `child` parked on `parent`'s root published through `at` with top-page digest `root`, read as `cut`, one
             /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
             /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
-            pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_types::lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
+            pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_value::lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
                 let inherited = rtdb_fold_persisted::placed_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
                 let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
                     return Err(Anomaly::incorrect("rtdb.log-cell/fork-at", "A fork inherits a root its flush checkpointed"));

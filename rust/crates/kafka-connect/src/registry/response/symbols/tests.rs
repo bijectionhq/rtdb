@@ -6,7 +6,7 @@ struct Intern {
     calls: usize, save: bool, saved: Option<Arc<SymbolName>>, denied: bool, replacement: Option<Arc<SymbolName>>,
 }
 impl InternAuthority for Intern {
-    fn intern(&mut self, candidate: Arc<SymbolName>, _: &mut ConversionContext) -> rtdb_types::Result<Arc<SymbolName>> {
+    fn intern(&mut self, candidate: Arc<SymbolName>, _: &mut ConversionContext) -> rtdb_value::error::Result<Arc<SymbolName>> {
         self.calls += 1;
         if self.save { self.saved = Some(Arc::clone(&candidate)); }
         if self.denied { return Err(Anomaly::incorrect("fixture/intern", "Intern authority denied the candidate")); }
@@ -324,7 +324,7 @@ fn interning_cannot_substitute_different_utf16_content_for_a_completed_name() {
         child.find(&units("original"), &mut intern, context).unwrap();
         intern.replacement = intern.saved.clone(); intern.save = false;
         match child.find(&units("different"), &mut intern, context) {
-            Err(Failure::Native(cause)) => assert_eq!(cause.category, rtdb_types::AnomalyCategory::Unsupported),
+            Err(Failure::Native(cause)) => assert_eq!(cause.category, rtdb_value::error::AnomalyCategory::Unsupported),
             _ => panic!("expected the incompatible interning authority failure"),
         }
         assert_eq!(child.release(context).unwrap(), Release::Poisoned);

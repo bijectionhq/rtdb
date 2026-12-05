@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use rtdb_plan::CastTarget;
-use rtdb_types::{AnomalyKind, ListValue, ListView, LogicalType, Result, ScalarType};
+use rtdb_value::{error::{AnomalyKind, Result}, list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}};
 
 use super::{EvalValue, Kind, ListReader, PackedList, Target};
 use crate::{evaluate::EvalContext, list_cast, scalar_list_cast};
@@ -21,7 +21,7 @@ pub(super) fn cast(
             && let ListReader::Arrow { cell, .. } = reader.as_ref()
             && let Some(span) = cell.numeric_list_span_range(selection)
         {
-            let per_component = 2 * std::mem::size_of::<rtdb_types::Value>() + 32;
+            let per_component = 2 * std::mem::size_of::<rtdb_value::value::Value>() + 32;
             context.reserve(span.len().checked_mul(per_component).and_then(|bytes| bytes.checked_add(4096))
                 .ok_or_else(crate::numeric::overflow)?)?;
             return Ok(rtdb_columnar::repack_numeric_list(&span, true).map(PackedList::from));
@@ -94,7 +94,7 @@ pub(super) fn cast(
 
 fn target_is_float(target: &CastTarget) -> bool {
     matches!(list_cast::scalar_target(target),
-        Some(list_cast::Target::Scalar(rtdb_types::ScalarType::F32 | rtdb_types::ScalarType::F64)))
+        Some(list_cast::Target::Scalar(rtdb_value::logical::ScalarType::F32 | rtdb_value::logical::ScalarType::F64)))
 }
 
 #[cfg(test)]
@@ -103,7 +103,7 @@ mod tests {
 
     use arrow_schema::Field;
     use rtdb_columnar::ArrowCell;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     use super::*;
 

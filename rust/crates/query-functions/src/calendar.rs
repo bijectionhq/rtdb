@@ -9,8 +9,8 @@ use rtdb_expr::kernels::{AgeOperand, DateBin, DateBinInput, admit_epoch_day, cal
     extract_date, extract_timestamp, timestamp_difference_ticks, timestamp_interval_ticks, timestamp_truncation_zone, truncate_date32, truncate_date64,
     truncate_interval, truncate_timestamp};
 use rtdb_plan::{BinaryOp, CastTarget, CastTimezone, Expr, Schema, TemporalCast, TemporalField, TemporalKind, temporal_arithmetic_type, truncation_zone};
-use rtdb_types::{AnomalyKind, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
-use rtdb_types::{ZoneId, MILLIS_PER_DAY};
+use rtdb_value::{error::{AnomalyKind, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{zone::ZoneId, calendar::MILLIS_PER_DAY};
 
 use rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar, size_error};
 use crate::parameters::BoundParameters;

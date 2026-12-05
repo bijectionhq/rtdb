@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use crate::WritePipeline;
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_types::source::SourceCursor;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 

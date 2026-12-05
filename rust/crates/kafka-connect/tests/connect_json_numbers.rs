@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, PluginRegistry, PluginSpec};
-use rtdb_types::{TimeUnit, Value};
+use rtdb_value::{logical::TimeUnit, value::Value};
 
 struct Decoded { value: Value, _context: ConversionContext }
 
-async fn decode(payload: &str, schema: Option<&str>) -> rtdb_types::Result<Decoded> {
+async fn decode(payload: &str, schema: Option<&str>) -> rtdb_value::error::Result<Decoded> {
     let options = match schema {
         Some(schema) => BTreeMap::from([("schema.content".into(), schema.into())]),
         None => BTreeMap::from([("schemas.enable".into(), "false".into())]),

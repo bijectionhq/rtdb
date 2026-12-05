@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, StructArray, m
 use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_plan::{CastTarget, Expr, Schema};
-use rtdb_types::{LogicalType, Result, StructFields, Value};
+use rtdb_value::{logical::LogicalType, error::Result, ordered::StructFields, value::Value};
 use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 
@@ -15,7 +15,7 @@ pub fn byte_run_parameter(
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let Expr::Parameter { index, data_type } = expr else { return Ok(None); };
     let LogicalType::RunEndEncoded { value, .. } = data_type else { return Ok(None); };
-    if !matches!(rtdb_query_columnar::plain_scalar(value), Some(rtdb_types::ScalarType::Utf8 | rtdb_types::ScalarType::Binary)) {
+    if !matches!(rtdb_query_columnar::plain_scalar(value), Some(rtdb_value::logical::ScalarType::Utf8 | rtdb_value::logical::ScalarType::Binary)) {
         return Ok(None);
     }
     let Some((source, 0)) = parameters.arrow_input(*index) else { return Ok(None); };
@@ -37,7 +37,7 @@ pub fn byte_run_parameter(
         .and_then(|bytes| bytes.checked_add(128)).ok_or_else(rtdb_query_columnar::size_error)?;
     let owner = match memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(source.reservation()))) {
         Ok(owner) => owner,
-        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(None),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
         Err(error) => return Err(error),
     };
     let column = Column::Arrow {
@@ -98,7 +98,7 @@ pub fn shared_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, memory: 
             Ok(Some((column, owner)))
         }
         Expr::Field { .. } => match shared_field_path(expr, schema, batch, memory) {
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
             Ok(Some((column, owner))) if selected_decimal_cells_valid(&column) => Ok(Some((column, owner))),
             Ok(_) => Ok(None),
             result => result,
@@ -149,7 +149,7 @@ pub fn computed_record(
     expr: &Expr, schema: &Schema, batch: &ColumnBatch, parameters: rtdb_expr::Parameters<'_>, context: &ProjectionInputs<'_>,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     match try_record(expr, schema, batch, parameters, context) {
-        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
         result => result,
     }
 }
@@ -329,7 +329,7 @@ pub(super) fn record_field(field: &ArrowField, decimals: bool) -> bool {
         DataType::List(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _) => record_field(child, decimals),
         DataType::Union(fields, _) => fields.iter().all(|(_, field)| record_field(field, decimals)),
         DataType::RunEndEncoded(..) => false,
-        ty => decimals || rtdb_columnar::decimal_parameters(ty).is_none(),
+        ty => decimals || rtdb_value::decimal_arrow::decimal_parameters(ty).is_none(),
     }
 }
 
@@ -337,7 +337,7 @@ fn selected_decimal_cells_valid(column: &Column) -> bool {
     let Column::Selected(selected) = column else { return true; };
     let mut decimal = false;
     for (_, field, _) in selected.source_layouts() {
-        if rtdb_columnar::decimal_parameters(field.data_type()).is_some() {
+        if rtdb_value::decimal_arrow::decimal_parameters(field.data_type()).is_some() {
             decimal = true;
         } else if !record_field(field, false) {
             return false;
@@ -634,7 +634,7 @@ pub fn list_subscript(
     use arrow_array::NullArray;
     use rtdb_columnar::ArrowCell;
     use rtdb_plan::{BinaryOp, UnaryOp};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     use rtdb_query_columnar::{FundedArrowCell, size_error};
 
     fn literal_index(index: &Expr) -> Option<i64> {
@@ -749,7 +749,7 @@ pub fn list_subscript(
                 let bytes = field.size().checked_add(256).ok_or_else(size_error)?;
                 let charge = match context.memory().reserve_with_backing(bytes, std::iter::once(Arc::clone(owner))) {
                     Ok(charge) => charge,
-                    Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(None),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
                     Err(error) => return Err(error),
                 };
                 let logical = LogicalType::Scalar(scalar.clone());
@@ -832,7 +832,7 @@ pub fn coalesce_selection(
             }),
             DataType::List(child) | DataType::FixedSizeList(child, _) if field.metadata().is_empty() && child.metadata().is_empty() => {
                 matches!(child.data_type(), DataType::Float32 | DataType::Float64)
-                    || rtdb_types::ListValue::supports_float_union(child.data_type())
+                    || rtdb_value::list_value::ListValue::supports_float_union(child.data_type())
             }
             data_type => rtdb_query_columnar::scalar_layout(data_type) && rtdb_query_columnar::plain_scalar(logical).is_some_and(rtdb_query_columnar::copyable),
         }
@@ -901,7 +901,7 @@ pub fn coalesce_selection(
         Ok((column, charge))
     });
     match selection {
-        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
         result => result.map(Some),
     }
 }
@@ -1046,7 +1046,7 @@ mod tests {
     use super::*;
     use rtdb_plan::Field;
     use rtdb_query_columnar::relayout_output;
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     #[test]
     fn arrow_coalesce_text_lane_retains_both_vector_layouts() {

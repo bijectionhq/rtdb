@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, VecDeque}, sync::Arc, time::{Duration, Instant}};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::super::{converter::option_bool, error};
 
 pub(super) enum Selection { Writer, Latest, Metadata(BTreeMap<String, String>) }
@@ -67,7 +67,7 @@ impl<T> LatestCache<T> {
     }
 }
 
-fn overflow() -> rtdb_types::Anomaly { error("allocation-overflow", "Reader schema request exceeds addressable memory") }
+fn overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow", "Reader schema request exceeds addressable memory") }
 
 fn metadata(text: &str) -> Result<BTreeMap<String, String>> {
     let mut values = BTreeMap::new();

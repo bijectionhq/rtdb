@@ -13,7 +13,7 @@ use crate::registers::Registers;
 use crate::registers::member::{MemberKey, MemberRecord, MembershipSnapshot, SnapshotRead, records_format_gate};
 use crate::registers::ring_position;
 use rtdb_store::Tag;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, order};
@@ -234,11 +234,11 @@ impl Membership {
                 let Some(key) = keys.next() else { break; };
                 let (registers, pool) = (registers.clone(), pool.clone());
                 reads.spawn(async move {
-                    Ok::<_, rtdb_types::Anomaly>(registers.members().member(&pool, &key).await?.map(|record| (key, record)))
+                    Ok::<_, rtdb_value::error::Anomaly>(registers.members().member(&pool, &key).await?.map(|record| (key, record)))
                 });
             }
             let Some(observed) = reads.join_next().await else { break; };
-            if let Some(record) = observed.map_err(|error| rtdb_types::Anomaly::fault("rtdb.multi/member-read", error.to_string()))?? {
+            if let Some(record) = observed.map_err(|error| rtdb_value::error::Anomaly::fault("rtdb.multi/member-read", error.to_string()))?? {
                 members.push(record);
             }
         }

@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Field, Schema, TimeUnit};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{WalListColumn, WalListRow, tstzrange_field};
-use rtdb_types::{LogicalType, Result, TableRef, Value};
+use rtdb_value::{logical::LogicalType, error::Result, id::TableRef, value::Value};
 
 use super::{ArrowChanges, DecodedTransaction, RowKind, overflow};
 use crate::{Lsn, wire::protocol};
@@ -62,7 +62,7 @@ impl PendingTransaction {
         Ok(())
     }
 
-    pub fn finish(self, lsn: Lsn, time: rtdb_types::Timestamp) -> Result<Option<DecodedTransaction>> {
+    pub fn finish(self, lsn: Lsn, time: rtdb_value::timestamp::Timestamp) -> Result<Option<DecodedTransaction>> {
         if self.order.is_empty() { return Ok(None); }
         let batches = self.groups.into_iter().map(PendingBatch::finish).collect::<Result<_>>()?;
         Ok(Some(DecodedTransaction { lsn, commit_time: Some(time), batches, order: Some(self.order) }))

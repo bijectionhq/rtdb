@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::source::{PgPosition, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use crate::{decoder::DecodedTransaction, ConfirmationState, DirectMirror, Lsn, PgChange, PgIndexer, Remote, SourceConfig, config::DIRECT_MIRROR_TYPE, snapshot::{SnapshotReader, drop_slot, publication_exists}, stream::ChangeStream, wire::protocol};

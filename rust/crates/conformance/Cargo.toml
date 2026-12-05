@@ -21,6 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-cell.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true

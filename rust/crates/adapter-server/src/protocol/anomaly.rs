@@ -1,9 +1,6 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
-use rtdb_types::{
-    ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE,
-    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED,
-};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED};
 
 use crate::protocol::proto::{
     Cut, Empty, ScopeRef, ServingScope,
@@ -111,7 +108,7 @@ fn suspended(error: &Anomaly) -> Option<Reason> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::AnomalyCategory;
+    use rtdb_value::error::AnomalyCategory;
 
     use super::*;
 

@@ -1,10 +1,10 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtdb_format::bloom::{BloomFilter, hashes};
 use rtdb_format::metadata::{LeafColumns, MetadataFile, MetadataNode};
-use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
 #[test]
 fn bloom_matches_portable_roaring_without_run_containers() {
@@ -51,7 +51,7 @@ fn imported_metadata_rewrites_raw_decimal_cells_without_declared_precision_valid
     for precision in [-1, 1, 256, i32::MAX] {
         let mut columns = columns();
         let Value::Struct(column) = &mut columns[0] else { panic!("Expected column metadata") };
-        column.insert("decimal-value".into(), Value::Decimal(rtdb_types::DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap()));
+        column.insert("decimal-value".into(), Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), precision, i32::MAX, 128).unwrap()));
         let original = MetadataFile::from_nodes(vec![MetadataNode::Leaf { data_page_index: 0, columns: LeafColumns::new(columns) }], false).unwrap();
         let bytes = original.write().unwrap();
         let loaded = MetadataFile::read(bytes.clone().into()).unwrap();
@@ -111,13 +111,13 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
     use rtdb_types::MemoryBudget;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_types::{EntityId, Interval};
+    use rtdb_value::{id::EntityId, time::Interval};
 
     let events = (0..1024).map(|id| StoredEvent { position: None,
         origin: None,
         commit_position: 0,
         entity_key: None,
-        iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
+        iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None,
     }).collect::<Vec<_>>();
     let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
@@ -141,7 +141,7 @@ fn metadata_pages_keep_their_summaries_after_releasing_page_scratch() {
 fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_types::{Iid, Interval};
+    use rtdb_value::{id::Iid, time::Interval};
 
     let document = BTreeMap::from([("nested".into(), Value::Struct(StructFields::from([("n".into(), Value::I64(5))])))]);
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::from_micros(0, 100).unwrap(), operation: StoredOperation::Put(document.clone().into()), recency: None };
@@ -168,7 +168,7 @@ fn metadata_builder_rebases_nested_column_indices_across_data_pages() {
 fn a_sliced_pages_temporal_bounds_are_those_of_its_own_rows() {
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_types::{Iid, Interval};
+    use rtdb_value::{id::Iid, time::Interval};
 
     let grain = rtdb_format::catalog_time::VALID_TIME_GRAIN_MICROS;
     let event = |n: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([n as u8; 16]), system_from: Timestamp(10 * n), valid_time: Interval::from_micros(n * grain, 100 * n * grain).unwrap(), operation: StoredOperation::Delete, recency: None };
@@ -186,7 +186,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_format::ipc::inspect_file_reserved;
     use rtdb_format::metadata::MetadataBuilder;
-    use rtdb_types::{EntityId, Interval};
+    use rtdb_value::{id::EntityId, time::Interval};
 
     let mut builder = MetadataBuilder::new(false, true, rtdb_testkit::keys::stats_seed());
     let mut written = Vec::new();
@@ -195,7 +195,7 @@ fn a_read_metadata_file_retains_its_stored_nodes_rather_than_their_decoded_stati
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
+            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), system_from: Timestamp(1), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id)), ("sku".into(), Value::Utf8(format!("sku-{id}")))])), recency: None,
         }).collect::<Vec<_>>();
         let fields = BTreeMap::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)), ("sku".into(), LogicalType::Scalar(ScalarType::Utf8))]);
@@ -232,7 +232,7 @@ fn run_index_admits_its_prefix_before_allocating_and_checks_the_recorded_extent(
     use rtdb_types::MemoryBudget;
     use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file,
         metadata::MetadataBuilder, page_directory::PageDirectory, run_index::{PointDirectory, PointNode}};
-    use rtdb_types::{AnomalyKind, Iid, Interval};
+    use rtdb_value::{error::AnomalyKind, id::Iid, time::Interval};
 
     let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid::MIN, system_from: Timestamp(100), valid_time: Interval::ALL,
@@ -275,7 +275,7 @@ fn a_run_index_publication_holds_no_digest_of_its_meta_files_plaintext() {
     use rtdb_types::MemoryBudget;
     use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, ipc::write_file,
         metadata::MetadataBuilder, page_directory::PageDirectory};
-    use rtdb_types::{Iid, Interval, StatsSeed};
+    use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
     let published = |value: i64| {
         let put = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
@@ -304,7 +304,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     use rtdb_types::MemoryBudget;
     use rtdb_format::{data::{StoredEvent, StoredOperation, copy_event_batch_with_recency}, hll, ipc::write_file,
         metadata::{MetadataBuilder, PreparedLeafMetadata}, page_directory::PageDirectory};
-    use rtdb_types::{Iid, Interval, StatsSeed};
+    use rtdb_value::{id::{Iid, StatsSeed}, time::Interval};
 
     let put = |iid: u8, value: i64| StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None,
         iid: Iid([iid; 16]), system_from: Timestamp(100), valid_time: Interval::ALL,

@@ -1,5 +1,5 @@
 use rtdb_tx::external_source::SourceWrite;
-use rtdb_types::{Anomaly, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 use crate::RowKind;
 
 /// One upstream row change, with what an indexer reads it under: when upstream committed it, or, for a snapshot row,
@@ -64,7 +64,7 @@ fn valid_time(value: Option<Value>, column: &str) -> Result<Option<Timestamp>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{EntityId, TimeUnit};
+    use rtdb_value::{id::EntityId, logical::TimeUnit};
 
     fn utc(micros: i64) -> Value { Value::Timestamp { value: micros, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 

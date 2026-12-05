@@ -10,7 +10,7 @@ use rtdb_query::QueryCursor;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::transact::{Op, ValidTime, ValidTimeBound};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]
 mod placed;

@@ -14,7 +14,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_keys::UnitName;
 use rtdb_types::store::page_view::PatchPage;
 use rtdb_keys::{keyrings::Successor, unit::UnitHeader};
-use rtdb_types::{Result, StatsSeed, TableRef, Timestamp, Value, kernel::{ObjectName, UnitSeal}};
+use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, value::Value}, rtdb_types::kernel::{ObjectName, UnitSeal}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -205,7 +205,7 @@ impl<'a> Patcher<'a> {
                 continue;
             }
             let bytes = store.read_object(site.view, ObjectRead::Range(range)).await?.to_vec();
-            let hides = |iid: rtdb_types::Iid, system_from: Timestamp, ordinal: u64| {
+            let hides = |iid: rtdb_value::id::Iid, system_from: Timestamp, ordinal: u64| {
                 iids.get(&iid).is_some_and(|erased| (system_from, ordinal) <= (t_e, *erased))
             };
             let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed)? else { continue };

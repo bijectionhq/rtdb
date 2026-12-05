@@ -9,7 +9,7 @@ use arrow_buffer::Buffer;
 use arrow_schema::{DataType, Field, Schema};
 use bytes::Bytes;
 use rtdb_types::MemoryReservation;
-use rtdb_types::{Iid, Result, Timestamp};
+use rtdb_value::{id::Iid, error::Result, timestamp::Timestamp};
 
 use super::{
     format_error,
@@ -399,14 +399,14 @@ fn measure_domain(bytes: &[u8]) -> Result<MeasureDomain> {
     }
 }
 
-fn invalid() -> rtdb_types::Anomaly {
+fn invalid() -> rtdb_value::error::Anomaly {
     format_error("Invalid ordered index page reference")
 }
 
 #[cfg(test)]
 mod tests {
     use rtdb_types::MemoryBudget;
-    use rtdb_types::EntityId;
+    use rtdb_value::id::EntityId;
 
     use super::*;
     use crate::{ipc, key::Atom, postings::KeyRow};
@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn arrow_posting_fences_share_reserved_bytes_without_changing_full_identities() {
         let first = EntityId::String("entity".into());
-        let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&first);
+        let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&first);
         let last = EntityId::Uuid(iid.0);
         let first = Address::new(iid, first.handle_bytes().into());
         let last = Address::new(iid, last.handle_bytes().into());

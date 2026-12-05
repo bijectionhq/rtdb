@@ -4,7 +4,7 @@ use parking_lot::Mutex;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{CatalogLookups, SqlNotice};
 use rtdb_sql::{CachedReadSyntax, ParsedStatement};
-use rtdb_types::{Anomaly, LogicalType, MemoryBudget, Result};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_types::MemoryBudget};
 
 use rtdb_query::{CatalogSnapshot, PreparedQuery};
 use crate::shared_plan_entries::{admit, evict_oldest, find, touch};
@@ -191,4 +191,4 @@ impl SharedPlans {
     }
 }
 
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.query/shared-plan-size", "Shared plan retained size exceeds usize").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.query/shared-plan-size", "Shared plan retained size exceeds usize").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

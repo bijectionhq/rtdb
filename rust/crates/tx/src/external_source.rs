@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
-use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::transact::Receipt;
@@ -111,7 +111,7 @@ impl SourceStart {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::meta::FoldMetaEffect;
-    use rtdb_types::{applied_cut::Cut, rtdb_v1::Basis, source::CredentialRef};
+    use {rtdb_types::{applied_cut::Cut, source::CredentialRef}, rtdb_value::position::WireBasis as Basis};
 
     use super::*;
 

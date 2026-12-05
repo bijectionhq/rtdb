@@ -1,11 +1,11 @@
 
-use rtdb_types::transit_value::AnomalyTransitContext;
+use rtdb_value::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryReservation;
 use rtdb_fold_persisted::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
-use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxId}, timestamp::Timestamp, value::Value};
+use rtdb_value::instant_text::Instant;
 use crate::{AdmittedDatabase, CatalogSnapshot, QueryContext, invalid, read_capture::DatabaseCapture};
 
 #[async_trait::async_trait]
@@ -108,14 +108,14 @@ pub(crate) struct ReadBasis {
     times: Option<TimeBasis>,
     token_basis: Option<TimeBasis>,
     snapshot_time: Option<Timestamp>,
-    clock_fallback: rtdb_types::Instant,
+    clock_fallback: rtdb_value::instant_text::Instant,
     pub token: Option<String>,
     admitted_token: Option<String>,
     _reservation: Arc<MemoryReservation>,
 }
 
 fn overlaid() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays")
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays")
 }
 
 fn size_error() -> Anomaly { invalid("settings-size", "Query setting metadata exceeds addressable memory") }
@@ -139,7 +139,7 @@ fn catalog_bound(catalog: &CatalogSnapshot) -> Result<usize> {
 impl QueryContext {
     /// Retains API read options separately from the captured heads and SQL execution settings.
     /// `clock_fallback` is the engine clock used when a CLOCK_TIME parameter resolves to null.
-    pub fn with_read_options(self: Arc<Self>, times: &TimeBasis, snapshot_time: Option<Timestamp>, clock_fallback: impl Into<rtdb_types::Instant>) -> Result<Arc<Self>> {
+    pub fn with_read_options(self: Arc<Self>, times: &TimeBasis, snapshot_time: Option<Timestamp>, clock_fallback: impl Into<rtdb_value::instant_text::Instant>) -> Result<Arc<Self>> {
         let charge = self.memory.reserve(basis_bound(times)?.checked_add(catalog_bound(&self.catalog)?).ok_or_else(size_error)?)?;
         let times = times.clone();
         let token = None;
@@ -437,7 +437,7 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
     let latest_text = latest.map_or_else(|| "nil".to_owned(), |key| format!("#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{}\"}}", key.tx_id.0, instant(key.system_time.into())));
     let error = Anomaly::incorrect("xtdb/unindexed-tx", format!("system-time ({}) is after the latest completed tx ({latest_text})", instant(requested)));
     let context = || -> Result<Anomaly> {
-        use rtdb_types::transit_value::TransitValue as T;
+        use rtdb_value::transit_value::TransitValue as T;
         let latest = match latest {
             None => T::Null,
             Some(key) => T::Tagged { tag: "xtdb/tx-key".into(), representation: Box::new(T::Map(vec![
@@ -459,7 +459,7 @@ mod tests {
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{Interval, MemoryBudget, StructFields, TableRef};
+    use {rtdb_value::{time::Interval, ordered::StructFields, id::TableRef}, rtdb_types::MemoryBudget};
 
     #[test]
     fn settings_that_keep_every_partition_cap_share_the_captured_catalog() {
@@ -555,7 +555,7 @@ mod tests {
         let capped_settings = QuerySettings {
             snapshot_token: Some(SettingValue::Literal(Value::Utf8("tok2".into()))),
             clock_time: Some(SettingValue::TimestampLiteral("2025-01-01T00:00:00Z".into())),
-            snapshot_time: Some(SettingValue::Literal(Value::Timestamp { value: 1, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) })),
+            snapshot_time: Some(SettingValue::Literal(Value::Timestamp { value: 1, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) })),
         };
         let reopened = Arc::clone(&base).reopen_sql_snapshot(&capped_settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
         let applied = reopened.apply_settings(&capped_settings, rtdb_expr::Parameters::Values(&[])).unwrap();

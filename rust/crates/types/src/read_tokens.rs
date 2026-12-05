@@ -1,4 +1,4 @@
-use crate::{Timestamp, rtdb_v1::Basis};
+use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PageToken {

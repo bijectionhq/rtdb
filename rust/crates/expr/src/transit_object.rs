@@ -1,6 +1,6 @@
 use std::sync::Arc;
-use rtdb_format::transit::{TransitReadBuilder,TransitValue as T,decode_with};
-use rtdb_types::{Anomaly,Result,TableRef};
+use {rtdb_format::transit::TransitReadBuilder, rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_with};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 mod number;
 mod default_handlers;
 mod collection;
@@ -103,7 +103,7 @@ impl<'a> Decoded<'a> {
         rtdb_format::transit::encode_msgpack(&value)
     }
     pub(crate) fn equivalent(&self,other: &Self) -> Result<bool> { self.value.equivalent(&other.value) }
-    pub(crate) fn equivalent_emitted(&self,other: &rtdb_types::Value) -> Result<bool> { self.value.equivalent_emitted(other,self.allocation) }
+    pub(crate) fn equivalent_emitted(&self,other: &rtdb_value::value::Value) -> Result<bool> { self.value.equivalent_emitted(other,self.allocation) }
     pub(crate) fn equivalent_number(&self, other: &Number) -> bool {
         matches!(&self.value, Object::Number(number) if number.equivalent(other))
     }
@@ -158,7 +158,7 @@ impl Object {
                 Self::number(Number::divide(left,right).map_err(number::error)?)
             }
             "c" => Self::Character(representation.text()?.encode_utf16().next().ok_or_else(invalid)?),
-            "r" => { let value = representation.text()?;rtdb_types::UriParts::parse(value)?;Self::Uri(value.into()) }
+            "r" => { let value = representation.text()?;rtdb_value::uri::UriParts::parse(value)?;Self::Uri(value.into()) }
             "u" => Self::Uuid(uuid(&representation)?),
             "xtdb/byte-array" => Self::ByteBuffer(Arc::new(byte_buffer(representation.text()?)?)),
             "xtdb/key-fn" => match representation {
@@ -286,12 +286,12 @@ fn uuid(value: &Object) -> Result<[i64;2]> {
 }
 fn java_hex(text: &str) -> Result<i64> {
     let digits = text.strip_prefix('+').unwrap_or(text);if digits.is_empty() { return Err(invalid()); }
-    digits.chars().try_fold(0i64,|value,digit|value.checked_mul(16).and_then(|value|value.checked_add(i64::from(rtdb_types::hexadecimal_digit(digit)?))).ok_or_else(invalid))
+    digits.chars().try_fold(0i64,|value,digit|value.checked_mul(16).and_then(|value|value.checked_add(i64::from(rtdb_value::decimal_text::hexadecimal_digit(digit)?))).ok_or_else(invalid))
 }
 fn byte_buffer(text: &str) -> Result<Vec<u8>> {
     let units = text.encode_utf16().collect::<Vec<_>>();if units.len() < 2 || units.len() % 2 != 0 { return Err(invalid()); }
     units[2..].chunks_exact(2).map(|pair| {
-        let digit = |value|char::from_u32(u32::from(value)).and_then(rtdb_types::hexadecimal_digit).ok_or_else(invalid);
+        let digit = |value|char::from_u32(u32::from(value)).and_then(rtdb_value::decimal_text::hexadecimal_digit).ok_or_else(invalid);
         Ok(digit(pair[0])? * 16 + digit(pair[1])?)
     }).collect()
 }
@@ -300,7 +300,7 @@ fn byte_buffer(text: &str) -> Result<Vec<u8>> {
 mod reg_tests {
     use super::*;
     use rtdb_format::transit::encode_msgpack;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     #[test]
     fn pg_oid_tags_read_as_int_checked_values_equal_to_emitted_oids() {

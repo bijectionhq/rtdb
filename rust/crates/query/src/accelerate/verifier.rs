@@ -11,7 +11,7 @@ use rtdb_plan::{Expr, Scan, ScanCounts, Schema};
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, gather::{GatherCustody, gather_rows}};
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, PageSource, PartitionScan, PointPages, PointRowRead,
     PreparedSearchQuery, basis::bounds, gather_with_funded_columns, live_match, resolved_match_column};
-use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, MemoryBudget, Result, TemporalBounds, Timestamp};
+use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::{EventOp, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
 
 use crate::{context::Execution, invalid, scan::{PushdownFilters, admission::ScanAdmission, bind_partition, include_iid, open::{PrimaryPartition, open_primary_partition}}};
 
@@ -53,7 +53,7 @@ fn compact_ranked_projection(batch: &ColumnBatch, row: usize, positions: &[usize
         let Some(Some((array, field, logical, offset))) = batch.columns[position].arrow_cell(row) else { return Ok(None); };
         if !rtdb_query_columnar::flat(array.data_type()) { return Ok(None); }
         let retained = lease.bytes();
-        let schema = field.size().saturating_add(logical.map_or(Ok(0), rtdb_types::LogicalType::retained_bytes)?);
+        let schema = field.size().saturating_add(logical.map_or(Ok(0), rtdb_value::logical::LogicalType::retained_bytes)?);
         let bound = rtdb_columnar::estimate_copy_cell_bytes(field, array, offset)?.saturating_mul(4)
             .saturating_add(schema.saturating_mul(8)).saturating_add(4096);
         if retained.saturating_add(bound) > MAX_ROW_BYTES { return Ok(None); }

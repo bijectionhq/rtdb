@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_expr::*;
 use rtdb_java_date::scalar::parse_timestamp;
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
-use rtdb_types::{DecimalValue, LogicalType as T, ScalarType as S, TimeUnit, Timestamp, Value as V};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S, TimeUnit}, timestamp::Timestamp, value::Value as V};
 
 fn expr(op: B, left: V, right: V) -> Expr { Expr::binary(op, Expr::Literal(left), Expr::Literal(right)) }
 fn run(expr: &Expr) -> V { evaluate(expr, &Schema::default(), &[], &EvalContext::default()).unwrap() }

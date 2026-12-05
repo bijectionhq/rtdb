@@ -1,9 +1,9 @@
-use rtdb_types::{OrderedSet, StructFields};
+use rtdb_value::ordered::{OrderedSet, StructFields};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use arrow_schema::{DataType, Field, Fields, UnionFields, UnionMode};
-use rtdb_types::{Anomaly, IntervalUnit, ListKind, LogicalType, Result, RunEndWidth, ScalarType, TimeUnit};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}};
 
 pub const EXTENSION_NAME_KEY: &str = "ARROW:extension:name";
 pub const EXTENSION_METADATA_KEY: &str = "ARROW:extension:metadata";
@@ -88,7 +88,7 @@ pub fn to_field(name: impl Into<String>, logical: &LogicalType) -> Result<Field>
         LogicalType::Scalar(scalar) => {
             let (data_type, extension) = scalar_layout(scalar)?;
             let field = with_extension(Field::new(name, data_type, false), extension);
-            match scalar { ScalarType::Decimal { precision, scale, bit_width } => crate::with_decimal_parameters(field, crate::DecimalParameters { precision: *precision, scale: *scale, bit_width: *bit_width }), _ => Ok(field) }
+            match scalar { ScalarType::Decimal { precision, scale, bit_width } => rtdb_value::decimal_arrow::with_decimal_parameters(field, rtdb_value::decimal_arrow::DecimalParameters { precision: *precision, scale: *scale, bit_width: *bit_width }), _ => Ok(field) }
         }
     }
 }
@@ -133,11 +133,11 @@ fn scalar_layout(scalar: &ScalarType) -> Result<(DataType, Option<&'static str>)
         Utf8 => (DataType::Utf8, None), Binary => (DataType::Binary, None),
         FixedSizeBinary(width) if *width >= 0 => (DataType::FixedSizeBinary(*width), None),
         FixedSizeBinary(_) => return Err(Anomaly::incorrect("rtdb/binary-width", "Fixed-size binary width must be nonnegative")),
-        Decimal { precision, scale, bit_width: 32 } => (DataType::Decimal32(crate::decimal_storage_precision(*precision), crate::decimal_storage_scale(*scale)), None),
-        Decimal { precision, scale, bit_width: 64 } => (DataType::Decimal64(crate::decimal_storage_precision(*precision), crate::decimal_storage_scale(*scale)), None),
-        Decimal { precision, scale, bit_width: 128 } => (DataType::Decimal128(crate::decimal_storage_precision(*precision), crate::decimal_storage_scale(*scale)), None),
-        Decimal { precision, scale, bit_width: 256 } => (DataType::Decimal256(crate::decimal_storage_precision(*precision), crate::decimal_storage_scale(*scale)), None),
-        Decimal { .. } => return Err(Anomaly::unsupported("rtdb/decimal-width", "XTDB decimal storage requires 32, 64, 128, or 256 bits").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)),
+        Decimal { precision, scale, bit_width: 32 } => (DataType::Decimal32(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
+        Decimal { precision, scale, bit_width: 64 } => (DataType::Decimal64(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
+        Decimal { precision, scale, bit_width: 128 } => (DataType::Decimal128(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
+        Decimal { precision, scale, bit_width: 256 } => (DataType::Decimal256(rtdb_value::decimal_arrow::decimal_storage_precision(*precision), rtdb_value::decimal_arrow::decimal_storage_scale(*scale)), None),
+        Decimal { .. } => return Err(Anomaly::unsupported("rtdb/decimal-width", "XTDB decimal storage requires 32, 64, 128, or 256 bits").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)),
         DateDay => (DataType::Date32, None), DateMilli => (DataType::Date64, None),
         Time { unit, bit_width: 32 } if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) => (DataType::Time32(arrow_unit(*unit)), None),
         Time { unit, bit_width: 64 } if matches!(unit, TimeUnit::Microsecond | TimeUnit::Nanosecond) => (DataType::Time64(arrow_unit(*unit)), None),
@@ -185,7 +185,7 @@ fn validate_map_entries(field: &Field) -> Result<()> {
 /// Decodes the physical field without treating non-nullable Arrow Null as SQL NULL.
 /// External metadata must pass the IPC or C Data ingress codec before this native-field API.
 pub fn from_field(field: &Field) -> Result<LogicalType> {
-    crate::decimal_field_parameters(field)?;
+    rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
     let base = if let Some(extension) = field.metadata().get(EXTENSION_NAME_KEY) {
         let expected = match extension.as_str() {
             "xt/clj-keyword" => LogicalType::Scalar(ScalarType::Keyword),
@@ -275,7 +275,7 @@ fn plain_field_type(field: &Field) -> Result<LogicalType> {
         Float16 => ScalarType::F16, Float32 => ScalarType::F32, Float64 => ScalarType::F64,
         Utf8 => ScalarType::Utf8, Binary => ScalarType::Binary, FixedSizeBinary(n) => ScalarType::FixedSizeBinary(*n),
         Decimal32(_, _) | Decimal64(_, _) | Decimal128(_, _) | Decimal256(_, _) => {
-            let parameters = crate::decimal_field_parameters(field)?.expect("decimal field");
+            let parameters = rtdb_value::decimal_arrow::decimal_field_parameters(field)?.expect("decimal field");
             ScalarType::Decimal { precision: parameters.precision, scale: parameters.scale, bit_width: parameters.bit_width }
         }
         Date32 => ScalarType::DateDay, Date64 => ScalarType::DateMilli,

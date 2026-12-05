@@ -1,7 +1,7 @@
 use sha1::{Digest, Sha1};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{invalid, java_der::Der, secret_der::{self, Algorithm, Value, next}};
 
 fn octets(value: Value<'_>) -> Result<Zeroizing<Vec<u8>>> { secret_der::octets(value, malformed) }
@@ -32,4 +32,4 @@ pub(super) fn decrypt(protected: &[u8], password: &[u8]) -> Result<Zeroizing<Vec
     Ok(plaintext)
 }
 
-fn malformed() -> rtdb_types::Anomaly { invalid("Malformed SunX509 JKS private key") }
+fn malformed() -> rtdb_value::error::Anomaly { invalid("Malformed SunX509 JKS private key") }

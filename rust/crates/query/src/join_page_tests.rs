@@ -1,12 +1,12 @@
 use rtdb_query_operators::EmittedRelation;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use super::*;
 use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field,JoinKind,RegexForm,RegexReplacement};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType,ScalarType,Timestamp};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
@@ -263,7 +263,7 @@ fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts(
     use rtdb_fold_persisted::live::LiveIndex;
     use rtdb_fold_persisted::table_catalog::{TableCatalog, TableMeta};
     use rtdb_plan::{QualifiedTable,Scan,TableBinding,TemporalFilter};
-    use rtdb_types::TableRef;
+    use rtdb_value::id::TableRef;
     let table_name = TableRef::new("public","docs");
     let scan = Arc::new(Relation::scan(Scan {
         table: TableBinding::new(QualifiedTable { database: "xtdb".into(),table: table_name.clone() }, None, StructFields::from([("c0".into(),LogicalType::Scalar(ScalarType::I64))])),
@@ -292,12 +292,12 @@ async fn absent_values_build_does_not_open_negative_threshold_spill() {
     drop(cursor);assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
 }
 
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> RegexForm {
+fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> RegexForm {
     let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> RegexForm { raw_build(|builder| builder.literal(&value)) }
 
 #[tokio::test]
 async fn arrow_equijoin_matches_float_widths_and_rejects_unknown_vector_keys_across_spill() {

@@ -8,7 +8,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32A
 use arrow_buffer::{Buffer, MutableBuffer};
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{EventHeader, Iid, Interval, MemoryBudget, MemoryReservation, Result, Timestamp};
+use {rtdb_value::{time::{EventHeader, Interval}, id::Iid, error::Result, timestamp::Timestamp}, rtdb_types::{MemoryBudget, MemoryReservation}};
 use sha2::{Digest, Sha256};
 use crate::rank_windows::{document_range, window_of};
 use crate::term_directory::TermSummaries;
@@ -869,7 +869,7 @@ mod tests {
     use rtdb_unit_store::{ObjectStore};
     use rtdb_text::{Query, Scorer};
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
-    use rtdb_types::{EntityId, EventOp, Interval, TemporalBounds, Timestamp};
+    use rtdb_value::{id::EntityId, time::{EventOp, Interval, TemporalBounds}, timestamp::Timestamp};
 
     /// Postings builds carry a text revision per document, which a plain SearchRow page does not.
     struct Revised(Vec<super::super::SearchRow>);
@@ -1073,7 +1073,7 @@ mod tests {
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
             let identity = EntityId::Integer(id);
-            let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&identity).0;
+            let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&identity).0;
             super::super::SearchRow { position: None, iid, identity: Some(identity), system_from: 1, valid_from: 0,
                 valid_to: i64::MAX, op: EventOp::Put, values: vec![Some(tokens(if id % 2 == 0 { "report audit audit" }
                     else { "report audit about the library" }))] }
@@ -1177,11 +1177,11 @@ mod tests {
         };
         let mut file = tempfile::tempfile().unwrap();
         let newer = super::super::SearchRow {
-            position: Some(rtdb_types::EventPosition { transaction: rtdb_types::TxId(10), ordinal: 0 }),
+            position: Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(10), ordinal: 0 }),
             ..row(1, 2, EventOp::Delete, None)
         };
         let older = super::super::SearchRow {
-            position: Some(rtdb_types::EventPosition { transaction: rtdb_types::TxId(9), ordinal: 0 }),
+            position: Some(rtdb_value::time::EventPosition { transaction: rtdb_value::position::TxId(9), ordinal: 0 }),
             ..row(1, 2, EventOp::Put, Some("audit report"))
         };
         let expected = [newer.position, older.position];
@@ -1220,7 +1220,7 @@ mod tests {
     #[tokio::test]
     async fn history_preserves_field_revisions_for_versions_across_visibility_pages() -> Result<()> {
         use super::super::{BuildMode, IndexedRow, SearchPage, write_group_as};
-        use rtdb_types::{EventPosition, TxId};
+        use rtdb_value::{time::EventPosition, position::TxId};
 
         struct HistoryRows(std::ops::Range<u32>);
 

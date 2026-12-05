@@ -55,7 +55,7 @@ fn nested_external_decimal_scales_are_derived_from_real_wire_metadata() {
         let decoded = ipc::read_schema_message(&message).unwrap();
         let DataType::List(item) = decoded.field(0).data_type() else { panic!("Expected list") };
         let DataType::Struct(children) = item.data_type() else { panic!("Expected struct") };
-        assert_eq!(rtdb_columnar::decimal_scale(&children[0]).unwrap(), Some(scale));
+        assert_eq!(rtdb_value::decimal_arrow::decimal_scale(&children[0]).unwrap(), Some(scale));
         assert_eq!(children[0].data_type(), &DataType::Decimal256(2, 1));
         assert_eq!(ipc::write_schema_message(&decoded).unwrap(), message);
     }
@@ -63,7 +63,7 @@ fn nested_external_decimal_scales_are_derived_from_real_wire_metadata() {
 
 #[test]
 fn reserved_scale_metadata_cannot_override_external_decimal_metadata() {
-    for key in [rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY, rtdb_columnar::INTERNAL_DECIMAL_PRECISION_KEY] {
+    for key in [rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY] {
     for schema_level in [false, true] {
         let metadata = std::collections::HashMap::from([(key.to_owned(), i32::MAX.to_string())]);
         let field = Field::new("value", DataType::Decimal128(3, 1), true);
@@ -88,8 +88,8 @@ fn nested_external_signed_precision_is_derived_from_real_wire_metadata() {
         let decoded = ipc::read_schema_message(&message).unwrap();
         let DataType::List(item) = decoded.field(0).data_type() else { panic!("Expected list") };
         let DataType::Struct(children) = item.data_type() else { panic!("Expected struct") };
-        assert_eq!(rtdb_columnar::decimal_field_parameters(&children[0]).unwrap().unwrap().precision, precision);
-        assert_eq!(children[0].data_type(), &DataType::Decimal256(rtdb_columnar::decimal_storage_precision(precision), 1));
+        assert_eq!(rtdb_value::decimal_arrow::decimal_field_parameters(&children[0]).unwrap().unwrap().precision, precision);
+        assert_eq!(children[0].data_type(), &DataType::Decimal256(rtdb_value::decimal_arrow::decimal_storage_precision(precision), 1));
         if precision != 0 { assert_eq!(ipc::write_schema_message(&decoded).unwrap(), message); }
     }
 }

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_types::MemoryBudget;
 use crate::disk_cache::DiskCache;
 use super::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector, rustls};
 use tokio_util::sync::CancellationToken;

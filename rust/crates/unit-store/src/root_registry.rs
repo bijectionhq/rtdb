@@ -3,7 +3,7 @@
 //! a disposed database's roots.
 
 use bytes::Bytes;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{ObjectStore, sealing::Register, versioned::{Versioned, framed, unframed}};
@@ -200,7 +200,7 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::AnomalyCategory;
+    use rtdb_value::error::AnomalyCategory;
 
     use super::*;
 

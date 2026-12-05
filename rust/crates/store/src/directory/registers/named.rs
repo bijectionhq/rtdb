@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_types::{Result, tenant_access::TenantAccess};
+use {rtdb_value::error::Result, rtdb_types::tenant_access::TenantAccess};
 use serde::{Deserialize, Serialize};
 
 use super::retry::RetryId;
@@ -153,13 +153,13 @@ impl NamedRegisters<'_> {
             record.feed_key = db.0.as_bytes().to_vec();
         }
         if record.feed_key.len() > rtdb_types::feed_key::MAX_FEED_KEY {
-            return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
+            return Err(rtdb_value::error::Anomaly::incorrect("rtdb.multi/feed-key", "The feed key is too long"));
         }
         if let Some(expected) = observed {
             let Some(current) = self.named(cell, db).await? else { return Ok(PutOutcome::Conflict) };
             if &current.tag != expected { return Ok(PutOutcome::Conflict); }
             if current.value.feed_key != record.feed_key {
-                return Err(rtdb_types::Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
+                return Err(rtdb_value::error::Anomaly::incorrect("rtdb.multi/feed-key", "The birth feed key is immutable"));
             }
         }
         cas_at(self.store, &key, observed, &record, NAMED_FORMAT).await

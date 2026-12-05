@@ -4,7 +4,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::Field;
 use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, StatsSeed, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
 pub const BLOOM_BITS: u32 = 22;
 pub const BLOOM_K: u32 = 5;
@@ -260,7 +260,7 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) ->
             LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Keyword) => Some(array.as_string::<i32>().value(row).as_bytes()),
             LogicalType::Scalar(ScalarType::Uri) => {
                 let uri = array.as_string::<i32>().value(row);
-                rtdb_types::UriParts::parse(uri)?;
+                rtdb_value::uri::UriParts::parse(uri)?;
                 Some(uri.as_bytes())
             }
             LogicalType::Scalar(ScalarType::Binary | ScalarType::Transit) => Some(array.as_binary::<i32>().value(row)),
@@ -277,7 +277,7 @@ fn cell_hashes(field: &Field, array: &dyn Array, row: usize, seed: StatsSeed) ->
 
 fn hash_bytes(bytes: &[u8], seed: StatsSeed) -> (i32, i32) {
     let (first, second) = seed.bloom;
-    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_types::murmur3_32(bytes, second) as i32)
+    (rtdb_columnar::xxhash32(bytes, first) as i32, rtdb_value::murmur3::murmur3_32(bytes, second) as i32)
 }
 
 /// The JVM vector hashes of `value` under the bloom seed.
@@ -341,7 +341,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod bulk_tests {
     use arrow_schema::Field;
     use roaring::RoaringBitmap;
-    use rtdb_types::{LogicalType, StatsSeed, Value};
+    use rtdb_value::{logical::LogicalType, id::StatsSeed, value::Value};
     use super::{BloomFilter, byte_hashes, probe_serialized};
 
     #[test]
@@ -428,7 +428,7 @@ mod bulk_tests {
 
     #[test]
     fn metadata_bloom_cells_hash_active_byte_legs_and_nulls() {
-        use rtdb_types::{Keyword, ScalarType};
+        use rtdb_value::{id::Keyword, logical::ScalarType};
 
         let logical = LogicalType::from_legs([LogicalType::Null, LogicalType::Scalar(ScalarType::Keyword),
             LogicalType::Scalar(ScalarType::Binary), LogicalType::Scalar(ScalarType::Uuid)]);
@@ -505,8 +505,8 @@ mod bulk_tests {
     fn two_lineages_set_different_bits_for_the_same_values_and_each_finds_its_own() {
         let field = Field::new("sku", arrow_schema::DataType::Utf8, true);
         let array = arrow_array::StringArray::from_iter_values((0..64).map(|row| format!("sku-{row}")));
-        let one = StatsSeed::derive(&[1; 32]).unwrap();
-        let two = StatsSeed::derive(&[2; 32]).unwrap();
+        let one = StatsSeed::from_subkey([1; 32]);
+        let two = StatsSeed::from_subkey([2; 32]);
         let first = super::from_column(&field, &array, one).unwrap();
         let second = super::from_column(&field, &array, two).unwrap();
         assert_ne!(first.to_bytes().unwrap(), second.to_bytes().unwrap());

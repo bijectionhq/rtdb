@@ -83,7 +83,7 @@ impl Acts for Local {
                 Act::DeclareLost { step: LossStep::Seal, .. } => self.seal_fault.load(Ordering::SeqCst),
                 _ => SealFault::None as u8,
             };
-            let unavailable = || rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer");
+            let unavailable = || rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer");
             if fault == SealFault::Crash as u8 { return Err(unavailable()); }
             if let (true, Act::DeclareLost { name, successor, .. }) = (fault == SealFault::EndSuccessorFirst as u8, act) {
                 self.node.lifecycle.end_unbound(*successor, Some(name)).await?;
@@ -92,7 +92,7 @@ impl Acts for Local {
             let lost_answer = !matches!(act, Act::CheckUnclaimed { .. } | Act::ReadForkTime)
                 && take_lost_answer(&self.fail_after_acting) || fault == SealFault::LoseAnswer as u8;
             if lost_answer {
-                return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
+                return Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
             }
             Ok(acted)
         })
@@ -200,7 +200,7 @@ async fn pool_create_drop_and_rebind_reuse_the_route_and_an_operator_can_repoint
     let route = node_registers.routes().route(&cell, "orders").await.unwrap().unwrap();
     assert_eq!(route.value.pool, p);
     assert_eq!(node_registers.routes().put_route(&cell, "orders", Some(&route.tag), &RouteRecord::new(q.clone(), Tier::Free))
-        .await.unwrap_err().category, rtdb_types::AnomalyCategory::Forbidden);
+        .await.unwrap_err().category, rtdb_value::error::AnomalyCategory::Forbidden);
 
     backend.drop_database(drop_request(first, 3)).await.unwrap();
     assert_eq!(node_registers.names().name(&p, "orders").await.unwrap().unwrap().value, NameRecord::Dropped { db: first });
@@ -763,7 +763,7 @@ impl Acts for Routed {
                 acted = wire::run(&self.nodes[at].lifecycle, act.clone()).await?;
             }
             if !matches!(act, Act::CheckUnclaimed { .. } | Act::ReadForkTime) && take_lost_answer(&self.lose_answers) {
-                return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
+                return Err(rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
             }
             Ok(acted)
         })

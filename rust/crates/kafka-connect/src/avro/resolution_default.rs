@@ -79,4 +79,4 @@ pub(in crate::avro) fn allocation_bound(schema: &Schema, names: &BTreeMap<String
     walk(schema, names, defaults, &mut Default::default(), 0)
 }
 fn latin1(text: &str) -> Vec<u8> { text.chars().map(|character| u8::try_from(u32::from(character)).unwrap_or(b'?')).collect() }
-fn default_error() -> rtdb_types::Anomaly { error("avro-resolution", "Default does not match its Avro schema") }
+fn default_error() -> rtdb_value::error::Anomaly { error("avro-resolution", "Default does not match its Avro schema") }

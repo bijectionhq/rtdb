@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
-use rtdb_types::{TableRef, kernel::{HistoryFloor, Time}};
+use {rtdb_value::id::TableRef, rtdb_types::kernel::{HistoryFloor, Time}};
 
 use crate::{DatabaseId, Owner, Position, Reason, Refusal, State};
 

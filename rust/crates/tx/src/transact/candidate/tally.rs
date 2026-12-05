@@ -5,7 +5,7 @@ use rtdb_fold_persisted::store::{VALUE_COLUMN, sizes::SizeBalance, sizes::SizeBu
 use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_fold_persisted::meta::{FoldMetaView, BranchTable, CountedGroup, GroupCount, GroupedCount, keeps_group_counts};
 use rtdb_fold_persisted::meta::group_counts_table;
-use rtdb_types::{EntityId, Result, TableRef, Timestamp, Value};
+use rtdb_value::{id::{EntityId, TableRef}, error::Result, timestamp::Timestamp, value::Value};
 
 use super::super::db_writer::{Version, visible};
 use super::super::state::Rows;
@@ -166,7 +166,7 @@ fn contribution(rule: &GroupedCount, history: &[Version], now: Timestamp) -> Res
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{Interval, StructFields};
+    use rtdb_value::{time::Interval, ordered::StructFields};
 
     use super::*;
 

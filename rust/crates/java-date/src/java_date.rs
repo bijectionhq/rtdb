@@ -1,6 +1,6 @@
 //! Hybrid Julian/Gregorian fields for OpenJDK legacy dates.
 
-use rtdb_types::MILLIS_PER_DAY;
+use rtdb_value::calendar::MILLIS_PER_DAY;
 /// The first Gregorian day, October 15, 1582, relative to the Unix epoch.
 pub const CUTOVER_DAY: i64 = -141_427;
 

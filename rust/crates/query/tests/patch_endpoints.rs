@@ -5,8 +5,8 @@ use rtdb_plan::{ColumnId,Expr,Field,Relation,RelationNode,Schema};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{CivilDate, Instant};
-use rtdb_types::{Keyword, LogicalType as L, Result, ScalarType as S, TimeUnit as U, Timestamp, Value as V};
+use rtdb_value::{calendar::CivilDate, instant_text::Instant};
+use rtdb_value::{id::Keyword, logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn timestamp(value: i64) -> V { V::Timestamp { value,unit: U::Microsecond,timezone: Some("UTC".into()) } }
@@ -66,6 +66,6 @@ async fn patch_dates_resolve_midnight_through_zone_gaps_and_reject_only_inverted
     let error = run(endpoint(1),endpoint(0),vec![],Instant::default(),"UTC",true).await.unwrap_err();
     assert_eq!(error.code,"xtdb.indexer/invalid-valid-times");
     for (key,text) in [("valid-from","1970-01-01T00:00:00.000001Z"),("valid-to","1970-01-01T00:00:00Z")] {
-        assert_eq!(rtdb_format::transit::from_json_value(&error.context[key]).unwrap(),rtdb_format::transit::TransitValue::Tagged { tag: "time/instant".into(),representation: Box::new(rtdb_format::transit::TransitValue::String(text.into())) });
+        assert_eq!(rtdb_value::transit_value::from_json_value(&error.context[key]).unwrap(),rtdb_value::transit_value::TransitValue::Tagged { tag: "time/instant".into(),representation: Box::new(rtdb_value::transit_value::TransitValue::String(text.into())) });
     }
 }

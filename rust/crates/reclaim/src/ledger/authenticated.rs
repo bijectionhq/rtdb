@@ -12,7 +12,7 @@ use crate::{
         state::{Erase, ErasureIdentity, ErasureState},
     },
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::kernel::KeyName};
 use uuid::Uuid;
 
 use rtdb_types::store::{Error, ObjectKey};
@@ -1014,7 +1014,7 @@ fn session_cut_roots(
 fn associated(database: DatabaseId, revision: u64) -> String {
     format!(
         "rtdb.reclaim/ledger-v3/{}/{revision}",
-        rtdb_types::hex_bytes(&database.0)
+        rtdb_value::ordered_hex::hex_bytes(&database.0)
     )
 }
 
@@ -1256,7 +1256,7 @@ mod tests {
 
     #[tokio::test]
     async fn io_region_a_catalog_permit_requires_the_exact_database_id_and_cut() {
-        use rtdb_types::kernel::{Cut, Pos};
+        use {rtdb_types::kernel::Cut, rtdb_value::position::Pos};
 
         let (ledger, roots) = acknowledged_session().await;
         let older = roots.admit(2, 0).unwrap();
@@ -1940,7 +1940,7 @@ mod tests {
         body.put_u64(0);
         body.put_slice(&state);
         body.put_slice(&erasure);
-        let legacy = format!("rtdb.reclaim/ledger-v2/session-policy/{}/1", rtdb_types::hex_bytes(&database.0));
+        let legacy = format!("rtdb.reclaim/ledger-v2/session-policy/{}/1", rtdb_value::ordered_hex::hex_bytes(&database.0));
         let sealed = cipher.seal(&legacy, &body).unwrap();
         assert_eq!(
             storage.read().await.unwrap().cas(sealed).await.unwrap(),
@@ -2438,7 +2438,7 @@ mod tests {
             rotation::plan_rotation,
             clip::clipped_key_candidates,
         };
-        use rtdb_types::{Iid, TableRef, transaction_api::settlement::Erasure};
+        use {rtdb_value::id::{Iid, TableRef}, rtdb_types::transaction_api::settlement::Erasure};
 
         let database = DatabaseId([4; 32]);
         let producer = DatabaseId([5; 32]);

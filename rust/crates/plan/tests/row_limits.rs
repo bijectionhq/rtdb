@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_plan::{BinaryOp,Expr,Relation,RelationNode,Schema};
-use rtdb_types::{LogicalType,ScalarType,Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]
 fn row_limit_plans_admit_only_nonnegative_signed_literals_and_parameters() {

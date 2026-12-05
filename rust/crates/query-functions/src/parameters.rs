@@ -2,7 +2,7 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{AllocationScope, LogicalType, Result, Value};
+use {rtdb_types::AllocationScope, rtdb_value::{logical::LogicalType, error::Result, value::Value}};
 
 use rtdb_plan::OwnedRow;
 
@@ -75,7 +75,7 @@ impl ArrowBinding {
         let bytes = cell.field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(2048)).ok_or_else(size_error)?;
         let reservation = match memory.reserve_with_backing(bytes, std::iter::once(Arc::clone(backing))) {
             Ok(reservation) => reservation,
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(None),
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
             Err(error) => return Err(error),
         };
         let Ok(logical) = rtdb_columnar::from_field(cell.field) else { return Ok(None); };
@@ -319,16 +319,16 @@ fn overlay_bytes(values: &Vec<(usize, OverlayValue)>, fixed: usize) -> Result<us
     })
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-fn size_error() -> rtdb_types::Anomaly { invalid("parameter-size", "Parameter metadata exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("parameter-size", "Parameter metadata exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     #[test]
     fn correlated_arrow_parameter_keeps_its_vector_until_a_row_api_requests_it() {
@@ -352,7 +352,7 @@ mod tests {
         let cell = bound.arrow_cell(0).unwrap();
         assert_eq!(cell.row, 1);
         assert!(bound.known_value(0).is_none());
-        assert_eq!(bound.get(0).unwrap(), Some(&Value::FixedSizeList(rtdb_types::ListValue::from_f32(Float32Array::from(vec![1.0, 2.0])))));
+        assert_eq!(bound.get(0).unwrap(), Some(&Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f32(Float32Array::from(vec![1.0, 2.0])))));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use rtdb_fold_persisted::inventory::{CatalogTrie, TrieState};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, AnomalyKind, EventHeader, EventOp, Iid, MemoryBudget, Result};
+use {rtdb_value::{position::Pos, error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, time::{EventHeader, EventOp}, id::Iid}, rtdb_types::MemoryBudget};
 
 use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
@@ -52,7 +52,7 @@ pub(crate) async fn table_point_rows_with_pages(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&rtdb_query_scan::PointPages>,
 ) -> Result<Option<Vec<ResolvedSearchRow>>> {
     let table = &request.scan.table.name.table;
-    if rtdb_types::TableRef::retired_owned_schema(&table.schema)
+    if rtdb_value::id::TableRef::retired_owned_schema(&table.schema)
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
         return Ok(None);
     }

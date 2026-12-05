@@ -1,6 +1,6 @@
 use prost::{Message, Oneof};
-use rtdb_types::lineage::ForkFilter;
-use rtdb_types::Result;
+use rtdb_value::lineage::ForkFilter;
+use rtdb_value::error::Result;
 
 #[derive(Message)]
 pub(crate) struct WireForkFilter {
@@ -25,7 +25,7 @@ struct ForkKeyRange {
 }
 
 impl TryFrom<&ForkFilter> for WireForkFilter {
-    type Error = rtdb_types::Anomaly;
+    type Error = rtdb_value::error::Anomaly;
 
     fn try_from(filter: &ForkFilter) -> Result<Self> {
         filter.check()?;
@@ -38,7 +38,7 @@ impl TryFrom<&ForkFilter> for WireForkFilter {
 }
 
 impl TryFrom<WireForkFilter> for ForkFilter {
-    type Error = rtdb_types::Anomaly;
+    type Error = rtdb_value::error::Anomaly;
 
     fn try_from(wire: WireForkFilter) -> Result<Self> {
         let filter = match wire.selection {

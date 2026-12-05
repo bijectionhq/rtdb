@@ -8,7 +8,7 @@ use rtdb_query_columnar::{
     expanded_column, expansion_source, pack_evaluated_column, readable_list_type, size_error,
     stable_read_layout, take_arrow_rows,
 };
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::invalid;
 
@@ -132,15 +132,15 @@ fn list_column_expansion(len: usize, (list, list_owner): (&Column, &Arc<MemoryRe
                         }
                         DataType::FixedSizeList(field, width) => {
                             let list = array.as_any().downcast_ref::<FixedSizeListArray>().ok_or_else(|| {
-                                rtdb_types::Anomaly::fault("rtdb.query/fixed-list-layout", "Fixed-size list field has an incompatible Arrow array")
+                                rtdb_value::error::Anomaly::fault("rtdb.query/fixed-list-layout", "Fixed-size list field has an incompatible Arrow array")
                             })?;
                             let width = usize::try_from(*width).map_err(|_| {
-                                rtdb_types::Anomaly::fault("rtdb.query/fixed-list-width", "Fixed-size list width is negative")
+                                rtdb_value::error::Anomaly::fault("rtdb.query/fixed-list-width", "Fixed-size list width is negative")
                             })?;
                             // Arrow slices rebase the child array, and value_offset narrows its index to i32.
                             let start = offset.checked_mul(width)
                                 .filter(|&start| start.checked_add(width).is_some_and(|end| end <= list.values().len()))
-                                .ok_or_else(|| rtdb_types::Anomaly::fault(
+                                .ok_or_else(|| rtdb_value::error::Anomaly::fault(
                                     "rtdb.query/fixed-list-span", "Fixed-size list child span exceeds its Arrow array",
                                 ))?;
                             (field, list.values(), start, width)

@@ -1,7 +1,7 @@
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use rtdb_plan::SourceSpan;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_java_date::jvm_number::Number;
 use serde::{Deserialize, Serialize};
 
@@ -221,7 +221,7 @@ impl<'a> Reader<'a> {
                         }
                         result.push(char::from_u32(code).ok_or_else(|| self.failure("Unicode escape is not a scalar value"))?);
                     }
-                    ch if rtdb_types::decimal_digit(ch).is_some() => {
+                    ch if rtdb_value::decimal_text::decimal_digit(ch).is_some() => {
                         let mut value = edn_digit(ch, 8).ok_or_else(|| self.failure("Invalid octal escape"))?;
                         for _ in 1..3 {
                             let Some(next) = self.peek().filter(|ch| !ch.is_whitespace() && *ch != ',' && !reader_macro(*ch)) else { break };
@@ -253,20 +253,20 @@ fn edn_digit(ch: char, radix: u32) -> Option<u32> {
     let digit = match ch {
         'Ａ'..='Ｆ' => u32::from(ch) - u32::from('Ａ') + 10,
         'ａ'..='ｆ' => u32::from(ch) - u32::from('ａ') + 10,
-        _ => ch.to_digit(16).or_else(|| rtdb_types::decimal_digit(ch).map(u32::from))?,
+        _ => ch.to_digit(16).or_else(|| rtdb_value::decimal_text::decimal_digit(ch).map(u32::from))?,
     };
     (digit < radix).then_some(digit)
 }
 
 fn numeric_token(value: &str) -> bool {
     let value = value.strip_prefix(['+', '-']).unwrap_or(value);
-    value.chars().next().and_then(rtdb_types::decimal_digit).is_some()
+    value.chars().next().and_then(rtdb_value::decimal_text::decimal_digit).is_some()
 }
 
 fn parse_number(value: &str) -> std::result::Result<EdnKind, &'static str> {
     if !value.is_ascii() { return Err("Invalid numeric literal"); }
     if let Some(value) = value.strip_suffix('M') {
-        if rtdb_types::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
+        if rtdb_value::decimal_text::decimal_text_scale(value).is_err() { return Err("Invalid decimal literal"); }
         return Ok(EdnKind::Decimal(value.into()));
     }
     if let Some(value) = value.strip_suffix('N') { return Ok(EdnKind::BigInteger(integer_token(value)?.to_string())); }

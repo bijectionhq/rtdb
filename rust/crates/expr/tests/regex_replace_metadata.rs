@@ -3,7 +3,7 @@ use arrow_array::RecordBatch;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{CompiledExpr,EvalContext,EvaluationScope,ExpressionInvocation,evaluate,evaluate_async,evaluate_batch};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,RegexForm as F,RegexReplacement,Schema};
-use rtdb_types::{LogicalType as L,Result,ScalarType as S,TimeUnit,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, error::Result, value::Value as V};
 
 fn literal(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { literal(V::Utf8(value.into())) }
@@ -97,10 +97,10 @@ async fn cancelled_replacement_source_drops_row_work_and_invocation_charges() {
     assert_eq!(memory.used_bytes(),0);
 }
 
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> rtdb_plan::RegexForm {
+fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> rtdb_plan::RegexForm {
     let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 fn raw_symbol(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.symbol(&value)) }

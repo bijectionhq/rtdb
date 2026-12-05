@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::{Ids, decorrelate, with_children};
 
@@ -114,7 +114,7 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
 
 fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
     let Expr::Literal(value) = fetch? else { return None };
-    u64::try_from(i64::try_from(rtdb_types::NumericCell::from_value(value)?.integer()?).ok()?).ok()
+    u64::try_from(i64::try_from(rtdb_value::numeric_list::NumericCell::from_value(value)?.integer()?).ok()?).ok()
 }
 
 fn smaller_estimate(first: Option<u64>, second: Option<u64>) -> Option<u64> {
@@ -279,7 +279,7 @@ fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids) -> Result<bool> {
             let Ok(analyzer) = crate::call_analyzer(name, args) else { return };
             let Some(column) = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.clone()) else { return };
             let id = match ids.next() { Ok(id) => id, Err(error) => { failure = Some(error); return; } };
-            let data_type = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe();
+            let data_type = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe();
             added.push((crate::Field { id, name: format!("match({column})"), qualifier: None, qualified_only: true, unnamed: true, data_type: data_type.clone() },
                 crate::ScanMatch { id, column, query: query.clone(), analyzer }));
             *expression = Expr::Column { id, data_type };
@@ -461,7 +461,7 @@ fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr,
 fn rank_constant(expression: &Expr) -> Option<Expr> {
     match expression {
         Expr::Parameter { .. } | Expr::Literal(_) => Some(expression.clone()),
-        Expr::List(items) => Some(Expr::Literal(rtdb_types::Value::list(items.iter().map(|item| {
+        Expr::List(items) => Some(Expr::Literal(rtdb_value::value::Value::list(items.iter().map(|item| {
             match item { Expr::Literal(value) => Some(value.clone()), _ => None }
         }).collect::<Option<_>>()?))),
         _ => None,
@@ -1083,7 +1083,7 @@ fn bounds(input: Arc<Relation>, offset: Option<Expr>, fetch: Option<Expr>) -> Re
     Ok(Arc::new(Relation::new(input.schema().clone(), RelationNode::SortLimit { input, order_by: Vec::new(), offset, fetch })?))
 }
 
-fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_types::LogicalType)>) -> Expr {
+fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_value::logical::LogicalType)>) -> Expr {
     expression.rewrite(&mut |expression| match expression {
         Expr::Column { id, data_type } => {
             if let Some((replacement, ty)) = columns.get(id) {
@@ -1108,7 +1108,7 @@ fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_ty
 mod tests {
     use super::*;
     use crate::{ApplyKind, Field};
-    use rtdb_types::{LogicalType, ScalarType, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
     fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
         super::prepare(relation, true)
@@ -1127,7 +1127,7 @@ mod tests {
 
     fn base_scan(columns: Vec<Field>) -> Arc<Relation> {
         use crate::{QualifiedTable, Scan, TableBinding, TemporalFilter};
-        use rtdb_types::TableRef;
+        use rtdb_value::id::TableRef;
         let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") }, None, columns.iter().map(|field| (field.name.clone(), field.data_type.clone())).collect());
         Arc::new(Relation::scan(Scan {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
@@ -1141,7 +1141,7 @@ mod tests {
         let full = base_scan(vec![field.clone()]);
         let RelationNode::Scan(scan) = full.node() else { unreachable!() };
         let mut points = scan.clone();
-        let iid = rtdb_types::Iid([1; 16]);
+        let iid = rtdb_value::id::Iid([1; 16]);
         points.access.restrict([iid].into());
         let points = Arc::new(Relation::scan(points).unwrap());
         let order = [crate::SortExpr { expr: field.expression(), descending: false, nulls_first: false }];
@@ -1442,7 +1442,7 @@ mod tests {
         let RelationNode::Scan(scan) = input.node() else { unreachable!() };
         let mut scan = scan.clone();
         scan.table = crate::TableBinding::new(crate::QualifiedTable {
-            database: "xtdb".into(), table: rtdb_types::TableRef::new("pg_catalog", "pg_class"),
+            database: "xtdb".into(), table: rtdb_value::id::TableRef::new("pg_catalog", "pg_class"),
         }, None, scan.table.columns);
         let input = Arc::new(Arc::new(Relation::scan(scan).unwrap()).filter(predicate.clone()).unwrap());
         let prepared = super::prepare(input, true).unwrap();

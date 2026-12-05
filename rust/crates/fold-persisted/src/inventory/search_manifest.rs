@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::{log::proto::{RetiredSearchRun, RetiredTermDirectory, SearchRun, SearchRunChange, TermDirectoryRoot}, term_directory};
 use rtdb_types::object_keys::ArtefactId;
-use rtdb_types::{ReplicaPosition, Timestamp};
+use {rtdb_types::ReplicaPosition, rtdb_value::timestamp::Timestamp};
 #[cfg(test)]
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SearchManifest {

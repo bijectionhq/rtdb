@@ -20,7 +20,7 @@ use crate::directory::Cell;
 use crate::directory::RegisterObjects;
 use crate::{PutOutcome, Tag};
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

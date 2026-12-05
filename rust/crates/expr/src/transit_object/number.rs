@@ -1,8 +1,8 @@
-use rtdb_types::{Anomaly,Result};
+use rtdb_value::error::{Anomaly, Result};
 use super::{Object,invalid};
 pub(super) use crate::jvm_number::Number;
 use crate::jvm_number::{Cast,Error};
-use rtdb_types::decimal_parts_text as decimal_text;
+use rtdb_value::decimal_text::decimal_parts_text as decimal_text;
 
 pub(super) fn error(error: Error) -> Anomaly { match error { Error::Invalid => invalid(),Error::External(error) => error } }
 pub(super) fn cast(tag: &str,value: &Object) -> Result<Number> {
@@ -14,8 +14,8 @@ pub(super) fn cast(tag: &str,value: &Object) -> Result<Number> {
     }
 }
 
-pub(super) fn wire(value: &Number) -> rtdb_format::transit::TransitValue {
-    use rtdb_format::transit::TransitValue as T;
+pub(super) fn wire(value: &Number) -> rtdb_value::transit_value::TransitValue {
+    use rtdb_value::transit_value::TransitValue as T;
     let tag = |name: &str,value| T::Tagged { tag: name.into(),representation: Box::new(value) };
     match value {
         Number::Byte(value) => T::Integer(i64::from(*value)),Number::Short(value) => T::Integer(i64::from(*value)),Number::Int(value) => T::Integer(i64::from(*value)),Number::Long(value) => T::Integer(*value),

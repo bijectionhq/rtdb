@@ -13,7 +13,7 @@ use futures::{TryStreamExt, stream::FuturesOrdered};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_unit_store::IoRegion;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{AnomalyKind, EventHeader, Iid, Interval, Result, Timestamp};
+use rtdb_value::{error::{AnomalyKind, Result}, time::{EventHeader, Interval}, id::Iid, timestamp::Timestamp};
 use ring::digest::{SHA256, digest};
 use tokio_util::sync::CancellationToken;
 
@@ -1554,7 +1554,7 @@ fn decoded_leaf(postings: Option<Postings>, metadata: Vec<Entry>, generation: i6
     Ok(Page::Leaf(Leaf::new(postings, metadata)?))
 }
 
-pub(super) fn cardinality_overflow() -> rtdb_types::Anomaly {
+pub(super) fn cardinality_overflow() -> rtdb_value::error::Anomaly {
     format_error("Ordered index entry count overflow")
 }
 

@@ -1,10 +1,10 @@
 use crate::numeric::{decimal, decimal_value, inapplicable, overflow};
 use rtdb_java_date::scalar::{cast_number, parse_timestamp};
-use rtdb_types::numeric::{integer, number};
+use rtdb_value::numeric::{integer, number};
 use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
-use rtdb_types::{CivilDate, DateUnit, Instant};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
+use rtdb_value::{calendar::{CivilDate, DateUnit}, instant_text::Instant};
 use std::str::FromStr;
 
 /// Converts temporal ticks with truncation toward zero and reports overflow if they exceed the signed 64-bit range.
@@ -52,7 +52,7 @@ pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
 /// Unsupported values and invalid calendar/zone inputs return an anomaly.
 pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
     if let Some(days) = value.date_days() {
-        return zone(timezone)?.resolve_local(rtdb_types::CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None);
+        return zone(timezone)?.resolve_local(rtdb_value::calendar::CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None);
     }
     match value {
         Value::Timestamp { value, unit, timezone: source_zone } => {
@@ -61,7 +61,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
             let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
             if source_zone.is_some() { Instant::new(seconds, nanos) }
             else {
-                let local = rtdb_types::CivilDateTime::from_epoch_second(seconds, nanos)?;
+                let local = rtdb_value::calendar::CivilDateTime::from_epoch_second(seconds, nanos)?;
                 zone(timezone)?.resolve_local(local, None)
             }
         }
@@ -93,7 +93,7 @@ pub(crate) fn duration_seconds(seconds: f64, unit: TimeUnit) -> Result<i64> {
     let value = seconds * unit.units_per_second() as f64;
     if value < i64::MIN as f64 || value > i64::MAX as f64 {
         return Err(Anomaly::incorrect("xtdb.expression/illegal-argument-exception",
-            format!("Value out of range for long: {}", rtdb_types::java_f64_text(value))));
+            format!("Value out of range for long: {}", rtdb_value::float_text::java_f64_text(value))));
     }
     Ok(value as i64)
 }
@@ -161,7 +161,7 @@ pub(crate) fn boolean_text(text: &str) -> Result<bool> {
     match text.to_lowercase().as_str() {
         "true" | "t" | "yes" | "y" | "on" | "1" => Ok(true),
         "false" | "f" | "no" | "n" | "off" | "0" => Ok(false),
-        _ => Err(rtdb_types::function_type_mismatch("boolean", &[LogicalType::Scalar(ScalarType::Utf8)])),
+        _ => Err(rtdb_value::type_edn::function_type_mismatch("boolean", &[LogicalType::Scalar(ScalarType::Utf8)])),
     }
 }
 
@@ -181,7 +181,7 @@ fn cast_from(value: &Value, source: &LogicalType, data_type: &LogicalType, timez
             _ => {}
         }
     }
-    if let LogicalType::List { kind: rtdb_types::ListKind::List, element } = data_type {
+    if let LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } = data_type {
         let target = rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::fixed(element.as_ref().clone())));
         target.validate_source(source)?;
         return cast_target_from(value, source, &target, timezone);
@@ -207,7 +207,7 @@ fn cast_from(value: &Value, source: &LogicalType, data_type: &LogicalType, timez
         S::Decimal { precision, scale, bit_width } => {
             let decimal = match value {
                 Value::Decimal(value) => decimal(value),
-                Value::Utf8(text) => rtdb_types::parse_decimal(text).map_err(|_| inapplicable("decimal", &[value]))?,
+                Value::Utf8(text) => rtdb_value::decimal_text::parse_decimal(text).map_err(|_| inapplicable("decimal", &[value]))?,
                 value => if let Some(integer) = integer(value) { bigdecimal::BigDecimal::new(BigInt::from(integer), 0) }
                     else { bigdecimal::BigDecimal::from_str(&number(value).ok_or_else(|| inapplicable("decimal", &[value]))?.to_string()).map_err(|_| overflow())? },
             };
@@ -220,11 +220,11 @@ fn cast_from(value: &Value, source: &LogicalType, data_type: &LogicalType, timez
         },
         S::Utf8 => Ok(Value::Utf8(crate::string::render::text(value)?)),
         S::Keyword => match value {
-            Value::Utf8(text) => Ok(Value::Keyword(rtdb_types::Keyword::from_name(text.strip_prefix(':').unwrap_or(text)))),
+            Value::Utf8(text) => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(text.strip_prefix(':').unwrap_or(text)))),
             _ => Err(inapplicable("keyword", &[value])),
         },
         S::Uuid => match value { Value::Utf8(text) => Ok(Value::Uuid(*uuid::Uuid::parse_str(text).map_err(|_| inapplicable("uuid", &[value]))?.as_bytes())), Value::FixedSizeBinary(bytes) | Value::Binary(bytes) => Ok(Value::Uuid(bytes.as_slice().try_into().map_err(|_| inapplicable("uuid", &[value]))?)), _ => Err(inapplicable("uuid", &[value])) },
-        S::Uri => match value { Value::Utf8(text) => { rtdb_types::UriParts::parse(text)?; Ok(Value::Uri(text.clone())) }, _ => Err(inapplicable("uri", &[value])) },
+        S::Uri => match value { Value::Utf8(text) => { rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.clone())) }, _ => Err(inapplicable("uri", &[value])) },
         S::Timestamp { unit, timezone: target_zone } => {
             if let Value::Timestamp { value, unit: source_unit, timezone: source_zone } = value {
                 let value = timestamp_raw(*value, *source_unit, source_zone.is_some(), *unit, target_zone.is_some(), timezone)?;
@@ -281,7 +281,7 @@ fn cast_from(value: &Value, source: &LogicalType, data_type: &LogicalType, timez
             let (parts, target) = match value {
                 Value::Utf8(text) => (crate::temporal_text::interval(text)?, S::IntervalMonthDayMicro),
                 Value::Duration { value, unit } => (crate::temporal::IntervalParts { months: 0, days: 0, nanos: rescale_units(*value, *unit, TimeUnit::Nanosecond).map_err(|_| crate::temporal::interval_overflow())? },
-                    if *unit == TimeUnit::Nanosecond { S::Interval(rtdb_types::IntervalUnit::MonthDayNano) } else { S::IntervalMonthDayMicro }),
+                    if *unit == TimeUnit::Nanosecond { S::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano) } else { S::IntervalMonthDayMicro }),
                 _ => return Err(inapplicable("interval", &[value])),
             };
             parts.into_value(&target)
@@ -304,7 +304,7 @@ fn binary_from_hex(text: &str) -> Result<Vec<u8>> {
         return Err(Anomaly::fault("xtdb.error/unknown", format!("Odd number of characters {length}.")));
     }
     let digit = |unit: u16, index| {
-        char::from_u32(u32::from(unit)).and_then(rtdb_types::hexadecimal_digit).ok_or_else(|| {
+        char::from_u32(u32::from(unit)).and_then(rtdb_value::decimal_text::hexadecimal_digit).ok_or_else(|| {
             Anomaly::fault("xtdb.error/unknown", format!("Illegal hexadecimal character 0x{:02X} at index {index}.", unit as u8))
         })
     };
@@ -366,7 +366,7 @@ pub(crate) fn cast_target_from(value: &Value, source: &LogicalType, target: &rtd
             let parsed;
             let values = match value {
                 Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(),
-                Value::Utf8(text) => { parsed = pg_array_text(text)?; rtdb_types::ListView::Values(&parsed) }
+                Value::Utf8(text) => { parsed = pg_array_text(text)?; rtdb_value::list_value::ListView::Values(&parsed) }
                 _ => return Err(inapplicable("list", &[value])),
             };
             if let Some(list) = crate::scalar_list_cast::cast_list(
@@ -374,7 +374,7 @@ pub(crate) fn cast_target_from(value: &Value, source: &LogicalType, target: &rtd
             )? {
                 return Ok(Value::List(list));
             }
-            let mut output = rtdb_types::ListBuilder::with_capacity(values.len());
+            let mut output = rtdb_value::list_value::ListBuilder::with_capacity(values.len());
             for value in values.iter() {
                 output.push(cast_target(value.as_ref(), element, timezone)?);
             }

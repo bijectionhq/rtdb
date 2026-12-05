@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{JoinPlanEvidence, PhysicalNode, PhysicalOperator};
 use rtdb_observe::{CursorPull, SpanContext, TraceSpan, TraceValue, Tracer};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{QueryContext};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
 
@@ -151,7 +151,7 @@ mod tests {
     use rtdb_observe::{SpanContext, Tracer};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
     use rtdb_query_functions::parameters::BoundParameters;

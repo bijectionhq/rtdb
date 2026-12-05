@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::error;
 mod double_byte;
 mod extended;
@@ -92,7 +92,7 @@ impl Charset {
 
     pub(super) fn decode(self, bytes: &[u8]) -> String {
         match self {
-            Self::Utf8 => rtdb_types::decode_java_utf8(bytes),
+            Self::Utf8 => rtdb_value::utf8::decode_java_utf8(bytes),
             Self::Cesu8 => decode_cesu8(bytes),
             Self::Latin1 => bytes.iter().map(|byte| char::from(*byte)).collect(),
             Self::Ascii => bytes.iter().map(|byte| if *byte < 128 { char::from(*byte) } else { '\u{fffd}' }).collect(),

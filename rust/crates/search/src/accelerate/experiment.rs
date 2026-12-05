@@ -5,7 +5,7 @@ pub mod workload;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use rtdb_types::Iid;
+use rtdb_value::id::Iid;
 
 use crate::file::{Ranked, experiment::{Bound, WindowSummary}};
 

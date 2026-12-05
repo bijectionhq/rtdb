@@ -10,7 +10,7 @@ macro_rules! writer_cell_fixture {
         use rtdb_fold_persisted::table_catalog::Limits;
         use rtdb_keys::keyrings::UnitKeyrings;
         use $crate::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
-        use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+        use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
         use uuid::Uuid;
 
         use rtdb_fold_persisted::placed_roots::{ForkCut};

@@ -4,7 +4,7 @@ use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_types::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor, segment_log::{commitment::StoredFrame, next}};
 use rtdb_types::writer_seal::WriterSeal;
-use rtdb_types::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
 
 use super::pipeline::WriteView;

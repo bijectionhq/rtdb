@@ -14,9 +14,9 @@ use ctr::cipher::{KeyIvInit, StreamCipher, StreamCipherSeek};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::RecordSpans;
-use rtdb_types::{LogicalType, Result};
+use rtdb_value::{logical::LogicalType, error::Result};
 #[cfg(test)]
-use rtdb_types::AnomalyKind;
+use rtdb_value::error::AnomalyKind;
 use rtdb_unit_store::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
@@ -133,8 +133,8 @@ impl SpillRegion {
 
 /// The spill quota refusing more bytes: SQLSTATE 53400, which PostgreSQL reports when a query's temporary files
 /// exceed `temp_file_limit`.
-fn spill_limit(message: &str) -> rtdb_types::Anomaly {
-    invalid("spill-limit", message).with_kind(rtdb_types::AnomalyKind::ConfigurationLimitExceeded)
+fn spill_limit(message: &str) -> rtdb_value::error::Anomaly {
+    invalid("spill-limit", message).with_kind(rtdb_value::error::AnomalyKind::ConfigurationLimitExceeded)
 }
 
 pub struct SpillFile { handle: Box<dyn rtdb_unit_store::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
@@ -391,8 +391,8 @@ pub struct SpillReader {
 
 const REPLAY_CHUNK_BYTES: usize = 64 << 10;
 
-fn cancelled() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled")
+fn cancelled() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled")
 }
 
 fn check_cancelled(cancellation: &[CancellationToken; 2]) -> Result<()> {
@@ -521,9 +521,9 @@ impl SpillReader {
 /// The buffer of each spill writer.
 const WRITER_BUFFER_BYTES: usize = 8 << 10;
 
-fn ipc_error(error: impl std::fmt::Display) -> rtdb_types::Anomaly { invalid("join-spill", error) }
+fn ipc_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid("join-spill", error) }
 
-fn io_error(error: impl std::fmt::Display) -> rtdb_types::Anomaly { rtdb_types::Anomaly::fault("rtdb.query/spill-io", error.to_string()) }
+fn io_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::fault("rtdb.query/spill-io", error.to_string()) }
 
 #[cfg(test)]
 impl SpillFile {
@@ -745,7 +745,7 @@ fn column_spill_lends_funded_nested_payloads_to_the_writer() {
     use rtdb_query_columnar::Column;
     use arrow_ipc::writer::StreamWriter;
     use rtdb_plan::{Binder, Schema};
-    use rtdb_types::{LogicalType, ScalarType, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
     let memory = MemoryBudget::new(2 << 20);
     let replay_memory = MemoryBudget::new(32 << 20);
@@ -868,7 +868,7 @@ fn homogeneous_spill_preserves_unused_bits_in_aligned_bitmap_slices() {
 fn spill_replays_mixed_struct_fields_as_arrow_positions() {
     use rtdb_query_columnar::{Column, ColumnBatch, pack_evaluated_column};
     use rtdb_plan::{Binder, Schema};
-    use rtdb_types::{StructFields, Value};
+    use rtdb_value::{ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(1 << 23);
     let spill = Arc::new(SpillRegion::new(1 << 20).unwrap());
@@ -925,7 +925,7 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
 fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
     use rtdb_query_columnar::pack_evaluated_column;
     use rtdb_plan::{Binder, Schema};
-    use rtdb_types::{DecimalValue, StructFields, Value};
+    use rtdb_value::{decimal_text::DecimalValue, ordered::StructFields, value::Value};
 
     let memory = MemoryBudget::new(8 << 20);
     let spill = Arc::new(SpillRegion::new(1 << 20).unwrap());
@@ -957,7 +957,7 @@ fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
 fn mixed_spill_assembly_keeps_whole_fragments_and_distinguishes_missing_cells() {
     use arrow_array::{ArrayRef, Int64Array, NullArray, StructArray};
     use arrow_schema::{DataType, Field, Schema};
-    use rtdb_types::{StructFields, Value};
+    use rtdb_value::{ordered::StructFields, value::Value};
 
     let backing = MemoryBudget::new(1 << 20);
     let memory = MemoryBudget::new(4096);

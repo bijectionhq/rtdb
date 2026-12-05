@@ -2,7 +2,7 @@
 
 use super::{Anomaly, ReplicaBody, decoder::{ReplicaEnvelope, decode_replica_envelope}, invalid};
 #[cfg(not(verus_keep_ghost))]
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 #[cfg(verus_keep_ghost)]
 use super::decoder_leaves::Result;
 #[cfg(verus_keep_ghost)]

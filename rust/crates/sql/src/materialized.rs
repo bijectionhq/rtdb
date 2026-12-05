@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, ops::ControlFlow};
 use sqlparser::{ast::{self, VisitMut, VisitorMut}, tokenizer::{Span, Token, TokenWithSpan}};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 pub(crate) fn cte_tokens(mut tokens: Vec<TokenWithSpan>, source: &str) -> Result<(Vec<TokenWithSpan>, Vec<Span>)> {
     let mut markers = BTreeMap::new();
@@ -54,7 +54,7 @@ fn closing(tokens: &[TokenWithSpan], start: usize) -> Option<usize> {
 
 pub(crate) struct MarkerVisitor<'a> { markers: BTreeMap<Span, bool>, source: &'a str }
 impl VisitorMut for MarkerVisitor<'_> {
-    type Break = rtdb_types::Anomaly;
+    type Break = rtdb_value::error::Anomaly;
     fn pre_visit_query(&mut self, query: &mut ast::Query) -> ControlFlow<Self::Break> {
         if let Some(with) = &mut query.with {
             for cte in &mut with.cte_tables {

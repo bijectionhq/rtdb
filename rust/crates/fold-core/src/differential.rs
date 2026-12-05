@@ -1,12 +1,6 @@
 use std::{collections::BTreeMap, fmt::Write};
 
-use rtdb_types::{
-    Timestamp,
-    kernel::{
-        RootPublish, Batch, Coord, Entry, Framed, Header, DatabaseId, Pos, Src,
-        StoredEntry,
-    },
-};
+use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{RootPublish, Batch, Coord, Entry, Framed, Header, DatabaseId, Src, StoredEntry}};
 use serde_json::Value;
 
 use crate::{
@@ -136,7 +130,7 @@ fn install_sum(through: u64, tail: u64) -> u64 {
         chain: base.chain,
         fold: [23; 32],
         t_through: Timestamp(through as i64),
-        reader_lease_floor: rtdb_types::Timestamp::MIN,
+        reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
         writer_history_floor: 0,
     };
     let mut cursor = folded.cursor().clone();

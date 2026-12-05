@@ -12,12 +12,7 @@ use rtdb_fold_persisted::{
     },
 };
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, Iid, MemoryBudget, Result, TableRef,
-    applied_cut::{Cut, RestoreMark},
-    rtdb_v1::Basis,
-    store::read::{KeyRange, StorePage, StoreRead},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, position::WireBasis as Basis}, rtdb_types::{MemoryBudget, applied_cut::{Cut, RestoreMark}, store::read::{KeyRange, StorePage, StoreRead}}};
 
 use super::{
     read_capture::CapturedHead,
@@ -205,16 +200,16 @@ fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
     let ranges = [KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
     let after = Basis::new(database_id, 7);
     let head = Basis::new(database_id, 9);
-    let cut = rtdb_types::applied_cut::Cut { basis: Basis::new(database_id, 10), system_time: rtdb_types::Timestamp(0) };
+    let cut = rtdb_types::applied_cut::Cut { basis: Basis::new(database_id, 10), system_time: rtdb_value::timestamp::Timestamp(0) };
     let watches = store_touches_from_batches(&[
         AppliedBatch {
             cut, previous: cut,
             writes: vec![super::retained_batches::BatchWrite {
                 table: rtdb_fold_persisted::meta::store_rows::store_table(),
-                id: rtdb_types::EntityId::Binary(b"a".to_vec()),
+                id: rtdb_value::id::EntityId::Binary(b"a".to_vec()),
                 event: rtdb_format::data::StoredEvent {
-                    iid: rtdb_types::Iid::MIN, entity_key: None, position: None, origin: None,
-                    system_from: cut.system_time, valid_time: rtdb_types::Interval::ALL, commit_position: 0,
+                    iid: rtdb_value::id::Iid::MIN, entity_key: None, position: None, origin: None,
+                    system_from: cut.system_time, valid_time: rtdb_value::time::Interval::ALL, commit_position: 0,
                     operation: rtdb_format::data::StoredOperation::Delete, recency: None,
                 },
             }],

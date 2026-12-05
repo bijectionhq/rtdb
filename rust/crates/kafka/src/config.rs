@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, fs::File, io::Read, mem::size_of, sync::Arc};
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result, source::KafkaClusterConfig};
+use {rtdb_types::{AllocationScope, MemoryBudget, source::KafkaClusterConfig}, rtdb_value::error::{Anomaly, Result}};
 use rtdb_java_date::jvm_number::{signed_integer, trim_java};
 
 pub mod providers;

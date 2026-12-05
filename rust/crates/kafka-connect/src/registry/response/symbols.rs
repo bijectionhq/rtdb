@@ -1,5 +1,5 @@
 use std::{alloc::Layout, mem::size_of, sync::{Arc, Mutex, atomic::AtomicUsize}};
-use rtdb_types::{Anomaly, MemoryReservation};
+use {rtdb_value::error::Anomaly, rtdb_types::MemoryReservation};
 use rtdb_java_date::java_text::JavaString;
 use super::ConversionContext;
 pub(crate) use super::Profile;
@@ -38,11 +38,11 @@ impl SymbolName {
         Ok(Arc::new(Self { text, charge }))
     }
     pub(crate) fn text(&self) -> &JavaString { &self.text }
-    pub(crate) fn retain(&self, context: &mut ConversionContext) -> rtdb_types::Result<()> { context.retain(Arc::clone(&self.charge)) }
+    pub(crate) fn retain(&self, context: &mut ConversionContext) -> rtdb_value::error::Result<()> { context.retain(Arc::clone(&self.charge)) }
 }
 
 pub(crate) trait InternAuthority {
-    fn intern(&mut self, candidate: Arc<SymbolName>, context: &mut ConversionContext) -> rtdb_types::Result<Arc<SymbolName>>;
+    fn intern(&mut self, candidate: Arc<SymbolName>, context: &mut ConversionContext) -> rtdb_value::error::Result<Arc<SymbolName>>;
 }
 
 pub(crate) struct ReaderSymbols {
@@ -222,7 +222,7 @@ fn mixed_index(hash: i32, length: usize) -> usize {
     hash as usize & (length - 1)
 }
 fn validate_length(units: &[u16]) -> Result<()> { if units.len() > NAME_LIMIT { Err(Failure::NameLength(units.len())) } else { Ok(()) } }
-fn shared_bound<T>() -> rtdb_types::Result<usize> {
+fn shared_bound<T>() -> rtdb_value::error::Result<usize> {
     let layout = Layout::new::<[AtomicUsize; 2]>().extend(Layout::new::<T>()).map_err(|_| overflow())?.0.pad_to_align();
     layout.size().checked_add(256).ok_or_else(overflow)
 }

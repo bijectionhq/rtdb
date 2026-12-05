@@ -9,7 +9,7 @@ use rtdb_log::{
     DatabaseLog,
     terminal::{self, Answer},
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED};
 
 use rtdb_types::writer_seal::WriterSeal;
 

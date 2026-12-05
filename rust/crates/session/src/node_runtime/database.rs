@@ -9,9 +9,9 @@ use rtdb_tx::{
     session_write::{WriteBatch, WriteResolver}, values::TxOp,
 };
 use rtdb_types::transaction_api::{FootprintGrantOptions, submission::SubmitOptions};
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::{LocalAttachment, PlacementAt, PlacementToken};

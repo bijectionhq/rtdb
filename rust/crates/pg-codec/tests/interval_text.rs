@@ -1,6 +1,6 @@
 use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::{Format, decode, read_text};
-use rtdb_types::{PgType, TimeUnit, Value};
+use rtdb_value::{pg::PgType, logical::TimeUnit, value::Value};
 
 #[test]
 fn interval_text_preserves_java_period_and_duration_component_grammar() {
@@ -44,8 +44,8 @@ fn interval_decode_releases_its_reservation_on_success_and_failure() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-fn period_duration(period: &str, duration: &str) -> rtdb_types::Result<Value> {
-    use rtdb_format::transit::TransitValue as T;
+fn period_duration(period: &str, duration: &str) -> rtdb_value::error::Result<Value> {
+    use rtdb_value::transit_value::TransitValue as T;
     rtdb_pg_codec::from_transit(T::Tagged { tag: "xtdb/period-duration".into(), representation: Box::new(T::Array(vec![T::String(period.into()), T::String(duration.into())])) })
 }
 
@@ -59,7 +59,7 @@ fn transit_period_duration_retains_separate_grammars_and_vector_classification()
     for (period, duration) in [("P", "PT0S"), ("PT0S", "PT0S"), ("P1D", "P"), ("P1D", "PT"), ("P1D", "P1M"), ("P1M1Y", "PT0S"), ("P1D", "PT1S1M")] {
         assert!(period_duration(period, duration).is_err(), "{period}, {duration}");
     }
-    use rtdb_format::transit::TransitValue as T;
+    use rtdb_value::transit_value::TransitValue as T;
     let value = T::Tagged { tag: "xtdb/period-duration".into(), representation: Box::new(T::Array(vec![T::String("P1M".into()), T::String("PT0S".into()), T::Null])) };
     assert_eq!(rtdb_pg_codec::from_transit(value).unwrap(), Value::IntervalYearMonth(1));
 }
@@ -75,7 +75,7 @@ fn transit_period_duration_normalizes_oversized_duration_only_after_type_selecti
 
 #[test]
 fn transit_interval_returns_null_only_when_the_outer_interval_grammar_does_not_match() {
-    use rtdb_format::transit::TransitValue as T;
+    use rtdb_value::transit_value::TransitValue as T;
     let tagged = |text: &str| T::Tagged { tag: "xtdb/interval".into(), representation: Box::new(T::String(text.into())) };
     for text in ["garbage", "p1d", "+P1D", "P1DT1,5S", "P1DTT1S"] {
         assert_eq!(rtdb_pg_codec::from_transit(tagged(text)).unwrap(), Value::Null, "{text}");

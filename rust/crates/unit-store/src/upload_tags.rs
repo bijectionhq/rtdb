@@ -19,7 +19,7 @@ use rtdb_types::store::Error as StorageError;
 use crate::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
-use rtdb_types::{Result, kernel::{KeyringId, LineageId}};
+use {rtdb_value::error::Result, rtdb_types::kernel::{KeyringId, LineageId}};
 use uuid::Uuid;
 
 const TAGS: &str = "tags";

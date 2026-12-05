@@ -12,10 +12,7 @@ use crate::{
         inherit::{InheritedErase, InheritedOp},
     },
 };
-use rtdb_types::{
-    Anomaly, Iid, Result, TableRef,
-    kernel::{Digest, DatabaseId, Op, Pos, Receipt},
-};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, position::Pos}, rtdb_types::kernel::{Digest, DatabaseId, Op, Receipt}};
 use serde::{Deserialize, Serialize};
 
 use super::ReclamationSnapshot;

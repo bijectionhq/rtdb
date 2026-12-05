@@ -1,7 +1,7 @@
 // OpenJDK 25 Arrays.legacyMergeSort comparison schedule (jdk-25.0.1+8):
 // https://github.com/openjdk/jdk25u/blob/jdk-25.0.1%2B8/src/java.base/share/classes/java/util/Arrays.java
 use std::cmp::Ordering;
-use rtdb_types::{Anomaly,Result};
+use rtdb_value::error::{Anomaly, Result};
 
 pub fn scratch_bytes(len: usize) -> Result<usize> {
     if len > i32::MAX as usize - 4 { return Err(size_error()); }
@@ -42,7 +42,7 @@ fn merge(source: &mut [usize],destination: &mut [usize],low: usize,high: usize,c
     }
     Ok(())
 }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.query/sort-size","Legacy merge sort row count exceeds the JVM array domain").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.query/sort-size","Legacy merge sort row count exceeds the JVM array domain").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {

@@ -8,7 +8,7 @@ use arrow_data::{ArrayData, transform::MutableArrayData};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::{BatchBuilder, ColumnPresence, FundedColumn, EXTENSION_NAME_KEY, copy_event_cells, estimate_event_copy_cell_bytes,
     estimate_event_null_cell_bytes, from_field, pack_runs};
-use rtdb_types::{Anomaly, ListKind, LogicalType, Result, RunEndWidth, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use super::{EncodedEvent, PutColumn, event_size};
 
@@ -315,7 +315,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
 }
 
 fn has_packed_null_payload(item: &Field, values: &dyn Array, start: usize, end: usize) -> bool {
-    if !rtdb_types::ListValue::supports_numeric_arrow(item) { return false; }
+    if !rtdb_value::list_value::ListValue::supports_numeric_arrow(item) { return false; }
     match item.data_type() {
         DataType::Union(..) => {
             let union = values.as_union();
@@ -337,7 +337,7 @@ fn exact_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usize>,
     for &cell in cells {
         if let Cell::Stored(source, array, row) = cell {
             let (source, values, start, end) = list_span(source, array, row);
-            if !rtdb_types::ListValue::supports_numeric_arrow(source) { return None; }
+            if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return None; }
             if start == end { continue; }
             if source.data_type() != item.data_type() || source.metadata() != item.metadata() { return None; }
             let slot = Some(*slots.entry(std::ptr::from_ref(values)).or_insert_with(|| {
@@ -409,7 +409,7 @@ fn relayout_packed_children(item: &Field, cells: &[Cell<'_>], width: Option<usiz
         match cell {
             Cell::Stored(source, array, row) => {
                 let (source, values, start, end) = list_span(source, array, row);
-                if !rtdb_types::ListValue::supports_numeric_arrow(source) { return Ok(None); }
+                if !rtdb_value::list_value::ListValue::supports_numeric_arrow(source) { return Ok(None); }
                 let values = values.slice(start, end - start);
                 let length = i32::try_from(values.len()).map_err(|_| event_size())?;
                 let selected = if matches!(source.data_type(), DataType::Float32 | DataType::Float64) && values.null_count() != 0 {
@@ -608,7 +608,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                 };
                 ids.push(id);
                 offsets.push(i32::try_from(picks[position].len())
-                    .map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+                    .map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
                 picks[position].push(cell);
             }
             let mut values = Vec::with_capacity(legs.len());
@@ -648,7 +648,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::FixedSizeList(item, 2) if is_range(target) => {
             if cells.len() > i32::MAX as usize / 2 {
-                return Err(Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+                return Err(Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
             }
             // Range values store the endpoint integers verbatim and write them in the canonical UTC layout.
             let field = rtdb_columnar::to_field(item.name(), &range_endpoint_type())?;
@@ -677,7 +677,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
         }
         DataType::List(item) | DataType::FixedSizeList(item, _) | DataType::Map(item, _) => {
             let width = match target.data_type() { DataType::FixedSizeList(_, width) => Some(*width as usize), _ => None };
-            let packed = !target.metadata().contains_key(EXTENSION_NAME_KEY) && rtdb_types::ListValue::supports_numeric_arrow(item)
+            let packed = !target.metadata().contains_key(EXTENSION_NAME_KEY) && rtdb_value::list_value::ListValue::supports_numeric_arrow(item)
                 && cells.iter().any(|&cell| match cell {
                     Cell::Stored(field, array, row) => {
                         let (item, values, start, end) = list_span(field, array, row);
@@ -703,7 +703,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                         width.unwrap_or(0)
                     }
                 };
-                let overflow = || Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+                let overflow = || Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
                 let offset = i32::try_from(added).map_err(|_| overflow())?;
                 length = length.checked_add(offset).ok_or_else(overflow)?;
                 if width.is_none() { offsets.push(length); }
@@ -823,7 +823,7 @@ mod tests {
     use super::*;
     use rtdb_columnar::{copy_array, to_field};
     use rtdb_types::MemoryBudget;
-    use rtdb_types::{EventHeader, EventOp, Iid, Interval, ListKind, ScalarType, StructFields, Timestamp, Value};
+    use rtdb_value::{time::{EventHeader, EventOp, Interval}, id::Iid, logical::{ListKind, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
     use crate::{data::{StoredEvent, StoredOperation, copy_encoded_batch_with_recency,
         copy_compaction_batch, copy_event_batch_with_recency}, ipc::write_stream};
 

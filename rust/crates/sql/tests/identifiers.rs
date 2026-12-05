@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_sql::{PrepareOptions, parse, parse_control, prepare, split_statements};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {
@@ -104,8 +104,8 @@ fn identifier_keywords_distinguish_columns_constructors_and_explicit_aliases() {
     assert!(prepare("SELECT 1 default", &EmptyCatalog, &PrepareOptions::default()).is_err());
     let sql = "SELECT RECORD() AS r, OBJECT(a: 1, b: RECORD(c: 2)) AS o";
     let rtdb_plan::Statement::Query(relation) = prepare(sql, &EmptyCatalog, &PrepareOptions::default()).unwrap().statement else { panic!() };
-    assert_eq!(relation.schema().fields()[0].data_type, rtdb_types::LogicalType::Struct(Default::default()));
-    let rtdb_types::LogicalType::Struct(fields) = &relation.schema().fields()[1].data_type else { panic!() };
+    assert_eq!(relation.schema().fields()[0].data_type, rtdb_value::logical::LogicalType::Struct(Default::default()));
+    let rtdb_value::logical::LogicalType::Struct(fields) = &relation.schema().fields()[1].data_type else { panic!() };
     assert_eq!(fields.keys().collect::<Vec<_>>(), ["a", "b"]);
 }
 

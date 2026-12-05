@@ -20,7 +20,7 @@ use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
+use {rtdb_value::{error::{Anomaly, Result}, time::EventOp, position::Pos}, rtdb_types::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
@@ -64,18 +64,18 @@ pub(crate) struct SearchBuilder {
     store: Arc<dyn ObjectStore>,
     storage: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
-    clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>,
+    clock: Arc<dyn Fn() -> rtdb_value::instant_text::Instant + Send + Sync>,
     runtime: Arc<crate::SearchRuntime>,
     staging: SearchStaging,
     /// Each artefact id's indexed columns and analyzer, by table, id and definition version.
-    columns: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
+    columns: Mutex<BTreeMap<(rtdb_value::id::TableRef, ArtefactId, i64), (Vec<String>, rtdb_text::Analyzer)>>,
     history: Option<Arc<dyn rtdb_fold_persisted::table_history::TableHistorySource>>,
-    scrubbed: Mutex<BTreeMap<(rtdb_types::TableRef, ArtefactId, i64), [u8; 32]>>,
+    scrubbed: Mutex<BTreeMap<(rtdb_value::id::TableRef, ArtefactId, i64), [u8; 32]>>,
     unmergeable: Mutex<logical::UnmergeablePairs>,
 }
 
 impl SearchBuilder {
-    fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_types::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>, staging: SearchStaging) -> Self {
+    fn new(database: String, store: Arc<dyn ObjectStore>, storage: Arc<BufferPool>, memory: Arc<MemoryBudget>, clock: Arc<dyn Fn() -> rtdb_value::instant_text::Instant + Send + Sync>, runtime: Arc<crate::SearchRuntime>, staging: SearchStaging) -> Self {
         Self { database, store, storage, memory, clock, runtime, staging, columns: Mutex::new(BTreeMap::new()), history: None, scrubbed: Mutex::new(BTreeMap::new()), unmergeable: Mutex::default() }
     }
     fn with_history(mut self, history: Option<Arc<dyn rtdb_fold_persisted::table_history::TableHistorySource>>) -> Self {
@@ -381,7 +381,7 @@ impl SearchBuilder {
                 _ => crate::file::encode_catalog_stats(&sections, None),
             }
         }).await.map_err(|error| Anomaly::fault("rtdb.search/build", error.to_string()))??;
-        if cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search build cancelled")); }
+        if cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search build cancelled")); }
         let staged = stage_blocking(stager, move || {
             let size = stager.open(&bundle).and_then(|file| file.length()).map_err(fault)?;
             Staged::new(stager, workdir, bundle, record(recorded_stats, size)?)
@@ -395,7 +395,7 @@ pub(crate) fn indexing_allowance(trie_size: i64) -> usize { usize::try_from(trie
 fn fault(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb.search/build", error.to_string()) }
 
 fn is_search_gap(error: &Anomaly, cancellation: &CancellationToken) -> bool {
-    !cancellation.is_cancelled() && error.category != rtdb_types::AnomalyCategory::Interrupted
+    !cancellation.is_cancelled() && error.category != rtdb_value::error::AnomalyCategory::Interrupted
 }
 
 fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer,
@@ -498,7 +498,7 @@ impl Iterator for PageRows {
     fn next(&mut self) -> Option<Self::Item> {
         if self.page == self.reader.page_count() { return None; }
         if self.cancellation.is_cancelled() {
-            return Some(Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search build cancelled")));
+            return Some(Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.search/cancelled", "Search build cancelled")));
         }
         let page = self.page;
         self.page += 1;
@@ -541,7 +541,7 @@ pub(crate) fn search_pages_from_buffer(
 mod tests {
     use super::*;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::{EntityId, Iid, Interval, LogicalType, RunEndWidth, ScalarType, StructFields, Timestamp, Value};
+    use rtdb_value::{id::{EntityId, Iid}, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     #[test]
     fn arrow_search_rows_keep_token_presence() {
@@ -611,7 +611,7 @@ mod tests {
             Arc::new(StringArray::from(vec!["indexed text"])),
             Arc::new(StringArray::from(vec!["%"])),
         ], None);
-        let header = rtdb_types::EventHeader { position: None,
+        let header = rtdb_value::time::EventHeader { position: None,
             iid: Iid([0; 16]), system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, op: EventOp::Put,
         };
         let memory = MemoryBudget::new(1 << 20);

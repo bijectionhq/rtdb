@@ -1,9 +1,7 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_tx::transact::prepare_custody;
 use rtdb_types::transaction_api::ROW_CUSTODY;
-use rtdb_types::{
-    Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
-};
+use {rtdb_value::{error::Result, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{kernel::LabelScope, store::writer::StoreWriterHandoff}};
 
 use super::DatabaseHandle;
 use super::transaction::{OrderedReceipt, OrderedTransaction};

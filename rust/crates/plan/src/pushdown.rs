@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{BinaryOp, Expr, Field, Relation, RelationNode, Scan, Schema};
 

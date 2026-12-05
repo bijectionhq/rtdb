@@ -8,7 +8,7 @@ use rtdb_query_columnar::{BatchCursor, ColumnBatch, gather::{GatherCustody, gath
 use rtdb_query_operators::join_filters::Pushdowns;
 use rtdb_query_scan::{CandidateIids, CandidateScores, ConstantEvaluator, PartitionRead, PartitionScan,
     PreparedSearchQuery, RankProjection, ScanFragment, ScanMatch, ScanPart, ScanParts, basis::bounds};
-use rtdb_types::{AnomalyKind, MemoryBudget, MemoryReservation, Result, TemporalBounds};
+use {rtdb_value::{error::{AnomalyKind, Result}, time::TemporalBounds}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 use crate::{accelerate::{ExecutionConstants, SearchQueries,
     access_path::{AccessPathSelection, MatchAnswerSource, PartitionAccess, PrimaryAccess, RankedPartition},
@@ -262,7 +262,7 @@ fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: 
     output.append_column(rtdb_query_columnar::Column::Arrow {
         array: Arc::new(arrow_array::Float64Array::from_iter_values(rows.into_iter().map(|(_, score)| score))),
         field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
-        logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::F64).maybe()),
+        logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::F64).maybe()),
     }, reservation, memory)?;
     output.columns[position..].rotate_right(1);
     Ok(Some(output))

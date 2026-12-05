@@ -5,7 +5,7 @@ use ring::digest::{SHA256, digest};
 use rtdb_types::object_keys::PhysicalObjectName;
 use crate::{Digest, Edges, DatabaseId, Position};
 use rtdb_types::kernel::Edge;
-use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::PhysicalObjectPublication};
 
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::{ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};

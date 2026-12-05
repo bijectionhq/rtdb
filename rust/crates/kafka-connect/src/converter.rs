@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, NullArray, UnionArray, builder::{Float64Build
 use arrow_schema::{DataType, Field, UnionFields};
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use rtdb_types::{DecimalValue, ListBuilder, ListValue, Result, StructFields, TimeUnit, Value};
+use rtdb_value::{decimal_text::DecimalValue, list_value::{ListBuilder, ListValue}, error::Result, ordered::StructFields, logical::TimeUnit, value::Value};
 use crate::transport::BrokerTransport;
 use super::json_value::JsonValue as Json;
 use super::{ConnectData, ConnectField, ConnectSchema, ConversionContext, Converter, PluginSpec, SchemaKind, error, numeric};
@@ -450,7 +450,7 @@ mod tests {
     use super::{DecodeBudget, Json, convert_budget, convert_registry, error, json_array};
     use crate::{ConnectSchema, SchemaKind};
     use arrow_array::{Array, Float32Array, Int64Array, UnionArray};
-    use rtdb_types::{ListValue, Value};
+    use rtdb_value::{list_value::ListValue, value::Value};
     use std::sync::Arc;
 
     #[test]
@@ -525,5 +525,5 @@ async fn f5_schemaless_converter_preserves_packed_list_layout_and_budget() {
     let (legacy_field, legacy_array) = legacy.packed_column().unwrap();
     assert_eq!(direct_field, legacy_field);
     assert_eq!(direct_array.to_data(), legacy_array.to_data());
-    assert_eq!(rtdb_types::Value::F64(-0.0), direct.get(1).unwrap().into_owned());
+    assert_eq!(rtdb_value::value::Value::F64(-0.0), direct.get(1).unwrap().into_owned());
 }

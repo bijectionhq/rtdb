@@ -1,5 +1,5 @@
 use rtdb_plan::{BinaryOp as B, BuiltinFunction as F, Expr};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 fn lower(period: &Expr) -> Result<Expr> { Expr::call(F::Lower.into(), vec![period.clone()]) }
 fn upper(period: &Expr) -> Result<Expr> {

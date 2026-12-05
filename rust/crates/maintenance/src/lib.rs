@@ -26,10 +26,10 @@ pub use publication::{CatalogSource, CompactionPublisher};
 
 /// Reading a stored file within the memory budget, as compaction reads its inputs.
 
-fn invalid(message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect("rtdb.maintenance/invalid-state", message.to_string())
+fn invalid(message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect("rtdb.maintenance/invalid-state", message.to_string())
 }
 
-fn closed() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended")
+fn closed() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended")
 }

@@ -31,7 +31,7 @@ fn seeded_checkpoint_envelopes() {
         let outputs: Vec<_> = (0..seed % 3).map(|_| kernel::ObjectRef { name: name(), digest: [seed as u8; 32] }).collect();
         let files = outputs.iter().enumerate().map(|(index, object)| {
             let level = (seed + index as u64) % 3;
-            let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_types::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
+            let recency = (level > 0 && seed % 2 == 1).then(|| rtdb_value::calendar::CivilDate::from_epoch_day((seed % 30_000) as i64).unwrap());
             let part = (0..level).map(|depth| ((seed >> depth) % 4) as u8).collect();
             let key = rtdb_types::object_keys::TrieKey::new(level as i64, recency, part, kernel::Pos(seed % 1024)).unwrap();
             crate::log::proto::publication::File {
@@ -58,8 +58,8 @@ fn seeded_checkpoint_envelopes() {
             codec: seed % 4,
             chain: std::array::from_fn(|_| random(&mut state) as u8),
             fold: std::array::from_fn(|_| random(&mut state) as u8),
-            t_through: rtdb_types::Timestamp(random(&mut state) as i64),
-            reader_lease_floor: rtdb_types::Timestamp::MIN,
+            t_through: rtdb_value::timestamp::Timestamp(random(&mut state) as i64),
+            reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
         });
         let removed = Record::Removed { names: inputs };

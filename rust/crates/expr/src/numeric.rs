@@ -1,8 +1,8 @@
 use bigdecimal::BigDecimal;
-use rtdb_types::numeric::{floating_value, integer, integer_value, number};
+use rtdb_value::numeric::{floating_value, integer, integer_value, number};
 use num_bigint::BigInt;
 use rtdb_plan::BinaryOp;
-use rtdb_types::{Anomaly, DecimalValue, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
 
 pub(crate) fn decimal(value: &DecimalValue) -> BigDecimal {
     BigDecimal::new(BigInt::from_signed_bytes_be(&value.unscaled), i64::from(value.scale))
@@ -43,7 +43,7 @@ pub fn float_modulo(left: f64, right: f64) -> Result<f64> {
     Ok(if remainder == 0.0 || (left > 0.0) == (right > 0.0) { remainder } else { remainder + right })
 }
 pub(crate) fn inapplicable(name: &str, values: &[&Value]) -> Anomaly {
-    rtdb_types::function_type_mismatch(name, &values.iter().map(|value| value.logical_type()).collect::<Vec<_>>())
+    rtdb_value::type_edn::function_type_mismatch(name, &values.iter().map(|value| value.logical_type()).collect::<Vec<_>>())
 }
 /// `Long/parseLong` and friends' `NumberFormatException`, which the reference's projection maps to this code.
 pub(crate) fn number_format(message: String) -> Anomaly { Anomaly::incorrect("xtdb.expression/number-format-error", message) }

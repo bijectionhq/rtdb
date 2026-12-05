@@ -18,7 +18,7 @@ use logkeeper_contract::{
     RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
 use rtdb_types::log_address;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::pool_of;
 

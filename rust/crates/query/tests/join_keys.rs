@@ -7,7 +7,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, Relation, RelationNod
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context(cancel: &CancellationToken) -> Arc<QueryContext> {
@@ -270,7 +270,7 @@ async fn fallible_anti_equality_observes_build_order_before_a_matching_key() {
 
 #[tokio::test]
 async fn fallible_anti_residuals_observe_native_build_order_within_reached_partitions() {
-    use rtdb_types::AnomalyCategory;
+    use rtdb_value::error::AnomalyCategory;
     use serde::Deserialize;
 
     #[derive(Debug, Deserialize, PartialEq)]
@@ -661,7 +661,7 @@ async fn count_of_changed_float_values_in_a_temporal_self_join_matches_across_sp
     use rtdb_fold_persisted::live::TransactionBuffer;
     use rtdb_plan::{AggregateExpr, AggregateFunction, Catalog, QualifiedTable, Scan, TemporalFilter};
     use rtdb_format::trie::TrieConfig;
-    use rtdb_types::{Interval, StructFields, TableRef, TransactionKey, TxId};
+    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, position::{TransactionKey, TxId}};
 
     let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let memory = MemoryBudget::new(1 << 26);

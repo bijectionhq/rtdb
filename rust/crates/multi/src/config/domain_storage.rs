@@ -2,7 +2,7 @@ use std::{path::PathBuf, time::Duration};
 
 use rtdb_unit_store::crypt::StorageDomain;
 use rtdb_format::config::{Yaml, YamlFields};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{duration, invalid};
 

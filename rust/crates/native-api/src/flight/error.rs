@@ -1,5 +1,5 @@
 use rtdb_format::diagnostics::JsonAnomaly;
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 use tonic::{Code, Status};
 struct MetadataBytes(Vec<u8>);
 impl std::io::Write for MetadataBytes {

@@ -1,6 +1,6 @@
 use arrow_array::{Array, StringArray, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}};
 
 use crate::{from_field, leg_name};
 

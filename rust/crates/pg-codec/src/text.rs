@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
-use rtdb_types::{Anomaly, DecimalValue, IntervalUnit, PgType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::{IntervalUnit, ScalarType, TimeUnit}, pg::PgType, value::Value};
 use crate::interval::parse as interval;
 
 mod column;
@@ -33,8 +33,8 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         1700 => decimal,
         17 => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
         2950 => |text| parse_uuid(text).map(Value::Uuid),
-        1082 => |text| Ok(Value::calendar_date(rtdb_types::CivilDate::parse_iso(text)?, rtdb_types::DateUnit::Day)),
-        1083 => |text| Ok(Value::Time { value: rtdb_types::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
+        1082 => |text| Ok(Value::calendar_date(rtdb_value::calendar::CivilDate::parse_iso(text)?, rtdb_value::calendar::DateUnit::Day)),
+        1083 => |text| Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
         1114 => |text| Ok(Value::Timestamp { value: local_timestamp_micros(text)?, unit: TimeUnit::Microsecond, timezone: None }),
         1184 => timestamp,
         1186 => |text| {
@@ -63,7 +63,7 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
 }
 
 fn read_value_array(element: u32, text: &str) -> Result<Value> {
-    let mut list = rtdb_types::ListBuilder::with_capacity(0);
+    let mut list = rtdb_value::list_value::ListBuilder::with_capacity(0);
     visit_array(text, |value| {
         list.push(value.map_or(Ok(Value::Null), |text| read_text(element, &text))?);
         Ok(())
@@ -145,7 +145,7 @@ pub(super) fn local_timestamp_micros(text: &str) -> Result<i64> {
 pub(super) fn zoned_timestamp_micros(text: &str) -> Result<(i64, String)> {
     let (value, zone) = rtdb_java_date::parse_sql_timestamp_micros(text)?;
     let zone = zone.ok_or_else(|| invalid("Zoned timestamp requires an offset or region"))?;
-    Ok((value, rtdb_types::ZoneId::parse(&zone)?.to_string()))
+    Ok((value, rtdb_value::zone::ZoneId::parse(&zone)?.to_string()))
 }
 
 fn timestamp(text: &str) -> Result<Value> {
@@ -275,7 +275,7 @@ fn json_tag(kind: &str, raw: &str, read_set: impl FnOnce() -> Result<Value>) -> 
         "xt:timestamptz" => zoned_timestamp(&string()?)?,
         "xt:timestamp" => read_text(1114, &string()?)?, "xt:date" => read_text(1082, &string()?)?, "xt:time" => read_text(1083, &string()?)?,
         "xt:duration" => read_text(11112, &string()?)?, "xt:interval" => read_text(1186, &string()?)?,
-        "xt:keyword" => Value::Keyword(rtdb_types::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
+        "xt:keyword" => Value::Keyword(rtdb_value::id::Keyword::from_name(string()?)), "xt:uuid" => read_text(2950, &string()?)?,
         "xt:set" => { let Value::List(values) = read_set()? else { return Err(invalid("JSON-LD set requires an array")); }; Value::Set(unique(values.into_values())) },
         "xt:incorrect" | "xt:unsupported" | "xt:conflict" | "xt:fault" | "xt:interrupted" | "xt:not-found" | "xt:forbidden" | "xt:busy" | "xt:unavailable" | "xt:error" => json_error(kind, raw)?,
         _ => return Err(Anomaly::unsupported("xtdb.postgres/unsupported-json-ld-value", format!("JSON-LD {kind} cannot be imported as a native document value"))),
@@ -295,13 +295,13 @@ fn zoned_timestamp(text: &str) -> Result<Value> {
 }
 fn unique(values: Vec<Value>) -> Vec<Value> { let mut result = Vec::new(); for value in values { if !result.contains(&value) { result.push(value); } } result }
 /// The caller retains a reservation covering both the consumed Transit graph and its native conversion.
-pub fn from_transit(value: rtdb_format::transit::TransitValue) -> Result<Value> { transit(value) }
+pub fn from_transit(value: rtdb_value::transit_value::TransitValue) -> Result<Value> { transit(value) }
 
-fn transit(value: rtdb_format::transit::TransitValue) -> Result<Value> {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+fn transit(value: rtdb_value::transit_value::TransitValue) -> Result<Value> {
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     Ok(match value {
-        T::Null => Value::Null, T::Bool(value) => Value::Bool(value), T::Integer(value) => Value::I64(value), T::Float(value) => Value::F64(value), T::String(value) => Value::Utf8(value), T::Keyword(value) => Value::Keyword(rtdb_types::Keyword::from_name(&value)), T::Bytes(value) => Value::Binary(value), T::Array(values) => {
-            let mut list = rtdb_types::ListBuilder::with_capacity(values.len());
+        T::Null => Value::Null, T::Bool(value) => Value::Bool(value), T::Integer(value) => Value::I64(value), T::Float(value) => Value::F64(value), T::String(value) => Value::Utf8(value), T::Keyword(value) => Value::Keyword(rtdb_value::id::Keyword::from_name(&value)), T::Bytes(value) => Value::Binary(value), T::Array(values) => {
+            let mut list = rtdb_value::list_value::ListBuilder::with_capacity(values.len());
             for value in values { list.push(transit(value)?); }
             Value::List(list.finish())
         },
@@ -332,7 +332,7 @@ fn transit(value: rtdb_format::transit::TransitValue) -> Result<Value> {
                     _ => return Err(invalid("Transit UUID requires text or two signed 64-bit words")),
                 },
                 "f" => decimal(string()?)?,
-                "r" => { let text = string()?; rtdb_types::UriParts::parse(text)?; Value::Uri(text.to_owned()) },
+                "r" => { let text = string()?; rtdb_value::uri::UriParts::parse(text)?; Value::Uri(text.to_owned()) },
                 "m" => {
                     let millis = match representation.as_ref() {
                         T::Integer(millis) => *millis,
@@ -394,7 +394,7 @@ fn uuid_words(high: i64, low: i64) -> [u8; 16] {
 }
 
 fn cast_transit_number(tag: &str, value: Value) -> Result<Value> {
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     let scalar = match tag {
         "i8" => ScalarType::I8,
         "i16" => ScalarType::I16,
@@ -406,14 +406,14 @@ fn cast_transit_number(tag: &str, value: Value) -> Result<Value> {
     match &value {
         Value::Null | Value::Undefined => Ok(Value::Null),
         Value::Oid(oid) | Value::RegClass(oid) | Value::RegProc(oid) if scalar == ScalarType::I32 => Ok(Value::I32(*oid)),
-        _ if value.logical_type() == rtdb_types::LogicalType::Scalar(scalar.clone()) => Ok(value),
+        _ if value.logical_type() == rtdb_value::logical::LogicalType::Scalar(scalar.clone()) => Ok(value),
         _ => rtdb_java_date::scalar::cast_number(&value, &scalar),
     }
 }
 
-fn transit_timestamp_micros(value: &Value) -> Result<rtdb_types::Timestamp> {
+fn transit_timestamp_micros(value: &Value) -> Result<rtdb_value::timestamp::Timestamp> {
     use rtdb_java_date::scalar::parse_timestamp;
-    use rtdb_types::{CivilDate, CivilDateTime, ZoneId, function_type_mismatch};
+    use rtdb_value::{calendar::{CivilDate, CivilDateTime}, zone::ZoneId, type_edn::function_type_mismatch};
     if let Some(days) = value.date_days() {
         let local = CivilDateTime::midnight(CivilDate::from_epoch_day(days)?);
         return ZoneId::parse("UTC")?.resolve_local(local, None)?.as_micros();
@@ -436,7 +436,7 @@ fn normalize_keyword(name: &str) -> String {
 }
 
 fn json_error(kind: &str, text: &str) -> Result<Value> {
-    use rtdb_types::AnomalyCategory as C;
+    use rtdb_value::error::AnomalyCategory as C;
     let object: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).map_err(invalid)?;
     let category = match kind { "xt:incorrect" => C::Incorrect, "xt:unsupported" => C::Unsupported, "xt:conflict" => C::Conflict, "xt:interrupted" => C::Interrupted, "xt:not-found" => C::NotFound, "xt:forbidden" => C::Forbidden, "xt:busy" => C::Busy, "xt:unavailable" => C::Unavailable, _ => C::Fault };
     let message = object.get("xtdb.error/message").and_then(serde_json::Value::as_str).map(str::to_owned);

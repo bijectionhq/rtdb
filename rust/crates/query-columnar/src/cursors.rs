@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_types::MemoryBudget;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, poll_nested_batch, size_error};
 

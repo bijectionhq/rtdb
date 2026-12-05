@@ -3,7 +3,7 @@ use ring::{
     hkdf,
     rand::{SecureRandom, SystemRandom},
 };
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 use super::{DataKey, invalid_envelope};

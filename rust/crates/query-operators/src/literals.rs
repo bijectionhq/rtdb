@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{Expr, PhysicalNode, PhysicalOperator, Schema};
 use rtdb_query_columnar::BatchWork;
-use rtdb_types::{LogicalType, Result, Value};
+use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
@@ -56,7 +56,7 @@ pub async fn materialize_columns(
         match materialize_bound_rows(rows, width, execution) {
             Ok(Some(batch)) => return Ok(Some(batch)),
             Ok(None) => {}
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {},
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {},
             Err(error) => return Err(error),
         }
     }

@@ -38,7 +38,7 @@ use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
 use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, TableRef, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{MemoryReservation, rtdb_v1::{At, ClaimVerifier}, kernel::LabelScope}};
 use tokio::{
     sync::{mpsc, oneshot, watch},
 };
@@ -1021,7 +1021,7 @@ pub(super) enum DerivedClass {
 impl DerivedClass {
     /// `rewrite` is what [`rtdb_maintenance::cap_rewrite`] answered for `record`.
     pub(super) fn of(
-        record: &PublishRecord, deadline_of: impl Fn(rtdb_types::kernel::Pos) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
+        record: &PublishRecord, deadline_of: impl Fn(rtdb_value::position::Pos) -> Result<Timestamp>, rewrite: Option<CapRewrite>,
     ) -> Self {
         let publication = record.publication();
         if let Some(erase) = publication.absorbs_erase {
@@ -2241,7 +2241,7 @@ impl Writes<'_> {
         {
             diagnostic_trace::record("log_terminal", || serde_json::json!({
                 "stream_id": format!("{:032x}", self.database.log_number()), "epoch": writer_epoch.epoch.0,
-                "position": at.0, "payload_sha256": rtdb_types::hex_bytes(&tail),
+                "position": at.0, "payload_sha256": rtdb_value::ordered_hex::hex_bytes(&tail),
                 "original_position": original_position, "outcome": outcome,
             }));
         }
@@ -2450,7 +2450,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
         Record::HistoryWindow { micros } => Some(FoldMetaEffect::SetHistoryWindow { micros: *micros }),
         Record::ForkMaterialized { at } => Some(FoldMetaEffect::ForkMaterialized { at: *at }),
         Record::HistoryPin { name, time, expires, after } => Some(FoldMetaEffect::Pin {
-            name: name.clone(), time: rtdb_types::Timestamp(*time), expires: rtdb_types::Timestamp(*expires), at: Some(position),
+            name: name.clone(), time: rtdb_value::timestamp::Timestamp(*time), expires: rtdb_value::timestamp::Timestamp(*expires), at: Some(position),
             after: *after,
         }),
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
@@ -2463,17 +2463,17 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// label the scope reads.
 async fn project_scoped_receipt(
     head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
-    labels: &rtdb_types::rtdb_v1::LabelScope,
+    labels: &rtdb_types::kernel::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_types::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };
     let position = rtdb_fold_persisted::persisted::projected_basis(head, storage, memory, cut, labels).await?;
-    receipt.basis = rtdb_types::rtdb_v1::Basis::new(receipt.basis.database_id(), position);
+    receipt.basis = rtdb_value::position::WireBasis::new(receipt.basis.database_id(), position);
     Ok(receipt)
 }
 
 #[cfg(test)]
 mod waiting_tests {
-    use rtdb_types::kernel::{DatabaseId, ObjectName, Pos, Publication};
+    use {rtdb_types::kernel::{DatabaseId, ObjectName, Publication}, rtdb_value::position::Pos};
 
     use super::*;
 

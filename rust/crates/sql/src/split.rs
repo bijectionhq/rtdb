@@ -1,6 +1,6 @@
 use std::{alloc::Layout, borrow::Borrow, sync::Arc};
 use rtdb_plan::SourceSpan;
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
 use sqlparser::tokenizer::{Span, Token, TokenWithSpan};
 
 /// Statement byte ranges retaining their storage reservation until dropped.
@@ -63,7 +63,7 @@ impl SplitTokens {
                 let bytes = layout.size().checked_add(256).ok_or_else(token_array_size)?;
                 let replacement_reservation = memory.reserve(bytes)?;
                 let mut replacement = Vec::new();
-                replacement.try_reserve_exact(capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))?;
+                replacement.try_reserve_exact(capacity).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
                 replacement.append(values);
                 drop(std::mem::replace(values, replacement));
                 *reservation = Some(replacement_reservation);
@@ -75,7 +75,7 @@ impl SplitTokens {
     }
 }
 
-fn token_array_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/token-array-size", "SQL token array exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn token_array_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/token-array-size", "SQL token array exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 pub(super) fn boundary_lexical_bytes(source: &str) -> Option<usize> {
     source.len().checked_mul(8).and_then(|bytes| bytes.checked_add(1024))
@@ -99,20 +99,20 @@ fn collect_split_ranges(source: &str, tokens: &mut Vec<TokenWithSpan>, memory: &
     let bytes = layout.size().checked_add(256).ok_or_else(split_size)?;
     let reservation = memory.reserve(bytes)?;
     let mut spans = Vec::new();
-    spans.try_reserve_exact(count).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))?;
+    spans.try_reserve_exact(count).map_err(|error| Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
     for span in SpanBoundaryCursor::new(tokens.drain(..)) {
         spans.push(crate::parse::source_span(source, span));
     }
     Ok(SplitStatements { storage: SplitStorage::Allocated { spans, _reservation: reservation } })
 }
 
-fn split_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/split-size", "SQL split span storage exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn split_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/split-size", "SQL split span storage exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_types::{MemoryBudget, Result};
+    use {rtdb_types::MemoryBudget, rtdb_value::error::Result};
 
     fn split_ranges_fixture(source: &str, memory: &Arc<MemoryBudget>) -> Result<super::SplitStatements> {
         let mut tokens = crate::parse::tokenize(source, None)?;

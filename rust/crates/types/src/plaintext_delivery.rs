@@ -1,6 +1,6 @@
 use std::{future::Future, pin::Pin, sync::Arc, time::Instant};
 
-use crate::{HostClock, Result};
+use {crate::HostClock, rtdb_value::error::Result};
 
 /// The authority that still owns plaintext at delivery.
 pub trait PlaintextReleaseCheck: Send + Sync {

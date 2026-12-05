@@ -2,7 +2,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_text::Query;
-use rtdb_types::{Iid, Result};
+use rtdb_value::{id::Iid, error::Result};
 use super::{DocMatch, Ranked, SearchFile};
 use crate::rank_windows::window_of;
 
@@ -104,12 +104,12 @@ mod tests {
     use crate::{SearchFile, SearchRow, build_search_file};
     use rtdb_text::{Query, Scorer};
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
-    use rtdb_types::{EntityId, EventOp, Iid, Interval, TemporalBounds, Timestamp};
+    use rtdb_value::{id::{EntityId, Iid}, time::{EventOp, Interval, TemporalBounds}, timestamp::Timestamp};
 
     #[test]
     fn exact_bounds_cover_every_score_and_order_uniform_windows_by_sql_id() {
         let columns = ["body".to_string()];
-        let ids: std::collections::BTreeMap<_, _> = (-512..512).map(|id| (rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), id)).collect();
+        let ids: std::collections::BTreeMap<_, _> = (-512..512).map(|id| (rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(id)), id)).collect();
         let rows: Vec<_> = ids.keys().map(|iid| SearchRow {
             position: None,
             identity: None, iid: iid.0,

@@ -42,7 +42,7 @@ impl<'sql> TokenDiagnostic<'sql> {
         }
     }
     #[cfg(test)]
-    pub(in crate::parser::prediction) fn anomaly(&self) -> &rtdb_types::Anomaly { &self.listener.anomaly }
+    pub(in crate::parser::prediction) fn anomaly(&self) -> &rtdb_value::error::Anomaly { &self.listener.anomaly }
     pub(super) fn into_listener(self) -> ListenerDiagnostic { self.listener }
 }
 

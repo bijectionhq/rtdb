@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use rtdb_types::{Anomaly, Result, frame_header::{ForkBirthRecord, FrameKind, FrameOpening}, sealed_frame::FrameProof};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{frame_header::{ForkBirthRecord, FrameKind, FrameOpening}, sealed_frame::FrameProof}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";

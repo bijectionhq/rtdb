@@ -13,7 +13,7 @@ use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
 use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
-use rtdb_types::{Anomaly, EntityId, EventOp, LineageKeys, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, time::{EventOp, Interval}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}, rtdb_types::{LineageKeys, PLACED_ATTEMPT_OUTCOME_TABLE, SourcePosition}};
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
 use rtdb_tx::RECEIPT_WINDOW_MICROS;
@@ -216,7 +216,7 @@ fn check_placed_outcome(
     if !matches!(proof.get("_id"), Some(Value::Utf8(id)) if id == &attempt.outcome_key())
         || proof.get("committed") != Some(&Value::Bool(result.committed()))
         || proof.get("tx_id") != Some(&Value::I64(key.tx_id.0))
-        || !matches!(proof.get("tx_system_time"), Some(Value::Timestamp { value, unit: rtdb_types::TimeUnit::Microsecond, .. }) if *value == key.system_time.0)
+        || !matches!(proof.get("tx_system_time"), Some(Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, .. }) if *value == key.system_time.0)
     {
         return Err(mismatch());
     }
@@ -238,7 +238,7 @@ mod tests {
     use rtdb_format::data::{StoredEvent, owned_event_batch};
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_types::{EntityId, Iid};
+    use rtdb_value::id::{EntityId, Iid};
 
     #[test]
     fn a_replica_targeting_a_retired_owned_relation_is_refused() {
@@ -261,7 +261,7 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory))?;
         transaction.declare_table(table.clone(), ["declared".to_owned()])?;
-        transaction.record_sql_declaration(&table, &[("declared".into(), rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8))])?;
+        transaction.record_sql_declaration(&table, &[("declared".into(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8))])?;
         transaction.put(table.clone(), StructFields::from([
             ("_id".into(), Value::Utf8("one".into())),
             ("row_only".into(), Value::I64(7)),

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rtdb_types::{Result, Timestamp, transaction_api::settlement::EraseBy};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::transaction_api::settlement::EraseBy};
 
 use super::{Cut, FoldMeta, Map};
 
@@ -77,7 +77,7 @@ impl Erasure {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::rtdb_v1::Basis;
+    use rtdb_value::position::WireBasis as Basis;
 
     use super::*;
     use rtdb_types::applied_cut::Cut;

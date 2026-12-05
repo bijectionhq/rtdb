@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::error;
 
 #[derive(Clone, Debug)]

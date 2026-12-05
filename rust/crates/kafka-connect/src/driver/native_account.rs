@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use rdkafka::{ClientConfig, config::NativeClientConfig, native_byte_account::NativeByteAccount};
 use rtdb_types::MemoryBudget;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{error, overflow, transport};
 
 const FRAMING_BYTES: usize = 1 << 20;

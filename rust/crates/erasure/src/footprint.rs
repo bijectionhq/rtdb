@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, published_object_key};
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_persisted::sketch::SketchCatalog;
 use rtdb_fold_core::erase_mask::ErasedSubjects;
@@ -296,7 +296,7 @@ pub async fn footprint(site: &Site<'_>, erased: &ErasedSubjects, index: &dyn Pag
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::Iid;
+    use rtdb_value::id::Iid;
     use super::*;
 
     /// A page index routing every subject to the pages it names.

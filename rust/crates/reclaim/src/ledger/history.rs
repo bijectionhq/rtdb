@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive};
 
-use rtdb_types::{Anomaly, Result, kernel::Edge};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::kernel::Edge};
 use serde::{Deserialize, Serialize};
 
 use crate::{DatabaseId, Digest, EdgeSet, Edges, Name, Position, Scope, SourcePosition, SourceWatermarks, Src};
@@ -301,7 +301,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::kernel::{KeyName, Pos};
+    use {rtdb_types::kernel::KeyName, rtdb_value::position::Pos};
 
     #[test]
     fn certified_ranges_join_adjacent_coverage_without_inventing_edges_at_gaps() {

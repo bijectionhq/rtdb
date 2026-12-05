@@ -10,7 +10,7 @@ use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::custody_reads::{CustodyReadKeys, ProtectedRows};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
-use rtdb_types::{Anomaly, Result, StructFields, Value};
+use rtdb_value::{error::{Anomaly, Result}, ordered::StructFields, value::Value};
 
 use crate::feeds::ChangePage;
 
@@ -136,7 +136,7 @@ mod tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
     use rtdb_unit_store::cache::BufferPool;
     use rtdb_tx::transact::TransactState;
-    use rtdb_types::{MemoryBudget, Timestamp, rtdb_v1::ClaimSealer};
+    use {rtdb_types::{MemoryBudget, rtdb_v1::ClaimSealer}, rtdb_value::timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     use super::*;
@@ -145,7 +145,7 @@ mod tests {
     use rtdb_testkit::local_key_service::LocalKeyService;
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window, prepare_custody as prepare};
-    use rtdb_types::{EntityId, TableRef, kernel::DatabaseId};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::kernel::DatabaseId};
     use uuid::Uuid;
     use crate::cut::{self, Reads};
 

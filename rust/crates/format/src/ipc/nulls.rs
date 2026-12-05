@@ -1,7 +1,7 @@
 use std::{borrow::Cow, io::Read};
 use arrow_ipc::{CompressionType, MetadataVersion, RecordBatch};
 use arrow_schema::{DataType, Schema, UnionMode};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::invalid;
 
 #[cfg(test)]

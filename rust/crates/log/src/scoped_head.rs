@@ -228,7 +228,7 @@ pub enum FrameTime {
 
 #[derive(Clone, Copy)]
 pub struct CutCodec {
-    pub frame: fn(&[u8]) -> rtdb_types::Result<(Digest32, FrameTime)>,
+    pub frame: fn(&[u8]) -> rtdb_value::error::Result<(Digest32, FrameTime)>,
     pub root_time: fn(&[u8]) -> Option<i64>,
 }
 

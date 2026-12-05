@@ -2,7 +2,7 @@ use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema, UnaryOp};
-use rtdb_types::{LogicalType as L, ScalarType as S, TimeUnit, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
 
 fn literal(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn nil() -> Expr { Expr::Literal(V::Null) }
@@ -17,7 +17,7 @@ fn add(left: Expr,right: Expr) -> Expr { Expr::Binary { op: B::Add,left: Box::ne
 fn condition() -> Expr { Expr::Binary { op: B::Eq,left: Box::new(divide()),right: Box::new(literal(0)) } }
 fn choose(condition: Expr,selected: Expr,other: Expr) -> Expr { Expr::Case { branches: vec![(condition,selected)],otherwise: Box::new(other) } }
 fn yes() -> Expr { Expr::Literal(V::Bool(true)) }
-fn run(expr: &Expr) -> rtdb_types::Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expr: &Expr) -> rtdb_value::error::Result<V> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
 fn error(count: Expr) -> String { run(&trim(oversized(),count)).unwrap_err().code }
 fn sleep(millis: i64) -> Expr { call("sleep",vec![Expr::Literal(V::Duration { value: millis,unit: TimeUnit::Millisecond })]) }
 
@@ -149,7 +149,7 @@ fn monomorphic_boolean_payloads_defer_nested_controls_while_nullable_booleans_se
 
 #[test]
 fn polymorphic_count_intermediates_apply_value_box_date_admission() {
-    let wide = Expr::Literal(V::calendar_date(rtdb_types::CivilDate::MAX,rtdb_types::DateUnit::Day));
+    let wide = Expr::Literal(V::calendar_date(rtdb_value::calendar::CivilDate::MAX,rtdb_value::calendar::DateUnit::Day));
     let count = rendered_length(choose(yes(),wide.clone(),nil()));
     assert_eq!(run(&trim(Expr::List(vec![]),count)).unwrap_err().code,"xtdb.expression/overflow-error");
     let count = rendered_length(choose(yes(),wide.clone(),wide));

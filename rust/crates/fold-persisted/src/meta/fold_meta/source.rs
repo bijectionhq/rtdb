@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}};
 use rtdb_types::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
 use serde::{Deserialize, Serialize};
 
@@ -145,12 +145,12 @@ fn not_owner() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{Timestamp, rtdb_v1::Basis};
+    use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;
     use rtdb_types::applied_cut::Cut;
-    use rtdb_types::{Iid, TableRef, source::CredentialRef};
+    use {rtdb_value::id::{Iid, TableRef}, rtdb_types::source::CredentialRef};
 
     const ID: [u8; 16] = [7; 16];
 

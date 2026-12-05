@@ -9,7 +9,7 @@ fn run(bytes: &[u8], limit: usize, inspect: impl FnOnce(Result<Json>)) {
     drop(context);
     assert_eq!(budget.used_bytes(), 0);
 }
-fn failure(bytes: &[u8], limit: usize) -> rtdb_types::Anomaly {
+fn failure(bytes: &[u8], limit: usize) -> rtdb_value::error::Anomaly {
     let mut cause = None;
     run(bytes, limit, |value| cause = Some(value.unwrap_err()));
     cause.unwrap()

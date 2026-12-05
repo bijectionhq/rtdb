@@ -8,8 +8,8 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit, UnionMode};
 use crate::comparison::{Cell, scalar};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
-use rtdb_types::MILLIS_PER_DAY;
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::calendar::MILLIS_PER_DAY;
 
 use rtdb_query_columnar::{Column, SelectedRows, plain_scalar};
 use super::{Charged, Vector};

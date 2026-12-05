@@ -10,7 +10,7 @@ use rtdb_expr::{
 use rtdb_plan::{
     BinaryOp as B, CastTarget, ColumnId, Expr, Field, Schema,
 };
-use rtdb_types::{DecimalValue, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 fn decimal(coefficient: i128, precision: i32, scale: i32) -> Value {
     Value::Decimal(
@@ -145,7 +145,7 @@ fn explicit_precision_is_checked_when_the_selected_result_is_materialized() {
         (64, 0, 256)
     );
     assert_eq!(
-        rtdb_types::decimal_text(&result),
+        rtdb_value::decimal_text::decimal_text(&result),
         format!("1{}", "0".repeat(62))
     );
 }

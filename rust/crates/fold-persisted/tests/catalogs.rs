@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_types::catalog::TableEntry;
@@ -6,7 +6,7 @@ use rtdb_types::object_keys::TableSlug;
 use rtdb_fold_persisted::inventory::{CatalogTrie, Shard, TrieCatalog, TrieState};
 use rtdb_fold_persisted::table_catalog::{TableCatalog, TableMeta};
 use rtdb_types::merge_column_types;
-use rtdb_types::{kernel::Pos, LogicalType, ScalarType, TableRef, Timestamp};
+use rtdb_value::{position::Pos, logical::{LogicalType, ScalarType}, id::TableRef, timestamp::Timestamp};
 
 fn table() -> TableRef { TableRef::new("public", "foo") }
 fn notification(key: &str, size: i64) -> CatalogTrie { CatalogTrie::notification(key.parse().unwrap(), size, None).unwrap() }

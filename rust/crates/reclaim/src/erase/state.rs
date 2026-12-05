@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_types::{Iid, TableRef};
+use rtdb_value::id::{Iid, TableRef};
 use rtdb_types::kernel::{ErasureProfile, KeyName};
 use super::arm::{ArmedErase, DeadlineImage};
 use super::rotation::Rotation;

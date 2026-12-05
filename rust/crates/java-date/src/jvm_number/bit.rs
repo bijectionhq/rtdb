@@ -1,4 +1,4 @@
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use super::{Error,Number,Result};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]

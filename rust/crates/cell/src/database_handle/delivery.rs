@@ -5,7 +5,7 @@ use rtdb_unit_store::{
     HeldView, IoRegion, ReadLease,
     sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView},
 };
-use rtdb_types::{HostClock, MemoryBudget, Result, plaintext_delivery::ReleasePermit};
+use {rtdb_types::{HostClock, MemoryBudget, plaintext_delivery::ReleasePermit}, rtdb_value::error::Result};
 use tokio::time::Instant;
 
 /// Applies the current answer's custody fence at each socket write and flush.

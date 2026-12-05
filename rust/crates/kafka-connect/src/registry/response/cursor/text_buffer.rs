@@ -1,4 +1,4 @@
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use super::super::{Failure, FailureKind, Result, overflow};
 
 const MAX_STRING_UNITS: usize = 20_000_000;
@@ -82,7 +82,7 @@ mod tests {
         buffer.occupied = MAX_STRING_UNITS;
         match buffer.unit(0) {
             Err(Failure::Native(cause)) => {
-                assert_eq!(cause.category, rtdb_types::AnomalyCategory::Unsupported);
+                assert_eq!(cause.category, rtdb_value::error::AnomalyCategory::Unsupported);
                 assert!(cause.code.ends_with("/unsupported-source-profile"));
             }
             _ => panic!("Expected an outer source-profile failure"),

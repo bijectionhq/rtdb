@@ -1,9 +1,9 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, equality_allocation_bound, evaluate, evaluate_async, scalar_call, sql_eq, strict_eq};
-use rtdb_format::transit::{TransitValue as T, encode_json, encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use rtdb_types::Value as V;
+use rtdb_value::value::Value as V;
 
 fn tag(name: &str, value: T) -> T { T::Tagged { tag: name.into(), representation: Box::new(value) } }
 fn text(value: &str) -> T { T::String(value.into()) }
@@ -106,7 +106,7 @@ fn scalar_transit_comparisons_admit_decode_scratch_before_parsing() {
 #[tokio::test]
 async fn transit_scalars_compare_the_native_emitted_value_and_numeric_category() {
     let default_allocation = rtdb_expr::EvaluationScope::new(&rtdb_types::MemoryBudget::new(64 * 1024 * 1024)).unwrap();
-    let decimal = rtdb_types::DecimalValue::new(123i128.to_be_bytes().to_vec(), 38, 2, 128).unwrap();
+    let decimal = rtdb_value::decimal_text::DecimalValue::new(123i128.to_be_bytes().to_vec(), 38, 2, 128).unwrap();
     for (object, native, expected) in [
         (T::Integer(7), V::I16(7), true),
         (T::Integer(7), V::F64(7.0), false),
@@ -118,7 +118,7 @@ async fn transit_scalars_compare_the_native_emitted_value_and_numeric_category()
         (T::Integer(86_400_000), V::DateMilli(86_400_000), false),
         (T::Integer(-2), V::DateMilli(-86_400_001), true),
         (T::Integer(-1), V::DateMilli(-1), true),
-        (T::Integer(7), V::Duration { value: 7, unit: rtdb_types::TimeUnit::Second }, true),
+        (T::Integer(7), V::Duration { value: 7, unit: rtdb_value::logical::TimeUnit::Second }, true),
         (text("ab"), V::Utf8("ab".into()), false),
         (tag("xtdb/byte-array", text("0x6162")), V::Utf8("ab".into()), true),
         (T::Bytes(vec![0x61, 0x62]), V::Binary(vec![0x61, 0x62]), false),
@@ -126,7 +126,7 @@ async fn transit_scalars_compare_the_native_emitted_value_and_numeric_category()
         (tag("xtdb/byte-array", text("0x6162")), V::Binary(vec![0x61, 0x63]), false),
         (tag("xtdb/byte-array", text("0x6162")), V::FixedSizeBinary(vec![0x61, 0x62]), true),
         (tag("xtdb/byte-array", text("0x6162")), V::FixedSizeBinary(vec![0x61, 0x62, 0x00]), false),
-        (tag("xtdb/byte-array", text("0x6162")), V::Keyword(rtdb_types::Keyword::parse("ab").unwrap()), true),
+        (tag("xtdb/byte-array", text("0x6162")), V::Keyword(rtdb_value::id::Keyword::parse("ab").unwrap()), true),
         (tag("xtdb/byte-array", text("0x00000000000000000000000000000000")), V::Uuid([0; 16]), true),
     ] {
         for json in [false, true] {

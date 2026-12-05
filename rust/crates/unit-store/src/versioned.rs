@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_store::ObjectRead;
 use rtdb_types::store::{Error as StorageError, ObjectKey};
 use crate::{ObjectStore, sealing::{Passthrough, Register}};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 pub struct Versioned {
     register: Register,
@@ -181,7 +181,7 @@ mod tests {
         let bytes = framed(1, b"body");
         assert_eq!(unframed(&bytes, 1, "rtdb/test-format", "A test record").unwrap(), b"body");
         let refused = unframed(&bytes, 2, "rtdb/test-format", "A test record").unwrap_err();
-        assert_eq!((refused.category, refused.code.as_str()), (rtdb_types::AnomalyCategory::Unsupported, "rtdb/test-format"));
+        assert_eq!((refused.category, refused.code.as_str()), (rtdb_value::error::AnomalyCategory::Unsupported, "rtdb/test-format"));
         assert!(unframed(&[], 1, "rtdb/test-format", "A test record").is_err());
     }
 }

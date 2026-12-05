@@ -333,7 +333,7 @@ impl BufferPool {
         self
     }
 
-    pub fn serves_version(&self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> bool {
+    pub fn serves_version(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> bool {
         self.publication.as_ref().and_then(|provider| provider.s3_publication_address(key))
             .is_some_and(|(namespace, path)| version.namespace == namespace && version.key == path)
     }
@@ -444,30 +444,30 @@ impl BufferPool {
         self.scan_known_range(key, object_length, None, range, ReadPriority::Interactive, fallback).await
     }
 
-    pub fn versioned_view_key(&self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> Result<ObjectKey> {
+    pub fn versioned_view_key(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> Result<ObjectKey> {
         crate::disk_cache::versioned_key(key, version)
     }
 
     pub async fn scan_versioned_range(
-        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, object_length: u64,
+        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, object_length: u64,
         range: Range<u64>, fallback: &Arc<MemoryBudget>,
     ) -> Result<CacheLease> {
         self.scan_known_range(key, object_length, Some(version), range, ReadPriority::Interactive, fallback).await
     }
 
     pub async fn scan_frame(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         frame: FrameRange, priority: ReadPriority, fallback: &Arc<MemoryBudget>,
     ) -> Result<CacheLease> {
         self.read_scan_range(key, length, version, frame.range, Some(frame.digest), priority, fallback).await
     }
 
-    pub async fn scan_known_range(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+    pub async fn scan_known_range(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         range: Range<u64>, priority: ReadPriority, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         self.read_scan_range(key, length, version, range, None, priority, fallback).await
     }
 
-    async fn read_scan_range(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+    async fn read_scan_range(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         range: Range<u64>, digest: Option<[u8; 32]>, priority: ReadPriority, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         if range.start > range.end || range.end > length {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
@@ -480,19 +480,19 @@ impl BufferPool {
         Ok(lease)
     }
 
-    pub fn scan_frames(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+    pub fn scan_frames(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         frames: impl IntoIterator<Item = FrameRange>, fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = frames.into_iter().map(|frame| (frame.range, Some(frame.digest)));
         self.scan_ranges_at_priority(key, length, version, ranges, ReadPriority::Scan, fallback)
     }
 
-    pub fn scan_ranges(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+    pub fn scan_ranges(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         ranges: impl IntoIterator<Item = Range<u64>>, fallback: &Arc<MemoryBudget>) -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = ranges.into_iter().map(|range| (range, None));
         self.scan_ranges_at_priority(key, length, version, ranges, ReadPriority::Scan, fallback)
     }
 
-    fn scan_ranges_at_priority(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+    fn scan_ranges_at_priority(&self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         ranges: impl IntoIterator<Item = (Range<u64>, Option<[u8; 32]>)>, priority: ReadPriority, fallback: &Arc<MemoryBudget>)
         -> Result<BoxStream<'static, Result<CacheLease>>> {
         let ranges = ranges.into_iter().map(|(range, digest)| {
@@ -554,7 +554,7 @@ impl BufferPool {
 
     /// Reopens the recorded publication, checking the provider version on the response that supplies its bytes.
     pub async fn get_published_exact_or(
-        &self, key: &ObjectKey, length: usize, publication: Option<&rtdb_types::PhysicalObjectVersion>, fallback: &Arc<MemoryBudget>,
+        &self, key: &ObjectKey, length: usize, publication: Option<&rtdb_value::position::PhysicalObjectVersion>, fallback: &Arc<MemoryBudget>,
     ) -> Result<Option<CacheLease>> {
         let reservation = self.reserve_exact_read(key, length, fallback)?;
         self.budget.missed();

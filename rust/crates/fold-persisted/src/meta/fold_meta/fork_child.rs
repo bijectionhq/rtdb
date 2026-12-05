@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_types::kernel::ForkEdge};
 
 use super::{Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
@@ -134,10 +134,7 @@ pub fn fork_depth_overflow() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{
-        EntityId, Interval, TableRef, Timestamp,
-        kernel::{Cut as KernelCut, DatabaseId, LineageId, Pos},
-    };
+    use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{Cut as KernelCut, DatabaseId, LineageId}};
 
     use super::*;
     use crate::meta::fold_meta::ForkCap;

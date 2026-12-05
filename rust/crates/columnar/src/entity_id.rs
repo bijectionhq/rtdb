@@ -8,7 +8,7 @@ use arrow_array::{
 };
 use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, EntityId, Iid, Keyword, LogicalType, Result, ScalarType, TableIids};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_types::TableIids};
 
 use crate::{from_field, to_field};
 
@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn rebuilding_arrow_identity_cells_preserves_typed_ids_in_row_order() -> Result<()> {
-        use rtdb_types::Value;
+        use rtdb_value::value::Value;
 
         let uuid = [0xf3; 16];
         let values = [
@@ -271,7 +271,7 @@ mod tests {
             EntityIdRef::Integer(i64::MIN),
             EntityIdRef::Uuid([4; 16]),
         ] {
-            let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs"));
+            let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs"));
             assert_eq!(id.iid_in(&iids), iids.of(&id.into_owned()));
         }
     }
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     fn execution_owned_id_reads_distinguish_invalid_values_from_arrow_read_errors() {
         use arrow_array::BooleanArray;
-        use rtdb_types::AnomalyKind;
+        use rtdb_value::error::AnomalyKind;
 
         let field = Field::new("_id", DataType::Boolean, true);
         let values = BooleanArray::from(vec![Some(true), None]);
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn entity_ids_borrow_from_sliced_runs_with_raw_and_execution_semantics() {
-        use rtdb_types::{RunEndWidth, Value};
+        use rtdb_value::{logical::RunEndWidth, value::Value};
 
         for value in [Value::U64(u64::MAX), Value::Utf8("東京".into())] {
             let logical = LogicalType::RunEndEncoded {
@@ -311,7 +311,7 @@ mod tests {
             let expected = crate::read_execution_value(&field, array.as_ref(), 0).unwrap().entity_id().unwrap();
             let actual = crate::read_execution_entity_id_as(None, &field, array.as_ref(), 0).unwrap().unwrap();
             assert_eq!(actual.into_owned(), expected);
-            let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs"));
+            let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs"));
             assert_eq!(actual.iid_in(&iids), iids.of(&expected));
             assert_eq!(reader.read_entity_id(array.as_ref(), 1).unwrap(), None);
         }

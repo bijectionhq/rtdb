@@ -10,7 +10,7 @@ mod transit;
 use std::{panic::{AssertUnwindSafe, catch_unwind}, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use handles::Handle;
 
 #[repr(C)]
@@ -319,7 +319,7 @@ unsafe fn optional_text<'a>(data: *const u8, length: usize) -> Result<Option<&'a
 
 enum ReadTime<'a> {
     Text(&'a str),
-    Instant(rtdb_types::Instant),
+    Instant(rtdb_value::instant_text::Instant),
     TemporalText { text: &'a str, oid: u32 },
 }
 
@@ -328,7 +328,7 @@ impl<'a> ReadTime<'a> {
         let Some(input) = (unsafe { input.as_ref() }) else { return Ok(None); };
         Ok(Some(match input.kind {
             1 => Self::Text(unsafe { text(input.text.data, input.text.length) }?),
-            2 => Self::Instant(rtdb_types::Instant::new(input.seconds, input.nanos)?),
+            2 => Self::Instant(rtdb_value::instant_text::Instant::new(input.seconds, input.nanos)?),
             3..=5 => Self::TemporalText {
                 text: unsafe { text(input.text.data, input.text.length) }?,
                 oid: match input.kind { 3 => 1082, 4 => 1114, _ => 1184 },
@@ -352,26 +352,26 @@ impl<'a> ReadTime<'a> {
 
 enum OwnedReadTime {
     Text(String),
-    Instant(rtdb_types::Instant),
+    Instant(rtdb_value::instant_text::Instant),
     TemporalText { text: String, oid: u32 },
 }
 
 impl OwnedReadTime {
-    fn snapshot(&self, timezone: &str) -> Result<rtdb_types::Timestamp> {
+    fn snapshot(&self, timezone: &str) -> Result<rtdb_value::timestamp::Timestamp> {
         match self {
             Self::Text(value) => rtdb_java_date::scalar::parse_timestamp(value, timezone),
             Self::Instant(instant) => instant.as_micros(),
             Self::TemporalText { text, oid } => rtdb_expr::timestamp_micros(&Self::temporal_value(*oid, text)?, timezone),
         }
     }
-    fn clock(&self, timezone: &str) -> Result<rtdb_types::Instant> {
+    fn clock(&self, timezone: &str) -> Result<rtdb_value::instant_text::Instant> {
         match self {
             Self::Text(value) => rtdb_java_date::parse_query_clock(value, timezone),
             Self::Instant(instant) => Ok(*instant),
             Self::TemporalText { text, oid } => rtdb_expr::query_clock_instant(&Self::temporal_value(*oid, text)?, timezone),
         }
     }
-    fn temporal_value(oid: u32, text: &str) -> Result<rtdb_types::Value> {
+    fn temporal_value(oid: u32, text: &str) -> Result<rtdb_value::value::Value> {
         let mut value = rtdb_pg_codec::read_text(oid, text)?;
         rtdb_columnar::admit_execution_value(&mut value)?;
         Ok(value)
@@ -638,7 +638,7 @@ pub unsafe extern "C" fn rtdb_v1_session_query_ra(session: u64, operation: u64, 
         let token = operation.child_token();
         let source = source.to_owned();
         let (arguments, _arguments) = rtdb_pg_codec::decode_transit_msgpack(bytes(arguments, arguments_length)?, memory)?.into_parts();
-        let rtdb_types::Value::Struct(arguments) = arguments else { return Err(invalid("Logical relation arguments require a Transit map")); };
+        let rtdb_value::value::Value::Struct(arguments) = arguments else { return Err(invalid("Logical relation arguments require a Transit map")); };
         let session_handle = Arc::clone(&session);
         let query_token = token.clone();
         let cursor = session.region.run(move || async move {
@@ -850,7 +850,7 @@ pub unsafe extern "C" fn rtdb_v1_database_healthz_port(database: u64, out: *mut 
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rtdb_v1_database_catalog_status(database: u64, out: *mut u64, error: *mut u64) -> i32 {
-    use rtdb_format::transit::{TransitValue as T, encode_json};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json};
 
     unsafe { call(error, || {
         let out = output(out)?;

@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use bytes::{BufMut, Bytes, BytesMut};
 use fs2::FileExt;
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::{AppleSync, IoRegion, durability::sync_publication_parents};
 use rtdb_types::store::{Error, ObjectKey};

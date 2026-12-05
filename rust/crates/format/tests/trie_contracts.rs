@@ -1,7 +1,7 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
 use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
-use rtdb_types::{Iid, IidReader, Interval, Result, TemporalBounds, Timestamp, Value};
+use rtdb_value::{id::{Iid, IidReader}, time::{Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
 
 fn iid(value: u32) -> Iid {
     let mut iid = [0; 16];
@@ -285,7 +285,7 @@ fn failed_merge_lookup_can_be_retried_before_the_leaf_is_cached() {
         fn iid(&self, row: u32) -> Result<Iid> {
             self.visited.borrow_mut().push(row);
             if self.rejected == Some(row) {
-                return Err(rtdb_types::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
+                return Err(rtdb_value::error::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
             }
             self.iids.iid(row)
         }
@@ -327,7 +327,7 @@ fn pending_and_bulk_sorts_preserve_duplicate_rows_after_a_lookup_retry() {
             let mut visited = self.visited.borrow_mut();
             visited.push(row);
             if visited.len() == self.reject_at {
-                return Err(rtdb_types::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
+                return Err(rtdb_value::error::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
             }
             self.iids.iid(row)
         }
@@ -419,7 +419,7 @@ fn a_read_failure_inside_a_recursive_split_leaves_the_original_trie_unchanged() 
             let mut visited = self.visited.borrow_mut();
             visited.push(row);
             if visited.len() == 13 {
-                return Err(rtdb_types::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
+                return Err(rtdb_value::error::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
             }
             Ok(iid(row))
         }
@@ -473,7 +473,7 @@ fn persisted_leaf_stops_on_an_iid_error_during_order_validation() {
             let mut visited = self.visited.borrow_mut();
             visited.push(row);
             if visited.len() == 5 {
-                return Err(rtdb_types::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
+                return Err(rtdb_value::error::Anomaly::incorrect("test/iid-read", "IID lookup failed"));
             }
             Ok(iid(row))
         }

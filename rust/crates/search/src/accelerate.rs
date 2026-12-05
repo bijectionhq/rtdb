@@ -19,8 +19,8 @@ use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as Ind
 use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
 use rtdb_types::store::ObjectKey;
 use rtdb_text::Query;
-use rtdb_types::{Anomaly, AnomalyCategory, EventOp, Iid, Result, TableRef, TemporalBounds, Timestamp};
-use rtdb_types::AnomalyKind;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::{EventOp, TemporalBounds}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::error::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 
 use crate::{KIND, SearchDefinition, SearchFile, rank_cutoff::RankKey, runtime::{Suspect, TrieFile}};
@@ -423,7 +423,7 @@ impl SearchAccelerator {
     }
 
     /// Where a trie's recorded search file is, if it has one: its key, the trie or partition group it was built over, and which member of it the trie is.
-    fn recorded_key(snapshot: &Snapshot, table: &rtdb_types::TableRef, trie: &rtdb_fold_persisted::inventory::CatalogTrie,
+    fn recorded_key(snapshot: &Snapshot, table: &rtdb_value::id::TableRef, trie: &rtdb_fold_persisted::inventory::CatalogTrie,
         definition: &SearchDefinition, prefer_paged: bool) -> Result<Option<Recorded>> {
         let Some(entry) = snapshot.table_entry(table) else { return Ok(None) };
         let formats = [crate::file::PACKED_FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::FORMAT_VERSION];
@@ -914,7 +914,7 @@ impl SearchAccelerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::Interval;
+    use rtdb_value::time::Interval;
 
     fn at(valid: i64, system: i64) -> TemporalBounds {
         TemporalBounds { valid_time: Interval::new(Timestamp(valid), Timestamp(valid + 1)).unwrap(), system_time: Interval::new(Timestamp(system), Timestamp(system + 1)).unwrap() }
@@ -945,7 +945,7 @@ mod tests {
         let row = |id: u8, body: &str| crate::SearchRow {
             position: None,
             identity: None, iid: [id; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX,
-            op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens(body))],
+            op: rtdb_value::time::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens(body))],
         };
         let mut bytes = Vec::new();
         let members = [vec![Ok(vec![row(1, "overdue invoice")])], vec![Ok(vec![row(64, "overdue")])], Vec::new(), Vec::new()];
@@ -992,7 +992,7 @@ mod tests {
         assert!(may_be_visible(10, 100, 5, 30, at(35, 29)));
     }
 
-    fn event(system_from: i64, valid_from: i64, valid_to: i64, op: rtdb_types::EventOp) -> crate::file::KeyedEvent { crate::file::KeyedEvent { position: None, system_from, valid_from, valid_to, op } }
+    fn event(system_from: i64, valid_from: i64, valid_to: i64, op: rtdb_value::time::EventOp) -> crate::file::KeyedEvent { crate::file::KeyedEvent { position: None, system_from, valid_from, valid_to, op } }
 
     #[test]
     fn an_intervening_write_in_another_file_does_not_hide_the_later_match() {
@@ -1000,7 +1000,7 @@ mod tests {
         let iid = [1; 16];
         let row = |system_from, valid_to, text: &str| crate::SearchRow {
             position: None,
-            identity: None, iid, system_from, valid_from: 0, valid_to, op: rtdb_types::EventOp::Put,
+            identity: None, iid, system_from, valid_from: 0, valid_to, op: rtdb_value::time::EventOp::Put,
             values: vec![Some(rtdb_text::Analyzer::Simple.tokens(text))],
         };
         let trie = |key: &str, rows: &[crate::SearchRow]| {
@@ -1032,7 +1032,7 @@ mod tests {
 
     #[test]
     fn a_later_event_takes_its_valid_interval_from_its_system_time_on_and_an_erase_takes_everything() {
-        use rtdb_types::EventOp::{Delete, Erase, Put};
+        use rtdb_value::time::EventOp::{Delete, Erase, Put};
         let whole = [0, 100, 10, i64::MAX];
         let memory = MemoryBudget::new(1 << 20);
         let cancellation = CancellationToken::new();

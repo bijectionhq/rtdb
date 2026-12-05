@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::sync::{Arc, Barrier};
 use arrow_array::{Array, Int64Array, RecordBatch, StructArray, ffi::from_ffi};
 use arrow_schema::{DataType, Field, Schema};
@@ -17,7 +17,7 @@ fn ok(status: i32, error: u64) {
 
 fn incorrect(status: i32, error: u64, code: &str) { incorrect_anomaly(status, error, code); }
 
-fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_types::Anomaly {
+fn incorrect_anomaly(status: i32, error: u64, code: &str) -> rtdb_value::error::Anomaly {
     assert_eq!(status, 1);
     let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
     handles::release(error).unwrap();
@@ -60,9 +60,9 @@ fn an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_cl
     let mut error = 0;
     ok(unsafe { rtdb_v1_statement_update(insert, operation, &mut affected, &mut error) }, error);
     let count = native.statement("SELECT COUNT(*) AS n FROM docs");
-    assert_eq!(native.query_value(count, operation), rtdb_types::Value::I64(2));
+    assert_eq!(native.query_value(count, operation), rtdb_value::value::Value::I64(2));
     let read = native.statement("SELECT v FROM docs WHERE _id = 2");
-    assert_eq!(native.query_value(read, operation), rtdb_types::Value::Utf8("two".into()));
+    assert_eq!(native.query_value(read, operation), rtdb_value::value::Value::Utf8("two".into()));
 
     let mut status = 0;
     ok(unsafe { rtdb_v1_database_catalog_status(native.database, &mut status, &mut error) }, error);
@@ -96,7 +96,7 @@ fn a_database_attached_again_by_name_serves_what_it_was_written() {
     let mut again = Native::attach(&name);
     let operation = again.operation();
     let read = again.statement("SELECT v FROM docs WHERE _id = 1");
-    assert_eq!(again.query_value(read, operation), rtdb_types::Value::Utf8("kept".into()));
+    assert_eq!(again.query_value(read, operation), rtdb_value::value::Value::Utf8("kept".into()));
 }
 
 #[test]
@@ -305,7 +305,7 @@ impl Native {
         let mut out = 0; let mut error = 0;
         ok(unsafe { rtdb_v1_statement_query(statement, operation, &mut out, &mut error) }, error); self.retained.push(out); out
     }
-    fn query_value(&mut self, statement: u64, operation: u64) -> rtdb_types::Value {
+    fn query_value(&mut self, statement: u64, operation: u64) -> rtdb_value::value::Value {
         let cursor = self.query(statement, operation);
         let mut array = FFI_ArrowArray::empty();
         let mut schema = FFI_ArrowSchema::empty();
@@ -396,7 +396,7 @@ fn adbc_session_show_survives_failed_transaction_while_queries_and_pgwire_show_r
     let show = handles::statement(show).unwrap();
     show.prepare(&token).unwrap();
     let batch = show.query(&token).unwrap().next().unwrap().unwrap();
-    assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_types::Value::Utf8("inspectable".into()));
+    assert_eq!(rtdb_columnar::read_value(batch.batch().schema().field(0), batch.batch().column(0).as_ref(), 0).unwrap(), rtdb_value::value::Value::Utf8("inspectable".into()));
     for sql in ["SELECT 1", "SHOW TIME ZONE", "SHOW SNAPSHOT_TOKEN"] {
         let statement = native.statement(sql);
         assert_eq!(handles::statement(statement).unwrap().query(&token).err().unwrap().code, "xtdb/tx-failed");
@@ -452,7 +452,7 @@ fn ffi_batch_survives_statement_cursor_and_database_close() {
         let imported = unsafe { from_ffi(array, &schema) }.unwrap();
         let rows = StructArray::from(imported);
         let value = rtdb_columnar::read_value(&Field::try_from(schema.child(0)).unwrap(), rows.column(0).as_ref(), 0).unwrap();
-        assert!(matches!(value, rtdb_types::Value::I32(42) | rtdb_types::Value::I64(42)));
+        assert!(matches!(value, rtdb_value::value::Value::I32(42) | rtdb_value::value::Value::I64(42)));
         assert!(memory.used_bytes() > 0);
         drop(rows);
         drop(schema);
@@ -472,7 +472,7 @@ fn adbc_unnamed_parameters_are_bound_by_ordinal_and_copied() {
     assert_eq!(producer.used_bytes(), 0);
     let page = values.arguments.single_arrow_page().unwrap();
     assert_ne!(page.batch().column(0).to_data().buffers()[0].as_ptr(), original);
-    assert_eq!(&*values.arguments.rows().next().unwrap().unwrap(), &[rtdb_types::Value::I64(3), rtdb_types::Value::I64(7)]);
+    assert_eq!(&*values.arguments.rows().next().unwrap().unwrap(), &[rtdb_value::value::Value::I64(3), rtdb_value::value::Value::I64(7)]);
     assert_eq!(values.names, vec!["", ""]);
     drop(values); assert_eq!(memory.used_bytes(), 0);
 }
@@ -502,7 +502,7 @@ fn retained_c_data_binding_owns_the_original_child_until_the_last_batch_clone_dr
 #[test]
 fn c_data_bind_preserves_empty_shapes_and_schema_metadata() {
     use arrow_array::RecordBatchOptions;
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 20);
     let empty_rows = RecordBatch::new_empty(Arc::new(Schema::new_with_metadata(vec![
@@ -534,7 +534,7 @@ fn c_data_bind_preserves_empty_shapes_and_schema_metadata() {
 #[test]
 fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
     use arrow_buffer::NullBuffer;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let member = Field::new("member", DataType::Int64, false);
     let validity = NullBuffer::from(vec![false, true]);
@@ -574,7 +574,7 @@ fn c_data_bind_applies_record_slice_before_validating_child_nullability() {
 fn c_data_bind_applies_independent_nested_struct_slices() {
     use arrow_array::{ArrayRef, ListArray, MapArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let nested = StructArray::new(
         vec![Field::new("key", DataType::Int64, false), Field::new("value", DataType::Int64, false)].into(),
@@ -663,7 +663,7 @@ fn c_data_bind_applies_record_slice_to_fixed_size_list_components() {
 #[test]
 fn c_data_bind_releases_both_inputs_when_a_nested_cell_is_unreadable() {
     use arrow_array::{ArrayRef, StringArray};
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 20);
     let uri = Arc::new(rtdb_columnar::to_field("uri", &LogicalType::Scalar(ScalarType::Uri)).unwrap());
@@ -687,7 +687,7 @@ fn admitted_argument_types_cannot_be_attached_to_different_decimal_metadata() {
 
     let memory = MemoryBudget::new(1 << 20);
     let field = Field::new("value", DataType::Decimal128(3, 1), false);
-    let extended = rtdb_columnar::with_decimal_scale(field.clone(), -129).unwrap();
+    let extended = rtdb_value::decimal_arrow::with_decimal_scale(field.clone(), -129).unwrap();
     let original = RecordBatch::new_empty(Arc::new(Schema::new(vec![field])));
     let other = RecordBatch::new_empty(Arc::new(Schema::new(vec![extended])));
     let admitted = ArrowArgumentTypes::for_readable_columns(original.schema(), original.columns(), &memory).unwrap();
@@ -710,12 +710,12 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
         let mut schema = FFI_ArrowSchema::try_from(batch.schema().as_ref()).unwrap();
         let mut array = FFI_ArrowArray::new(&StructArray::from(batch).to_data());
         let imported = unsafe { arrow::import_arguments(&mut array, &mut schema, statement.session.region.memory()) }.unwrap();
-        assert_eq!(imported.arguments.types(), &[rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::U64).maybe()]);
+        assert_eq!(imported.arguments.types(), &[rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::U64).maybe()]);
         statement.bind(imported).unwrap();
         let cursor = statement.query(&token).unwrap();
         assert_eq!(cursor.schema().field(0).data_type(), &DataType::Int64);
         let page = cursor.next().unwrap().unwrap();
-        let expected = value.map(|_| rtdb_types::Value::I64(-1)).unwrap_or(rtdb_types::Value::Null);
+        let expected = value.map(|_| rtdb_value::value::Value::I64(-1)).unwrap_or(rtdb_value::value::Value::Null);
         assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), expected);
     }
 }
@@ -736,7 +736,7 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     statement.replace_source("SELECT _id,v FROM unsigned_docs", false).unwrap();
     let cursor = statement.query(&token).unwrap();
     let page = cursor.next().unwrap().unwrap();
-    for column in 0..2 { assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(column), page.batch().column(column).as_ref(), 0).unwrap(), rtdb_types::Value::I64(-1)); }
+    for column in 0..2 { assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(column), page.batch().column(column).as_ref(), 0).unwrap(), rtdb_value::value::Value::I64(-1)); }
 }
 
 #[test]
@@ -885,15 +885,15 @@ fn decimal_c_data_uses_signed_parameters_and_retains_detached_schema_children() 
     for width in [32, 64, 128, 256] {
         for (precision, scale) in [(3, 1), (3, i32::MIN), (3, -129), (3, 128), (3, i32::MAX), (i32::MIN, 0), (-1, i32::MIN), (0, i32::MAX), (256, 1), (i32::MAX, i32::MAX)] {
             let memory = MemoryBudget::new(16 * 1024 * 1024);
-            let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Decimal { precision, scale, bit_width: width });
+            let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision, scale, bit_width: width });
             let coefficient = arrow_buffer::i256::from_i128(-123).to_be_bytes();
-            let value = rtdb_types::Value::Decimal(rtdb_types::DecimalValue::new(coefficient[32-usize::from(width/8)..].to_vec(), precision, scale, width).unwrap());
+            let value = rtdb_value::value::Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient[32-usize::from(width/8)..].to_vec(), precision, scale, width).unwrap());
             let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()])), vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap()]).unwrap();
             let (mut array, mut schema) = arrow::export_batch(OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
             let expected = if width == 128 { format!("d:{precision},{scale}") } else { format!("d:{precision},{scale},{width}") };
             assert_eq!(schema.child(0).format(), expected);
-            assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY));
-            assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_columnar::INTERNAL_DECIMAL_PRECISION_KEY));
+            assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY));
+            assert!(!schema.child(0).metadata().unwrap().contains_key(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY));
             let imported = unsafe { arrow::import_arguments(&mut array, &mut schema, &memory) }.unwrap();
             assert_eq!(imported.arguments.types(), &[ty.clone()]);
             assert_eq!(&*imported.arguments.rows().next().unwrap().unwrap(), &[value]);
@@ -918,7 +918,7 @@ fn foreign_decimal_annotations_on_nested_dictionary_values_are_rejected_by_both_
         let mut foreign = FFI_ArrowSchema::try_from(schema.as_ref()).unwrap();
         let mut array = FFI_ArrowArray::new(&StructArray::from(record.clone()).into_data());
         let annotated = FFI_ArrowSchema::try_from(&DataType::Int64).unwrap().with_metadata([
-            (rtdb_columnar::INTERNAL_DECIMAL_PRECISION_KEY.to_owned(), "256".to_owned())
+            (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY.to_owned(), "256".to_owned())
         ]).unwrap();
         unsafe { *foreign.child(0).child(0).dictionary = annotated; }
         let result = if retain {
@@ -935,7 +935,7 @@ fn foreign_decimal_annotations_on_nested_dictionary_values_are_rejected_by_both_
 
 #[test]
 fn foreign_decimal_scale_annotations_are_rejected_and_owned_inputs_released() {
-    for key in [rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY, rtdb_columnar::INTERNAL_DECIMAL_PRECISION_KEY] {
+    for key in [rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY] {
     let memory = MemoryBudget::new(1 << 20);
     let field = Field::new("value", DataType::Decimal128(3, 1), true).with_metadata(std::collections::HashMap::from([(key.to_owned(), i32::MAX.to_string())]));
     let batch = RecordBatch::new_empty(Arc::new(Schema::new(vec![field])));
@@ -948,7 +948,7 @@ fn foreign_decimal_scale_annotations_are_rejected_and_owned_inputs_released() {
 
 #[test]
 fn nested_decimal_c_data_restores_each_union_child_scale() {
-    use rtdb_types::{DecimalValue, LogicalType, ScalarType, Value};
+    use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, value::Value};
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     let decimal = |scale| LogicalType::Scalar(ScalarType::Decimal { precision: 3, scale, bit_width: 128 });
     let ty = LogicalType::list(LogicalType::from_legs([decimal(i32::MIN), decimal(i32::MAX)])).maybe();
@@ -1007,7 +1007,7 @@ fn cursor_cancel_and_close_interrupt_active_pulls_without_cancelling_the_operati
         });
         joined.recv_timeout(Duration::from_secs(3)).unwrap();
         let observed = received.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert!(matches!(&observed, Err(error) if error.category == rtdb_types::AnomalyCategory::Interrupted), "{observed:?}");
+        assert!(matches!(&observed, Err(error) if error.category == rtdb_value::error::AnomalyCategory::Interrupted), "{observed:?}");
         closer.join().unwrap(); worker.join().unwrap();
         assert!(!token.is_cancelled());
     }
@@ -1069,7 +1069,7 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     let mut parameters = FFI_ArrowSchema::empty();
     ok(unsafe { rtdb_v1_statement_schema(statement, operation, 1, &mut parameters, &mut error) }, error);
     assert_eq!(Schema::try_from(&parameters).unwrap().fields().len(), 1);
-    assert_eq!(native.query_value(statement, operation), rtdb_types::Value::I64(17));
+    assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::I64(17));
 
     for (sql, report) in [
         ("SELEC 1", "line 1:0 mismatched input 'SELEC' expecting {'(', 'ASSERT', "),
@@ -1090,7 +1090,7 @@ fn adbc_rejected_replacement_keeps_preparation_and_bind_until_valid_sql_is_insta
     incorrect(status, error, "xtdb.adbc/not-prepared");
     for _ in 0..2 {
         ok(unsafe { rtdb_v1_statement_prepare(statement, operation, &mut error) }, error);
-        assert_eq!(native.query_value(statement, operation), rtdb_types::Value::I64(42));
+        assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::I64(42));
     }
 }
 
@@ -1123,7 +1123,7 @@ fn adbc_set_and_show_round_trip_after_the_caller_releases_the_sql() {
     let schema = Schema::try_from(&schema).unwrap();
     assert_eq!(schema.fields().len(), 1);
     assert_eq!(schema.field(0).name(), "datestyle");
-    assert_eq!(native.query_value(statement, operation), rtdb_types::Value::Utf8("ISO".into()));
+    assert_eq!(native.query_value(statement, operation), rtdb_value::value::Value::Utf8("ISO".into()));
 }
 
 #[test]
@@ -1138,7 +1138,7 @@ fn adbc_prepared_schemas_admit_positional_fields_and_unknown_binding_types() {
     let memory = session.region.memory();
     let baseline = native.memory_used();
     let headroom = memory.limit_bytes() - baseline;
-    let type_bytes = 2 * std::mem::size_of::<rtdb_types::LogicalType>();
+    let type_bytes = 2 * std::mem::size_of::<rtdb_value::logical::LogicalType>();
     let parameter_bytes = 4096 + 16 * type_bytes;
     let pressure = memory.reserve(headroom - parameter_bytes + 1).unwrap();
     let mut parameters = FFI_ArrowSchema::empty();
@@ -1295,7 +1295,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
         session.region.run(move || async move {
             let mut session = session_handle.state.lock().await;
             session.state_mut().submit_tx(vec![rtdb_tx::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }.into()], Default::default()).await?;
-            let future = rtdb_format::basis::encode_tx_basis(&rtdb_types::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_types::TxId(i64::MAX)])]) });
+            let future = rtdb_format::basis::encode_tx_basis(&rtdb_value::position::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_value::position::TxId(i64::MAX)])]) });
             session.state_mut().set_await_token(Some(future))
         }).unwrap();
     }
@@ -1336,17 +1336,17 @@ fn metadata_schema_keeps_adbc_field_order_and_nullability() {
 
 #[test]
 fn clojure_result_transit_omits_null_struct_fields_and_keeps_narrow_numbers() {
-    let value = rtdb_types::Value::Struct(StructFields::from([("missing".into(), rtdb_types::Value::Null), ("small".into(), rtdb_types::Value::I8(5))]));
+    let value = rtdb_value::value::Value::Struct(StructFields::from([("missing".into(), rtdb_value::value::Value::Null), ("small".into(), rtdb_value::value::Value::I8(5))]));
     let wire = transit::encode(&value).unwrap();
     let decoded = rtdb_pg_codec::from_transit(rtdb_format::transit::decode_json(&wire).unwrap()).unwrap();
-    let rtdb_types::Value::Struct(fields) = decoded else { panic!() };
-    assert!(!fields.contains_key("missing")); assert_eq!(fields["small"], rtdb_types::Value::I8(5));
+    let rtdb_value::value::Value::Struct(fields) = decoded else { panic!() };
+    assert!(!fields.contains_key("missing")); assert_eq!(fields["small"], rtdb_value::value::Value::I8(5));
 }
 
 #[test]
 fn clojure_result_transit_encodes_doubles_without_precision_loss() {
-    use rtdb_format::transit::{TransitValue as T, decode_json};
-    use rtdb_types::Value;
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_json};
+    use rtdb_value::value::Value;
     let value = 0.19736842105263158_f64;
     let wire = [b"[".as_slice(), &transit::encode_row(&Value::F64(value)).unwrap(), b",", &transit::encode_row(&Value::F64(-0.0)).unwrap(), b"]"].concat();
     let T::Array(values) = decode_json(&wire).unwrap() else { panic!("Expected rows") };
@@ -1358,7 +1358,7 @@ fn clojure_result_transit_encodes_doubles_without_precision_loss() {
 
 #[test]
 fn arrow_transit_rows_preserve_nested_types_and_null_omission() {
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let row = Value::Struct(StructFields::from([
         ("^embedding".into(), Value::list(vec![Value::F32(0.2), Value::Null, Value::F64(-0.0)])),
@@ -1384,7 +1384,7 @@ fn arrow_transit_rows_preserve_nested_types_and_null_omission() {
 
 #[test]
 fn arrow_transit_rows_keep_the_last_value_of_a_duplicate_column_name() {
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let field = |name| Field::new(name, DataType::Int64, true);
     let schema = Arc::new(Schema::new(vec![
@@ -1448,7 +1448,7 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
     statement.bind(unsafe { arrow::import_arguments(&mut array, &mut schema, statement.session.region.memory()) }.unwrap()).unwrap();
     assert_eq!(statement.update(&token).unwrap(), -1);
     let show = native.statement("SHOW TIME ZONE");
-    assert_eq!(native.query_value(show, operation), rtdb_types::Value::Utf8("Europe/Paris".into()));
+    assert_eq!(native.query_value(show, operation), rtdb_value::value::Value::Utf8("Europe/Paris".into()));
 }
 
 #[test]
@@ -1515,7 +1515,7 @@ fn jvm_row_bytes_borrow_the_owned_legacy_transit_encoding() {
 fn jvm_read_settings_set_the_transaction_basis_and_await_token_directly() {
     let mut native = Native::open();
     let operation = native.operation();
-    let token = rtdb_format::basis::encode_tx_basis(&rtdb_types::TxBasis::default());
+    let token = rtdb_format::basis::encode_tx_basis(&rtdb_value::position::TxBasis::default());
     let mut error = 0;
     ok(unsafe { rtdb_v1_session_set_await_token(native.session, operation, token.as_ptr(), token.len(), &mut error) }, error);
     let session = handles::session(native.session).unwrap();
@@ -1532,7 +1532,7 @@ fn jvm_read_settings_set_the_transaction_basis_and_await_token_directly() {
         session.region.run(move || async move { session_handle.state.lock().await.state_mut().read_basis().await })
     }.unwrap();
     assert_eq!(basis.timezone, "Europe/Paris");
-    assert_eq!(basis.current_time, rtdb_types::Instant::new(-1, 999_999_999).unwrap());
+    assert_eq!(basis.current_time, rtdb_value::instant_text::Instant::new(-1, 999_999_999).unwrap());
     assert_eq!(basis.snapshot_time, Some(Timestamp(1_735_729_384_123_456)));
     ok(unsafe { rtdb_v1_session_action(native.session, operation, 7, &mut error) }, error);
     ok(unsafe { rtdb_v1_session_set_await_token(native.session, operation, std::ptr::null(), 0, &mut error) }, error);
@@ -1583,7 +1583,7 @@ fn jvm_adbc_metadata_distinguishes_null_and_empty_nested_lists() {
 
 #[test]
 fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
 
     std::thread::Builder::new()
         .name("small-host-stack".into())

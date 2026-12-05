@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use apache_avro::Schema;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use serde_json::Value as Json;
 use super::{ConnectSchema, error, metadata};
 use super::super::schema_graph::{GraphBuilder, Metadata, Node, NodeId, NodeKind, Scalar};
@@ -43,7 +43,7 @@ pub(super) fn build_at(schema: &Schema, raw: &Json, definitions: &BTreeMap<Strin
             let mut metadata = metadata.decorate_node_at_version(schema, &decoration.raw, if default.is_none() || class.is_some() { decoration.default.as_ref() } else { None }, decoration.doc.as_deref(), decoration.root, version)?;
             if let (Some(default), Some(valid)) = (default, class) {
                 let view = metadata::before_declared_logical_name(metadata.clone().schema(schema.kind.clone()), &decoration.raw);
-                metadata.default = if valid { metadata::raw_default_value(default, &view, true).ok().filter(|value| *value != rtdb_types::Value::Null && super::super::data::validate_value(&view, value, 0).is_ok()) } else { None };
+                metadata.default = if valid { metadata::raw_default_value(default, &view, true).ok().filter(|value| *value != rtdb_value::value::Value::Null && super::super::data::validate_value(&view, value, 0).is_ok()) } else { None };
             }
             Ok(metadata)
         }

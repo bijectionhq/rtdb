@@ -58,7 +58,7 @@ fn versioned_prefix(key: &ObjectKey) -> ObjectKey {
     ObjectKey::new(format!("{VERSIONED_KEYS}/{scope}")).expect("encoded version namespace")
 }
 
-pub(crate) fn versioned_key(key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> Result<ObjectKey> {
+pub(crate) fn versioned_key(key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion) -> Result<ObjectKey> {
     let encoded = serde_json::to_vec(version).map_err(|error| Error::Task(error.to_string()))?;
     let identity = URL_SAFE_NO_PAD.encode(ring::digest::digest(&ring::digest::SHA256, &encoded));
     ObjectKey::new(format!("{}/{identity}", versioned_prefix(key)))
@@ -194,7 +194,7 @@ struct CacheRead<'a> {
     admission: crate::io_region::IoAdmission,
     /// Whether `size` is the published length rather than one the cache probed.
     known_length: bool,
-    version: Option<&'a rtdb_types::PhysicalObjectVersion>,
+    version: Option<&'a rtdb_value::position::PhysicalObjectVersion>,
     /// The priority of a read that must return exactly the bytes asked for; `None` for an interactive read.
     exact: Option<ReadPriority>,
 }
@@ -647,7 +647,7 @@ impl DiskCache {
     }
 
     async fn fetch_claimed(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, ranged: bool,
-        fetch: &[Range<u64>], version: Option<&rtdb_types::PhysicalObjectVersion>, claims: &mut Claims,
+        fetch: &[Range<u64>], version: Option<&rtdb_value::position::PhysicalObjectVersion>, claims: &mut Claims,
     ) -> Result<Vec<RetainedBytes>> {
         let bytes = self.fetch(remote, remote_key, size, ranged, fetch, version).await?;
         let keeping = self.keeping.as_ref().expect("the read owns cache claims");
@@ -660,7 +660,7 @@ impl DiskCache {
 
     /// Fetches missing runs in the cache's memory and returns one allocation slice per run.
     async fn fetch(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, ranged: bool, fetch: &[Range<u64>],
-        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
+        version: Option<&rtdb_value::position::PhysicalObjectVersion>) -> Result<Vec<RetainedBytes>> {
         if !ranged {
             let length = usize::try_from(size).map_err(|error| Error::Task(error.to_string()))?;
             let reservation = crate::object_store::reserve_read(length, remote.store.whole_object_allocation(remote_key, length)?, |bytes| self.reserve(bytes))?;
@@ -683,7 +683,7 @@ impl DiskCache {
     }
 
     async fn fetch_range(&self, remote: &ReadProvider, key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
-        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        version: Option<&rtdb_value::position::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length();
         match version {
             Some(version) => self.transfer(remote, length, remote.store.get_reserved_versioned_scan_range(key, version, size, range, reservation)).await,
@@ -692,7 +692,7 @@ impl DiskCache {
     }
 
     async fn read_through(&self, remote: &ReadProvider, remote_key: &ObjectKey, size: u64, range: Range<u64>, reservation: ReadReservation,
-        version: Option<&rtdb_types::PhysicalObjectVersion>) -> Result<RetainedBytes> {
+        version: Option<&rtdb_value::position::PhysicalObjectVersion>) -> Result<RetainedBytes> {
         let length = reservation.length() as u64;
         let bytes = if version.is_some() || remote.store.supports_scan_ranges(remote_key) {
             self.fetch_range(remote, remote_key, size, range, reservation, version).await?

@@ -11,7 +11,7 @@ use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause, WriteError,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 /// Wakes a waiter when its database applies a new log position, or when the log holds an entry the database has not applied, such as one another writer appended.
@@ -861,7 +861,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         SegmentLogError::Ended { split: false, .. } => (AnomalyCategory::NotFound, "rtdb/database-ended"),
         SegmentLogError::Conflict { .. } => (AnomalyCategory::Conflict, "rtdb/log-conflict"),
-        SegmentLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_types::HISTORY_WINDOW),
+        SegmentLogError::Trimmed { .. } => (AnomalyCategory::Incorrect, rtdb_value::error::HISTORY_WINDOW),
         SegmentLogError::TooLarge { .. } => {
             (AnomalyCategory::Incorrect, "rtdb/log-record-too-large")
         }
@@ -872,7 +872,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::Equivocated { .. } => (AnomalyCategory::Interrupted, WRITER_EQUIVOCATED),
     };
     let anomaly = Anomaly::new(category, code, error.to_string());
-    if matches!(error, SegmentLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
+    if matches!(error, SegmentLogError::TooLarge { .. }) { anomaly.with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) } else { anomaly }
 }
 
 /// The log's linearizable head and the last masking record at or below it, from one probe.

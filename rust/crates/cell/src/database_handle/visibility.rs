@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::{meta::{FoldMetaView, Visibility, scoped_publication_version}, persisted::visible_to_labels};
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, applied_cut::Cut, rtdb_v1::{Basis, LabelScope}, scoped_hold::ScopedHold};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{applied_cut::Cut, kernel::LabelScope, scoped_hold::ScopedHold}};
 
 use super::{read_capture::CapturedHead, read_files::DatabaseFiles};
 
@@ -69,7 +69,7 @@ async fn scoped_hold_publication(
 }
 
 fn protected_read_required() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb/scoped-custody", "Protected scoped reads require custody evidence")
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb/scoped-custody", "Protected scoped reads require custody evidence")
 }
 
 #[cfg(test)]
@@ -77,7 +77,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use rtdb_format::data::StoredOperation;
-    use rtdb_types::{Iid, Interval, StructFields, Value};
+    use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
 

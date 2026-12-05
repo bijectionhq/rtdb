@@ -5,7 +5,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 use crate::meta::LEGAL_ERASURE_BOUND;
 use rtdb_fold_core::erase_mask::LineageErasures;
@@ -86,7 +86,7 @@ pub trait EraseHead: EraseBasis {
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_types::{Iid, TableRef};
+    use rtdb_value::id::{Iid, TableRef};
 
     use super::*;
     use rtdb_fold_core::erase_mask::ErasedSubjects;

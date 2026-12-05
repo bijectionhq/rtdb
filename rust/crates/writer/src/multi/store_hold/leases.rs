@@ -4,7 +4,7 @@ use std::{
 };
 
 use rtdb_log::SignedTime;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis};
 use rtdb_types::store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreWatchReceiver};
 use rtdb_types::store_watch_drain::Proof;
 

@@ -4,7 +4,7 @@ use rtdb_fold_persisted::{HeadState, persisted::{ReadKey, ReadSet}, table_catalo
 use rtdb_tx::transact::{
     custody_writer_matches, custody_writer_read_key, Lookup, OriginalEpochClose, OriginalFactClose,
 };
-use rtdb_types::{MemoryBudget, Result, Timestamp, custody_release::CustodyWriterFence};
+use {rtdb_types::{MemoryBudget, custody_release::CustodyWriterFence}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{custody_retirement::{release_unavailable, AuthenticatedEpochClose, AuthenticatedFactClose, ClosureProposal, ClosureReadiness, EpochRetirementProposal, FactRetirementProposal, NativeCoverage}, database_handle::{read_capture::CapturedHead, read_files::DatabaseFiles}};

@@ -1,13 +1,13 @@
 use rtdb_plan::BuiltinFunction;
-use rtdb_types::numeric::integer;
+use rtdb_value::numeric::integer;
 use std::num::NonZeroI64;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use crate::{EvalContext, cast, numeric::{division_by_zero, inapplicable}, temporal::{IntervalParts, timestamp_units}};
 use rtdb_plan::{BinaryOp, TemporalField as F};
-use rtdb_types::{CivilDate, DateUnit, ZoneId};
-use rtdb_types::{LogicalType as L, Result, ScalarType as S, TimeUnit as U, Value};
+use rtdb_value::{calendar::{CivilDate, DateUnit}, zone::ZoneId};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, error::Result, value::Value};
 
-fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error") }
+fn overflow() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error") }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TemporalFunction {
@@ -206,7 +206,7 @@ pub fn truncate_date32(field: F, days: i64) -> Result<i32> {
 
 /// Truncates the calendar day containing an Arrow Date64 cell and returns its midnight in milliseconds.
 pub fn truncate_date64(field: F, millis: i64) -> Result<i64> {
-    use rtdb_types::MILLIS_PER_DAY;
+    use rtdb_value::calendar::MILLIS_PER_DAY;
 
     let day = CivilDate::from_epoch_day(millis.div_euclid(MILLIS_PER_DAY))?;
     truncated_date(field, day)?.epoch_day().checked_mul(MILLIS_PER_DAY).ok_or_else(overflow)
@@ -287,7 +287,7 @@ fn age(end: &Value,start: &Value,timezone: &str) -> Result<Value> {
     let end_local = local(end)?;
     let start_local = local(start)?;
     let nano = [start,end].iter().any(|value|matches!(value,Value::Timestamp { unit: U::Nanosecond,.. }));
-    age_parts(end_local, start_local, nano)?.into_value(&if nano { S::Interval(rtdb_types::IntervalUnit::MonthDayNano) } else { S::IntervalMonthDayMicro })
+    age_parts(end_local, start_local, nano)?.into_value(&if nano { S::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano) } else { S::IntervalMonthDayMicro })
 }
 
 fn age_local(value: i64, unit: U) -> Result<(CivilDate, i64)> {
@@ -455,7 +455,7 @@ impl RangeBins {
         let to = TimestampMicrosecondArray::from_iter_values((0..length).map(|index| self.cell(index).1)).with_timezone("UTC");
         let weight = Float64Array::from_iter_values((0..length).map(|index| self.cell(index).2));
         let array = StructArray::try_new(children.clone(), vec![Arc::new(from), Arc::new(to), Arc::new(weight)], None)
-            .map_err(|error| rtdb_types::Anomaly::fault("rtdb.expr/range-bin", error.to_string()))?;
+            .map_err(|error| rtdb_value::error::Anomaly::fault("rtdb.expr/range-bin", error.to_string()))?;
         Ok((field, Arc::new(array)))
     }
 

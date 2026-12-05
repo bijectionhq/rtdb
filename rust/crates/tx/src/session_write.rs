@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::read::Read;
 use rtdb_keys::claim_reads::ClaimReads;
-use rtdb_types::{Result, Timestamp, rtdb_v1::ClaimEvidence, transaction_api::submission::SubmitOptions};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::{rtdb_v1::ClaimEvidence, transaction_api::submission::SubmitOptions}};
 
 use crate::{transact::Op, values::TxOp};
 

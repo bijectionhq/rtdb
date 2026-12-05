@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema};
-use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{AnomalyKind, Result}, logical::{ListKind, LogicalType, ScalarType}, value::Value};
 
 use super::binary::{Input, SignedInput};
 use {super::size_error, rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, owned_projection_bytes, plain_scalar}};

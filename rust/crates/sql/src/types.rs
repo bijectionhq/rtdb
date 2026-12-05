@@ -1,4 +1,4 @@
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 use sqlparser::ast as ast;
 
 use crate::bind::{error, grammar_rejected, identifiers, unsupported};
@@ -10,7 +10,7 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
             let (precision, scale) = match info { N::None => (None, None), N::Precision(p) => (Some(*p), None), N::PrecisionAndScale(p, s) => (Some(*p), Some(*s)) };
             if scale.is_some_and(|scale| scale < 0) { return Err(error("SQL decimal scale must be unsigned")); }
             let precision = precision.map(|precision| {
-                if precision > 64 { return Err(rtdb_types::Anomaly::incorrect("xtdb.expression/unsupported-precision", format!("Unsupported precision: {precision}"))); }
+                if precision > 64 { return Err(rtdb_value::error::Anomaly::incorrect("xtdb.expression/unsupported-precision", format!("Unsupported precision: {precision}"))); }
                 Ok(precision as i64)
             }).transpose()?;
             rtdb_plan::CastTarget::decimal(precision, scale)
@@ -116,7 +116,7 @@ fn decimal_type(info: &ast::ExactNumberInfo) -> Result<ScalarType> {
         ast::ExactNumberInfo::Precision(precision) => (*precision, 0),
         ast::ExactNumberInfo::PrecisionAndScale(precision, scale) => (*precision, *scale),
     };
-    if precision > 64 { return Err(rtdb_types::Anomaly::incorrect("xtdb.expression/unsupported-precision", format!("Unsupported precision: {precision}"))); }
+    if precision > 64 { return Err(rtdb_value::error::Anomaly::incorrect("xtdb.expression/unsupported-precision", format!("Unsupported precision: {precision}"))); }
     if scale < 0 { return Err(error("SQL decimal scale must be unsigned")); }
     Ok(ScalarType::Decimal { precision: precision as i32, scale: i32::try_from(scale).map_err(error)?, bit_width: if precision <= 32 { 128 } else { 256 } })
 }

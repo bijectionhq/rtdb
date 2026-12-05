@@ -7,7 +7,7 @@ use rtdb_types::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
 use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
-use rtdb_types::{Timestamp, rtdb_v1::Basis};
+use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 use sha2::{Digest, Sha256};
 use tonic::Status;
 

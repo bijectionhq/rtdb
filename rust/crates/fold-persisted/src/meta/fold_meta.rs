@@ -4,11 +4,7 @@ use std::{any::Any, collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration
 /// leaf. Internal to this module; no signature exposes it.
 type Map<K, V> = imbl::OrdMap<K, V>;
 
-use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, Iid, Result, StructFields, TableRef, Timestamp, Value,
-    kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
-    rtdb_v1::Basis,
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, position::{Pos, WireBasis as Basis}}, rtdb_types::kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId}};
 use rtdb_types::{lineage::Ancestor, source::{SourceBinding, SourceCursor}};
 use serde::{Deserialize, Serialize};
 
@@ -444,7 +440,7 @@ impl crate::root_metadata::RootMetadata for FoldMeta {
 }
 
 impl crate::root_metadata::CustodyRevocations for FoldMeta {
-    fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_types::kernel::Pos> {
+    fn revoked_at(&self, group: CustodyGroupId) -> Option<rtdb_value::position::Pos> {
         self.custody().revoked_positions().find(|(revoked, _)| *revoked == group).map(|(_, at)| at)
     }
 }
@@ -870,7 +866,7 @@ mod tests {
     }
 
     use super::*;
-    use rtdb_types::{EntityId, LogicalType};
+    use rtdb_value::{id::EntityId, logical::LogicalType};
 
     fn cut(position: u64) -> Cut {
         Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64) }
@@ -925,7 +921,7 @@ mod tests {
         Ok(())
     }
 
-    fn declared(columns: &[(&str, rtdb_types::ScalarType)]) -> BranchTable {
+    fn declared(columns: &[(&str, rtdb_value::logical::ScalarType)]) -> BranchTable {
         let fields = columns.iter().map(|(name, ty)| ((*name).to_owned(), LogicalType::Scalar(ty.clone()))).collect();
         BranchTable { schema: TableSchema::default().declare(&fields).unwrap(), ..BranchTable::default() }
     }
@@ -936,7 +932,7 @@ mod tests {
 
     #[test]
     fn an_as_of_read_before_an_alter_resolves_the_old_definition() -> Result<()> {
-        use rtdb_types::ScalarType::{I64, Utf8};
+        use rtdb_value::logical::ScalarType::{I64, Utf8};
         let table = TableRef::new("public", "docs");
         let old = declared(&[("_id", I64)]);
         let altered = declared(&[("_id", I64), ("name", Utf8)]);
@@ -1123,7 +1119,7 @@ mod tests {
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?
             .apply(FoldMetaEffect::CreateCustodyGroup { group })?
             .apply_above(FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence: PlacedOccurrence {
-                placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: secret.clone(), valid: rtdb_types::Interval::ALL },
+                placement_id: [4; 16], target: CustodyTarget { table: secrets.clone(), id: secret.clone(), valid: rtdb_value::time::Interval::ALL },
                 written: Basis::new([1; 16], 1), written_at: Timestamp(1), receipt_key: Vec::new(), ordinal: 0, carrier_sha256: [1; 32], envelope_sha256: [2; 32],
                 reservation: None, link_sha256: None,
             } }, Timestamp::MIN, &addresses)?

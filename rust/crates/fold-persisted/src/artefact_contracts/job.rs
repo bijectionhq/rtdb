@@ -1,5 +1,5 @@
 use rtdb_format::log::proto::ArtefactScope;
-use rtdb_types::{TableRef, object_keys::{ArtefactId, ArtefactOwner, TrieKey}};
+use {rtdb_value::id::TableRef, rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TrieKey}};
 
 /// One version of one definition of an artefact kind over one table.
 /// Its version is the id of the transaction that made it, so a snapshot knows every version up to its basis.

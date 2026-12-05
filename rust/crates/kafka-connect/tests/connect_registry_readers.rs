@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, Converter, PluginSpec};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 use serde_json::{Value as Json, json};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};
 
@@ -165,7 +165,7 @@ async fn avro_date_datums_use_final_connect_names_after_primitive_admission() {
         let (mut converter, server) = registry("AVRO", vec![get("/schemas/ids/7", writer), lookup(1)], BTreeMap::new()).await;
         let memory = MemoryBudget::new(1 << 27);
         let result = converter.decode("events", Some(&framed(&[2])), &mut context(&memory)).await.unwrap();
-        assert_eq!(result.value, Value::Timestamp { value: millis, unit: rtdb_types::TimeUnit::Millisecond, timezone: Some("UTC".into()) });
+        assert_eq!(result.value, Value::Timestamp { value: millis, unit: rtdb_value::logical::TimeUnit::Millisecond, timezone: Some("UTC".into()) });
         assert_eq!(result.schema.as_ref().unwrap().name.as_deref(), Some(format!("org.apache.kafka.connect.data.{name}").as_str()));
         server.await.unwrap();
         converter.close().await.unwrap();
@@ -181,7 +181,7 @@ async fn avro_explicit_date_name_is_installed_after_default_conversion() {
     let (mut converter, server) = registry("AVRO", vec![get("/schemas/ids/7", writer), lookup(1)], BTreeMap::new()).await;
     let memory = MemoryBudget::new(1 << 27);
     let result = converter.decode("events", Some(&framed(&[2,2,2])), &mut context(&memory)).await.unwrap();
-    let date = Value::Timestamp { value: 86_400_000, unit: rtdb_types::TimeUnit::Millisecond, timezone: Some("UTC".into()) };
+    let date = Value::Timestamp { value: 86_400_000, unit: rtdb_value::logical::TimeUnit::Millisecond, timezone: Some("UTC".into()) };
     assert_eq!(result.value, Value::Struct(StructFields::from([("explicit".into(), date.clone()), ("physical".into(), date.clone()), ("configured".into(), date.clone())])));
     let schema = result.schema.as_ref().unwrap();
     assert_eq!(schema.field("explicit").unwrap().schema.default, Some(Value::I32(1)));

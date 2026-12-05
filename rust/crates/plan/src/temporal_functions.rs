@@ -1,9 +1,9 @@
-use rtdb_types::transit_value::AnomalyTransitContext;
-use rtdb_types::StructFields;
+use rtdb_value::transit_value::AnomalyTransitContext;
+use rtdb_value::ordered::StructFields;
 use crate::{BinaryOp, BuiltinFunction as B, Expr};
-use rtdb_types::{Anomaly, IntervalUnit, LogicalType as L, Result, ScalarType as S, TimeUnit, Value};
-use rtdb_types::ZoneId;
-use rtdb_types::transit_value::TransitValue as T;
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit}, value::Value};
+use rtdb_value::zone::ZoneId;
+use rtdb_value::transit_value::TransitValue as T;
 
 /// A parsed EXTRACT or DATE_TRUNC field; applicability also depends on the function and source type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +98,7 @@ pub fn bind_clock_timezone(expr: Expr, timezone: Option<&str>) -> Result<Expr> {
     let Expr::Call { name,return_type,.. } = &expr else { return Ok(expr); };
     if !name.is(crate::BuiltinFunction::CurrentTimestamp) { return Ok(expr); }
     let L::Scalar(S::Timestamp { unit,.. }) = return_type else { return Ok(expr); };
-    let zone = match timezone { Some(zone) => { rtdb_types::ZoneId::parse(zone)?;crate::CastTimezone::Explicit(zone.into()) },None => crate::CastTimezone::Session };
+    let zone = match timezone { Some(zone) => { rtdb_value::zone::ZoneId::parse(zone)?;crate::CastTimezone::Explicit(zone.into()) },None => crate::CastTimezone::Session };
     let target = crate::TemporalCast { kind: crate::TemporalKind::TimestampZone(zone),unit: *unit,precision: None };
     Ok(Expr::Cast { expr: Box::new(expr),target: crate::CastTarget::Temporal(target) })
 }

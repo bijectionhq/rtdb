@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion, lex_hex};
+use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::lex_hex}, rtdb_types::{StorageEpoch, StorageVersion}};
 
 pub const CURRENT_STORAGE_VERSION: StorageVersion = StorageVersion(6);
 

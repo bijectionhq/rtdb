@@ -21,8 +21,8 @@ use rtdb_expr::kernels::{self, LikeMatcher, Selection};
 
 use crate::function::Function;
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
-use rtdb_types::{Instant, ZoneId};
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{instant_text::Instant, zone::ZoneId};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, plain_scalar};
 
@@ -1714,8 +1714,8 @@ impl Evaluation<'_> {
         if selection.is_some_and(|rows| !rows.contains(&true)) { return Ok(Some(Charged::shared(Vector::Null))); }
         match stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.vector_at(node, selection)) {
             // Evaluating one branch or argument across the page can reach a later row's error first.
-            Err(error) if error.category == rtdb_types::AnomalyCategory::Incorrect
-                && !error.is(rtdb_types::AnomalyKind::ResourceExhausted)
+            Err(error) if error.category == rtdb_value::error::AnomalyCategory::Incorrect
+                && !error.is(rtdb_value::error::AnomalyKind::ResourceExhausted)
                 && matches!(node.kind, Kind::Case { .. } | Kind::Nullif { .. } | Kind::Extremum { .. } | Kind::Coalesce(_)) => Ok(None),
             result => result,
         }
@@ -2559,7 +2559,7 @@ mod tests {
     use super::*;
     use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     struct Random(u64);
     impl Random {
@@ -2709,9 +2709,9 @@ mod tests {
             let batch = batch(&mut random, 40, &memory);
             let expr = match round % 3 { 0 => number(&mut random, 3), 1 => text(&mut random, 3), _ => tally(&mut random) };
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
-            let expected: Vec<rtdb_types::Result<Value>> = (0..batch.len).map(|row| {
+            let expected: Vec<rtdb_value::error::Result<Value>> = (0..batch.len).map(|row| {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
                 rtdb_expr::evaluate(&expr, &schema, &values, &context)
             }).collect();
@@ -2822,7 +2822,7 @@ mod tests {
         use arrow_array::{RunArray, types::Int32Type};
         let memory = MemoryBudget::new(1 << 20);
         let logical = LogicalType::RunEndEncoded {
-            width: rtdb_types::RunEndWidth::I32,
+            width: rtdb_value::logical::RunEndWidth::I32,
             value: Box::new(LogicalType::Scalar(ScalarType::Utf8).maybe()),
         };
         let input = Field { data_type: logical.clone(), ..field(0) };
@@ -2893,7 +2893,7 @@ mod tests {
         let real = LogicalType::Scalar(ScalarType::F32);
         let double = LogicalType::Scalar(ScalarType::F64);
         let encoded_type = LogicalType::RunEndEncoded {
-            width: rtdb_types::RunEndWidth::I32,
+            width: rtdb_value::logical::RunEndWidth::I32,
             value: Box::new(real.clone().maybe()),
         };
         let input = Field { data_type: LogicalType::from_legs([long.clone(), real, LogicalType::Null]), ..field(0) };
@@ -2932,7 +2932,7 @@ mod tests {
         }
         let refused = MemoryBudget::new(output_bound - 1);
         let error = project(&cast, &schema, &batch, &refused).err().expect("kernel output requires admission");
-        assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
         assert_eq!(refused.used_bytes(), 0);
 
         let division = Expr::binary(BinaryOp::Divide, cast, Expr::Literal(Value::F64(0.0)));
@@ -2946,7 +2946,7 @@ mod tests {
         let float32 = LogicalType::Scalar(ScalarType::F32);
         let float64 = LogicalType::Scalar(ScalarType::F64);
         let encoded_type = LogicalType::RunEndEncoded {
-            width: rtdb_types::RunEndWidth::I32,
+            width: rtdb_value::logical::RunEndWidth::I32,
             value: Box::new(float32.clone().maybe()),
         };
         let input = Field { data_type: LogicalType::from_legs([float32, float64.clone(), LogicalType::Null]), ..field(0) };
@@ -2995,7 +2995,7 @@ mod tests {
         let expr = call("round", vec![input.expression()]);
         let refused = MemoryBudget::new(output_bytes - 1);
         let error = project(&expr, &schema, &batch, &refused).err().expect("the result needs admission");
-        assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
         assert_eq!(refused.used_bytes(), 0);
     }
 
@@ -3157,7 +3157,7 @@ mod tests {
         }
         let batch = ColumnBatch::settled(columns, rows, memory.reserve(0).unwrap()).unwrap();
         let context = rtdb_expr::EvalContext::default();
-        let evaluated = |expr: &Expr| -> Vec<rtdb_types::Result<Value>> { (0..rows).map(|row| {
+        let evaluated = |expr: &Expr| -> Vec<rtdb_value::error::Result<Value>> { (0..rows).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
             rtdb_expr::evaluate(expr, &schema, &values, &context)
         }).collect() };
@@ -3182,11 +3182,11 @@ mod tests {
     }
 
     /// The predicate's truths over `batch`, as the row evaluator gives them.
-    fn evaluated_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> rtdb_types::Result<Vec<Option<bool>>> {
+    fn evaluated_truths(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> rtdb_value::error::Result<Vec<Option<bool>>> {
         evaluated_truths_in(expr, schema, batch, &rtdb_expr::EvalContext::default())
     }
 
-    fn evaluated_truths_in(expr: &Expr, schema: &Schema, batch: &ColumnBatch, context: &rtdb_expr::EvalContext<'_>) -> rtdb_types::Result<Vec<Option<bool>>> {
+    fn evaluated_truths_in(expr: &Expr, schema: &Schema, batch: &ColumnBatch, context: &rtdb_expr::EvalContext<'_>) -> rtdb_value::error::Result<Vec<Option<bool>>> {
         (0..batch.len).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
             Ok(match rtdb_expr::evaluate(expr, schema, &values, context)? { Value::Bool(value) => Some(value), _ => None })
@@ -3273,7 +3273,7 @@ mod tests {
         assert_eq!(memory.used_bytes(), baseline, "the computed operand's charge ends with it");
         let full = memory.reserve(memory.limit_bytes() - baseline).unwrap();
         let error = truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).expect_err("the budget has no room for the sum");
-        assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted), "{error:?}");
+        assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "{error:?}");
         drop(full);
         assert_eq!(memory.used_bytes(), baseline);
     }
@@ -3284,7 +3284,7 @@ mod tests {
         struct Undecoded(Value);
         impl rtdb_expr::ParameterLookup for Undecoded {
             fn width(&self) -> usize { 1 }
-            fn value(&self, index: usize) -> rtdb_types::Result<Option<&Value>> { Ok((index == 0).then_some(&self.0)) }
+            fn value(&self, index: usize) -> rtdb_value::error::Result<Option<&Value>> { Ok((index == 0).then_some(&self.0)) }
             fn known_value(&self, _: usize) -> Option<&Value> { None }
             fn arrow_cell(&self, _: usize) -> Option<rtdb_expr::ArrowParameterCell<'_>> { None }
         }
@@ -3535,7 +3535,7 @@ mod tests {
         let local_f = mk(6, "local", LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None }).maybe());
         let bad_tz_f = mk(7, "bad_tz", LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("Not/A_Zone".into()) }).maybe());
         let uuid_f = mk(8, "uuid", LogicalType::Scalar(ScalarType::Uuid).maybe());
-        let ree_ty = LogicalType::RunEndEncoded { width: rtdb_types::RunEndWidth::I32, value: Box::new(LogicalType::Scalar(ScalarType::I64).maybe()) };
+        let ree_ty = LogicalType::RunEndEncoded { width: rtdb_value::logical::RunEndWidth::I32, value: Box::new(LogicalType::Scalar(ScalarType::I64).maybe()) };
         let ree_f = mk(9, "ree", ree_ty.clone());
         let schema = Schema::new(vec![
             i64_f.clone(), i32_f.clone(), f32_f.clone(), text_f.clone(), date_f.clone(),
@@ -3776,7 +3776,7 @@ mod tests {
     }
 
     /// The kernel's first error for `expr` over `batch` in `session`, asserted to be the row evaluator's first.
-    fn session_error(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: Session<'_>) -> rtdb_types::Anomaly {
+    fn session_error(expr: &Expr, schema: &Schema, batch: &ColumnBatch, session: Session<'_>) -> rtdb_value::error::Anomaly {
         let compiled = Predicate::bind(expr, schema).unwrap_or_else(|| panic!("{expr:?} binds at plan time"));
         let raised = compiled.truth_in(batch, rtdb_expr::Parameters::Values(&[]), session).err().unwrap_or_else(|| panic!("{expr:?} raises"));
         let expected = evaluated_truths_in(expr, schema, batch, &session_context(session)).unwrap_err();
@@ -4687,6 +4687,6 @@ mod tests {
 }
 
 
-fn size_error() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{}", "column-size"), "Column page exceeds addressable memory")
+fn size_error() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{}", "column-size"), "Column page exceeds addressable memory")
 }

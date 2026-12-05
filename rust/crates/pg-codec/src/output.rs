@@ -3,9 +3,9 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::temporal_text::{TimestampText, date_text, interval_text, nanos};
-use rtdb_format::transit::TransitValue;
+use rtdb_value::transit_value::TransitValue;
 use rtdb_java_date::format_iso_duration as duration_text;
-use rtdb_types::{Anomaly, AnomalyKind, PgType, Result, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, pg::PgType, logical::TimeUnit, value::Value};
 use crate::{EncodedValue, binary::{PG_EPOCH_DAYS, PG_EPOCH_MICROS}, invalid, size_error};
 
 mod arrow;
@@ -55,21 +55,21 @@ pub fn encode_value(mut ty: PgType, format: Format, value: &Value, environment: 
     let binary = format == Format::Binary;
     let bytes = match ty {
         PgType::Int2 | PgType::Int4 | PgType::Int8 => {
-            let integer = rtdb_types::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?;
+            let integer = rtdb_value::numeric::integer(value).ok_or_else(|| incompatible(ty, value))?;
             integer_bytes(ty, format, integer)?
         }
         PgType::Float4 => {
             let number = match value {
                 Value::F32(number) => *number,
-                value => rtdb_types::numeric::number(value).ok_or_else(|| incompatible(ty, value))? as f32,
+                value => rtdb_value::numeric::number(value).ok_or_else(|| incompatible(ty, value))? as f32,
             };
             if binary { number.to_be_bytes().to_vec() }
-            else { rtdb_types::java_f32_text(number).into_bytes() }
+            else { rtdb_value::float_text::java_f32_text(number).into_bytes() }
         }
         PgType::Float8 => {
-            let number = rtdb_types::numeric::number(value).ok_or_else(|| incompatible(ty, value))?;
+            let number = rtdb_value::numeric::number(value).ok_or_else(|| incompatible(ty, value))?;
             if binary { number.to_be_bytes().to_vec() }
-            else { rtdb_types::java_f64_text(number).into_bytes() }
+            else { rtdb_value::float_text::java_f64_text(number).into_bytes() }
         }
         PgType::Bool => { let Value::Bool(value) = value else { return Err(incompatible(ty, value)); }; if binary { vec![u8::from(*value)] } else { if *value { b"t" } else { b"f" }.to_vec() } }
         PgType::Null | PgType::Text | PgType::VarChar | PgType::Keyword => match value { Value::Utf8(value) => value.as_bytes().to_vec(), Value::Keyword(value) => value.as_str().as_bytes().to_vec(), _ => return Err(incompatible(ty, value)) },
@@ -280,12 +280,12 @@ fn write_array_payload<'a, T>(
             }
             (Format::Text, ArrayElement::Float4(value)) => {
                 float_scratch.clear();
-                rtdb_types::write_java_float(&mut float_scratch, f64::from(value), Some(value));
+                rtdb_value::float_text::write_java_float(&mut float_scratch, f64::from(value), Some(value));
                 write_bytes(output, float_scratch.as_bytes())?;
             }
             (Format::Text, ArrayElement::Float8(value)) => {
                 float_scratch.clear();
-                rtdb_types::write_java_float(&mut float_scratch, value, None);
+                rtdb_value::float_text::write_java_float(&mut float_scratch, value, None);
                 write_bytes(output, float_scratch.as_bytes())?;
             }
             (Format::Binary, ArrayElement::Text(text)) => {
@@ -332,9 +332,9 @@ fn write_quoted_array_text(output: &mut impl Write, text: &str) -> Result<()> {
 fn interval_parts(value: &Value) -> Result<(i32, i32, i64)> {
     rtdb_format::temporal_text::interval_parts(value).ok_or_else(|| incompatible(PgType::Interval, value))
 }
-fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_types::decimal_text(value) }
+fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String { rtdb_value::decimal_text::decimal_text(value) }
 fn float_text(value: f64, single: Option<f32>) -> String {
-    single.map_or_else(|| rtdb_types::java_f64_text(value), rtdb_types::java_f32_text)
+    single.map_or_else(|| rtdb_value::float_text::java_f64_text(value), rtdb_value::float_text::java_f32_text)
 }
 fn unsupported(ty: PgType, operation: &str) -> Anomaly { Anomaly::unsupported("xtdb.pgwire/unsupported-value-operation", format!("{} has no {operation}", ty.descriptor().name)) }
 fn incompatible(ty: PgType, value: &Value) -> Anomaly { Anomaly::incorrect("xtdb.pgwire/incompatible-value", format!("Cannot serialize {:?} as {}", value.logical_type(), ty.descriptor().name)) }
@@ -366,7 +366,7 @@ fn tagged_json(tag: &str, text: &str, output: &mut String) -> Result<()> { outpu
 fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
     Ok(match value {
         Value::Keyword(value) => ("xt:keyword", value.as_str().into()), Value::Uuid(value) => ("xt:uuid", uuid::Uuid::from_bytes(*value).to_string()),
-        Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_types::MILLIS_PER_DAY))?),
+        Value::DateDay(days) => ("xt:date", date_text(i64::from(*days))?), Value::DateMilli(value) => ("xt:date", date_text(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => ("xt:time", time_text(nanos(*value, *unit), false)?),
         Value::Timestamp { value, unit, timezone } => (if timezone.is_some() { "xt:timestamptz" } else { "xt:timestamp" }, timestamp_text(*value, *unit, timezone.as_deref(), TimestampText::Iso)?),
         Value::Duration { value, unit } => ("xt:duration", duration_text(nanos(*value, *unit))),
@@ -374,7 +374,7 @@ fn scalar_text(value: &Value) -> Result<(&'static str, String)> {
         _ => return Err(Anomaly::incorrect("xtdb/json-encode-error", "Value has no pinned JSON representation")),
     })
 }
-fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_types::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
+fn display_key(value: &Value) -> Result<String> { match value { Value::Utf8(value) => Ok(value.clone()), Value::Keyword(value) => Ok(value.as_str().into()), Value::Null => Ok("null".into()), Value::Bool(value) => Ok(value.to_string()), value => rtdb_value::numeric::integer(value).map(|value| value.to_string()).map(Ok).unwrap_or_else(|| scalar_text(value).map(|(_, text)| text)) } }
 
 /// Converts an admitted cell to Transit using the caller's allocation reservation.
 pub fn to_transit(value: &Value) -> Result<TransitValue> {
@@ -403,7 +403,7 @@ fn contains_struct(value: &Value) -> bool {
     match value {
         Value::Struct(_) => true,
         Value::Set(values) => values.iter().any(contains_struct),
-        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_types::ListView::Values(values) if values.iter().any(contains_struct)),
+        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(contains_struct)),
         Value::Map { entries, .. } => entries.iter().any(|(_, value)| contains_struct(value)),
         _ => false,
     }

@@ -3,7 +3,7 @@ use std::sync::{Arc, Weak};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use crate::SharedPlans;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_cell::LocalCatalog;
 use super::{Database, database::DatabaseFactory};
 

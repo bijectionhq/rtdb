@@ -7,7 +7,7 @@ const DIALECTS: &[(&str, bool)] = &[
     ("https://json-schema.org/draft/2019-09/schema", true),
     ("https://json-schema.org/draft/2020-12/schema", true),
 ];
-fn compile(dialect: &str, body: &str) -> rtdb_types::Result<jsonschema::Validator> {
+fn compile(dialect: &str, body: &str) -> rtdb_value::error::Result<jsonschema::Validator> {
     let schema = format!(r#"{{"$schema":"{dialect}",{body}}}"#);
     let schema = validation::view(&Json::from_registry_str(&schema)?)?;
     jsonschema::options().with_jvm_registry_semantics().build(&schema).map_err(|cause| error("json-schema", cause))

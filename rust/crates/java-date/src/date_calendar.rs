@@ -1,7 +1,7 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::LegacyTimeZone;
 
-use rtdb_types::MILLIS_PER_DAY;
+use rtdb_value::calendar::MILLIS_PER_DAY;
 use super::{date_locale::CalendarKind, error, legacy_calendar::{CUTOVER_DAY, date_from_epoch_day, gregorian_day, julian_day}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

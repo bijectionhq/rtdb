@@ -12,7 +12,7 @@ use rtdb_format::log_record::Record;
 use rtdb_reclaim::erase::{receipt::armed_deadline, rotation::retirement_deadline};
 use rtdb_tx::transact::{Op, Receipt, ScopedTransact, Transact, Window};
 use rtdb_types::transaction_api::settlement::Erasure;
-use rtdb_types::{Result, Timestamp, kernel::Pos};
+use rtdb_value::{error::Result, timestamp::Timestamp, position::Pos};
 
 use super::{erasure::{ErasureView, ErasureWork}, erasure_pending};
 
@@ -204,7 +204,7 @@ impl ErasureView<'_> {
         sink.arm(self.database.options.database, &set).await
     }
 
-    async fn owe_custody_destroys(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, groups: &[([u8; 16], rtdb_types::rtdb_v1::Basis)]) -> Result<()> {
+    async fn owe_custody_destroys(&self, meta: &rtdb_fold_persisted::meta::FoldMeta, groups: &[([u8; 16], rtdb_value::position::WireBasis)]) -> Result<()> {
         let own = self.database.options.database;
         let deadlines: std::collections::BTreeMap<_, _> = meta.custody_erase_by().collect();
         for (group, revoked) in groups {
@@ -243,7 +243,7 @@ impl ErasureView<'_> {
         false
     }
 
-    pub(super) fn settle_custody(&self, through: Option<rtdb_types::rtdb_v1::Basis>) {
+    pub(super) fn settle_custody(&self, through: Option<rtdb_value::position::WireBasis>) {
         self.database.custody.settle(through);
     }
 
@@ -251,7 +251,7 @@ impl ErasureView<'_> {
     /// where the fold holds none, as for an erase inherited through a fork.
     pub(super) fn erasure_deadline(&self, erase: Pos) -> Result<Timestamp> {
         let deadline = self.database.state().transactions.head().meta.erase_by(erase.0);
-        retirement_deadline(deadline).ok_or_else(|| rtdb_types::Anomaly::fault(
+        retirement_deadline(deadline).ok_or_else(|| rtdb_value::error::Anomaly::fault(
             "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0),
         ))
     }
@@ -266,7 +266,7 @@ impl ErasureView<'_> {
 }
 
 /// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
-fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
+fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_value::position::WireBasis)> + '_ {
     let own = meta.head().basis.database_id();
     meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
 }

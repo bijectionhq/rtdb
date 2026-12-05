@@ -13,10 +13,7 @@ use rtdb_query::StatementResidency;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{
-    EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,
-    kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication},
-};
+use {rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, Pos}, value::Value}, rtdb_types::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 
 use crate::{CaptureResidency, LogQueryCapture};
 use crate::QueryHead;

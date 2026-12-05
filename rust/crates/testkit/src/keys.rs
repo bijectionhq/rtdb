@@ -1,4 +1,4 @@
-use rtdb_types::{LineageKeys, LineageSecret, LineageSecrets, ObjectNameKey, Result, StatsSeed};
+use {rtdb_types::{LineageKeys, LineageSecret, LineageSecrets, ObjectNameKey}, rtdb_value::{error::Result, id::StatsSeed}};
 
 const SECRET: [u8; 32] = [0x5a; 32];
 
@@ -11,7 +11,7 @@ pub fn object_name_key() -> ObjectNameKey {
 }
 
 pub fn stats_seed() -> StatsSeed {
-    StatsSeed::derive(&SECRET).expect("the fixed test secret derives a seed")
+    rtdb_types::derive_stats_seed(&SECRET).expect("the fixed test secret derives a seed")
 }
 
 #[derive(Clone, Copy, Debug, Default)]

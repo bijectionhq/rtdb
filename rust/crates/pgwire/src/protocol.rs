@@ -14,7 +14,7 @@ use rtdb_session::connection::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
 use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
-use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, pg::PgType, value::Value};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_observe::storage_trace;
 use tokio::io::AsyncWrite;
@@ -423,7 +423,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 let mut columns = Vec::<arrow_array::ArrayRef>::new();
                 let mut charges = Vec::new();
                 for reserve in [fields.try_reserve_exact(count), columns.try_reserve_exact(count), charges.try_reserve_exact(charge_slots)] {
-                    reserve.map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))?;
+                    reserve.map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
                 }
                 for index in 0..count {
                     let length = input.integer()?;
@@ -431,7 +431,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     if length == -1 {
                         let ty = prepared.oids.get(index).and_then(|oid| PgType::from_oid(*oid))
                             .filter(|ty| matches!(ty, PgType::Float4s | PgType::Float8s))
-                            .and_then(PgType::logical_type).map(rtdb_types::LogicalType::maybe).unwrap_or(rtdb_types::LogicalType::Null);
+                            .and_then(PgType::logical_type).map(rtdb_value::logical::LogicalType::maybe).unwrap_or(rtdb_value::logical::LogicalType::Null);
                         let field = rtdb_columnar::to_field(&name, &ty)?;
                         columns.push(arrow_array::new_null_array(field.data_type(), 1));
                         fields.push(field);
@@ -442,7 +442,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                         if matches!(prepared.control().map(SessionControl::kind), Some(
                             ControlKind::Begin | ControlKind::SetTransaction | ControlKind::SetTimeZone | ControlKind::SetAwaitToken
                         )) {
-                            Anomaly::new_nullable(rtdb_types::AnomalyCategory::Fault, "xtdb.error/unknown", None)
+                            Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "xtdb.error/unknown", None)
                         } else {
                             protocol("Argument count differs from parameter OIDs")
                         }
@@ -696,7 +696,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let oid_capacity = oids.capacity().max(parameter_count);
         let reservation = self.node.memory().reserve(retained_prepared_bytes(source, &command, oid_capacity, columns.as_deref())?)?;
         oids.try_reserve_exact(parameter_count.saturating_sub(oids.len()))
-            .map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))?;
+            .map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
         oids.resize(parameter_count, 0);
         Ok(Arc::new(Prepared { body: PreparedBody::Ordinary { source: source.into(), command, kind }, oids, columns, _reservation: reservation }))
     }
@@ -794,7 +794,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         if let Some(cursor) = cursor {
             if let (Some(PreparedKind::Control(_)), Some(columns)) = (prepared.ordinary_kind(), &portal.columns) {
                 let actual = cursor.runtime_schema();
-                if columns.len() != actual.len() || columns.iter().zip(actual.fields()).any(|(column, field)| !column.ty.accepts_result(&field.data_type).unwrap_or(false)) { return Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "xtdb/prepared-query-out-of-date", "cached plan must not change result type")); }
+                if columns.len() != actual.len() || columns.iter().zip(actual.fields()).any(|(column, field)| !column.ty.accepts_result(&field.data_type).unwrap_or(false)) { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, "xtdb/prepared-query-out-of-date", "cached plan must not change result type")); }
             }
             portal.state = PortalState::Query(QueryPortal::new(cursor));
         }
@@ -1311,8 +1311,8 @@ fn java_regex_whitespace(character: char) -> bool {
 }
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
-    if error.is(rtdb_types::AnomalyKind::ResourceExhausted) { return error; }
-    Anomaly::new_nullable(rtdb_types::AnomalyCategory::Incorrect, "xtdb.pgwire/invalid-arg-representation", error.message)
+    if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) { return error; }
+    Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.pgwire/invalid-arg-representation", error.message)
         .with_context("arg-idx", index.into()).with_context("arg-format", if format == Format::Binary { "binary" } else { "text" }.into())
 }
 fn item_format(formats: &[Format], count: usize, index: usize) -> Result<Format> { match formats.len() { 0 => Ok(Format::Text), 1 => Ok(formats[0]), length if length == count => Ok(formats[index]), _ => Err(protocol("Invalid format code count")) } }
@@ -1439,7 +1439,7 @@ fn direct_primitive(ty: PgType, format: Format, field: &arrow_schema::Field, arr
         DataType::Float32 if ty == PgType::Float4 => {
             let value = array.as_primitive::<Float32Type>().value(row);
             if binary { out.cell(&value.to_be_bytes())?; }
-            else { out.cell(rtdb_types::java_f32_text(value).as_bytes())?; }
+            else { out.cell(rtdb_value::float_text::java_f32_text(value).as_bytes())?; }
         }
         DataType::Float32 | DataType::Float64 => {
             let value = if data_type == &DataType::Float32 {
@@ -1450,8 +1450,8 @@ fn direct_primitive(ty: PgType, format: Format, field: &arrow_schema::Field, arr
             match (ty, binary) {
                 (PgType::Float4, true) => out.cell(&(value as f32).to_be_bytes())?,
                 (PgType::Float8, true) => out.cell(&value.to_be_bytes())?,
-                (PgType::Float4, false) => out.cell(rtdb_types::java_f32_text(value as f32).as_bytes())?,
-                _ => out.cell(rtdb_types::java_f64_text(value).as_bytes())?,
+                (PgType::Float4, false) => out.cell(rtdb_value::float_text::java_f32_text(value as f32).as_bytes())?,
+                _ => out.cell(rtdb_value::float_text::java_f64_text(value).as_bytes())?,
             }
         }
         DataType::Boolean => {
@@ -1590,7 +1590,7 @@ mod tests {
     #[test]
     fn result_layout_reuses_equal_schemas_under_a_full_budget() {
         use arrow_schema::{DataType, Field, Schema};
-        use rtdb_types::ScalarType;
+        use rtdb_value::logical::ScalarType;
 
         let schema = Arc::new(Schema::new(vec![
             Field::new("n", DataType::Int64, false),
@@ -1620,7 +1620,7 @@ mod tests {
     #[test]
     fn result_layout_replaces_changed_metadata_and_validates_new_fields() {
         use arrow_schema::Schema;
-        use rtdb_types::ScalarType;
+        use rtdb_value::logical::ScalarType;
 
         let decimal = |scale| LogicalType::Scalar(ScalarType::Decimal { precision: 12, scale, bit_width: 128 });
         let field = |scale| rtdb_columnar::to_field("n", &decimal(scale)).unwrap();
@@ -1651,7 +1651,7 @@ mod tests {
 
     #[test]
     fn postgres_arrow_cells_match_the_value_codec_in_both_formats() {
-        use rtdb_types::{LogicalType, ScalarType, TimeUnit};
+        use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
 
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1717,7 +1717,7 @@ mod tests {
 
     #[test]
     fn integer_cells_outside_the_declared_width_are_refused_not_wrapped() {
-        use rtdb_types::{LogicalType, ScalarType};
+        use rtdb_value::logical::{LogicalType, ScalarType};
 
         let environment = SessionEnvironment::default();
         let memory = MemoryBudget::new(1 << 20);
@@ -1782,7 +1782,7 @@ mod tests {
             } else {
                 bytes[bytes.len() - usize::from(width / 8)..].to_vec()
             };
-            let value = Value::Decimal(rtdb_types::DecimalValue::new(unscaled, 8, scale, width).unwrap());
+            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(unscaled, 8, scale, width).unwrap());
             let logical = value.logical_type().maybe();
             let field = rtdb_columnar::to_field("numeric", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, &[value.clone(), Value::Null]).unwrap();
@@ -1816,7 +1816,7 @@ mod tests {
             (-4101, 256, "rtdb/memory-budget-exceeded"),
             (-4101, 8192 + 256, "rtdb/memory-budget-exceeded"),
         ] {
-            let value = Value::Decimal(rtdb_types::DecimalValue::new(3i128.to_be_bytes().to_vec(), 8, scale, 128).unwrap());
+            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(3i128.to_be_bytes().to_vec(), 8, scale, 128).unwrap());
             let logical = value.logical_type();
             let field = rtdb_columnar::to_field("numeric", &logical).unwrap();
             let array = rtdb_columnar::copy_array(&logical, std::slice::from_ref(&value)).unwrap();
@@ -1839,15 +1839,15 @@ mod tests {
         let diagnostic = rtdb_format::transit::encode_anomaly(
             &Anomaly::incorrect("demo/invalid", "input"),
         ).unwrap();
-        let value = Value::Struct(rtdb_types::StructFields::from([
+        let value = Value::Struct(rtdb_value::ordered::StructFields::from([
             ("typed".into(), Value::list(vec![
                 Value::Bool(true),
                 Value::U64(u64::MAX),
                 Value::F32(-0.0),
                 Value::F64(5e-9),
-                Value::Keyword(rtdb_types::Keyword::from_name("x/y")),
-                Value::Time { value: 123, unit: rtdb_types::TimeUnit::Nanosecond, bit_width: 64 },
-                Value::Timestamp { value: -1001, unit: rtdb_types::TimeUnit::Nanosecond, timezone: Some("Europe/London".into()) },
+                Value::Keyword(rtdb_value::id::Keyword::from_name("x/y")),
+                Value::Time { value: 123, unit: rtdb_value::logical::TimeUnit::Nanosecond, bit_width: 64 },
+                Value::Timestamp { value: -1001, unit: rtdb_value::logical::TimeUnit::Nanosecond, timezone: Some("Europe/London".into()) },
                 Value::Uuid([3; 16]),
                 Value::Null,
             ])),
@@ -1939,9 +1939,9 @@ mod tests {
     fn argument_reclassification_preserves_nullable_messages_and_parameter_location() {
         for message in [None, Some(String::new()), Some("invalid input".into())] {
             for format in [Format::Text, Format::Binary] {
-                let error = invalid_argument(Anomaly::new_nullable(rtdb_types::AnomalyCategory::Fault, "test/decode", message.clone()), 2, format);
+                let error = invalid_argument(Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/decode", message.clone()), 2, format);
                 assert_eq!(error.message, message);
-                assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+                assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
                 assert_eq!(error.code, "xtdb.pgwire/invalid-arg-representation");
                 assert_eq!(error.context["arg-idx"], 2);
                 assert_eq!(error.context["arg-format"], if format == Format::Binary { "binary" } else { "text" });
@@ -2129,8 +2129,8 @@ mod tests {
         let node = frontend.node.clone();
         let driver = tokio::spawn(driver.run());
         let memory = Arc::clone(node.memory());
-        let future_cutoff = rtdb_types::Timestamp(node.now().0 + 60_000_000);
-        let expired_cutoff = rtdb_types::Timestamp(node.now().0 - 1);
+        let future_cutoff = rtdb_value::timestamp::Timestamp(node.now().0 + 60_000_000);
+        let expired_cutoff = rtdb_value::timestamp::Timestamp(node.now().0 - 1);
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
         frontend.simple("INSERT INTO counters (_id, n) VALUES (1, 0), (2, 0), (3, 0)", &mut writer).await.unwrap();
 
@@ -2292,7 +2292,7 @@ mod tests {
             let valid = bind_frame(format, valid);
             let blocked = memory.reserve(memory.limit_bytes() - memory.used_bytes() - 4096).unwrap();
             let error = frontend.message(&valid, &mut writer).await.unwrap_err();
-            assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+            assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
             assert_eq!(error.code, "rtdb/memory-budget-exceeded");
             assert_eq!(crate::error::state(&error), "XX000");
             assert!(!frontend.portals.contains_key("candidate"));
@@ -2781,7 +2781,7 @@ mod argument_tests {
     use rtdb_pg_codec::Format;
     use rtdb_tx::{source::SourceTransaction, SqlArguments, TxOp};
     use rtdb_types::transaction_api::submission::SubmitOptions;
-    use rtdb_types::PgType;
+    use rtdb_value::pg::PgType;
 
     #[test]
     fn canonical_pgwire_arguments_keep_legacy_sql_log_bytes() {

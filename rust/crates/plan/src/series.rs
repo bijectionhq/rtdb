@@ -1,5 +1,5 @@
 use crate::BuiltinFunction as B;
-use rtdb_types::{Anomaly, IntervalUnit, LogicalType as L, Result, ScalarType as S, TimeUnit};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit}};
 
 pub(crate) fn series_type(_: B, arguments: &[L]) -> Result<L> {
     let flags = arguments.get(3).cloned().unwrap_or(L::Scalar(S::Bool));

@@ -1,14 +1,14 @@
-use rtdb_types::{LogicalType, Value};
+use rtdb_value::{logical::LogicalType, value::Value};
 
 use crate::ScalarKey;
 #[cfg(test)]
-use {crate::keys::hash_values, rtdb_expr::null_eq_in_timezone, rtdb_types::Result, std::sync::Arc};
+use {crate::keys::hash_values, rtdb_expr::null_eq_in_timezone, rtdb_value::error::Result, std::sync::Arc};
 
 pub(super) fn has_uri(value: &Value) -> bool {
     match value {
         Value::Uri(_) => true,
         Value::Set(values) => values.iter().any(has_uri),
-        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_types::ListView::Values(values) if values.iter().any(has_uri)),
+        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(has_uri)),
         Value::Struct(fields) => fields.values().any(has_uri),
         Value::Map { entries, .. } => entries.iter().any(|(key,value)| has_uri(key) || has_uri(value)),
         _ => false,
@@ -46,11 +46,11 @@ fn holds_temporal(value: &Value) -> bool {
         Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) | Value::Date(_) | Value::TimestampTzRange { .. } => true,
         Value::Set(values) => values.iter().any(holds_temporal),
         Value::List(values) | Value::FixedSizeList(values) => match values.view() {
-            rtdb_types::ListView::Values(values) => values.iter().any(holds_temporal),
-            rtdb_types::ListView::Scalars(_) => values.element_type().legs().iter().any(|leg|
-                matches!(leg, LogicalType::Scalar(rtdb_types::ScalarType::Timestamp { .. }
-                    | rtdb_types::ScalarType::DateDay | rtdb_types::ScalarType::DateMilli))),
-            rtdb_types::ListView::Union(_) => values.iter().any(|value| holds_temporal(value.as_ref())),
+            rtdb_value::list_value::ListView::Values(values) => values.iter().any(holds_temporal),
+            rtdb_value::list_value::ListView::Scalars(_) => values.element_type().legs().iter().any(|leg|
+                matches!(leg, LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { .. }
+                    | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli))),
+            rtdb_value::list_value::ListView::Union(_) => values.iter().any(|value| holds_temporal(value.as_ref())),
             _ => false,
         },
         Value::Struct(fields) => fields.values().any(holds_temporal),
@@ -132,33 +132,33 @@ mod uri_equality_tests {
 #[cfg(test)]
 mod equality_allocation_tests {
     use super::*;
-    use rtdb_format::transit::{TransitValue,encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::encode_msgpack};
 
     #[test]
     fn packed_temporal_lists_share_the_hash_of_equivalent_scalar_lists() {
         let target = rtdb_plan::CastTarget::List(Box::new(rtdb_plan::CastTarget::Fixed(
-            LogicalType::Scalar(rtdb_types::ScalarType::DateDay),
+            LogicalType::Scalar(rtdb_value::logical::ScalarType::DateDay),
         )));
         let source = Value::list(vec![Value::Utf8("1970-01-02".into())]);
         let packed = [rtdb_expr::cast_target(&source, &target, "UTC").unwrap()];
         let scalar = [Value::list(vec![Value::DateDay(1)])];
-        assert!(matches!(packed[0].list_view(), Some(rtdb_types::ListView::Scalars(_))));
+        assert!(matches!(packed[0].list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
         assert_eq!(equality_hash(&packed, "UTC"), equality_hash(&scalar, "UTC"));
         let memory = rtdb_types::MemoryBudget::new(1 << 20);
         assert!(rows_equal(&packed, &scalar, "UTC", &memory).unwrap());
     }
 
-    fn timestamp(value: i64, unit: rtdb_types::TimeUnit, timezone: Option<&str>) -> Value {
+    fn timestamp(value: i64, unit: rtdb_value::logical::TimeUnit, timezone: Option<&str>) -> Value {
         Value::Timestamp { value, unit, timezone: timezone.map(str::to_owned) }
     }
 
     fn wrapped(value: Value) -> Value {
-        Value::Struct(rtdb_types::StructFields::from([("at".to_owned(), Value::list(vec![value])), ("n".to_owned(), Value::I64(1))]))
+        Value::Struct(rtdb_value::ordered::StructFields::from([("at".to_owned(), Value::list(vec![value])), ("n".to_owned(), Value::I64(1))]))
     }
 
     #[test]
     fn nested_date_times_equal_under_the_session_zone_share_a_hash() {
-        use rtdb_types::TimeUnit::{Microsecond, Millisecond};
+        use rtdb_value::logical::TimeUnit::{Microsecond, Millisecond};
         let memory = rtdb_types::MemoryBudget::new(1 << 20);
         let micros = [wrapped(timestamp(86_400_000_000, Microsecond, None))];
         let equal = [
@@ -179,7 +179,7 @@ mod equality_allocation_tests {
 
     #[test]
     fn sets_and_maps_of_date_times_hash_by_their_members_in_any_order() {
-        use rtdb_types::TimeUnit::{Microsecond, Millisecond};
+        use rtdb_value::logical::TimeUnit::{Microsecond, Millisecond};
         let at = |seconds: i64| timestamp(seconds * 1_000_000, Microsecond, None);
         let set = Value::Set(vec![at(1), at(2), Value::DateDay(3)]);
         let reordered = Value::Set(vec![Value::DateDay(3), timestamp(2_000, Millisecond, None), at(1)]);
@@ -187,7 +187,7 @@ mod equality_allocation_tests {
         let structs = |first: bool| {
             let fields = [("at".to_owned(), at(1)), ("n".to_owned(), Value::I64(1))];
             let fields = if first { fields } else { let [a, b] = fields; [b, a] };
-            Value::Set(vec![Value::Struct(rtdb_types::StructFields::from(fields))])
+            Value::Set(vec![Value::Struct(rtdb_value::ordered::StructFields::from(fields))])
         };
         assert_eq!(equality_hash(&[structs(true)], "UTC"), equality_hash(&[structs(false)], "UTC"));
         let map = |entries: Vec<(Value, Value)>| Value::Map { entries, sorted: false };
@@ -204,7 +204,7 @@ mod equality_allocation_tests {
     #[test]
     fn distinct_nested_date_times_spread_across_hashes() {
         let hashes: std::collections::HashSet<u32> = (0..1_000i64)
-            .map(|second| equality_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_types::TimeUnit::Microsecond, None))], "UTC"))
+            .map(|second| equality_hash(&[wrapped(timestamp(second * 1_000_000, rtdb_value::logical::TimeUnit::Microsecond, None))], "UTC"))
             .collect();
         assert!(hashes.len() > 990, "{} distinct hashes", hashes.len());
     }

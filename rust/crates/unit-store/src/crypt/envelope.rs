@@ -1,4 +1,4 @@
-use rtdb_types::{Result, kernel::DatabaseId};
+use {rtdb_value::error::Result, rtdb_types::kernel::DatabaseId};
 use zeroize::Zeroizing;
 
 use crate::crypt::{

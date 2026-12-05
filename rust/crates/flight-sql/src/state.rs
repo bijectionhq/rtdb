@@ -42,7 +42,7 @@ impl ClientSessionBackend for FlightNode {
         }
     }
 
-    fn memory_error(error: rtdb_types::Anomaly) -> Status { status(error) }
+    fn memory_error(error: rtdb_value::error::Anomaly) -> Status { status(error) }
 }
 
 pub(crate) struct ConnectionResource { pub native: tokio::sync::Mutex<NativeSession<NativeSessionService<Node>>>, pub cancellation: CancellationToken, closed: AtomicBool }

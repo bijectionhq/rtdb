@@ -1,5 +1,5 @@
 use std::{fmt::Write, sync::Arc};
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, MemoryReservation};
+use {rtdb_types::{AllocationScope, MemoryBudget, MemoryReservation}, rtdb_value::error::Anomaly};
 use crate::lexer::{Kind, Position};
 use super::{NoViableAlternative, ParserControl, ParserSession, RuntimeError, RuntimeProblem, RuntimeResult};
 use super::super::{PredictionError, PredictionMode, capacity_error};
@@ -111,7 +111,7 @@ pub(super) fn message_size(sizes: impl IntoIterator<Item = usize>) -> Result<usi
 pub(super) fn message_buffer(capacity: usize) -> Result<String, PredictionError> {
     let mut buffer = String::new();
     buffer.try_reserve_exact(capacity).map_err(|error| {
-        PredictionError::Admission(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))
+        PredictionError::Admission(Anomaly::incorrect("rtdb/allocation-failed", error.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))
     })?;
     Ok(buffer)
 }

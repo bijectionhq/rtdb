@@ -1,6 +1,6 @@
 use rtdb_types::transaction_api::submission::is_reserved_write_schema;
-use rtdb_types::transit_value::AnomalyTransitContext;
-use rtdb_types::StructFields;
+use rtdb_value::transit_value::AnomalyTransitContext;
+use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::Arc;
 
@@ -13,7 +13,7 @@ use rtdb_columnar::conform::{has_non_ordinal_dense_union, normalize_dense_union_
 use rtdb_columnar::{ArrowCell, BatchBuilder, OwnedBatch, build_array, copy_array_refs, estimate_builder_bytes, estimate_builder_bytes_refs, estimate_read_value_bytes, from_field, read_value, struct_field_cell, to_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, envelope::{SourceBody, SourceMessage}};
-use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::OrderedSet, timestamp::Timestamp, value::Value}, rtdb_types::SourcePosition};
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, SqlArguments, TxOp};
@@ -604,7 +604,7 @@ pub(crate) fn document_id(document: &StructFields<Value>, memory: &Arc<MemoryBud
     })?;
     let _scratch = memory.reserve(bound)?;
     let typed = rtdb_format::transit::document_to_transit(document)?;
-    let _json = memory.reserve(rtdb_format::transit::json_value_allocation_bound(&typed)?)?;
+    let _json = memory.reserve(rtdb_value::transit_value::json_value_allocation_bound(&typed)?)?;
     Err(Anomaly::incorrect("missing-id", "missing '_id'").with_transit_context("doc", &typed)?)
 }
 
@@ -1449,7 +1449,7 @@ fn coalesce_submitted_numeric_lists(
 ) -> Result<Option<(ArrayRef, Arc<MemoryReservation>)>> {
     let DataType::List(element) = field.data_type() else { return Ok(None); };
     if lists.len() < 2 || !field.metadata().is_empty()
-        || !rtdb_types::ListValue::supports_numeric_arrow(element) {
+        || !rtdb_value::list_value::ListValue::supports_numeric_arrow(element) {
         return Ok(None);
     }
     fn submitted_page<'a>(list: &SourceDocuments<'a>) -> Option<&'a StructArray> {
@@ -1624,8 +1624,8 @@ impl SourceOperationReader<'_> {
                     (value("relation")?, value("basis_id")?, value("basis_time")?, value("scope")?, value("frontier")?, value("until")?)
                 else { return Err(invalid("Owned range witness has invalid fields")); };
                 TxOp::CheckDurableRange {
-                    relation: rtdb_types::RangeRelation::new(relation)?,
-                    basis: rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(basis_id), system_time: Timestamp(basis_time) },
+                    relation: rtdb_value::id::RangeRelation::new(relation)?,
+                    basis: rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(basis_id), system_time: Timestamp(basis_time) },
                     scope: rtdb_format::PlacedAttemptScope::decode(&scope)?,
                     frontier, until: Timestamp(until),
                     region: match name.as_str() {
@@ -1636,7 +1636,7 @@ impl SourceOperationReader<'_> {
                             let (Value::I64(anchor), Value::I64(from), Value::I64(to)) =
                                 (value("anchor")?, value("valid_from")?, value("valid_to")?)
                             else { return Err(invalid("Owned entity range witness has invalid bounds")); };
-                            let valid = rtdb_types::Interval::from_micros(from, to)?;
+                            let valid = rtdb_value::time::Interval::from_micros(from, to)?;
                             if anchor < 0 || valid.is_empty() {
                                 return Err(invalid("Owned entity range witness needs a covered, nonempty region"));
                             }
@@ -1667,7 +1667,7 @@ impl SourceOperationReader<'_> {
                 if id < 0 || micros <= 0 { return Err(invalid("Invalid funded clock slot")); }
                 TxOp::FundedClockSlot {
                     slot: rtdb_format::decision_clock::FundedClockSlot {
-                        through: rtdb_types::TxId(id), reading: Timestamp(micros),
+                        through: rtdb_value::position::TxId(id), reading: Timestamp(micros),
                         issued: rtdb_format::decision_clock::DecisionObservation::decode(&issued)?, funded,
                     },
                 }
@@ -1689,7 +1689,7 @@ impl SourceOperationReader<'_> {
                     };
                     if until <= 0 || before < until { return Err(invalid("Invalid physical log deadline")); }
                     let certificate = certificate.as_slice().try_into().map_err(|_| invalid("Invalid clock certificate digest length"))?;
-                    Some(rtdb_types::TimedLogCutoff::new(Timestamp(before), certificate)?)
+                    Some(rtdb_value::time::TimedLogCutoff::new(Timestamp(before), certificate)?)
                 } else { None };
                 TxOp::FundedDeadline { until: Timestamp(until), recheck_at_staging: name != "rtdb-funded-deadline-v1", log_before }
             }
@@ -1975,7 +1975,7 @@ mod tests {
 
     use super::*;
     use rtdb_columnar::copy_array;
-    use rtdb_types::ListKind;
+    use rtdb_value::logical::ListKind;
 
     fn budget() -> Arc<MemoryBudget> { MemoryBudget::new(128 * 1024 * 1024) }
 
@@ -2521,7 +2521,7 @@ mod tests {
     fn uuid_uploads_keep_their_arrow_types_and_nulls_on_source_replay() {
         let memory = budget();
         let table = TableRef::new("public", "docs");
-        let uuid = LogicalType::Scalar(rtdb_types::ScalarType::Uuid);
+        let uuid = LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
         let insert = |id, logical: &LogicalType, value| {
             let schema = Arc::new(Schema::new(vec![
                 Field::new("_id", DataType::Int64, false), to_field("v", logical).unwrap(),
@@ -2550,7 +2550,7 @@ mod tests {
     #[test]
     fn an_all_null_uuid_id_reaches_the_missing_id_error() {
         let memory = budget();
-        let uuid = LogicalType::Scalar(rtdb_types::ScalarType::Uuid).maybe();
+        let uuid = LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid).maybe();
         let schema = Arc::new(Schema::new(vec![to_field("_id", &uuid).unwrap()]));
         let batch = RecordBatch::try_new(schema, vec![rtdb_columnar::copy_array(&uuid, &[Value::Null]).unwrap()]).unwrap();
         let batch = OwnedBatch::new(batch, &memory).unwrap();
@@ -2588,7 +2588,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let values = [
             Value::I8(i8::MIN), Value::I16(i16::MIN), Value::I32(i32::MIN), Value::I64(i64::MIN),
-            Value::Utf8("places/東京".into()), Value::Keyword(rtdb_types::Keyword::from_name("places/東京")),
+            Value::Utf8("places/東京".into()), Value::Keyword(rtdb_value::id::Keyword::from_name("places/東京")),
             Value::Uuid([3; 16]),
         ];
         let rows = |values: &[Value]| values.iter().map(|value| {
@@ -2596,7 +2596,7 @@ mod tests {
         }).collect::<Vec<_>>();
         let arrow = |values: &[Value]| {
             let logical = LogicalType::join_all(&values.iter().map(Value::logical_type).collect::<Vec<_>>());
-            let text = LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
+            let text = LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8);
             let fields = vec![to_field("_id", &logical).unwrap(), to_field("body", &text).unwrap()].into();
             let columns = [rtdb_columnar::copy_array(&logical, values).unwrap(),
                 rtdb_columnar::copy_array(&text, &vec![Value::Utf8("document".into()); values.len()]).unwrap()];
@@ -2635,7 +2635,7 @@ mod tests {
         use arrow_buffer::{Buffer, NullBuffer};
 
         let memory = budget();
-        let logical = LogicalType::Scalar(rtdb_types::ScalarType::Uuid).maybe();
+        let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid).maybe();
         let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false), to_field("v", &logical).unwrap()]));
         let upload = |validity| {
             let bytes = Buffer::from_vec(vec![3_u8; 32]);
@@ -3039,7 +3039,7 @@ mod tests {
     fn joining_fixed_size_list_uploads_does_not_allocate_inactive_union_children() {
         let width = 1 << 20;
         let element = LogicalType::Scalar(ScalarType::I64).join(&LogicalType::Scalar(ScalarType::FixedSizeBinary(width)));
-        let list = LogicalType::List { kind: rtdb_types::ListKind::FixedSizeList(1), element: Box::new(element) };
+        let list = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(1), element: Box::new(element) };
         let field = Arc::new(to_field("items", &list).unwrap());
         let page = |value: i64| {
             let column = build_array(&list, &[Value::FixedSizeList(vec![Value::I64(value)].into())]).unwrap();
@@ -3098,7 +3098,7 @@ mod tests {
     fn normalizing_nullable_fixed_size_lists_bounds_padding_by_its_null_leg() {
         let width = 1 << 20;
         let element = LogicalType::Scalar(ScalarType::FixedSizeBinary(width)).join(&LogicalType::Scalar(ScalarType::I64)).maybe();
-        let list = LogicalType::List { kind: rtdb_types::ListKind::FixedSizeList(1), element: Box::new(element) };
+        let list = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(1), element: Box::new(element) };
         let value = Value::FixedSizeList(vec![Value::I64(13)].into());
         let array = build_array(&list, std::slice::from_ref(&value)).unwrap();
         let legs = UnionFields::try_new([2, 4], [
@@ -3124,7 +3124,7 @@ mod tests {
     #[test]
     fn fixed_size_list_ingest_rejects_visible_bottom_children_and_accepts_masked_ones() {
         use arrow_buffer::NullBuffer;
-        let ty = LogicalType::List { kind: rtdb_types::ListKind::FixedSizeList(1), element: Box::new(LogicalType::Nothing) }.maybe();
+        let ty = LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(1), element: Box::new(LogicalType::Nothing) }.maybe();
         let field = to_field("items", &ty).unwrap();
         let batch = |nulls| {
             let array = arrow_array::new_empty_array(field.data_type()).to_data().into_builder().len(1)
@@ -3330,7 +3330,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let submitted = vec![
             EntityId::String("doc".into()),
-            EntityId::Keyword(rtdb_types::Keyword::from_name("places/doc")),
+            EntityId::Keyword(rtdb_value::id::Keyword::from_name("places/doc")),
             EntityId::Integer(-7),
             EntityId::Uuid([9; 16]),
         ];
@@ -3628,12 +3628,12 @@ mod tests {
 
     #[test]
     fn canonical_source_receipts_gather_extended_types_as_rows_would() {
-        use rtdb_types::{DecimalValue, RunEndWidth};
+        use rtdb_value::{decimal_text::DecimalValue, logical::RunEndWidth};
 
         let memory = budget();
         let decimal = Value::Decimal(DecimalValue::new((-913i128).to_be_bytes().to_vec(), 64, 129, 128).unwrap());
         let interval = Value::IntervalMonthDayMicro { months: -7, days: 5, nanoseconds: i64::MIN + 1 };
-        let keyword = Value::Keyword(rtdb_types::Keyword::from_name(":stored/name"));
+        let keyword = Value::Keyword(rtdb_value::id::Keyword::from_name(":stored/name"));
         let uri = Value::Uri("https://example.test/a%2Fb?q=1".into());
         let map = Value::Map { sorted: false, entries: vec![
             (keyword.clone(), interval.clone()), (keyword.clone(), Value::Null),
@@ -3675,7 +3675,7 @@ mod tests {
                 let selected = cells.iter().map(Some).collect::<Vec<_>>();
                 assert!(gather_document_column(&target, &ty, &selected, &memory).unwrap().is_some(), "{}", field.name());
                 assert!(gather_document_column(&target, &ty, &selected, &MemoryBudget::new(0))
-                    .unwrap_err().is(rtdb_types::AnomalyKind::ResourceExhausted));
+                    .unwrap_err().is(rtdb_value::error::AnomalyKind::ResourceExhausted));
             }
             let table = TableRef::new("public", "docs");
             let actual = SourceTransaction::from_operations(vec![Operation::Public(TxOp::WriteArrowDocs {
@@ -3882,7 +3882,7 @@ mod tests {
     fn raw_decimal_sql_arguments_retain_metadata_and_coefficients_through_the_source_codec() {
         let memory = budget();
         for precision in [i32::MIN, -1, 0, 1, 256, i32::MAX] {
-            let value = Value::Decimal(rtdb_types::DecimalValue::new(18i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap());
+            let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(18i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap());
             let args = SqlArguments::new(vec![value.logical_type()], vec![vec![value.clone()]], &memory).unwrap();
             let source = SourceTransaction::new(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) VALUES (2, ?)".into(), args: Some(args) }], SubmitOptions::default(), &memory).unwrap();
             let decoded = roundtrip(&source);
@@ -3924,6 +3924,6 @@ mod tests {
 
 
 
-fn range_evidence_bytes(relation: &rtdb_types::RangeRelation, region: &Option<Arc<rtdb_types::range_evidence::RangeEvidence>>) -> usize {
+fn range_evidence_bytes(relation: &rtdb_value::id::RangeRelation, region: &Option<Arc<rtdb_types::range_evidence::RangeEvidence>>) -> usize {
     relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes())
 }

@@ -17,7 +17,7 @@ use protox::{
     file::{File, FileResolver},
 };
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{ConnectData, ConversionContext, error};
 
@@ -303,7 +303,7 @@ struct Imports {
 struct ImportAdmission {
     budget: Arc<MemoryBudget>,
     charges: RefCell<Vec<Arc<MemoryReservation>>>,
-    failure: RefCell<Option<rtdb_types::Anomaly>>,
+    failure: RefCell<Option<rtdb_value::error::Anomaly>>,
 }
 
 impl ImportAdmission {
@@ -452,7 +452,7 @@ pub(super) fn message_json(
         .map_err(|cause| error("conversion-error", cause))
 }
 
-pub(super) fn overflow() -> rtdb_types::Anomaly {
+pub(super) fn overflow() -> rtdb_value::error::Anomaly {
     error(
         "allocation-overflow",
         "Protobuf converter allocation overflow",

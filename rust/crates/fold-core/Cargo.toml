@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 async-trait.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true

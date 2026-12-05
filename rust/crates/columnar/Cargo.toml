@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-types.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

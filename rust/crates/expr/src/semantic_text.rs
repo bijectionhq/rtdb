@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 pub(crate) trait Sink {
     fn push(&mut self,text: &str) -> Result<()>;
@@ -69,7 +69,7 @@ fn character<S: Sink + ?Sized>(sink: &mut S,value: char) -> Result<()> { sink.pu
 mod tests {
     use super::*;
     use std::cell::Cell;
-    use rtdb_types::Anomaly;
+    use rtdb_value::error::Anomaly;
 
     #[derive(Default)]
     struct Recording { attempts: Vec<String>,failure: Option<usize> }

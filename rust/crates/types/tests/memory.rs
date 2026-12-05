@@ -1,5 +1,5 @@
 use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
-use rtdb_types::{AnomalyKind, MemoryBudget};
+use {rtdb_value::error::AnomalyKind, rtdb_types::MemoryBudget};
 
 #[test]
 fn shrinking_a_lease_releases_every_ancestor_without_changing_peaks() {

@@ -6,7 +6,7 @@ use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_log::{DatabaseLog, WitnessSource};
 use rtdb_store::directory::Registers;
-use rtdb_types::{LineageSecrets, MemoryBudget, Result, Timestamp};
+use {rtdb_types::{LineageSecrets, MemoryBudget}, rtdb_value::{error::Result, timestamp::Timestamp}};
 use uuid::Uuid;
 use rtdb_writer::{Collection, DomainId, DomainOptions, DomainStorage};
 use rtdb_erasure::ByReachability;

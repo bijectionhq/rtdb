@@ -14,7 +14,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, position::Pos}, rtdb_types::kernel::Digest};
 use tokio_util::sync::CancellationToken;
 
 use crate::{definition::{self, Definitions, VectorDefinition}, file, kmeans, rows::IndexedRows};

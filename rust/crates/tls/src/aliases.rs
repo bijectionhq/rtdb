@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::invalid;
 
 pub(super) struct JksEntries<T> { buckets: Vec<VecDeque<(Vec<u16>, T)>>, count: usize }

@@ -1,5 +1,5 @@
 use crate::BuiltinFunction as B;
-use rtdb_types::{Anomaly, ListKind, LogicalType as L, Result, ScalarType as S};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType as L, ScalarType as S}};
 
 pub(crate) fn format_type(_: B, arguments: &[L]) -> Result<L> {
     if arguments[0] != L::Null && !arguments[0].legs().contains(&L::Scalar(S::Utf8)) {

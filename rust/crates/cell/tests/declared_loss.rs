@@ -16,7 +16,7 @@ const QUIET_MS: u64 = 100;
 struct OnePool(PoolLog);
 
 impl PoolLogs for OnePool {
-    fn of(&self, _: &Pool) -> rtdb_types::Result<PoolLog> { Ok(self.0.clone()) }
+    fn of(&self, _: &Pool) -> rtdb_value::error::Result<PoolLog> { Ok(self.0.clone()) }
 }
 
 fn loss_lifecycle(shared: &SharedLog) -> (Arc<CellLifecycle>, PoolLog) {

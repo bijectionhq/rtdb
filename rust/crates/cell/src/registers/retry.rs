@@ -1,6 +1,6 @@
 //! Retry registers pair a lifecycle request with its expiry timer.
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

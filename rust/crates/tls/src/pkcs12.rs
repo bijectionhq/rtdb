@@ -1,7 +1,7 @@
 use openssl::{hash::{Hasher, MessageDigest}, pkey::PKey, provider::Provider, sign::Signer, symm::{Cipher, Crypter, Mode}, x509::X509};
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
 use super::{CertificateIdentifiers, DistinguishedName, Identity, Parts, ProtectedIdentity, invalid, x500::{equals_ignore_case_utf16, lowercase_utf16}};

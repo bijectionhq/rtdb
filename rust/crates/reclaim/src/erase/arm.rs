@@ -1,4 +1,4 @@
-use rtdb_types::kernel::{Op, Pos};
+use {rtdb_types::kernel::Op, rtdb_value::position::Pos};
 use super::{PPM, arm_timely, rearm_due};
 use super::state::{Erase, ErasureState, Scope};
 use super::rotation::Rotation;

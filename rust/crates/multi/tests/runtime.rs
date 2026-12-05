@@ -1,6 +1,6 @@
 use std::time::Duration;
 use rtdb_host::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio::net::TcpStream;
 
 async fn open(config: NodeConfiguration) -> Result<(ServerHandle, ServerDriver)> {

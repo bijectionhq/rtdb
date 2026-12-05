@@ -1,15 +1,15 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_plan::{InspectionTable, SystemTable, TableBinding, TableSource};
-use rtdb_types::{ListKind, LogicalType as L, ScalarType as S, TableRef, TimeUnit};
+use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S, TimeUnit}, id::TableRef};
 
 pub struct Definition { source: TableSource, fields: &'static str }
-pub fn allocation_bound(database: &str) -> rtdb_types::Result<usize> {
+pub fn allocation_bound(database: &str) -> rtdb_value::error::Result<usize> {
     DEFINITIONS.iter().try_fold(4096usize, |bytes, definition| {
         bytes.checked_add(definition.allocation_bound(database)?).ok_or_else(system_schema_size)
     })
 }
-fn system_schema_size() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect("rtdb.query/catalog-size", "System schema allocation exceeds addressable memory")
+fn system_schema_size() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect("rtdb.query/catalog-size", "System schema allocation exceeds addressable memory")
 }
 pub const DEFINITIONS: &[Definition] = &[
     Definition { source: TableSource::System(SystemTable::Tables), fields: "table_catalog:s table_schema:s table_name:s table_type:s" },
@@ -64,7 +64,7 @@ pub fn definition_for(source: TableSource) -> Option<&'static Definition> {
 impl Definition {
     pub fn name(&self) -> (&'static str, &'static str) { self.source.catalog_name().expect("catalog definition has a catalog source") }
 
-    pub fn allocation_bound(&self, database: &str) -> rtdb_types::Result<usize> {
+    pub fn allocation_bound(&self, database: &str) -> rtdb_value::error::Result<usize> {
         let (schema, table) = self.name();
         database.len().checked_add(schema.len()).and_then(|n| n.checked_add(table.len()))
             .and_then(|n| n.checked_add(self.fields.len())).and_then(|n| n.checked_mul(256))

@@ -136,7 +136,7 @@ fn appended_live_versions_hold_exactly_their_writes_rows_and_keep_them_after_lat
             table_expected.rows.extend((0..batch.len()).map(|row| (Arc::clone(&batch), row)));
             writes.insert(table.clone(), write);
         }
-        let key = TransactionKey { tx_id: rtdb_types::TxId(tx), system_time };
+        let key = TransactionKey { tx_id: rtdb_value::position::TxId(tx), system_time };
         let staged = StagedWrite::new(key, base.latest_completed_tx(), writes).unwrap();
         let next = base.apply(&staged).unwrap();
         verify_index(&next, &expected, &memory);

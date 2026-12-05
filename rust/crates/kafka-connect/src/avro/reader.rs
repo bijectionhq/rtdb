@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde_json::Value as Json;
 use super::AvroDatumPlan;
 

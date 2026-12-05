@@ -523,7 +523,7 @@ impl TransactPipeline {
             Resolved::Decided(prepared, write) => (prepared, write),
         };
         if write.retained_batch_bytes() > self.staging_room {
-            return Err(Anomaly::overloaded(rtdb_types::OverloadCause::UnpublishedBytes));
+            return Err(Anomaly::overloaded(rtdb_value::error::OverloadCause::UnpublishedBytes));
         }
         let bytes = prepared.record.encode()?;
         let TransactionRecord::Tx(tx) = &prepared.record else { return Err(order_error("A decision prepares a Tx record")) };
@@ -534,7 +534,7 @@ impl TransactPipeline {
                 bytes.len()
             };
             if charge > limit {
-                return Err(Anomaly::incorrect("rtdb/decision-clock-record-size", "The funded transaction exceeds the log record limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+                return Err(Anomaly::incorrect("rtdb/decision-clock-record-size", "The funded transaction exceeds the log record limit").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
             }
         }
         let timed = tx.before.is_some();

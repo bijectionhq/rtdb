@@ -11,7 +11,7 @@ use rtdb_plan::CatalogUsers;
 use rtdb_query::IndexAccess;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::{MemoryBudget, Result};
+use {rtdb_types::MemoryBudget, rtdb_value::error::Result};
 
 use crate::TestHostClock;
 

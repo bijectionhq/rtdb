@@ -11,7 +11,7 @@ use rtdb_types::writer_seal::WriterSeal;
 use rtdb_tx::transact::{Receipt, Transact};
 use rtdb_types::adapter::AdapterHandoff;
 use rtdb_types::adapter::{self, AdapterWriter};
-use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 
 
 use super::{pipeline::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};

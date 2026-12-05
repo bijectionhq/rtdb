@@ -1,5 +1,5 @@
 use fancy_regex::{Expr, Regex, RegexBuilder};
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result};
+use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
 use crate::java_text::JavaText;
 use std::sync::Arc;
 mod java_unicode;
@@ -558,7 +558,7 @@ fn input_units(source: JavaText<'_>, allocation: Option<&AllocationScope>) -> Re
     Ok(units)
 }
 
-pub fn pattern_limit(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.expr/regex-limit", message).with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+pub fn pattern_limit(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.expr/regex-limit", message).with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 fn unsupported(message: &str) -> Anomaly { Anomaly::unsupported("rtdb.expr/regex-feature", message) }
 fn regex_error(error: fancy_regex::Error) -> Anomaly {
     match &error { fancy_regex::Error::RuntimeError(fancy_regex::RuntimeError::GraphemeBoundaryStart) => Anomaly::fault("xtdb.error/unknown", error.to_string()), fancy_regex::Error::RuntimeError(_) | fancy_regex::Error::CompileError(fancy_regex::CompileError::PatternSizeOverflow) => pattern_limit(&error.to_string()), fancy_regex::Error::CompileError(fancy_regex::CompileError::LookBehindNotConst) => illegal("Look-behind group does not have an obvious maximum length"), _ => illegal(&error.to_string()) }

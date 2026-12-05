@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation, RelationNode, Schema, UnaryOp};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
 use sqlparser::ast;
 use crate::bind::{aggregate_relation, error};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};

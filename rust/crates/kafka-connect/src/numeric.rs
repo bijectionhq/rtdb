@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, Int32Array, NullArray, PrimitiveArray, UnionArray, builder::PrimitiveBuilder, types::{ArrowPrimitiveType, Int8Type, Int16Type}};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use arrow_select::{interleave::interleave, take::take};
-use rtdb_types::{ListValue, Result};
+use rtdb_value::{list_value::ListValue, error::Result};
 
 use super::SchemaKind;
 
@@ -149,7 +149,7 @@ fn narrow_union(union: &UnionArray, target: &DataType) -> Option<ListValue> {
 mod tests {
     use super::narrow_ints;
     use crate::SchemaKind;
-    use rtdb_types::{ListValue, Value};
+    use rtdb_value::{list_value::ListValue, value::Value};
 
     #[test]
     fn narrowing_packed_ints_wraps_and_preserves_canonical_null_and_mixed_legs() {

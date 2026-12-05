@@ -1,12 +1,12 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 use rtdb_columnar::{BatchBuilder, arrow_relayout_bound, relayout_arrow_column, to_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_format::transit::{TransitValue as T, encode_json};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json};
 use rtdb_session::{connection::{AutonomousTxOptions, CommitResult}};
 use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};
 use rtdb_types::transaction_api::submission::UserMetadata;
-use rtdb_types::{ListValue, ListView, LogicalType, Result, ScalarType, TableRef, Timestamp, Value};
+use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}, error::Result, id::TableRef, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 use crate::statement::SessionHandle;
 
@@ -94,12 +94,12 @@ pub(crate) fn transaction_key(result: CommitResult) -> Result<Value> {
         }
         CommitResult::Executed(tx) => {
             if let Some(error) = tx.error() { return Err(error.clone()); }
-            if !tx.committed() { return Err(rtdb_types::Anomaly::fault("xtdb/tx-aborted", "Transaction aborted")); }
+            if !tx.committed() { return Err(rtdb_value::error::Anomaly::fault("xtdb/tx-aborted", "Transaction aborted")); }
             let key = tx.tx_key();
             values.insert("tx_id".into(), Value::I64(key.tx_id.0));
-            values.insert("system_time".into(), Value::Timestamp { value: key.system_time.0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+            values.insert("system_time".into(), Value::Timestamp { value: key.system_time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         }
-        CommitResult::NoTransaction => return Err(rtdb_types::Anomaly::fault("rtdb.ffi/transaction-result", "Autonomous transaction produced no result")),
+        CommitResult::NoTransaction => return Err(rtdb_value::error::Anomaly::fault("rtdb.ffi/transaction-result", "Autonomous transaction produced no result")),
     }
     Ok(Value::Struct(values))
 }
@@ -174,7 +174,7 @@ fn delete_arguments(ids: &ListValue, times: &[Option<Timestamp>], memory: &Arc<M
 
 fn delete_time(time: Option<Timestamp>) -> Value {
     time.map_or(Value::Null, |time| Value::Timestamp {
-        value: time.0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        value: time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
     })
 }
 
@@ -343,7 +343,7 @@ fn transit_delete_ids_preserve_native_tag_errors_and_invalid_id_errors() {
 #[test]
 fn deletes_and_erases_are_submitted_as_sql_dml() {
     let memory = MemoryBudget::new(1 << 20);
-    let time = Value::Timestamp { value: 1_000, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let time = Value::Timestamp { value: 1_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     let op = |kind: &str, ids: Vec<Value>, bounds: bool| {
         let mut fields = StructFields::from([("op".into(), Value::Utf8(kind.into())), ("table".into(), Value::Utf8("docs".into())), ("ids".into(), Value::list(ids))]);
         if bounds { fields.insert("valid_from".into(), time.clone()); }

@@ -7,8 +7,8 @@ use rtdb_types::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
 use rtdb_types::applied_cut::RestoreScopeChange;
-use rtdb_types::lineage::ForkFilter;
-use rtdb_types::{Anomaly, Result, kernel, rtdb_v1::Basis};
+use rtdb_value::lineage::ForkFilter;
+use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, rtdb_types::kernel};
 use uuid::Uuid;
 
 use crate::PublishRecord;

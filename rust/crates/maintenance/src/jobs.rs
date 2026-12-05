@@ -15,7 +15,7 @@
 
 use async_trait::async_trait;
 use rtdb_format::{PublishRecord, log_record::Record};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
@@ -201,7 +201,7 @@ fn malformed(message: impl std::fmt::Display) -> Anomaly {
 }
 
 fn lost(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.jobs/connection-lost", message.to_string())
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.jobs/connection-lost", message.to_string())
 }
 
 #[cfg(test)]
@@ -231,7 +231,7 @@ use std::sync::Mutex;
 
     #[tokio::test]
     async fn a_connection_carries_each_request_to_the_builder_and_each_outcome_back() {
-        let record = rtdb_format::derived_publication(1, rtdb_types::kernel::Pos(9), Vec::new()).unwrap();
+        let record = rtdb_format::derived_publication(1, rtdb_value::position::Pos(9), Vec::new()).unwrap();
         let builder = Scripted(
             Mutex::new(vec![Ok(Some(record.clone())), Ok(None), Err(Anomaly::incorrect("rtdb/test", "refused"))]),
             Mutex::default(),

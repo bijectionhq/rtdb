@@ -5,7 +5,7 @@ use arrow_array::{Array, cast::AsArray, types::*};
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTime, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 use crate::{Column, ColumnBatch};
 
@@ -61,10 +61,10 @@ impl NativeKeyKind {
                 }
                 LogicalType::Scalar(ScalarType::Time { unit, .. }) => Self::Time(unit),
                 LogicalType::Scalar(ScalarType::Duration(unit)) => Self::Duration(unit),
-                LogicalType::Scalar(ScalarType::Interval(rtdb_types::IntervalUnit::YearMonth)) => {
+                LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::YearMonth)) => {
                     Self::YearMonth
                 }
-                LogicalType::Scalar(ScalarType::Interval(rtdb_types::IntervalUnit::MonthDayNano)) => Self::MonthDay(false),
+                LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano)) => Self::MonthDay(false),
                 LogicalType::Scalar(ScalarType::IntervalMonthDayMicro) => Self::MonthDay(true),
                 _ => return None,
             };
@@ -228,7 +228,7 @@ impl NativeKeyKind {
 
     pub fn compare(
         self, left: (&Column, usize), right: (&Column, usize), descending: bool, nulls_first: bool,
-    ) -> rtdb_types::Result<Ordering> {
+    ) -> rtdb_value::error::Result<Ordering> {
         self.read(left.0, left.1).compare(self.read(right.0, right.1), descending, nulls_first)
     }
 
@@ -259,7 +259,7 @@ impl NativeKeyKind {
             DataType::Boolean => Key::Integer(i64::from(u8::from(array.as_boolean().value(row)))),
             DataType::Date32 => Key::Integer(i64::from(value!(Date32Type))),
             DataType::Date64 => Key::Integer(
-                value!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY),
+                value!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY),
             ),
             DataType::Timestamp(unit, _) => Key::Integer(match unit {
                 ArrowTime::Second => value!(TimestampSecondType),
@@ -364,7 +364,7 @@ impl Key<'_> {
         }
     }
 
-    pub fn compare(self, right: Self, descending: bool, nulls_first: bool) -> rtdb_types::Result<Ordering> {
+    pub fn compare(self, right: Self, descending: bool, nulls_first: bool) -> rtdb_value::error::Result<Ordering> {
         let comparison = match (self, right) {
             (Self::Null, Self::Null) => return Ok(Ordering::Equal),
             (Self::Null, _) => {
@@ -381,7 +381,7 @@ impl Key<'_> {
             (Self::MonthDay { has_positive_months: a, nanos: left },
              Self::MonthDay { has_positive_months: b, nanos: right }) => {
                 if a || b {
-                    return Err(rtdb_types::Anomaly::incorrect(
+                    return Err(rtdb_value::error::Anomaly::incorrect(
                         "xtdb.expression/cannot-compare-mdn-interval-with-months",
                         "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
                     ));
@@ -456,7 +456,7 @@ impl NativeOrder {
         right: (&'a ColumnBatch, usize, BytePrefix),
         order: &[SortExpr],
         tails: Option<(&'a [u8], &'a [u8])>,
-    ) -> rtdb_types::Result<Ordering> {
+    ) -> rtdb_value::error::Result<Ordering> {
         let (left, left_row, left_prefix) = left;
         let (right, right_row, right_prefix) = right;
         let comparison = left_prefix.compare(right_prefix, &order[0]).unwrap_or_else(|| {
@@ -482,7 +482,7 @@ impl NativeOrder {
         right: &ColumnBatch,
         right_row: usize,
         order: &[SortExpr],
-    ) -> rtdb_types::Result<Ordering> {
+    ) -> rtdb_value::error::Result<Ordering> {
         self.compare_from(0, left, left_row, right, right_row, order)
     }
 
@@ -491,7 +491,7 @@ impl NativeOrder {
         (left, left_row, left_key): (&ColumnBatch, usize, Key<'_>),
         (right, right_row, right_key): (&ColumnBatch, usize, Key<'_>),
         order: &[SortExpr],
-    ) -> rtdb_types::Result<Ordering> {
+    ) -> rtdb_value::error::Result<Ordering> {
         let first = &order[0];
         let comparison = left_key.compare(right_key, first.descending, first.nulls_first)?;
         if comparison.is_eq() {
@@ -509,7 +509,7 @@ impl NativeOrder {
         right: &ColumnBatch,
         right_row: usize,
         order: &[SortExpr],
-    ) -> rtdb_types::Result<Ordering> {
+    ) -> rtdb_value::error::Result<Ordering> {
         for (&(column, kind), order) in self.keys[start..].iter().zip(&order[start..]) {
             let comparison = kind.compare(
                 (&left.columns[column], left_row), (&right.columns[column], right_row),

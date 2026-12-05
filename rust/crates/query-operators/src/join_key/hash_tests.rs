@@ -2,7 +2,7 @@ use std::sync::Arc;
 use rtdb_types::MemoryBudget;
 use rtdb_query_columnar::keys::{KeyWork, NullEquality};
 use rtdb_query_columnar::{BatchWork, ColumnBatch};
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 
 struct HashWork(Arc<MemoryBudget>);
 
@@ -13,7 +13,7 @@ impl BatchWork for HashWork {
 
 impl KeyWork for HashWork {
     fn timezone(&self) -> &str { "UTC" }
-    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }
@@ -23,7 +23,7 @@ impl KeyWork for HashWork {
 fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     use {rtdb_query_columnar::Column, super::hash_join_row, rtdb_query_columnar::keys::{JoinHash, Key}};
     use rtdb_query_columnar::keys::hash_values;
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;

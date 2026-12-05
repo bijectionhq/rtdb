@@ -63,7 +63,7 @@ pub trait ReservedReads: ObjectStore {
         self.get_reserved_scan_range(key, range, reservation).await
     }
     async fn get_reserved_versioned_scan_range(
-        &self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion, length: u64,
+        &self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion, length: u64,
         range: Range<u64>, reservation: ReadReservation,
     ) -> Result<RetainedBytes> {
         reservation.check_range(&range)?;
@@ -78,7 +78,7 @@ pub trait ReservedReads: ObjectStore {
     }
     /// Reads exactly the requested provider extent while allowing reuse of cached coverage.
     async fn get_reserved_exact_scan_range(
-        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
+        &self, key: &ObjectKey, length: u64, version: Option<&rtdb_value::position::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, _priority: ReadPriority,
     ) -> Result<RetainedBytes> {
         match version {

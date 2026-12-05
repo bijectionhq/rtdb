@@ -2,7 +2,7 @@ use crate::{Edn, EdnKind, error};
 use bigdecimal::BigDecimal;
 use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
-use rtdb_types::{DecimalValue, Keyword, Result, TimeUnit, Value};
+use rtdb_value::{decimal_text::DecimalValue, id::Keyword, error::Result, logical::TimeUnit, value::Value};
 use std::str::FromStr;
 
 pub(crate) fn value(form: &Edn) -> Result<Value> {
@@ -23,7 +23,7 @@ pub(crate) fn value(form: &Edn) -> Result<Value> {
 }
 
 fn decimal(text: &str) -> Result<Value> {
-    let spelling = rtdb_types::decimal_spelling(text)?;
+    let spelling = rtdb_value::decimal_text::decimal_spelling(text)?;
     let scale = spelling.scale();
     let decimal = BigDecimal::from_str(spelling.ascii()).map_err(|error_value| error("xtql/invalid-literal", error_value.to_string()))?;
     let (coefficient, _) = decimal.as_bigint_and_exponent();
@@ -50,18 +50,18 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             if value.len() % 2 != 0 || !value.is_ascii() { return Err(error("xtql/invalid-literal", "Byte literal must contain pairs of hexadecimal digits")); }
             Ok(Value::Binary((0..value.len()).step_by(2).map(|index| u8::from_str_radix(&value[index..index + 2], 16).map_err(|e| error("xtql/invalid-literal", e.to_string()))).collect::<Result<_>>()?))
         }
-        "xt/uri" => { let text = string(form)?; rtdb_types::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
+        "xt/uri" => { let text = string(form)?; rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
         "xt/date" | "xt/local-date" => {
-            let date = rtdb_types::CivilDate::parse_iso(string(form)?)?;
-            Ok(Value::calendar_date(date, rtdb_types::DateUnit::Day))
+            let date = rtdb_value::calendar::CivilDate::parse_iso(string(form)?)?;
+            Ok(Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
         }
         "xt/date-time" | "xt/local-date-time" | "xt/ldt" => {
             let timestamp = rtdb_java_date::parse_sql_local_datetime(string(form)?)?;
-            let value = rtdb_types::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
+            let value = rtdb_value::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
             Ok(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None })
         }
         "xt/time" => {
-            Ok(Value::Time { value: rtdb_types::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
+            Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
         }
         "inst" | "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;
@@ -176,5 +176,5 @@ fn iso_interval(text: &str) -> Result<IsoParts> {
     Ok(IsoParts { months: months * sign, days: days * sign, nanos: nanos * sign, components })
 }
 
-fn interval_overflow() -> rtdb_types::Anomaly { error("xtql/invalid-literal", "Interval exceeds its physical representation") }
-fn expression_overflow() -> rtdb_types::Anomaly { error("xtdb.expression/overflow-error", "data exception - overflow error") }
+fn interval_overflow() -> rtdb_value::error::Anomaly { error("xtql/invalid-literal", "Interval exceeds its physical representation") }
+fn expression_overflow() -> rtdb_value::error::Anomaly { error("xtdb.expression/overflow-error", "data exception - overflow error") }

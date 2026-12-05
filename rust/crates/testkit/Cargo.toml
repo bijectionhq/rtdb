@@ -11,6 +11,7 @@ kafka-tls = ["dep:openssl"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-resolve.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
 rtdb-kafka-connect = { workspace = true, optional = true }

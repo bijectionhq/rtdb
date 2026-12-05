@@ -15,7 +15,7 @@ use rtdb_fold_persisted::live::RowSource;
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{EventHeader, EventOrigin, Iid, Result, RowVersion, TemporalBounds, Value};
+use rtdb_value::{time::{EventHeader, EventOrigin, RowVersion, TemporalBounds}, id::Iid, error::Result, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::context::Execution;
@@ -33,7 +33,7 @@ pub struct ScanRequest<'a> {
     pub storage: &'a Arc<BufferPool>,
     pub bounds: TemporalBounds,
     pub memory: &'a Arc<MemoryBudget>,
-    pub current_time: rtdb_types::Instant,
+    pub current_time: rtdb_value::instant_text::Instant,
     pub cancellation: &'a CancellationToken,
     pub constants: &'a dyn ConstantEvaluator,
     /// The database the scan's query reads, as the read law filtered it: a definition read goes through it.
@@ -56,7 +56,7 @@ impl<'a> ScanRequest<'a> {
     pub async fn ranked_prefix_len(&self, top: &rtdb_plan::ScanTopK) -> Option<usize> {
         let count = async |expression: &Expr| {
             let value = self.constants.constant(expression).await.ok()??;
-            rtdb_types::numeric::integer(&value).and_then(crate::limit_bounds::checked_row_count)
+            rtdb_value::numeric::integer(&value).and_then(crate::limit_bounds::checked_row_count)
         };
         let offset = match &top.offset { Some(offset) => count(offset).await?, None => 0 };
         let fetch = count(&top.limit).await?;
@@ -77,7 +77,7 @@ impl<'a> ScanRequest<'a> {
     }
 
     pub fn ranked_id_is_integer(&self, id: ColumnId) -> bool {
-        use rtdb_types::{LogicalType, ScalarType};
+        use rtdb_value::logical::{LogicalType, ScalarType};
         let integer = |data_type: &LogicalType| {
             data_type.legs().iter().all(|leg| matches!(leg, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64)))
         };
@@ -96,7 +96,7 @@ impl<'a> ScanRequest<'a> {
         let rows = match self.verifier.gather_ranked(rows).await {
             Ok(rows) => rows,
             // Rows the budget cannot hold here are read by the scan XTDB runs, which these scores only narrow.
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => BTreeMap::new(),
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => BTreeMap::new(),
             Err(error) => return Err(error),
         };
         Ok(Some((iids, scores.with_rows(rows))))
@@ -106,7 +106,7 @@ impl<'a> ScanRequest<'a> {
 #[async_trait]
 pub trait CandidateVerifier: Send + Sync {
     #[doc(hidden)]
-    fn temporal_basis(&self, _exclusive_cap: rtdb_types::Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
+    fn temporal_basis(&self, _exclusive_cap: rtdb_value::timestamp::Timestamp) -> Result<Option<rtdb_fold_core::temporal::basis::Basis>> {
         Ok(None)
     }
 
@@ -198,7 +198,7 @@ pub enum IndexAsk<'a> {
     Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
     Spatial {
         column: &'a str,
-        encoding: rtdb_types::SpatialGeometryEncoding,
+        encoding: rtdb_value::spatial_geometry::SpatialGeometryEncoding,
         predicate: rtdb_expr::spatial::Predicate,
         region: &'a Expr,
     },
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn located_point_preserves_breakpoints_and_witness_without_a_ceiling_allocation() {
-        use rtdb_types::{kernel::Pos, EventOp, Interval, Timestamp};
+        use rtdb_value::{position::Pos, time::{EventOp, Interval}, timestamp::Timestamp};
 
         let iid = Iid([1; 16]);
         let trie = TrieKey::l0(Pos(0)).unwrap();

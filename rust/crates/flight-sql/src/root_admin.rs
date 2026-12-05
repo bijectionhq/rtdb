@@ -78,13 +78,13 @@ impl AsyncWrite for OperatorConnection {
 /// Serves Flight actions on the connections admitted by the control listener's mTLS boundary.
 pub async fn serve_root_admin(
     backend: Arc<dyn GrantRootAdmin>, incoming: mpsc::Receiver<Box<dyn Transport>>, cancellation: CancellationToken,
-) -> rtdb_types::Result<()> {
+) -> rtdb_value::error::Result<()> {
     let flight = FlightServiceServer::new(OperatorFlight(backend)).max_decoding_message_size(64 << 10);
     let incoming = ReceiverStream::new(incoming).map(|stream| Ok::<_, io::Error>(OperatorConnection(stream)));
     Server::builder().http2_max_header_list_size(8192).max_concurrent_streams(16).concurrency_limit_per_connection(16)
         .add_service(flight).serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned()).await
-        .map_err(|error| rtdb_types::Anomaly::new(
-            rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/operator-flight", error.to_string(),
+        .map_err(|error| rtdb_value::error::Anomaly::new(
+            rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/operator-flight", error.to_string(),
         ))
 }
 
@@ -100,7 +100,7 @@ mod tests {
 
     #[tonic::async_trait]
     impl GrantRootAdmin for Grants {
-        async fn edit(&self, pool: &str, version: u64, edit: RootEdit) -> rtdb_types::Result<()> {
+        async fn edit(&self, pool: &str, version: u64, edit: RootEdit) -> rtdb_value::error::Result<()> {
             assert_eq!(pool, "pool");
             let mut roots = self.0.lock().unwrap();
             *roots = roots.edit(version, edit, None).unwrap();

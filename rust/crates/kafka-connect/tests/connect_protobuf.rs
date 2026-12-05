@@ -4,7 +4,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{
     ConnectConfig, ConnectData, ConversionContext, Converter, SchemaKind,
 };
-use rtdb_types::{StructFields, Value};
+use rtdb_value::{ordered::StructFields, value::Value};
 use serde_json::{Value as Json, json};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -123,7 +123,7 @@ fn converter(
     url: &str,
     is_key: bool,
     options: &[(&str, &str)],
-) -> rtdb_types::Result<Box<dyn Converter>> {
+) -> rtdb_value::error::Result<Box<dyn Converter>> {
     let role = if is_key { "key" } else { "value" };
     let mut properties = BTreeMap::from([
         (
@@ -469,7 +469,7 @@ async fn built_in_imports_keep_connect_metadata_logical_values_and_last_map_entr
                 "day".into(),
                 Value::Timestamp {
                     value: 86_400_000,
-                    unit: rtdb_types::TimeUnit::Millisecond,
+                    unit: rtdb_value::logical::TimeUnit::Millisecond,
                     timezone: Some("UTC".into()),
                 }
             ),

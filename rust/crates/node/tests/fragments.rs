@@ -18,7 +18,7 @@ use rtdb_query::QueryCursor;
 use rtdb_query_scan::{FragmentDepth, FragmentOrigin, ScanFragment, ScanFragmenter};
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -59,7 +59,7 @@ impl ScanFragmenter for Loopback {
     }
     async fn dispatch(&self, fragment: &ScanFragment) -> Result<Option<Vec<u8>>> {
         *self.last.lock() = Some(fragment.clone());
-        if self.failing.lock().contains(&fragment.prefix.to_string()) { self.failed.fetch_add(1, Ordering::Relaxed); return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "test/fragment-node-down", "The fragment's node is down")); }
+        if self.failing.lock().contains(&fragment.prefix.to_string()) { self.failed.fetch_add(1, Ordering::Relaxed); return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "test/fragment-node-down", "The fragment's node is down")); }
         let bytes = self.node.get().unwrap().scan_fragment(fragment, Duration::from_secs(1), &CancellationToken::new()).await?;
         self.read.fetch_add(1, Ordering::Relaxed);
         Ok(Some(bytes))
@@ -224,7 +224,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let at_first_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 
     let mut ahead = fragment.clone();
-    ahead.basis.tx_id = rtdb_types::TxId(fragment.basis.tx_id.0 + 1);
+    ahead.basis.tx_id = rtdb_value::position::TxId(fragment.basis.tx_id.0 + 1);
     let error = node.scan_fragment(&ahead, Duration::from_millis(50), &CancellationToken::new()).await.unwrap_err();
     assert_eq!(error.code, "rtdb.node/fragment-basis", "a basis this node has not reached is waited for, then refused");
 

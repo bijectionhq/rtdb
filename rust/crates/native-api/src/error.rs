@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_types::transaction_api::{LATE_DURABILITY, REQUIREMENT_FAILED};
-use rtdb_types::{Anomaly, AnomalyCategory as Native};
+use rtdb_value::error::{Anomaly, AnomalyCategory as Native};
 use tonic::{Code, Status, metadata::MetadataValue};
 
 use crate::v1::{AnomalyCategory as Category, Error};
@@ -229,7 +229,7 @@ pub fn map_status(status: Status) -> Status {
     {
         let mut decoded = Anomaly::new_nullable(native.category, native.code.unwrap_or_default(), native.message);
         decoded.context = native.data;
-        decoded.kind = rtdb_types::AnomalyKind::from_wire_code(&decoded.code);
+        decoded.kind = rtdb_value::error::AnomalyKind::from_wire_code(&decoded.code);
         return anomaly(decoded);
     }
     let category = match status.code() {

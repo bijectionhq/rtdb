@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt, sync::Arc};
 
 use rtdb_fold_core::erase_mask::{Erased, ErasedSource};
-use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, kernel::Pos};
+use {rtdb_value::{id::{Iid, TableRef}, error::Result, timestamp::Timestamp, position::Pos}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 /// An erase a successor applies (IDEAL §6.2): every version of its subjects ordered at or below its admission time
 /// `t_e` and its event `ordinal` there is dropped, whichever database wrote it, and every later version, a put later in

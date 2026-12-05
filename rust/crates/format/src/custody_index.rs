@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use arrow_array::{Array, RecordBatch, cast::AsArray};
 use arrow_schema::DataType;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::log::proto::publication;
 
@@ -15,7 +15,7 @@ pub const CUSTODY_GROUP_COLUMN: &str = "_rtdb_custody_group";
 /// The custody group recorded by a protected row version.
 pub fn custody_group(event: &crate::data::StoredEvent) -> Option<[u8; 16]> {
     use crate::data::StoredOperation;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let StoredOperation::Put(cells) = &event.operation else { return None };
     match cells.get(CUSTODY_GROUP_COLUMN)? {
@@ -291,7 +291,7 @@ mod tests {
     /// Pages of random puts, deletes and erases, some protected under one of `groups` groups and some carrying a group
     /// cell no reader takes for a group, written through a file's metadata.
     fn random_file(seed: u64, groups: u8, pages: usize) -> (Vec<RecordBatch>, BTreeSet<CustodyGroup>) {
-        use rtdb_types::{Iid, Interval, StructFields, Timestamp, Value};
+        use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
         use crate::data::{StoredEvent, StoredOperation};
         let mut state = seed | 1;
         let mut next = move |bound: u64| {

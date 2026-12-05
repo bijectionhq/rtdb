@@ -1,8 +1,8 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
-use rtdb_format::transit::{TransitValue as T,encode_json,encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
 use rtdb_plan::{Expr,Schema};
-use rtdb_types::Value as V;
+use rtdb_value::value::Value as V;
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
 fn tag(name: &str,representation: T) -> T { T::Tagged { tag: name.into(),representation: Box::new(representation) } }
@@ -107,7 +107,7 @@ fn unselected_registered_shapes_format_with_str_or_refuse_stack_trace_text() {
 #[test]
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn legacy_date_cast_str_and_format_use_their_source_text_policies() {
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let dates = [
         stored(&tag("m", T::Integer(-1))),

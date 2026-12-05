@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use rtdb_plan::{CastTarget,ColumnId,Expr,Field,Relation,RelationNode,Schema};
-use rtdb_types::{Keyword,LogicalType as L,ScalarType as S,TimeUnit as U,Value as V};
+use rtdb_value::{id::Keyword, logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, value::Value as V};
 
 fn time(value: i64) -> Expr { Expr::Literal(V::Timestamp { value,unit: U::Microsecond,timezone: Some("UTC".into()) }) }
-fn relation(from: Expr,to: Expr) -> rtdb_types::Result<Relation> {
+fn relation(from: Expr,to: Expr) -> rtdb_value::error::Result<Relation> {
     let mut fields = [L::Scalar(S::FixedSizeBinary(16)),time(0).data_type(),time(0).data_type().maybe(),L::Scalar(S::I64)].into_iter().enumerate().map(|(index,data_type)|Field { id: ColumnId(index as u32),name: format!("c{index}"),qualifier: None,qualified_only: false,unnamed: false,data_type }).collect::<Vec<_>>();
     let input = Arc::new(Relation::empty(Schema::new(fields.clone()).unwrap()));
     fields[3].data_type = fields[3].data_type.clone().maybe();

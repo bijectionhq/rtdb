@@ -5,7 +5,7 @@ use rtdb_columnar::{EntityIdRef, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::live::TransactionBuffer;
-use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, StructFields, TableRef, Timestamp, TransactionKey};
+use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, position::TransactionKey};
 
 use super::{ResolveContext, check_table, check_writer_table};
 

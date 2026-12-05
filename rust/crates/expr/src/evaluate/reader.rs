@@ -1,9 +1,9 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{future::Future, pin::Pin, sync::Arc, task::{Context, Poll, Waker}};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp};
-use rtdb_types::{Anomaly, ListKind, ListValue, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}, list_value::ListValue, value::Value};
 use crate::functions::ResolvedFunction;
 use super::invocation::{PreparedList, Replacements};
 use super::{EvalContext, ExpressionRow, boolean, integer, nullish, overflow};
@@ -29,7 +29,7 @@ enum EvalValue<'a> {
 enum ListReader<'a> {
     Expressions(&'a [Expr]),
     Values(Vec<Value>),
-    Stored(rtdb_types::ListValue),
+    Stored(rtdb_value::list_value::ListValue),
     Prepared(&'a PreparedList),
     Arrow { cell: ArrowCell<'a>, backing: Option<&'a Arc<MemoryReservation>> },
     Cast { input: EvalValue<'a>, element: Target<'a>, union_admitted: bool },
@@ -39,7 +39,7 @@ enum ListReader<'a> {
 }
 
 impl ListReader<'_> {
-    fn stored(&self) -> Option<&rtdb_types::ListValue> {
+    fn stored(&self) -> Option<&rtdb_value::list_value::ListValue> {
         match self {
             Self::Stored(items) => Some(items),
             Self::Prepared(list) => Some(&list.values),
@@ -105,7 +105,7 @@ fn packed_numeric_cell(cell: ArrowCell<'_>) -> bool {
     let Ok(cell) = cell.physical() else { return false; };
     matches!(cell.sequence_kind(), Some(ListKind::List | ListKind::FixedSizeList(_)))
         && matches!(cell.field.data_type(), DataType::List(child) | DataType::FixedSizeList(child, _)
-            if rtdb_types::ListValue::supports_numeric_arrow(child))
+            if rtdb_value::list_value::ListValue::supports_numeric_arrow(child))
 }
 
 #[derive(Clone,Copy)]
@@ -128,7 +128,7 @@ fn value_type_bound(value: &Value) -> Result<usize> {
     let mut add = |value: usize| -> Result<()> { bytes = bytes.checked_add(value).ok_or_else(overflow)?; Ok(()) };
     match value {
         Value::Set(values) => for value in values { add(value_type_bound(value)?)?; },
-        Value::List(values) | Value::FixedSizeList(values) => if let rtdb_types::ListView::Values(values) = values.view() {
+        Value::List(values) | Value::FixedSizeList(values) => if let rtdb_value::list_value::ListView::Values(values) = values.view() {
             for value in values { add(value_type_bound(value)?)?; }
         },
         Value::Struct(fields) => for (name, value) in fields { add(name.len())?; add(value_type_bound(value)?)?; },
@@ -208,7 +208,7 @@ fn value_type(value: &EvalValue<'_>,frame: &EvaluationFrame<'_>) -> Result<Logic
                     LogicalType::join_all(&items.iter().map(Value::logical_type).collect::<Vec<_>>())
                 }
                 ListReader::Stored(items) => {
-                    if let rtdb_types::ListView::Values(values) = items.view() {
+                    if let rtdb_value::list_value::ListView::Values(values) = items.view() {
                         let bound = values.iter().try_fold(0usize, |bytes, item| {
                             bytes.checked_add(item.retained_bytes()?).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)
                         })?;
@@ -218,7 +218,7 @@ fn value_type(value: &EvalValue<'_>,frame: &EvaluationFrame<'_>) -> Result<Logic
                 }
                 ListReader::Arrow { cell, .. } => {
                     frame.context.reserve(cell.observed_type_bytes()?)?;
-                    if let Some(element) = cell.sequence_range().and_then(|(field, array, range)| rtdb_types::ListValue::observed_numeric_type(field, array, range)) {
+                    if let Some(element) = cell.sequence_range().and_then(|(field, array, range)| rtdb_value::list_value::ListValue::observed_numeric_type(field, array, range)) {
                         rtdb_columnar::execution_type(&element)
                     } else {
                         let LogicalType::List { element, .. } = cell.observed_type()? else { return Err(invalid("list type")); };
@@ -241,7 +241,7 @@ fn value_type(value: &EvalValue<'_>,frame: &EvaluationFrame<'_>) -> Result<Logic
                     let LogicalType::List { element,.. } = value_type(input,frame)? else { return Err(invalid("trim type")); };
                     *element
                 }
-                ListReader::IntegerSeries(_) => LogicalType::Scalar(rtdb_types::ScalarType::I64),
+                ListReader::IntegerSeries(_) => LogicalType::Scalar(rtdb_value::logical::ScalarType::I64),
                 ListReader::RangeBins(_) => rtdb_plan::range_bin_element_type(),
             };
             LogicalType::List { kind: match kind { Kind::List => ListKind::List,Kind::Set => ListKind::Set,Kind::Fixed => ListKind::FixedSizeList(i32::try_from(len(value)?).map_err(|_|overflow())?) },element: Box::new(element) }
@@ -409,7 +409,7 @@ pub(super) fn list_events<'a>(expr: &'a Expr, schema: &'a Schema, row: &'a [Valu
                     yield super::ListEvent::Batch(super::ListBatch { values, scope, backing });
                     continue;
                 }
-                let mut values = rtdb_types::ListBuilder::with_capacity(count);
+                let mut values = rtdb_value::list_value::ListBuilder::with_capacity(count);
                 {
                     let page_context = context.with_allocation(&scope);
                     let page_frame = EvaluationFrame { schema, row: ExpressionRow::Values(row), context: &page_context, asynchronous: true, replacements: Some(replacements) };
@@ -459,7 +459,7 @@ pub(super) async fn execute_list_async(expr: &Expr, schema: &Schema, row: Expres
 
 pub(super) async fn append_list_items(
     items: &[Expr], schema: &Schema, row: ExpressionRow<'_>, context: &EvalContext<'_>,
-    replacements: &Replacements<'_>, builder: &mut rtdb_types::ListBuilder,
+    replacements: &Replacements<'_>, builder: &mut rtdb_value::list_value::ListBuilder,
 ) -> Result<()> {
     let frame = EvaluationFrame { schema, row, context, asynchronous: true, replacements: Some(replacements) };
     let list = make_list(Kind::List, ListReader::Expressions(items), &frame)?;
@@ -585,7 +585,7 @@ fn borrowed_vector<'a>(value: &'a EvalValue<'a>) -> Option<crate::vector::Vector
         ListReader::Trim { input, size } => {
             let size = crate::collection::view_size(*size).ok()?;
             let vector = borrowed_vector(input)?;
-            if matches!(vector, VectorInput::Stored(rtdb_types::ListView::Numeric(_))) { return None; }
+            if matches!(vector, VectorInput::Stored(rtdb_value::list_value::ListView::Numeric(_))) { return None; }
             vector.prefix(size)
         }
         _ => None,
@@ -624,7 +624,7 @@ fn packed_slice(value: &EvalValue<'_>, offset: usize, count: usize, projection: 
     let end = offset.checked_add(count).ok_or_else(overflow)?;
     match reader.as_ref() {
         ListReader::Stored(items) if end <= items.len() => {
-            if let rtdb_types::ListView::Scalars(values) = items.view()
+            if let rtdb_value::list_value::ListView::Scalars(values) = items.view()
                 && matches!(values.array().data_type(), arrow_schema::DataType::Union(..))
             {
                 let field = values.field();
@@ -661,7 +661,7 @@ fn packed_slice(value: &EvalValue<'_>, offset: usize, count: usize, projection: 
                 })?;
                 context.reserve(bound)
             };
-            if !rtdb_types::ListValue::supports_numeric_arrow(field) {
+            if !rtdb_value::list_value::ListValue::supports_numeric_arrow(field) {
                 if let Some(span) = cell.numeric_list_span_range(offset..end) {
                     reserve()?;
                     return Ok(rtdb_columnar::repack_numeric_list(&span, true).map(PackedList::from));
@@ -671,7 +671,7 @@ fn packed_slice(value: &EvalValue<'_>, offset: usize, count: usize, projection: 
             reserve()?;
             let selection = rows.map(|row| (0, row)).collect::<Vec<_>>();
             let array = rtdb_columnar::copy_selected_cells(&[array], &selection)?;
-            let values = rtdb_types::ListValue::from_numeric_arrow(Arc::new(field.clone()), array);
+            let values = rtdb_value::list_value::ListValue::from_numeric_arrow(Arc::new(field.clone()), array);
             Ok(values.map(PackedList::from))
         }
         ListReader::Cast { input, element, union_admitted } => {
@@ -686,7 +686,7 @@ fn packed_slice(value: &EvalValue<'_>, offset: usize, count: usize, projection: 
 
 async fn append_list_element<'a>(
     value: &EvalValue<'a>, index: usize, frame: &'a EvaluationFrame<'a>,
-    builder: &mut rtdb_types::ListBuilder, projection: bool,
+    builder: &mut rtdb_value::list_value::ListBuilder, projection: bool,
 ) -> Result<()> {
     let computed = if let EvalValue::List(_, reader) = value
         && let ListReader::Expressions(items) = reader.as_ref()
@@ -748,7 +748,7 @@ fn materialized<'a>(value: EvalValue<'a>, frame: &'a EvaluationFrame<'a>) -> imp
                     && let ListReader::Arrow { cell, .. } = reader.as_ref()
                     && !matches!(kind, Kind::Set)
                 {
-                    if cell.sequence_range().is_some_and(|(field, _, _)| rtdb_types::ListValue::supports_numeric_arrow(field)) {
+                    if cell.sequence_range().is_some_and(|(field, _, _)| rtdb_value::list_value::ListValue::supports_numeric_arrow(field)) {
                         frame.context.reserve(rtdb_columnar::estimate_read_value_bytes(cell.field, cell.array, cell.row)?)?;
                         return rtdb_columnar::read_execution_value(cell.field, cell.array, cell.row);
                     }
@@ -794,7 +794,7 @@ fn materialized<'a>(value: EvalValue<'a>, frame: &'a EvaluationFrame<'a>) -> imp
                     }
                     return Ok(Value::Set(values));
                 }
-                let mut values = rtdb_types::ListBuilder::with_capacity(size);
+                let mut values = rtdb_value::list_value::ListBuilder::with_capacity(size);
                 for index in 0..size {
                     append_list_element(&value, index, frame, &mut values, false).await?;
                     if frame.asynchronous && index % 1024 == 1023 { rtdb_types::runtime::yield_now().await; }
@@ -850,7 +850,7 @@ fn cast_value<'a>(value: EvalValue<'a>,target: Target<'a>,frame: &'a EvaluationF
             let packed = match &value {
                 EvalValue::List(_, reader) => match reader.as_ref() {
                     ListReader::Stored(list) => list.array().is_some(),
-                    ListReader::Arrow { cell, .. } => cell.sequence_range().is_some_and(|(field, _, _)| rtdb_types::ListValue::supports_numeric_arrow(field)),
+                    ListReader::Arrow { cell, .. } => cell.sequence_range().is_some_and(|(field, _, _)| rtdb_value::list_value::ListValue::supports_numeric_arrow(field)),
                     _ => false,
                 },
                 _ => false,
@@ -951,7 +951,7 @@ mod tests {
     #[test]
     fn repeated_reads_of_one_list_reader_rerun_random() {
         crate::volatile::install_test_effects();
-        let expression = Expr::List(vec![Expr::Call { name: "random".into(),args: vec![],return_type: LogicalType::Scalar(rtdb_types::ScalarType::F64) }]);
+        let expression = Expr::List(vec![Expr::Call { name: "random".into(),args: vec![],return_type: LogicalType::Scalar(rtdb_value::logical::ScalarType::F64) }]);
         let schema = Schema::default();let context = EvalContext::default();
         let frame = EvaluationFrame { schema: &schema,row: ExpressionRow::Values(&[]),context: &context,asynchronous: false,replacements: None };
         let reader = immediate(evaluate(&expression,&frame).unwrap());
@@ -968,7 +968,7 @@ mod tests {
 
     #[test]
     fn dispatch_reads_every_spelling_of_a_call_name_alike() {
-        let call = |name: &str| Expr::Call { name: name.into(), args: vec![], return_type: LogicalType::Scalar(rtdb_types::ScalarType::I64) };
+        let call = |name: &str| Expr::Call { name: name.into(), args: vec![], return_type: LogicalType::Scalar(rtdb_value::logical::ScalarType::I64) };
         let prepared_call = |name: &str| ResolvedFunction::bound(&rtdb_plan::FunctionId::from(name)).is_prepared_call();
         for (hyphenated, underscored) in [("trim-array", "TRIM_ARRAY"), ("compare-nulls-first", "Compare_Nulls_First"), ("_meta-double", "_META_DOUBLE"), ("date-bin", "date_bin")] {
             assert!(required(&call(hyphenated)) && required(&call(underscored)), "{hyphenated} / {underscored}");

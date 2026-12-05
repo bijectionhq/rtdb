@@ -1,7 +1,7 @@
 //! Pool membership keeps member records and their lookup aliases together.
 
 use bytes::Bytes;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas, component, decode_at, encode_at, list_all, read, ring_position};

@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_types::MemoryBudget;
 use rtdb_plan::ScanCounts;
 use rtdb_query_columnar::ColumnBatch;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{FragmentDispatch, PartitionScan, ScanEvaluator, ProjectionEvidence, ScanFragment, ScanFragmenter, invalid};
 
@@ -62,7 +62,7 @@ impl<W: ScanEvaluator> Fragment<W> {
                 Ok(FragmentState::Remote { batches: batches.into(), evidence })
             }
             Err(error) if matches!(error.code.as_str(), "rtdb/erased-under-view" | "rtdb/basis-retired") => Err(error),
-            Err(error) if error.category == rtdb_types::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
+            Err(error) if error.category == rtdb_value::error::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
             Err(error) => Err(error),
         }
     }

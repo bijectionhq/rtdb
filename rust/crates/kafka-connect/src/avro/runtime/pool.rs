@@ -96,9 +96,9 @@ fn shared_bound<T>() -> Result<usize> {
         .map_err(|_| overflow())?.0.pad_to_align();
     layout.size().checked_mul(16).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)
 }
-fn allocation(cause: impl std::fmt::Display) -> rtdb_types::Anomaly { error("allocation-failed", cause) }
-fn state_error() -> rtdb_types::Anomaly { error("avro-recycler-state", "Avro parser recycler capture is not in the required state") }
-fn poisoned() -> rtdb_types::Anomaly { error("avro-recycler-lock", "Avro recycler state lock was poisoned") }
+fn allocation(cause: impl std::fmt::Display) -> rtdb_value::error::Anomaly { error("allocation-failed", cause) }
+fn state_error() -> rtdb_value::error::Anomaly { error("avro-recycler-state", "Avro parser recycler capture is not in the required state") }
+fn poisoned() -> rtdb_value::error::Anomaly { error("avro-recycler-lock", "Avro recycler state lock was poisoned") }
 
 #[cfg(test)]
 mod tests;

@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn signatures_follow_the_bound_identity_and_literal_metadata() {
-        use rtdb_types::{LogicalType as L, ScalarType as S, TimeUnit, Value};
+        use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value};
 
         let clock = FunctionId::from("NOW");
         let precision = Expr::Literal(Value::I32(9));
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn search_score_signature_rejects_the_gap_between_its_overloads() {
-        use rtdb_types::{LogicalType as L, ScalarType as S};
+        use rtdb_value::logical::{LogicalType as L, ScalarType as S};
 
         let score = FunctionId::from(BuiltinFunction::SearchScore);
         for count in [2, 3, 5, 6] {

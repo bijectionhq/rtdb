@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_plan::*;
-use rtdb_types::{Anomaly, AnomalyKind, LogicalType, MemoryBudget, Result, TableRef, Value};
+use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::LogicalType, id::TableRef, value::Value}, rtdb_types::MemoryBudget};
 use sqlparser::ast as ast;
 
 use crate::PrepareOptions;
@@ -400,7 +400,7 @@ impl<'input> StatementBinder<'_, 'input> {
     }
 
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
-        use rtdb_types::transit_value::{TransitValue, to_json_value};
+        use rtdb_value::transit_value::{TransitValue, to_json_value};
         if !input.schema().fields().iter().any(|field| field.name == "_id") {
             self.expressions.report.push(insert_missing_id());
         }

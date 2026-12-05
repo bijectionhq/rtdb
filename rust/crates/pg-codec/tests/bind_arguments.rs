@@ -3,7 +3,7 @@ use arrow_buffer::i256;
 use arrow_schema::{DataType, TimeUnit};
 use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::{Format, decode, decode_argument};
-use rtdb_types::{PgType, Value};
+use rtdb_value::{pg::PgType, value::Value};
 
 #[test]
 fn text_float_arguments_accept_jvm_spellings_at_their_declared_width() {
@@ -52,7 +52,7 @@ fn numeric_bind_writes_exact_coefficients_with_full_scale_metadata() {
     let memory = MemoryBudget::new(8192 + input.len() * 64);
     let (field, array, charge) = decode_argument("?_0", PgType::Numeric, Format::Text, input, &memory).unwrap();
     assert_eq!(field.data_type(), &DataType::Decimal256(64, 1));
-    assert_eq!(rtdb_types::decimal_arrow::decimal_scale(&field).unwrap(), Some(200));
+    assert_eq!(rtdb_value::decimal_arrow::decimal_scale(&field).unwrap(), Some(200));
     assert_eq!(array.as_primitive::<Decimal256Type>().value(0), i256::from_i128(-123456789012345678901234567890123));
     drop((array, charge));
     assert_eq!(memory.used_bytes(), 0);

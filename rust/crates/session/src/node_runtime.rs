@@ -10,7 +10,7 @@ use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::At};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -166,7 +166,7 @@ impl Node {
     pub fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.runtime_clock }
     pub fn runtime_now(&self) -> tokio::time::Instant { self.runtime_clock.runtime_now().into() }
     /// Captures the query clock without narrowing to the durable timestamp unit.
-    pub fn query_instant(&self) -> rtdb_types::Instant { self.factory.clock.query_instant() }
+    pub fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.factory.clock.query_instant() }
     pub fn shutdown(&self) { self.run.end(); }
     pub fn cancellation(&self) -> &CancellationToken { &self.run.token }
     fn ensure_open(&self) -> Result<()> { if self.run.ended() { Err(closed()) } else { Ok(()) } }
@@ -217,7 +217,7 @@ impl Node {
         if fragment.origin.as_ref() != Some(database.fragment_origin()) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's attachment under this name is another database"));
         }
-        let basis = rtdb_types::rtdb_v1::Basis::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
+        let basis = rtdb_value::position::WireBasis::new(database.database_id(), u64::try_from(fragment.basis.tx_id.0)
             .map_err(|_| Anomaly::incorrect("rtdb.node/fragment-basis", "A fragment's basis has no log position"))?);
         let missed = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-basis", format!("{} did not reach the fragment's basis in time", database.name()));
         // A replay reads the basis as an exact cut, so a flush or a newer capture since the fragment was planned does
@@ -276,7 +276,7 @@ fn same_serving_attachment(
     if database.application_placement() != requested.token.at()
         || !std::ptr::eq(database.serving(), requested.driver.as_ref())
     {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "Another database is attached at this name"));
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "Another database is attached at this name"));
     }
     Ok(database)
 }
@@ -338,7 +338,7 @@ impl PlacedSessionHost for Node {
     fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
     fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { Node::runtime_clock(self) }
     fn now(&self) -> Timestamp { Node::now(self) }
-    fn query_instant(&self) -> rtdb_types::Instant { Node::query_instant(self) }
+    fn query_instant(&self) -> rtdb_value::instant_text::Instant { Node::query_instant(self) }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { Node::tracer(self) }
     fn has_decision_clock(&self) -> bool { self.factory.decision_clock.is_some() }

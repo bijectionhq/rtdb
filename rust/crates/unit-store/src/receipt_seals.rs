@@ -4,7 +4,7 @@ use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
 /// Everything `database` keeps here, which its disposal sweeps.

@@ -13,7 +13,7 @@ use rtdb_reclaim::erase::{
 };
 use rtdb_unit_store::ObjectStore;
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use super::{MultiDatabase, erasure::ErasureView};

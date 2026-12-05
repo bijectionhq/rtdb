@@ -19,7 +19,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{DatabaseId, Pos}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{StorageEpoch, StorageVersion, kernel::DatabaseId}};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -277,7 +277,7 @@ async fn an_idle_pass_retires_the_derived_files_of_a_definition_that_left_force_
     let catalog = TrieCatalog::new(100).unwrap().with_tries(table(), [trie("l02-rc-p0-b00", 100)], Timestamp(100)).unwrap()
         .with_artefacts(&table(), [(live.clone(), record("body")), (live.clone(), record("title"))]);
     let tables = TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap();
-    let flushed = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(8), system_time: Timestamp(100) };
+    let flushed = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(8), system_time: Timestamp(100) };
     let state = headed(PartitionValue::loaded(catalog, tables, Some(flushed), TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
     let slug = state.value().snapshot().table_entry(&table()).unwrap().slug.clone();
     let store: Arc<dyn ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());

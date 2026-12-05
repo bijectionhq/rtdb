@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::OwnedBatch;
 use crate::search::{PreparedSearchDelta, SearchDelta, ServingSearch};
 use rtdb_format::log::proto::ArtefactRecord;
-use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{StorageEpoch, StorageVersion}};
 use tokio_util::sync::CancellationToken;
 
 use crate::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource, DerivedPublisher};
@@ -50,7 +50,7 @@ pub trait ArtefactBuilder<S: ArtefactView>: Send + Sync {
     fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> { definitions.to_vec() }
     /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
     /// tries through `publisher` as a derived publication planned against the catalog at `base`.
-    async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<S>, _base: rtdb_types::kernel::Pos,
+    async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<S>, _base: rtdb_value::position::Pos,
         _publisher: &dyn DerivedPublisher, _cancellation: &CancellationToken) -> Result<crate::table_catalog::Decision> {
         Err(Anomaly::unsupported("rtdb.maintenance/derived-build", "This artefact kind builds no derived file over a published trie"))
     }

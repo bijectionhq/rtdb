@@ -166,13 +166,13 @@ impl PlaintextView {
 
 
     /// Preserve the first cutoff for this subject through response handoff.
-    pub(crate) fn track_release_check(key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>, clock: &'static dyn HostClock) -> rtdb_types::Result<()> {
+    pub(crate) fn track_release_check(key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>, clock: &'static dyn HostClock) -> rtdb_value::error::Result<()> {
         Self::track_release_check_until(key, owner, DeliveryDeadline::answer_window(clock))
     }
 
     pub(crate) fn track_release_check_until(
         key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>, cutoff: DeliveryDeadline,
-    ) -> rtdb_types::Result<()> {
+    ) -> rtdb_value::error::Result<()> {
         PLAINTEXT_VIEWS.try_with(|views| {
             for view in views.iter() {
                 let mut checks = view.release_checks.lock();
@@ -191,7 +191,7 @@ impl PlaintextView {
         PLAINTEXT_VIEWS.try_with(|views| !views.is_empty()).unwrap_or(false)
     }
 
-    pub fn track_certified_read(read: &Arc<CertifiedRead>) -> rtdb_types::Result<()> {
+    pub fn track_certified_read(read: &Arc<CertifiedRead>) -> rtdb_value::error::Result<()> {
         PLAINTEXT_VIEWS.try_with(|views| {
             for view in views.iter() {
                 let mut reads = view.certified_reads.lock();
@@ -205,7 +205,7 @@ impl PlaintextView {
     }
 
     /// Keep the exact selected catalog and its deadline with a bounded action reply.
-    pub fn track_protected_cut(view: Arc<HeldView>, lease: Arc<ReadLease>) -> rtdb_types::Result<()> {
+    pub fn track_protected_cut(view: Arc<HeldView>, lease: Arc<ReadLease>) -> rtdb_value::error::Result<()> {
         PLAINTEXT_VIEWS.try_with(|views| {
             for owner in views.iter() {
                 let allocation = owner.memory.reserve(std::mem::size_of::<ProtectedCut>())?;
@@ -253,7 +253,7 @@ impl PlaintextView {
         tracked.unwrap_or(Ok(()))
     }
 
-    pub async fn grant(&self) -> rtdb_types::Result<PlaintextDelivery> {
+    pub async fn grant(&self) -> rtdb_value::error::Result<PlaintextDelivery> {
         let (allocation, units) = {
             let units = self.units.lock();
             let element = std::mem::size_of::<Arc<Unit>>() + std::mem::size_of::<Arc<dyn Send + Sync>>();
@@ -359,7 +359,7 @@ pub struct PlaintextDependencies {
 }
 
 impl PlaintextDependencies {
-    pub fn capture(memory: &Arc<MemoryBudget>) -> rtdb_types::Result<Self> {
+    pub fn capture(memory: &Arc<MemoryBudget>) -> rtdb_value::error::Result<Self> {
         let view = PLAINTEXT_VIEWS.try_with(|views| views.last().cloned()).ok().flatten();
         let units = view.as_ref().map(|view| view.units.lock());
         let bytes = units.as_ref().map_or(0, |units| units.len()).saturating_mul(std::mem::size_of::<Arc<Unit>>());
@@ -378,12 +378,12 @@ impl PlaintextDependencies {
 }
 
 
-fn expired() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::new(
-        rtdb_types::AnomalyCategory::Unavailable,
+fn expired() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::new(
+        rtdb_value::error::AnomalyCategory::Unavailable,
         "rtdb.storage/plaintext-delivery-expired",
         "The live unit-key grant expired during answer delivery",
-    ).with_kind(rtdb_types::AnomalyKind::ReadExpired)
+    ).with_kind(rtdb_value::error::AnomalyKind::ReadExpired)
 }
 
 pub struct PlaintextDelivery {
@@ -431,7 +431,7 @@ impl PlaintextDelivery {
 
     pub fn transport_deadline(&self) -> Option<DeliveryDeadline> { self.deadline }
 
-    pub fn check(&self) -> rtdb_types::Result<()> {
+    pub fn check(&self) -> rtdb_value::error::Result<()> {
         if let Some(lease) = &self.lease { lease.check()?; }
         if self.deadline.is_some_and(|deadline| !deadline.is_live()) {
             return Err(expired());
@@ -443,8 +443,8 @@ impl PlaintextDelivery {
     /// original cutoff on every socket handoff while polling this future.
     pub async fn deliver<T>(
         &self,
-        work: impl Future<Output = rtdb_types::Result<T>>,
-    ) -> rtdb_types::Result<T> {
+        work: impl Future<Output = rtdb_value::error::Result<T>>,
+    ) -> rtdb_value::error::Result<T> {
         self.check()?;
         let Some(deadline) = self.deadline else { return work.await; };
         let handoff = Handoff { deadline, lease: self.lease.clone() };

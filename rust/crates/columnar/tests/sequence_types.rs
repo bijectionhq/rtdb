@@ -6,7 +6,7 @@ use arrow_array::{
 use arrow_buffer::{OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, UnionFields};
 use rtdb_columnar::ArrowCell;
-use rtdb_types::LogicalType;
+use rtdb_value::logical::LogicalType;
 
 fn per_element(cell: ArrowCell<'_>) -> LogicalType {
     let types = cell.sequence().unwrap().map(|child| child.observed_type().unwrap()).collect::<Vec<_>>();

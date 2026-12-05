@@ -1,7 +1,7 @@
 use rtdb_fold_persisted::store::StoreStamp;
 
 use crate::transact::state::View;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{

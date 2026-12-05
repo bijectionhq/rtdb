@@ -3,7 +3,7 @@ use foreign_types::ForeignTypeRef;
 use openssl::x509::X509Ref;
 use rtdb_types::MemoryBudget;
 use rtdb_tls::CertificateKeyUsage;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::super::{TlsConfigError, TlsConfigResult};
 
 pub(crate) fn java_client_chain_eligible(chain: &[&X509Ref], memory: &Arc<MemoryBudget>) -> Result<bool> {

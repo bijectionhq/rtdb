@@ -1,5 +1,5 @@
 use ::store::{derive::{Derive, DeriveMode, EntryKind, Manifest}, layout::{self, Family, Place}};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::protected_row::written_basis;
 use super::{DeriveWorkBudget, StoreView, closure_fence::epoch_presence_owner_key,

@@ -35,7 +35,7 @@ use rtdb_store::{ExpectedObject, ObjectRead, StoredObject};
 use rtdb_types::store::{Error as StorageError, ObjectKey};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::ReservedReads;
-use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
+use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_types::MemoryBudget};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{
@@ -257,9 +257,9 @@ struct Mount {
     log: Arc<FaultLog<MemoryLog>>,
     multi: Arc<Attachment>,
     node: Node,
-    node_task: JoinHandle<rtdb_types::Result<()>>,
+    node_task: JoinHandle<rtdb_value::error::Result<()>>,
     flight: ServerHandle,
-    flight_task: JoinHandle<rtdb_types::Result<()>>,
+    flight_task: JoinHandle<rtdb_value::error::Result<()>>,
     incoming: mpsc::Sender<DuplexStream>,
 }
 
@@ -383,7 +383,7 @@ struct VirtualWitnesses {
 
 #[async_trait]
 impl WitnessSource for VirtualWitnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> rtdb_types::Result<SignedTime> {
+    async fn time_witness(&self, challenge: [u8; 32]) -> rtdb_value::error::Result<SignedTime> {
         let now = self.clock.now().0;
         Ok(SignedTime {
             challenge,
@@ -396,7 +396,7 @@ impl WitnessSource for VirtualWitnesses {
 struct NoHttp;
 #[async_trait]
 impl HttpTransport for NoHttp {
-    async fn request(&self, _: HttpRequest) -> rtdb_types::Result<HttpResponse> {
+    async fn request(&self, _: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
         Err(Anomaly::fault(
             "dst/http",
             "Unexpected external HTTP request",
@@ -406,7 +406,7 @@ impl HttpTransport for NoHttp {
 
 struct Metrics;
 impl CatalogMetrics for Metrics {
-    fn metrics(&self) -> rtdb_types::Result<CatalogRows<CatalogMetric>> {
+    fn metrics(&self) -> rtdb_value::error::Result<CatalogRows<CatalogMetric>> {
         Ok(CatalogRows::new(Vec::new(), Arc::new(())))
     }
 }

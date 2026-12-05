@@ -8,10 +8,10 @@ publish.workspace = true
 description = "RTDB edge: the SNI splice, the node's client front and its peer relay"
 
 [dependencies]
+rtdb-value.workspace = true
 rtdb-cell.workspace = true
 rtdb-identity.workspace = true
 logkeeper-contract.workspace = true
-rtdb-types.workspace = true
 async-trait.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true

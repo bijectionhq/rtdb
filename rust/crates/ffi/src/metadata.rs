@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use rtdb_columnar::{OwnedBatch, from_field, to_field};
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::Expr;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 use crate::{arrow::arrow_error, statement::{CursorHandle, SessionHandle}};
@@ -36,7 +36,7 @@ pub(crate) fn open(session: &Arc<SessionHandle>, token: CancellationToken, reque
                 builder.append("TABLE");
                 let batch = builder.build().map_err(|error| match error {
                     FlightError::Arrow(error) => arrow_error(error),
-                    error => rtdb_types::Anomaly::incorrect("rtdb.ffi/arrow", error.to_string()),
+                    error => rtdb_value::error::Anomaly::incorrect("rtdb.ffi/arrow", error.to_string()),
                 })?;
                 OwnedBatch::with_reservation(batch, reservation)
             }

@@ -18,8 +18,8 @@ use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_unit_store::artefact_io::download;
 use rtdb_unit_store::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
-use rtdb_types::AnomalyKind;
+use {rtdb_types::kernel::ObjectName, rtdb_value::{position::Pos, error::{AnomalyCategory, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, timestamp::Timestamp}};
+use rtdb_value::error::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -248,7 +248,7 @@ impl LogicalIndex {
     }
 }
 
-pub(super) fn posting_position(header: EventHeader, origin: Option<rtdb_types::EventOrigin>, page_row: usize) -> Result<u32> {
+pub(super) fn posting_position(header: EventHeader, origin: Option<rtdb_value::time::EventOrigin>, page_row: usize) -> Result<u32> {
     if header.commit_position != 0 { return Ok(header.commit_position); }
     match origin {
         Some(origin) => u32::try_from(origin.ordinal()).map_err(fault),
@@ -433,7 +433,7 @@ impl SearchBuilder {
                 let digest = output.into_digest();
                 let forward = forward.into_inner().and_then(|output| output.finish().ok());
                 let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
-                Ok::<_, rtdb_types::Anomaly>((tree.encode(), digest, source_rows, has_erases, summaries, forward))
+                Ok::<_, rtdb_value::error::Anomaly>((tree.encode(), digest, source_rows, has_erases, summaries, forward))
             };
             match build(forward_owner, indexing) {
                 Err(error) if forward_owner.is_some() && error.is(AnomalyKind::ResourceExhausted) && !token.is_cancelled() => {
@@ -553,7 +553,7 @@ impl SearchBuilder {
             let directory = self.runtime.stager.directory("rtdb-search-").map_err(fault)?;
             let path = directory.path().join("postings.arrow");
             download(self.store.as_ref(), &self.memory, &ObjectKey::new(run.object_key()?)?, &path, cancellation).await?;
-            Ok::<_, rtdb_types::Anomaly>((root, basis, RunFile { _dir: directory, path }))
+            Ok::<_, rtdb_value::error::Anomaly>((root, basis, RunFile { _dir: directory, path }))
         }).await?;
         let change = SearchRunChange { run: Some(SearchRun { object: None, ..run.clone() }), replaces: vec![run.digest().to_vec()],
             term_directory: Some(root.clone()), replaces_directory: Some(basis.to_vec()), ..Default::default() };
@@ -719,7 +719,7 @@ impl SearchBuilder {
                 let change = self.directory_change(index, columns, &planned.snapshot(), replacement, vec![run.digest().to_vec()], cancellation).await?;
                 self.publish_change(publisher, &planned, index, change).await?;
             }
-            Ok::<_, rtdb_types::Anomaly>(())
+            Ok::<_, rtdb_value::error::Anomaly>(())
         }).await?;
         let mut scrubbed = self.scrubbed.lock();
         if scrubbed.len() >= 1024 { scrubbed.clear(); }
@@ -749,7 +749,7 @@ impl SearchBuilder {
                     count = count.checked_add(batch.len() as i64).ok_or_else(|| fault("Search repair row count overflow"))?;
                     record_source(&batch, &columns, analyzer, documents, &mut contents, &mut charge, &token)?;
                 }
-                Ok::<_, rtdb_types::Anomaly>((contents, charge, count))
+                Ok::<_, rtdb_value::error::Anomaly>((contents, charge, count))
             }).await.map_err(fault)??;
         }
         Ok((contents, charge, count))
@@ -915,7 +915,7 @@ impl SearchBuilder {
             let mut output = FileDigestWriter::new(BufWriter::new(stager.replace(&file).map_err(fault)?));
             let (_, summaries, tree) = write_group_as(&columns, [[Ok(MergedRows(rows))]], FileSpec { identity: &identity, version: Some(version), ceiling: None, format: LOGICAL_FORMAT_VERSION }, &mut output, Some(indexing), BuildMode::Postings)?;
             let tree = tree.ok_or_else(|| fault("Logical search run has no written root"))?;
-            Ok::<_, rtdb_types::Anomaly>((tree.encode(), output.into_digest(), summaries))
+            Ok::<_, rtdb_value::error::Anomaly>((tree.encode(), output.into_digest(), summaries))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
         let description = RunDescription { blocks, rebuild, source_rows, has_erases, locator, digest, allocation, source_receipt };
@@ -1087,7 +1087,7 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
+    use {rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion, kernel::DatabaseId}, rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value}};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
     const TEST_STORAGE: (StorageVersion, StorageEpoch) = (StorageVersion(6), StorageEpoch(0));
@@ -1615,7 +1615,7 @@ mod tests {
     #[test]
     fn arrow_build_forward_witnesses_keep_the_standalone_bytes() -> Result<()> {
         use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, entity_history::HistoryWriter};
-        use rtdb_types::{EventOrigin, LogicalType, ScalarType, StructFields, Value};
+        use rtdb_value::{time::EventOrigin, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 
         let memory = rtdb_types::MemoryBudget::new(8 << 20);
         let columns = ["body".to_owned(), "absent".to_owned()];

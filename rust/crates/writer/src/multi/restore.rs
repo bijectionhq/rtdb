@@ -13,8 +13,8 @@ use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeCh
 use rtdb_types::sealed_frame::SealedBirth;
 use rtdb_types::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
-use rtdb_types::lineage::Digest;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::lineage::Digest;
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
@@ -685,7 +685,7 @@ impl ForkHistory<'_> {
 }
 
 fn unsealable_restore_cut() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "The restore cut identifies no committed frame")
+    Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_UNSEALABLE, "The restore cut identifies no committed frame")
 }
 
 fn missing_restore_evidence() -> Anomaly {
@@ -693,7 +693,7 @@ fn missing_restore_evidence() -> Anomaly {
 }
 
 fn retired_restore_cut() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The restore cut is outside the surviving history")
+    Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_RETIRED, "The restore cut is outside the surviving history")
 }
 
 fn unrooted_restore() -> Anomaly {

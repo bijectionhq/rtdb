@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::ledger::erase_ledger;
@@ -68,7 +68,7 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
     match erase_ledger::put_unit(store, object.clone(), Bytes::copy_from_slice(&digest)).await {
         Ok(()) => Ok(()),
         Err(rtdb_types::store::Error::ConflictingObject(_)) if store.read_object(&object, ObjectRead::Whole).await?.as_ref() == digest => Ok(()),
-        Err(rtdb_types::store::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
+        Err(rtdb_types::store::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict,
             "rtdb/idempotency-key", "The key belongs to an erase of other rows")),
         Err(error) => Err(error.into()),
     }
@@ -261,7 +261,7 @@ mod tests {
             (Ok(()), Err(refused)) | (Err(refused), Ok(())) => refused,
             outcomes => panic!("exactly one racing request claims the key, got {outcomes:?}"),
         };
-        assert_eq!((refused.category, refused.code.as_str()), (rtdb_types::AnomalyCategory::Conflict, "rtdb/idempotency-key"));
+        assert_eq!((refused.category, refused.code.as_str()), (rtdb_value::error::AnomalyCategory::Conflict, "rtdb/idempotency-key"));
 
         let winner = store.read_object(&selector_key("domain", issuer, b"key").unwrap(), ObjectRead::Whole).await.unwrap();
         claim_selector(store.as_ref(), "domain", issuer, b"key", winner.as_ref().try_into().unwrap()).await

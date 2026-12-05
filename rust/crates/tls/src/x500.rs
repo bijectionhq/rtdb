@@ -1,6 +1,6 @@
 use std::{borrow::Cow, fmt::Write, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use unicode_normalization::UnicodeNormalization;
 use crate::{TlsError, TlsResult, invalid};
 
@@ -94,7 +94,7 @@ fn canonical_assertion(oid: &[u8], value: Value<'_>) -> Result<(bool, String)> {
     text.push('=');
     if value.tag == 0x1e { validate_bmp(&value.content)?; }
     if keyword.is_some() && matches!(value.tag, 0x0c | 0x13) {
-        let decoded = if value.tag == 0x0c { rtdb_types::decode_java_utf8(&value.content) }
+        let decoded = if value.tag == 0x0c { rtdb_value::utf8::decode_java_utf8(&value.content) }
             else { value.content.iter().map(|byte| char::from(*byte)).collect() };
         let mut escaped = String::new();
         let mut previous_space = false;

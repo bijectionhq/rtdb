@@ -1,5 +1,5 @@
 use std::{convert::Infallible, sync::Arc};
-use rtdb_types::{AllocationScope, Anomaly, AnomalyCategory, MemoryBudget, Result};
+use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::{Anomaly, AnomalyCategory, Result}};
 use super::prediction::{CapturedClassPolicy, ParserEnvironment, PredictionError, SourceAssertions, StatementSyntaxDiagnostic};
 
 #[derive(Clone, Copy)]

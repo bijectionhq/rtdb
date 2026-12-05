@@ -6,8 +6,8 @@ use std::sync::Arc;
 use arrow_array::{Array, RecordBatch, StructArray, cast::AsArray, types::{Int64Type, UInt32Type}};
 use rtdb_columnar::EntityIdRef;
 use rtdb_text::{Query, RankScorer, stored_length};
-use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TemporalBounds};
-use rtdb_types::AnomalyKind;
+use {rtdb_value::{id::Iid, error::Result, time::TemporalBounds}, rtdb_types::{MemoryBudget, MemoryReservation}};
+use rtdb_value::error::AnomalyKind;
 
 use super::{corrupt, meets, layout::{PageRef, Table, table}, paged::{self, Frequencies, PostingBlock},
     rank_tree::{self, RankLeaf, RankNode, RankWindow}, tree_file::{DOCUMENT, DOCUMENT_ROWS, POSTING, TreeFile}};

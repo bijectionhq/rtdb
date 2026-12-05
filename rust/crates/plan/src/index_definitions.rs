@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{LogicalType, Result, TableRef, Value};
+use rtdb_value::{logical::LogicalType, error::Result, id::TableRef, value::Value};
 
 use crate::{BinaryOp, Binder, Catalog, Expr, Identifier, NamedExpr, Relation, Scan, TemporalFilter, UnaryOp, Unresolved, resolve_table};
 
@@ -58,7 +58,7 @@ pub fn index_definitions_relation(
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     use super::*;
     use crate::{QualifiedTable, RelationNode, TableBinding};

@@ -194,7 +194,7 @@ struct DiscoveryResponse {
 struct MetadataEntry { preferred_network: Option<String>, aliases: Option<BTreeSet<Option<String>>> }
 
 fn parse_response(bytes: &[u8]) -> azure_core::Result<Option<DiscoveryResponse>> {
-    let text = rtdb_types::decode_java_utf8(bytes);
+    let text = rtdb_value::utf8::decode_java_utf8(bytes);
     let mut reader = Reader::new(&text);
     match reader.next()? {
         Token::Null => return Ok(None),

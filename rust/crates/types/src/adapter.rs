@@ -4,7 +4,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::{TableRef, Timestamp, kernel::{Cut, Digest, DatabaseId, Pos}};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, crate::kernel::{Cut, Digest, DatabaseId}};
 
 /// The cell an adapter row holds its bytes in.
 pub const VALUE_CELL: &str = "v";
@@ -37,7 +37,7 @@ pub enum SubmitSeal {
 
 /// The applied cut and adapter outcome from a submission.
 pub struct AdapterReceipt {
-    pub basis: crate::rtdb_v1::Basis,
+    pub basis: rtdb_value::position::WireBasis,
     pub system_time: Timestamp,
     pub adapter: Option<Evidence>,
 }

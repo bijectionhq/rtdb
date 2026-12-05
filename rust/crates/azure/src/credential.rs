@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use azure_core::credentials::{Secret, SecretBytes, TokenCredential};
 use azure_identity::{AzureCliCredential, AzureCliCredentialOptions, AzureDeveloperCliCredential, AzureDeveloperCliCredentialOptions, ClientCertificateCredential, ClientCertificateCredentialOptions, ClientSecretCredential, WorkloadIdentityCredential, WorkloadIdentityCredentialOptions};
 use object_store::{CredentialProvider, azure::AzureCredential};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::Mutex;
 
 enum FailurePolicy { Stop, Continue, ManagedUnavailable }

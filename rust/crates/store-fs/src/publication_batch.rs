@@ -126,8 +126,8 @@ impl<'a> LocalPublicationBatch<'a> {
     /// A capacity miss or a writer returning no value leaves every group private.
     pub async fn stage_parallel_files<T: Send + 'static>(
         &mut self, groups: Vec<Vec<ObjectKey>>,
-        fill: impl Fn(usize, &[&File]) -> rtdb_types::Result<Option<T>> + Send + Sync + 'static,
-    ) -> rtdb_types::Result<Option<Vec<T>>> {
+        fill: impl Fn(usize, &[&File]) -> rtdb_value::error::Result<Option<T>> + Send + Sync + 'static,
+    ) -> rtdb_value::error::Result<Option<Vec<T>>> {
         const MAX_WORKERS: usize = 8;
         let count = groups.iter().map(Vec::len).sum();
         if groups.len() > MAX_WORKERS || !self.can_stage(count, groups.iter().flatten())? {
@@ -177,8 +177,8 @@ impl<'a> LocalPublicationBatch<'a> {
     /// A capacity miss leaves the current phase open.
     pub async fn stage_next_files<T: Send + 'static>(
         &mut self, keys: Vec<ObjectKey>,
-        fill: impl FnOnce(&[&File]) -> rtdb_types::Result<T> + Send + 'static,
-    ) -> rtdb_types::Result<Option<T>> {
+        fill: impl FnOnce(&[&File]) -> rtdb_value::error::Result<T> + Send + 'static,
+    ) -> rtdb_value::error::Result<Option<T>> {
         if !self.can_stage(keys.len(), keys.iter())? {
             return Ok(None);
         }

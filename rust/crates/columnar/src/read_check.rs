@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_array::{Array, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, ListKind, ListValue, LogicalType, Result, ScalarType, UriParts, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}, list_value::ListValue, uri::UriParts, value::Value};
 
 use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
 use rtdb_types::MemoryBudget;
@@ -375,7 +375,7 @@ impl ReadPlan {
             },
             (LogicalType::Scalar(ScalarType::Decimal { bit_width, .. }), _)
                 if !matches!(bit_width, 32 | 64 | 128 | 256) =>
-                Self::Invalid(Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)),
+                Self::Invalid(Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)),
             _ => Self::Invalid(layout()),
         }
     }
@@ -558,7 +558,7 @@ mod tests {
     use arrow_array::{ArrayRef, FixedSizeListArray, StringArray, TimestampMicrosecondArray, UnionArray};
     use arrow_buffer::{NullBuffer, ScalarBuffer};
     use arrow_schema::UnionFields;
-    use rtdb_types::{ListKind, LogicalType, ScalarType, TimeUnit};
+    use rtdb_value::logical::{ListKind, LogicalType, ScalarType, TimeUnit};
 
     fn validate(field: &Field, array: &dyn Array) -> Result<()> {
         let memory = MemoryBudget::new(1 << 20);

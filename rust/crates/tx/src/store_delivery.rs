@@ -13,7 +13,7 @@ use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold_persisted::store::{StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};
 use rtdb_log::{SegmentLogError, segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, next}};
-use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
 
 use crate::{log_entry::{AppliedLogHead, RecordLog}, transact::{Effect, TransactionRecord}};
 
@@ -85,14 +85,14 @@ async fn require_store_closure_ready(head: &HeadState, buffers: &Arc<BufferPool>
 }
 
 pub fn store_delivery_expired() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb/cursor-expired",
+    Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb/cursor-expired",
         "The requested basis precedes the retained store history")
 }
 
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::Lsn;
-    use rtdb_types::AnomalyCategory;
+    use rtdb_value::error::AnomalyCategory;
 
     use super::*;
 
@@ -103,7 +103,7 @@ mod tests {
             assert_eq!(unavailable.category, AnomalyCategory::Unavailable);
             assert_eq!(unavailable.code, "rtdb/log-unavailable");
         }
-        assert_eq!(store_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_types::HISTORY_WINDOW);
+        assert_eq!(store_scan_error(ScanError::Trimmed { floor: Lsn(3) }).code, rtdb_value::error::HISTORY_WINDOW);
         assert_eq!(store_scan_error(ScanError::Read(SegmentLogError::Corrupted)).code, "rtdb/log-corrupted");
     }
 }

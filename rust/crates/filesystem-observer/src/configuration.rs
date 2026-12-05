@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 struct Environment(BTreeMap<String, String>);
 impl ConfigurationEnvironment for Environment {
-    fn lookup(&self, name: &str, memory: &std::sync::Arc<MemoryBudget>) -> rtdb_types::Result<Option<EnvironmentValue>> {
+    fn lookup(&self, name: &str, memory: &std::sync::Arc<MemoryBudget>) -> rtdb_value::error::Result<Option<EnvironmentValue>> {
         self.0.get(name).map(|value|EnvironmentValue::copy(value,memory)).transpose()
     }
 }

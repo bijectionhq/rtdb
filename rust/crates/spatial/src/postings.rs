@@ -20,7 +20,7 @@ use rtdb_format::{
     ipc::{ArrowFileWriter, PageDecoder},
     log::proto::ArtefactRecord,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, EventOp, Iid, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::EventOp, id::Iid};
 use sha2::{Digest, Sha256};
 
 use crate::{definition::Definition, kernel::{Location, PostingKeys}};
@@ -611,7 +611,7 @@ mod tests {
     use geometry::KeyRange;
     use rtdb_types::MemoryBudget;
     use rtdb_format::ipc::ArrowFileWriter;
-    use rtdb_types::Iid;
+    use rtdb_value::id::Iid;
     use tokio_util::sync::CancellationToken;
 
     use super::{BATCH_ROWS, CORRUPT, PAGE_ENTRY_BYTES, Partition, Postings, Root, TRAILER_BYTES,

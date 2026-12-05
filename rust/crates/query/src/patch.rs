@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use std::sync::Arc;
 use rtdb_plan::{ColumnId, Expr, PatchEndpoint, Schema};
-use rtdb_format::transit::{TransitValue, to_json_value};
-use rtdb_types::{Anomaly, Iid, Result, Timestamp, Value};
+use rtdb_value::transit_value::{TransitValue, to_json_value};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::context::Execution, crate::invalid};
 
@@ -113,7 +113,7 @@ impl BatchPatchGaps {
 impl BatchCursor for BatchPatchGaps {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         use arrow_array::TimestampMicrosecondArray;
-        use rtdb_types::{LogicalType, ScalarType};
+        use rtdb_value::logical::{LogicalType, ScalarType};
 
         let layout = &self.layout;
         let context = &layout.execution.context;

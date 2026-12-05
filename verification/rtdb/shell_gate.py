@@ -659,7 +659,7 @@ class ShellTests(unittest.TestCase):
             ("the terminal fence certificate matches the settled head and its epoch",
              "writer_epoch > 0 && writer_epoch < head.version.0", "true"),
             ("missing terminal evidence retries through lifecycle routing",
-             "| rtdb_types::TERMINAL_UNSEALED)", ")"),
+             "| rtdb_value::error::TERMINAL_UNSEALED)", ")"),
             ("the kept writer seal verifies and its batch holds the cut",
              " && seal.verifies_batch(&writer.genesis.header())", ""),
             ("terminal recovery uses a competing seal only after checking the stored winner",
@@ -1181,7 +1181,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_absent_protected_delivery_must_refuse(self):
-        refusal = ('Err(rtdb_types::Anomaly::unsupported("rtdb/row-custody", '
+        refusal = ('Err(rtdb_value::error::Anomaly::unsupported("rtdb/row-custody", '
                    '"The query route has no protected delivery authority"))')
         self.check_rejected_replacements(
             "view-cache", "the default protected delivery denies nonempty custody groups",

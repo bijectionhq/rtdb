@@ -3,8 +3,8 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use rtdb_types::MemoryBudget;
-use rtdb_format::transit::{self, TransitReadBuilder, TransitValue as T};
-use rtdb_types::{Anomaly, ListBuilder, Result, StructFields, Value};
+use {rtdb_format::transit, rtdb_format::transit::TransitReadBuilder, rtdb_value::transit_value::TransitValue as T};
+use rtdb_value::{error::{Anomaly, Result}, list_value::ListBuilder, ordered::StructFields, value::Value};
 
 use super::{invalid, normalize_keyword, transit as native};
 use crate::{DecodedValue, Format, size_error};
@@ -318,7 +318,7 @@ impl Input {
 mod tests {
     use arrow_array::{Array, cast::AsArray, types::{Float32Type, Float64Type}};
     use arrow_schema::DataType;
-    use rtdb_types::ListView;
+    use rtdb_value::list_value::ListView;
 
     use super::*;
 

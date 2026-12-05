@@ -12,7 +12,7 @@ pub(crate) mod properties;
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
 use rtdb_format::{config::{Yaml, YamlFields, default_database_config, decode_database_value, decode_log, decode_storage, parse_yaml, resolve_env_vars, scalar_string}, database::proto::DatabaseConfig};
-use rtdb_types::{Anomaly, Result, SourcePosition};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::SourcePosition};
 
 pub use remotes::RemoteConfig;
 mod custody_provider;
@@ -369,7 +369,7 @@ fn query_spill_limit(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<
 fn join_threshold(value: &str) -> Option<i64> {
     let (negative, digits) = match value.as_bytes().first() { Some(b'-') => (true, &value[1..]), Some(b'+') => (false, &value[1..]), _ => (false, value) };
     if digits.is_empty() { return None; }
-    let magnitude = digits.chars().try_fold(0i64, |value, digit| value.checked_mul(10)?.checked_sub(i64::from(rtdb_types::decimal_digit(digit)?)))?;
+    let magnitude = digits.chars().try_fold(0i64, |value, digit| value.checked_mul(10)?.checked_sub(i64::from(rtdb_value::decimal_text::decimal_digit(digit)?)))?;
     if negative { Some(magnitude) } else { magnitude.checked_neg() }
 }
 
@@ -501,7 +501,7 @@ fn search(value: Option<Yaml>) -> Result<SearchSettings> {
         Some(14) => crate::node_assembly::SearchFileFormat::Tree,
         Some(15) => crate::node_assembly::SearchFileFormat::Packed,
         Some(16) => crate::node_assembly::SearchFileFormat::Logical,
-        _ => return Err(rtdb_types::Anomaly::incorrect("rtdb.config/search-format", "search.writeFormat must be between 13 and 16")),
+        _ => return Err(rtdb_value::error::Anomaly::incorrect("rtdb.config/search-format", "search.writeFormat must be between 13 and 16")),
     };
     let result = SearchSettings { enabled: fields.boolean("enabled")?.unwrap_or(true),
         threads: positive(fields.integer("threads")?.unwrap_or(1) as i64, "threads")?, write_format };

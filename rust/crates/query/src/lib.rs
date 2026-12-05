@@ -47,8 +47,8 @@ pub use cursor::{PreparedQuery, QueryCursor};
 pub use query_cpu::QueryCpu;
 pub use settings::{head_covers, unindexed_tx};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
 mod funded_control;

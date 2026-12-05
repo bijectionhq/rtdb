@@ -2,7 +2,7 @@ use std::{collections::VecDeque, ops::Range, sync::Arc};
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
-use rtdb_types::{LogicalType, Result, ScalarType};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 use crate::{invalid, sort::{BatchSort, SortWork}};
 use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, rtdb_query_columnar::poll_nested_batch};
@@ -304,7 +304,7 @@ impl BatchCursor for WindowInput {
     }
 }
 
-fn window_size() -> rtdb_types::Anomaly { invalid("window-size", "Window batch inventory exceeds addressable memory") }
+fn window_size() -> rtdb_value::error::Anomaly { invalid("window-size", "Window batch inventory exceeds addressable memory") }
 
 fn shifted_span(function: WindowFunction, start: usize, len: usize, offset: u64,
     group: impl Fn(usize) -> (usize, usize),

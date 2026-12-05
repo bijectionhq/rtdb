@@ -1,4 +1,4 @@
-use rtdb_types::EventHeader;
+use rtdb_value::time::EventHeader;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventRow<R> {

@@ -14,7 +14,7 @@ use rtdb_tx::{scheduled_operation::{ScheduledOperation, ScheduledWrite}, values:
 use rtdb_cell::database_handle::transaction::ResolvedEffects;
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::TransactionResult;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::{At, ClaimEvidence}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::{MemoryBudget, rtdb_v1::{At, ClaimEvidence}}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, ResolveAttempt, ResolvedWrite, RetryKey, complete_write}, QueryCapture, QueryHead, TransactionCapture};
@@ -72,7 +72,7 @@ impl<A: PlacedWriteHost> OpenWriteBackend for PlacedWrite<A> {
             attachment: self.attachment.clone(), read, inflight, groups: self.groups.clone(), current_time, claim_reads,
         };
         Ok(QueryBasis {
-            snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(),
+            snapshot: rtdb_value::position::TimeBasis::default(), current_time: capture.current_time.into(),
             capture: Some(QueryCapture::Transaction(Arc::new(capture))),
             resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
         })

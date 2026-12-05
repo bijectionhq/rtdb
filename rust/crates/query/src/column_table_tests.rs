@@ -3,7 +3,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};
 use tokio_util::sync::CancellationToken;
@@ -312,7 +312,7 @@ async fn captured_fixed_list_keeps_its_numeric_union_tags_and_real_null() {
     use arrow_array::{RecordBatch, cast::AsArray};
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{OwnedBatch, build_array, to_field};
-    use rtdb_types::ListKind;
+    use rtdb_value::logical::ListKind;
     use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::ApplyArguments};
 
     let execution = execution(1, vec![]);
@@ -652,7 +652,7 @@ async fn computed_column_table_moves_one_span_and_assembles_multiple_float_spans
         let expected = cells[..count].iter().map(|cell| cell.map(f32::to_bits)).collect::<Vec<_>>();
         let array = Float32Array::from(cells[..count].to_vec());
         let source = array.values().inner().data_ptr().as_ptr() as usize;
-        let expression = Expr::Literal(Value::List(rtdb_types::ListValue::from_f32(array)));
+        let expression = Expr::Literal(Value::List(rtdb_value::list_value::ListValue::from_f32(array)));
         let mut cursor = crate::column_table::open_columns(&execution, expression).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, count);

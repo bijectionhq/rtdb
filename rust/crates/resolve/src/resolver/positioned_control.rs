@@ -4,7 +4,7 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef};
 use arrow_schema::Field;
 use rtdb_types::MemoryBudget;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 
 use super::overflow;
 
@@ -50,12 +50,12 @@ pub(super) fn control_record(
 
 #[cfg(test)]
 pub(super) fn assert_control_bytes(
-    memory: &Arc<MemoryBudget>, table: &rtdb_types::TableRef, expected: rtdb_types::StructFields<Value>,
-    positioned: ArrayRef, sibling: Option<rtdb_types::StructFields<Value>>,
+    memory: &Arc<MemoryBudget>, table: &rtdb_value::id::TableRef, expected: rtdb_value::ordered::StructFields<Value>,
+    positioned: ArrayRef, sibling: Option<rtdb_value::ordered::StructFields<Value>>,
 ) -> Result<()> {
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_types::{EntityId, EventHeader, EventOp, Interval, StructFields, Timestamp, TransactionKey, TxId};
+    use rtdb_value::{id::EntityId, time::{EventHeader, EventOp, Interval}, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}};
 
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
     let valid_time = Interval::ALL;

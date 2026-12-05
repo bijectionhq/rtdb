@@ -9,7 +9,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
 use rtdb_query_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
 use rtdb_fold_core::temporal::ResolvedRow;
-use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, Anomaly, EventPosition, LogicalType, RANGE_EVENT_POSITION_COLUMN, Result, Timestamp};
+use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventPosition, RANGE_EVENT_POSITION_COLUMN}, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
@@ -77,7 +77,7 @@ pub fn gather_with_funded_columns(rows: &[ResolvedRow<(u32, u32)>], sources_in: 
                     let iids = rows.iter().map(|row| sources_in[row.source.0 as usize].header(row.source.1 as usize).map(|header| header.iid.0)).collect::<Result<Vec<_>>>()?;
                     let array = arrow_array::FixedSizeBinaryArray::try_from_iter(iids.iter()).map_err(|error| invalid("column-gather", error))?;
                     Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new("_iid", DataType::FixedSizeBinary(16), false)),
-                        logical: Some(LogicalType::Scalar(rtdb_types::ScalarType::FixedSizeBinary(16))) }
+                        logical: Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::FixedSizeBinary(16))) }
                 }
                 name => stored(&sources, &cells, name)?,
             };
@@ -211,7 +211,7 @@ pub fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
     Ok(rtdb_query_columnar::Column::Arrow {
         array: Arc::new(values.finish()),
         field: Arc::new(arrow_schema::Field::new(name, DataType::Boolean, true)),
-        logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe()),
+        logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe()),
     })
 }
 
@@ -229,7 +229,7 @@ mod tests {
     use super::*;
     use arrow_array::{ListArray, NullArray};
     use rtdb_query_columnar::{conform, relayout_output};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     #[test]
     fn a_funded_gather_keeps_the_original_charge_through_replay() {
@@ -263,7 +263,7 @@ mod tests {
     fn stored_list_projection_uses_arrow_for_contiguous_and_sparse_rows() {
         use arrow_array::Int64Array;
         use rtdb_format::data::{StoredEvent, StoredOperation};
-        use rtdb_types::{Iid, Interval, ScalarType, StructFields};
+        use rtdb_value::{id::Iid, time::Interval, logical::ScalarType, ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let logical = LogicalType::list(LogicalType::Scalar(ScalarType::I64));
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn stored_nested_union_projection_keeps_arrow_for_sparse_rows() {
         use rtdb_format::data::{StoredEvent, StoredOperation};
-        use rtdb_types::{Iid, Interval, StructFields};
+        use rtdb_value::{id::Iid, time::Interval, ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let record = Value::Struct(StructFields::from([("a".into(), Value::I64(1))]));
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn a_mixed_struct_selection_preserves_source_values_and_aligns_arrow_output() {
         use rtdb_format::data::{StoredEvent, StoredOperation};
-        use rtdb_types::{Iid, Interval, StructFields};
+        use rtdb_value::{id::Iid, time::Interval, ordered::StructFields};
 
         let memory = MemoryBudget::new(1 << 22);
         let a = Value::Struct(StructFields::from([("a".into(), Value::I64(7))]));

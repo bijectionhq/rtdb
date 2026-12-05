@@ -4,7 +4,7 @@ use logkeeper::{Condition, RegisterError, Tag};
 use rtdb_log::head_feed::HeadFeed;
 use rtdb_store::directory::{Cell, Db, Pool, RegisterObjects, Registers, registers::grant_roots::GrantRootRegisters};
 use rtdb_store::{ObjectStore};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::capability::{GrantRootRotations, GrantRootSource, Root, RootDefinition, RootEdit, RootSet, Rotation, Scope}};
 
 pub struct GrantRoots {
     registers: Registers,
@@ -71,7 +71,7 @@ impl GrantRoots {
 mod tests {
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_types::{Timestamp, capability::{DUE_ROOT_ID, DueSigner, Target}};
+    use {rtdb_value::timestamp::Timestamp, rtdb_types::capability::{DUE_ROOT_ID, DueSigner, Target}};
 
     #[tokio::test]
     async fn operator_edits_publish_only_registration_widening_and_removal() {

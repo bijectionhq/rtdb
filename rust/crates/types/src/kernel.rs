@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, Iid, Result, TableRef, Timestamp};
-use crate::ZoneId;
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{zone::ZoneId, position::Pos};
 
 pub type Time = Timestamp;
 pub type Digest = [u8; 32];
@@ -16,9 +16,6 @@ pub struct HistoryFloor {
     pub position: u64,
     pub system_time: Time,
 }
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Pos(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Epoch(pub u64);
@@ -85,54 +82,23 @@ pub struct LabelScope {
     pub write: BTreeSet<Vec<u8>>,
 }
 
+impl LabelScope {
+    pub fn main_read_database_id(&self, database_database_id: [u8; 16]) -> [u8; 16] {
+        let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
+        hash.update(b"rtdb.v1/main-merged-visibility");
+        hash.update(&database_database_id);
+        for label in &self.read {
+            hash.update(&(label.len() as u64).to_be_bytes());
+            hash.update(label);
+        }
+        hash.finish().as_ref()[..16].try_into().expect("SHA-256 contains 16 bytes")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ctx {
     pub zone: ZoneId,
     pub labels: LabelScope,
-}
-
-/// A v1 basis token identifying a position within a database id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename = "Basis")]
-pub struct WireBasis {
-    database_id: [u8; 16],
-    position: u64,
-}
-
-impl WireBasis {
-    pub const WIDTH: usize = 24;
-
-    pub fn new(database_id: [u8; 16], position: u64) -> Self {
-        Self {
-            database_id,
-            position,
-        }
-    }
-
-    pub fn database_id(self) -> [u8; 16] {
-        self.database_id
-    }
-
-    pub fn position(self) -> u64 {
-        self.position
-    }
-
-    pub fn to_bytes(self) -> [u8; Self::WIDTH] {
-        let mut bytes = [0; Self::WIDTH];
-        bytes[..16].copy_from_slice(&self.database_id);
-        bytes[16..].copy_from_slice(&self.position.to_be_bytes());
-        bytes
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        let (database_id, rest) = bytes.split_first_chunk::<16>().ok_or_else(invalid_basis)?;
-        let position = rest.try_into().map_err(|_| invalid_basis())?;
-        Ok(Self::new(*database_id, u64::from_be_bytes(position)))
-    }
-}
-
-fn invalid_basis() -> Anomaly {
-    Anomaly::incorrect("rtdb/invalid-basis", "Invalid basis encoding")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -401,7 +367,7 @@ mod tests {
             cap: Timestamp(-7),
             valid: Selector::At(Timestamp(15)),
         };
-        let labels: crate::rtdb_v1::LabelScope = LabelScope {
+        let labels = LabelScope {
             read: BTreeSet::from([vec![1]]),
             write: BTreeSet::from([vec![2]]),
         };
@@ -414,21 +380,6 @@ mod tests {
         assert_eq!(basis.cap, Timestamp(-7));
         assert_eq!(basis.valid, Selector::At(Timestamp(15)));
         assert_eq!(ctx.labels, labels);
-    }
-
-    #[test]
-    fn kernel_wire_basis_keeps_v1_encoding() {
-        let database_id = [42; 16];
-        let position = 0x0102_0304_0506_0708;
-        let token: crate::rtdb_v1::Basis = WireBasis::new(database_id, position);
-        let expected = database_id.into_iter().chain(1..=8).collect::<Vec<_>>();
-        assert_eq!(token.to_bytes().as_slice(), expected);
-        assert_eq!(WireBasis::from_bytes(&expected).unwrap(), token);
-        assert!(WireBasis::from_bytes(&expected[..23]).is_err());
-        assert_eq!(
-            serde_json::to_value(token).unwrap(),
-            serde_json::json!({"database_id": database_id, "position": position}),
-        );
     }
 
     #[test]

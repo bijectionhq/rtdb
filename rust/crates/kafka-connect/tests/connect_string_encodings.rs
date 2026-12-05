@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConnectConfig, ConversionContext, PluginRegistry, PluginSpec, SchemaKind};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 fn spec(options: &[(&str, &str)]) -> PluginSpec {
     PluginSpec {

@@ -6,7 +6,7 @@ use rtdb_format::ipc::PageProjection;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
 use rtdb_store::FrameRange;
-use rtdb_types::{Result, store::{self, ObjectKey}};
+use {rtdb_value::error::Result, rtdb_types::store::{self, ObjectKey}};
 
 use rtdb_fold_persisted::persisted::PageReader;
 

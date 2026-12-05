@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_fold_persisted::live::LiveTable;
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 use crate::TxOp;
 use crate::source::Operation;
@@ -65,7 +65,7 @@ pub fn failed_operation(buffer: &TransactionBuffer<Snapshot>, operation: &Operat
 mod tests {
     use super::*;
     use rtdb_types::MemoryBudget;
-    use rtdb_types::{AnomalyCategory, EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use rtdb_value::{error::AnomalyCategory, id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 
     #[test]
     fn a_failed_document_write_names_its_table_message_and_the_transactions_own_rows() {

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_types::transaction_api::submission::allocation_overflow;
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, TransactionKey, TxId};
+use {rtdb_value::{error::{Anomaly, Result}, position::{TransactionKey, TxId}}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 #[derive(Clone, Debug)]
 pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
@@ -90,10 +90,10 @@ pub fn anomaly_bytes(error: &Anomaly) -> Result<usize> {
 #[cfg(test)]
 #[test]
 fn empty_allocated_messages_retain_their_capacity_and_absent_messages_allocate_none() {
-    let absent = Anomaly::new_nullable(rtdb_types::AnomalyCategory::Fault, "test/error", None);
+    let absent = Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/error", None);
     let capacity = String::with_capacity(4096);
     let bytes = capacity.capacity();
-    let present = Anomaly::new_nullable(rtdb_types::AnomalyCategory::Fault, "test/error", Some(capacity));
+    let present = Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/error", Some(capacity));
     assert_eq!(anomaly_bytes(&present).unwrap() - anomaly_bytes(&absent).unwrap(), bytes);
     let memory = MemoryBudget::new(anomaly_bytes(&absent).unwrap() + 128);
     assert!(RetainedAnomaly::new(present, &memory).is_err());

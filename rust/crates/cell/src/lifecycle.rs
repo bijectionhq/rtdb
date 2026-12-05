@@ -33,8 +33,8 @@ use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_types::writer_seal::WriterSeal;
 use rtdb_types::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
-use rtdb_types::{lineage::LineageDbId, log_address};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use {rtdb_value::lineage::LineageDbId, rtdb_types::log_address};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
     self, AfterUnknown, Continued, Loss, LossEvidence, Outcome, check_loss_evidence, check_window,
@@ -1048,7 +1048,7 @@ pub fn checked(log: &DatabaseLog, head: &Head) -> Result<()> {
 }
 
 fn not_writing() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "The database woke but its writer is not here; retry")
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "The database woke but its writer is not here; retry")
 }
 
 fn unknown(name: &str) -> Anomaly {

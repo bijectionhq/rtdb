@@ -1,5 +1,5 @@
-use rtdb_types::numeric::{floating_value, integer, integer_value, number};
-use rtdb_types::StructFields;
+use rtdb_value::numeric::{floating_value, integer, integer_value, number};
+use rtdb_value::ordered::StructFields;
 use crate::bitwise::BitwiseFunction;
 use crate::collection::CollectionFunction;
 use crate::compare::{null_eq_scoped, nullish, sql_eq_scoped};
@@ -12,7 +12,7 @@ use crate::spatial::SpatialFunction;
 use crate::string::StringFunction;
 use crate::temporal_functions::TemporalFunction;
 use crate::{EvalContext, cast, compare_in_timezone};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 use rtdb_plan::{BuiltinFunction, FunctionId};
 use std::cmp::Ordering;
 
@@ -530,7 +530,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
                 return Err(Anomaly::incorrect("rtdb/rank-bound", "Rank admission requires nonnegative integer counts"));
             };
             if count > limit {
-                return Err(Anomaly::unsupported("rtdb/rank-bound", "The selected candidate set exceeds the ranking bound").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+                return Err(Anomaly::unsupported("rtdb/rank-bound", "The selected candidate set exceeds the ranking bound").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
             }
             return Ok(Value::I64(count));
         }
@@ -553,7 +553,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
         | ScalarFunction::UriPath | ScalarFunction::UriQuery | ScalarFunction::UriFragment => {
             if nullish(&args[0]) { return Ok(Value::Null); }
             let Value::Uri(text) = &args[0] else { return Err(inapplicable(function.canonical_name(), &[&args[0]])); };
-            let uri = rtdb_types::UriParts::parse(text)?;
+            let uri = rtdb_value::uri::UriParts::parse(text)?;
             if function == ScalarFunction::UriPort { return Ok(uri.port().map(Value::I32).unwrap_or(Value::Null)); }
             let component = match function {
                 ScalarFunction::UriScheme => uri.scheme().map(Cow::Borrowed),
@@ -573,7 +573,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             if nullish(&args[0]) { return Ok(Value::Null); }
             let oid = match &args[0] { Value::Oid(oid) => *oid, value => i32::try_from(integer(value).ok_or_else(|| inapplicable("format_type", &[value]))?).map_err(|_| overflow())? };
             let modifier = if nullish(&args[1]) { -1 } else { i32::try_from(integer(&args[1]).ok_or_else(|| inapplicable("format_type", &[&args[1]]))?).map_err(|_| overflow())? };
-            return Ok(Value::Utf8(rtdb_types::PgType::format_oid(oid, modifier)));
+            return Ok(Value::Utf8(rtdb_value::pg::PgType::format_oid(oid, modifier)));
         }
         ScalarFunction::Patch => {
             let Value::Struct(right) = &args[1] else { return Err(inapplicable("_patch", &[&args[0], &args[1]])); };
@@ -661,7 +661,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
             Ok(Value::Binary(nanos.to_be_bytes().to_vec()))
         }
         ScalarFunction::Keyword => match &args[0] {
-            Value::Utf8(text) => Ok(Value::Keyword(rtdb_types::Keyword::from_name(text))),
+            Value::Utf8(text) => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(text))),
             value => Err(inapplicable(name, &[value])),
         },
         ScalarFunction::Namespace | ScalarFunction::LocalName => {

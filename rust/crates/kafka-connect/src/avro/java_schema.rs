@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, atomic::{AtomicI32, AtomicU64, Ordering}},
 };
 use rtdb_types::MemoryReservation;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_java_date::java_text::JavaText;
 use super::{error, super::ConversionContext};
 

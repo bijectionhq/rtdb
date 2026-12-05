@@ -6,7 +6,7 @@ use crate::registers::{Registers, due::DueMarker};
 use rtdb_store::PutOutcome;
 use crate::registers::retry::{ForkRetry, RetryId, RetryRecord, RetryTimer};
 use crate::registers::route::Tier;
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, Result};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::HostClock};
 
 use crate::control::{Acts, RETRY_FOR, RETRY_KEY_REUSED};
 use crate::lifecycle::millis;

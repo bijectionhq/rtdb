@@ -1,6 +1,6 @@
 //! The missing-key law: a unit whose key is missing reads as absent only where an erase or a revocation explains it.
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::{Custody, CustodyGroupId};
 
@@ -33,7 +33,7 @@ pub fn unit_unreadable() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::AnomalyCategory;
+    use rtdb_value::error::AnomalyCategory;
 
     use super::*;
     use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect};

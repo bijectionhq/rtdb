@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryReservation;
 use rtdb_tls::{IssuerNames, KeyStore};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use openssl::{asn1::Asn1Time, x509::{X509, store::{X509Store, X509StoreBuilder}}};
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme, client::{ClientCertificateRequest, ResolvesClientCert, danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier}}, crypto::{CryptoProvider, WebPkiSupportedAlgorithms}, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime}, server::ParsedCertificate, sign::CertifiedKey};
 use crate::tls::keys::{self, Algorithm, KeyManager, KeyType};
@@ -20,7 +20,7 @@ pub(super) fn configuration(options: &BTreeMap<&str, &str>, trust: Option<&KeySt
         if protocols.iter().any(|protocol| !matches!(*protocol, "TLSv1.2" | "TLSv1.3")) { return Err(error("invalid-plugin-config", "Unsupported registry TLS enabled protocol")); }
         versions.retain(|version| match version.version { rustls::ProtocolVersion::TLSv1_2 => protocols.contains(&"TLSv1.2"), rustls::ProtocolVersion::TLSv1_3 => protocols.contains(&"TLSv1.3"), _ => false });
     }
-    let trust_algorithm = validation::Algorithm::parse(options.get("trustmanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(|cause| rtdb_types::Anomaly::new_nullable(rtdb_types::AnomalyCategory::Incorrect, "xtdb.kafka-connect-source/invalid-plugin-config", cause.message))?;
+    let trust_algorithm = validation::Algorithm::parse(options.get("trustmanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(|cause| rtdb_value::error::Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.kafka-connect-source/invalid-plugin-config", cause.message))?;
     let roots = match trust_algorithm {
         validation::Algorithm::Pkix => Trust::Pkix(roots(trust, Arc::clone(&charge))?),
         validation::Algorithm::SunX509 => Trust::SunX509(simple_roots(trust, Arc::clone(&charge))?),
@@ -41,7 +41,7 @@ fn roots(trust: Option<&KeyStore>, charge: Arc<MemoryReservation>) -> Result<Pki
 }
 fn simple_roots(trust: Option<&KeyStore>, charge: Arc<MemoryReservation>) -> Result<SimpleTrust> {
     let (anchors, charge) = decoded_roots(trust, charge)?;
-    SimpleTrust::new(anchors, charge).map_err(|cause| rtdb_types::Anomaly::new_nullable(rtdb_types::AnomalyCategory::Incorrect, "xtdb.kafka-connect-source/invalid-plugin-config", cause.message))
+    SimpleTrust::new(anchors, charge).map_err(|cause| rtdb_value::error::Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.kafka-connect-source/invalid-plugin-config", cause.message))
 }
 fn decoded_roots(trust: Option<&KeyStore>, charge: Arc<MemoryReservation>) -> Result<(Vec<X509>, Arc<MemoryReservation>)> {
     let explicit = trust.is_some();
@@ -124,8 +124,8 @@ mod client_usage_tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 }
-fn error(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
+fn error(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
 }
 
 enum Trust { Pkix(PkixRoots), SunX509(SimpleTrust) }

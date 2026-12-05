@@ -6,7 +6,7 @@ use arrow_array::{Array, ArrayRef, RecordBatch, make_array};
 use arrow_buffer::{Buffer, NullBuffer};
 use arrow_data::{ArrayData, BufferSpec};
 use arrow_schema::{DataType, Field, IntervalUnit, Schema, TimeUnit, UnionFields, UnionMode};
-use rtdb_types::{LogicalType, ScalarType};
+use rtdb_value::logical::{LogicalType, ScalarType};
 
 use super::{FILE_MAGIC, FileWriter, supports, write_stream};
 use crate::ipc::{
@@ -16,7 +16,7 @@ use crate::ipc::{
 
 /// The oracle the native stream writer must match byte for byte: arrow-rs's stream, decimal-patched and rewritten into the
 /// reference's Java layout as it passes.
-fn write_rewritten_stream_to(schema: &Schema, pages: &[RecordBatch], sink: Vec<u8>) -> rtdb_types::Result<Vec<u8>> {
+fn write_rewritten_stream_to(schema: &Schema, pages: &[RecordBatch], sink: Vec<u8>) -> rtdb_value::error::Result<Vec<u8>> {
     let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
     let sink = FirstSchemaWriter { inner: JavaLayout::new_stream(sink), schema: Arc::clone(&decimal_schema), pending: Vec::new(), expected: None, complete: false };
     let mut writer = arrow_ipc::writer::StreamWriter::try_new_with_options(sink, &decimal_schema.wire, write_options()?).map_err(invalid)?;
@@ -33,7 +33,7 @@ fn write_rewritten_stream_to(schema: &Schema, pages: &[RecordBatch], sink: Vec<u
 
 /// The oracle the native file writer must match byte for byte: arrow-rs's stream, decimal-patched and rewritten into the
 /// reference's Java file layout with footer and magic.
-fn write_rewritten_file(schema: &Schema, pages: &[RecordBatch]) -> rtdb_types::Result<Vec<u8>> {
+fn write_rewritten_file(schema: &Schema, pages: &[RecordBatch]) -> rtdb_value::error::Result<Vec<u8>> {
     let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
     let mut bytes = Vec::new();
     bytes.write_all(FILE_MAGIC).map_err(invalid)?;
@@ -323,9 +323,9 @@ fn native_streams_reject_what_the_rewritten_stream_rejects() {
     let other = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, true)]));
     let page = batch(&mut Rng(3), &other, 2);
     let reserved = Schema::new_with_metadata(vec![Field::new("v", DataType::Int64, true)],
-        HashMap::from([(rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY.to_owned(), "-400".to_owned())]));
+        HashMap::from([(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY.to_owned(), "-400".to_owned())]));
     let misplaced = Schema::new(vec![Field::new("v", DataType::Int64, true)
-        .with_metadata(HashMap::from([(rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY.to_owned(), "-400".to_owned())]))]);
+        .with_metadata(HashMap::from([(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY.to_owned(), "-400".to_owned())]))]);
     for (schema, pages) in [(declared.as_ref(), vec![page]), (&reserved, vec![]), (&misplaced, vec![])] {
         let expected = write_rewritten_stream_to(schema, &pages, Vec::new()).unwrap_err();
         let actual = write_stream_to(schema, &pages, Vec::new()).unwrap_err();
@@ -470,7 +470,7 @@ fn layouts_xtdb_does_not_write_are_written_in_their_plain_layout() {
 
     let written = write_stream_to(&schema, [&page, &page.slice(1, 2)], Vec::new()).unwrap();
     assert_eq!(written, write_stream(&plain_schema, [&plain, &plain.slice(1, 2)], Vec::new()).unwrap());
-    let read = ArrowStream::open(written.into(), None).unwrap().collect::<rtdb_types::Result<Vec<_>>>().unwrap();
+    let read = ArrowStream::open(written.into(), None).unwrap().collect::<rtdb_value::error::Result<Vec<_>>>().unwrap();
     assert_eq!(read.iter().map(RecordBatch::num_rows).collect::<Vec<_>>(), [4, 2]);
     assert_eq!(write_stream_to(&schema, &[], Vec::new()).unwrap(), write_stream(&plain_schema, &[], Vec::new()).unwrap());
 }
@@ -1125,7 +1125,7 @@ fn plain_stream_flattens_run_end_dictionary_keys_beyond_the_run_width() {
 #[test]
 fn plain_stream_flattens_run_end_dictionary_value_metadata_and_nulls() {
     use arrow_array::{Decimal128Array, DictionaryArray, Int8Array, Int16Array, RunArray, StructArray, types::{Int8Type, Int16Type}};
-    use rtdb_columnar::{DecimalParameters, with_decimal_parameters};
+    use rtdb_value::decimal_arrow::{DecimalParameters, with_decimal_parameters};
 
     let coefficients = Decimal128Array::from(vec![Some(2), None]).with_precision_and_scale(1, 1).unwrap();
     let runs = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![2, 3]), &coefficients).unwrap();
@@ -1278,8 +1278,8 @@ fn native_files_write_run_end_encoded_columns_in_java_layout() {
             assert_eq!(decoded.num_rows(), expected.len());
             let actual: Vec<Option<i64>> = (0..decoded.num_rows()).map(|row| {
                 match rtdb_columnar::read_value(schema.field(0), decoded.column(0).as_ref(), row).unwrap() {
-                    rtdb_types::Value::Null => None,
-                    rtdb_types::Value::I64(value) => Some(value),
+                    rtdb_value::value::Value::Null => None,
+                    rtdb_value::value::Value::I64(value) => Some(value),
                     other => panic!("unexpected value {other:?}"),
                 }
             }).collect();

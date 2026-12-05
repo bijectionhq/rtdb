@@ -1,5 +1,5 @@
 use std::{alloc::Layout, fmt, mem::size_of, sync::atomic::AtomicUsize};
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct FormId(pub(super) usize);
@@ -43,7 +43,7 @@ impl Leaf34 {
             Value::U8(v) => Value::U8(*v), Value::U16(v) => Value::U16(*v), Value::U32(v) => Value::U32(*v), Value::U64(v) => Value::U64(*v),
             Value::F16(v) => Value::F16(*v), Value::F32(v) => Value::F32(*v), Value::F64(v) => Value::F64(*v),
             Value::Binary(v) => Value::Binary(charge.copy_bytes(v)?), Value::FixedSizeBinary(v) => Value::FixedSizeBinary(charge.copy_bytes(v)?),
-            Value::Decimal(v) => Value::Decimal(rtdb_types::DecimalValue { unscaled: charge.copy_bytes(&v.unscaled)?, precision: v.precision, scale: v.scale, bit_width: v.bit_width }),
+            Value::Decimal(v) => Value::Decimal(rtdb_value::decimal_text::DecimalValue { unscaled: charge.copy_bytes(&v.unscaled)?, precision: v.precision, scale: v.scale, bit_width: v.bit_width }),
             Value::Date(v) => Value::Date(*v), Value::DateDay(v) => Value::DateDay(*v), Value::DateMilli(v) => Value::DateMilli(*v),
             Value::Time { value, unit, bit_width } => Value::Time { value: *value, unit: *unit, bit_width: *bit_width },
             Value::Timestamp { value, unit, timezone } => Value::Timestamp { value: *value, unit: *unit, timezone: timezone.as_ref().map(|v| charge.copy_text(v)).transpose()? },
@@ -78,7 +78,7 @@ pub(super) fn add(a: usize, b: usize) -> Result<usize> { a.checked_add(b).ok_or_
 pub(super) fn array_bytes<T>(count: usize) -> Result<usize> {
     Layout::array::<T>(count).map(|layout| layout.size()).map_err(|_| super::size_error())
 }
-pub(super) fn allocation_error(cause: std::collections::TryReserveError) -> Anomaly { Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted) }
+pub(super) fn allocation_error(cause: std::collections::TryReserveError) -> Anomaly { Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted) }
 pub(super) fn owner_bytes() -> Result<usize> {
     let layout = Layout::new::<[AtomicUsize; 2]>().extend(Layout::new::<FormStorage>()).map_err(|_| super::size_error())?.0.pad_to_align();
     add(layout.size(), 256)
@@ -250,8 +250,8 @@ impl Shape<'_> {
 fn tuple(name: &'static str) -> Shape<'static> { Shape::Children { kind: Compound::Tuple, name, len: 1 } }
 fn structure(name: &'static str, fields: &'static [&'static str]) -> Shape<'static> { Shape::Children { kind: Compound::Struct(fields), name, len: fields.len() } }
 fn list(len: usize) -> Shape<'static> { Shape::Children { kind: Compound::List, name: "", len } }
-fn unit(value: rtdb_types::TimeUnit) -> &'static str {
-    match value { rtdb_types::TimeUnit::Second => "Second", rtdb_types::TimeUnit::Millisecond => "Millisecond", rtdb_types::TimeUnit::Microsecond => "Microsecond", rtdb_types::TimeUnit::Nanosecond => "Nanosecond" }
+fn unit(value: rtdb_value::logical::TimeUnit) -> &'static str {
+    match value { rtdb_value::logical::TimeUnit::Second => "Second", rtdb_value::logical::TimeUnit::Millisecond => "Millisecond", rtdb_value::logical::TimeUnit::Microsecond => "Microsecond", rtdb_value::logical::TimeUnit::Nanosecond => "Nanosecond" }
 }
 
 impl<'a> Virtual<'a> {
@@ -417,7 +417,7 @@ fn leaf_payload(value: &Value) -> Shape<'_> {
 fn leaf_part(value: &Value, index: usize) -> Shape<'_> {
     Shape::Atom(match value {
         Value::Decimal(value) => match index { 0 => return list(value.unscaled.len()), 1 => Atom::I32(value.precision), 2 => Atom::I32(value.scale), _ => Atom::U16(value.bit_width) },
-        Value::Date(value) => match index { 0 => return structure("CivilDate", &["epoch_day"]), _ => return Shape::Unit(match value.unit() { rtdb_types::DateUnit::Day => "Day", rtdb_types::DateUnit::Millisecond => "Millisecond" }) },
+        Value::Date(value) => match index { 0 => return structure("CivilDate", &["epoch_day"]), _ => return Shape::Unit(match value.unit() { rtdb_value::calendar::DateUnit::Day => "Day", rtdb_value::calendar::DateUnit::Millisecond => "Millisecond" }) },
         Value::Time { value, unit: time_unit, bit_width } => match index { 0 => Atom::I64(*value), 1 => return Shape::Unit(unit(*time_unit)), _ => Atom::U8(*bit_width) },
         Value::Timestamp { value, unit: time_unit, timezone } => match index { 0 => Atom::I64(*value), 1 => return Shape::Unit(unit(*time_unit)), _ => return if timezone.is_some() { tuple("Some") } else { Shape::Unit("None") } },
         Value::Duration { value, unit: time_unit } => match index { 0 => Atom::I64(*value), _ => return Shape::Unit(unit(*time_unit)) },

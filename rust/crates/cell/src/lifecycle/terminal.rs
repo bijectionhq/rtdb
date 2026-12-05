@@ -5,7 +5,7 @@ use order::{TerminalMode, TerminalReply};
 use rtdb_store::directory::Db;
 use crate::registers::name::NameRecord;
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalRefusal};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place, SuccessorFork};
 use crate::wire::{SplitChildRefusal, TerminalAnswer};

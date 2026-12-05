@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_types::{EntityId, Iid, ListKind, LogicalType, ScalarType, StructFields, TableRef, TimeUnit, Timestamp};
+use rtdb_value::{id::{EntityId, Iid, TableRef}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 pub const SCHEMA: &str = "rtdb";

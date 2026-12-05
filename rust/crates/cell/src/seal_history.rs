@@ -3,7 +3,7 @@ use std::sync::Arc;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
 use rtdb_unit_store::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
-use rtdb_types::{Anomaly, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}};
+use {rtdb_value::error::Anomaly, rtdb_types::{sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}}};
 
 pub struct SealHistory {
     store: Arc<dyn ObjectStore>,
@@ -32,12 +32,12 @@ impl SealHistory {
         Self { store, domain }
     }
 
-    pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_types::Result<Option<WriterSeal>> {
+    pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_value::error::Result<Option<WriterSeal>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
         Ok(archive.cut(position).await?.map(|(_, witness)| witness).filter(|witness| witness.genesis.db.same_database(&log.db)))
     }
 
-    pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_types::Result<Option<SealedBirth>> {
+    pub(crate) async fn kept_birth(&self, log: &DatabaseLog) -> rtdb_value::error::Result<Option<SealedBirth>> {
         let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
         archive.birth().await?.filter(|(_, witness)| witness.genesis.db == log.db).map(|(frame, witness)| {
             let birth = SealedBirth { witness, frame };
@@ -160,7 +160,7 @@ impl SealHistory {
             let at = Lsn(seal.previous_last.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
             let frames = match log.frame_batch(&segment, at).await {
                 Ok(frames) => frames,
-                Err(error) if error.category == rtdb_types::AnomalyCategory::NotFound => break,
+                Err(error) if error.category == rtdb_value::error::AnomalyCategory::NotFound => break,
                 Err(error) => return Err(error.into()),
             };
             if !frames.witness.seal.is_some_and(|held| held.reseals(&seal)) { return Err(HistoryError::Discontinuous); }

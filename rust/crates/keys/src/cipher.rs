@@ -6,7 +6,7 @@ use rtdb_types::store::Error;
 use bytes::Bytes;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, Tag, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 pub const SEALED_OVERHEAD: usize = NONCE_LEN + 16;
 

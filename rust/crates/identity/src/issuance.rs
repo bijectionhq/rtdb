@@ -24,7 +24,7 @@ use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use base64::Engine;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rustls::pki_types::CertificateSigningRequestDer;
 use uuid::Uuid;
 

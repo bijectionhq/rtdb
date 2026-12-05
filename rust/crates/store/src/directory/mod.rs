@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 use serde::{Deserialize, Serialize};
 
 pub mod registers;

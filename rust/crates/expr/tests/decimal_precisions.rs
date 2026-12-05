@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_expr::{arithmetic, decimal_rescale, decimal_sum};
-use rtdb_types::decimal_text;
+use rtdb_value::decimal_text::decimal_text;
 use rtdb_plan::BinaryOp;
-use rtdb_types::{DecimalValue, Value};
+use rtdb_value::{decimal_text::DecimalValue, value::Value};
 
 fn decimal(coefficient: i128, precision: i32, scale: i32) -> DecimalValue {
     DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128).unwrap()
@@ -38,7 +38,7 @@ fn object_decimal_inference_checks_storage_and_uses_actual_digits() {
     assert_eq!(&wide.unscaled[16..], &i128::MIN.to_be_bytes());
     assert!(infer_decimal(&DecimalValue { unscaled: vec![0], precision: 32, scale: 0, bit_width: 128 }).is_err());
     let unsupported = infer_decimal(&DecimalValue::new(vec![127; 32], i32::MAX, 0, 256).unwrap()).unwrap_err();
-    assert_eq!(unsupported.category, rtdb_types::AnomalyCategory::Unsupported);
+    assert_eq!(unsupported.category, rtdb_value::error::AnomalyCategory::Unsupported);
     assert_eq!(unsupported.message.as_deref(), Some("Unsupported precision: 77"));
 }
 
@@ -127,7 +127,7 @@ fn computed_projections_write_selected_decimal_results_but_identity_copies_raw_c
         assert_eq!(evaluate(&cast, &schema, &row, &context).unwrap(), value);
         let predicate = Expr::binary(BinaryOp::Gt, cast.clone(), Expr::Literal(Value::I64(0)));
         assert_eq!(evaluate_projection(&predicate, &schema, &row, &context).unwrap(), Value::Bool(true));
-        let text = Expr::Cast { expr: Box::new(cast), target: CastTarget::fixed(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8)) };
+        let text = Expr::Cast { expr: Box::new(cast), target: CastTarget::fixed(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)) };
         assert_eq!(evaluate_projection(&text, &schema, &row, &context).unwrap(), Value::Utf8("18".into()));
     }
     let skipped = Expr::Case { branches: vec![(Expr::Literal(Value::Bool(false)), column.clone())], otherwise: Box::new(Expr::Literal(Value::Null)) };

@@ -1,7 +1,7 @@
 // Comparison order follows OpenJDK 25 TimSort (jdk-25.0.1+8), including its gallop thresholds:
 // https://github.com/openjdk/jdk25u/blob/jdk-25.0.1%2B8/src/java.base/share/classes/java/util/TimSort.java
 use std::cmp::Ordering;
-use rtdb_types::{Anomaly,Result};
+use rtdb_value::error::{Anomaly, Result};
 
 const MIN_MERGE: usize = 32;
 const MIN_GALLOP: usize = 7;
@@ -247,7 +247,7 @@ impl<C: FnMut(usize,usize) -> Result<Ordering>> TimSort<'_,C> {
     }
 }
 
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.query/sort-size","TimSort row count exceeds the JVM array domain").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.query/sort-size","TimSort row count exceeds the JVM array domain").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 fn contract_error() -> Anomaly { Anomaly::fault("xtdb.error/unknown","Comparison method violates its general contract!") }
 
 #[cfg(test)]

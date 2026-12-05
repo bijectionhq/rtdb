@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
 
 use super::{FoldMeta, StoreFence};
 

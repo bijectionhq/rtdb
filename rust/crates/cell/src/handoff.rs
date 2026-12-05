@@ -8,11 +8,11 @@ use rtdb_store::directory::{Db, NodeId as MemberNode, Pool};
 use rtdb_identity::Clock as _;
 use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::membership::Membership;
 use crate::peer::{Answer, Dialer, Request, Verdict};
-use rtdb_types::lineage::LineageDbId;
+use rtdb_value::lineage::LineageDbId;
 
 const SEAL_WITHIN: Duration = Duration::from_secs(30);
 

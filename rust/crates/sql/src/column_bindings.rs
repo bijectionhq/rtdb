@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_plan::{ColumnId, Expr, Field, Identifier, Schema, Unresolved};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::bind::error;
 use crate::plan_ids::PlanIds;

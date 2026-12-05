@@ -7,7 +7,7 @@ use arrow_array::{
     },
 };
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, ListKind, LogicalType, Result, StructFields};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}, ordered::StructFields};
 
 /// Whether a plain list child can be lent to an expression without changing its read semantics.
 pub fn lendable_list_child(field: &Field) -> bool {
@@ -15,11 +15,11 @@ pub fn lendable_list_child(field: &Field) -> bool {
         DataType::Null => field.is_nullable(),
         DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
         | DataType::Float16 | DataType::Float32 | DataType::Float64 => true,
-        _ => matches!(rtdb_types::ScalarList::supported_type(field), Some(
-            rtdb_types::ScalarType::Bool | rtdb_types::ScalarType::Utf8
-            | rtdb_types::ScalarType::Binary | rtdb_types::ScalarType::FixedSizeBinary(_)
-            | rtdb_types::ScalarType::Time { .. } | rtdb_types::ScalarType::Timestamp { .. }
-            | rtdb_types::ScalarType::Duration(_)
+        _ => matches!(rtdb_value::scalar_list::ScalarList::supported_type(field), Some(
+            rtdb_value::logical::ScalarType::Bool | rtdb_value::logical::ScalarType::Utf8
+            | rtdb_value::logical::ScalarType::Binary | rtdb_value::logical::ScalarType::FixedSizeBinary(_)
+            | rtdb_value::logical::ScalarType::Time { .. } | rtdb_value::logical::ScalarType::Timestamp { .. }
+            | rtdb_value::logical::ScalarType::Duration(_)
         )),
     }
 }
@@ -158,8 +158,8 @@ impl<'a> ArrowCell<'a> {
                 kind: ListKind::TimestampTzRange,
                 ..
             } => {
-                let element = LogicalType::Scalar(rtdb_types::ScalarType::Timestamp {
-                    unit: rtdb_types::TimeUnit::Microsecond,
+                let element = LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp {
+                    unit: rtdb_value::logical::TimeUnit::Microsecond,
                     timezone: Some("UTC".into()),
                 });
                 LogicalType::List {
@@ -245,7 +245,7 @@ impl<'a> ArrowCell<'a> {
         child.logical_position(selected)
     }
 
-    pub fn has_scalar_storage(self, scalar: &rtdb_types::ScalarType) -> bool {
+    pub fn has_scalar_storage(self, scalar: &rtdb_value::logical::ScalarType) -> bool {
         crate::schema::scalar_reader_accepts(scalar, self.field.data_type())
     }
 
@@ -323,9 +323,9 @@ impl<'a> ArrowCell<'a> {
         Some(array.as_binary::<i32>().value(row))
     }
 
-    pub fn decimal_coefficient(self) -> Result<Option<(crate::DecimalParameters, [u8; 32])>> {
+    pub fn decimal_coefficient(self) -> Result<Option<(rtdb_value::decimal_arrow::DecimalParameters, [u8; 32])>> {
         let Self { field, array, row } = self.physical()?;
-        let Some(parameters) = crate::decimal_field_parameters(field)? else {
+        let Some(parameters) = rtdb_value::decimal_arrow::decimal_field_parameters(field)? else {
             return Ok(None);
         };
         if array.is_null(row) {
@@ -362,7 +362,7 @@ impl<'a> ArrowCell<'a> {
         Ok(Some((parameters, coefficient)))
     }
 
-    pub fn zoned_micros(self) -> Option<rtdb_types::Timestamp> {
+    pub fn zoned_micros(self) -> Option<rtdb_value::timestamp::Timestamp> {
         let Self { field, array, row } = self.physical().ok()?;
         if !matches!(
             field.data_type(),
@@ -371,7 +371,7 @@ impl<'a> ArrowCell<'a> {
         {
             return None;
         }
-        Some(rtdb_types::Timestamp(
+        Some(rtdb_value::timestamp::Timestamp(
             array.as_primitive::<TimestampMicrosecondType>().value(row),
         ))
     }
@@ -425,24 +425,24 @@ impl<'a> ArrowCell<'a> {
         (from <= to && to <= values.len()).then_some((element, values, from..to))
     }
 
-    pub fn numeric_list_span(self) -> Option<rtdb_types::NumericSpan<'a>> {
+    pub fn numeric_list_span(self) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
         let (_, _, range) = self.sequence_range()?;
         self.numeric_list_span_range(0..range.len())
     }
 
-    pub fn numeric_list_span_range(self, selection: std::ops::Range<usize>) -> Option<rtdb_types::NumericSpan<'a>> {
+    pub fn numeric_list_span_range(self, selection: std::ops::Range<usize>) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
         if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
         let (field, array, range) = self.sequence_range()?;
         if selection.start > selection.end || selection.end > range.len() { return None; }
         crate::from_field(field).ok()?;
-        rtdb_types::NumericSpan::selected(field, array, range.start + selection.start..range.start + selection.end)
+        rtdb_value::numeric_list::NumericSpan::selected(field, array, range.start + selection.start..range.start + selection.end)
     }
 
     /// Borrows a floating-point list's child array and the positions used by this cell.
     /// Supports Float32, Float64, and dense unions of those widths with optional nulls.
-    pub fn float_list_span(self) -> Option<(rtdb_types::ListView<'a>, std::ops::Range<usize>)> {
+    pub fn float_list_span(self) -> Option<(rtdb_value::list_value::ListView<'a>, std::ops::Range<usize>)> {
         use arrow_array::{Float32Array, Float64Array, UnionArray};
-        use rtdb_types::{ListValue, ListView};
+        use rtdb_value::list_value::{ListValue, ListView};
 
         if !matches!(self.sequence_kind()?, ListKind::List | ListKind::FixedSizeList(_)) { return None; }
         let (field, array, range) = self.sequence_range()?;

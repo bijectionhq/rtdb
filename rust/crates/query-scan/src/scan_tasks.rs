@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Iid,Result};
+use rtdb_value::{id::Iid, error::Result};
 
 
 pub const SCAN_LOOK_AHEAD_TASKS: usize = 63;
@@ -83,7 +83,7 @@ impl ScanTaskPlan {
     }
 }
 fn index_bytes(count: usize) -> Result<usize> { count.checked_mul(std::mem::size_of::<usize>()).and_then(|bytes|bytes.checked_add(256)).ok_or_else(size) }
-fn size() -> rtdb_types::Anomaly { invalid("scan-task-size","Scan task allocation exceeds addressable memory") }
+fn size() -> rtdb_value::error::Anomaly { invalid("scan-task-size","Scan task allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {
@@ -143,6 +143,6 @@ mod tests {
     }
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

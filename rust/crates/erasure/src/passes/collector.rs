@@ -1,6 +1,6 @@
 use rtdb_reclaim::collection::disposal::{DisposalEffects, authorize_disposal, dispose};
 use rtdb_store::directory::log_ended::LogEnded;
-use rtdb_types::{Result, Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{collection::Reclamation, erasure::plan::ErasePlan};

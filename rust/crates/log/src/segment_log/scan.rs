@@ -3,7 +3,7 @@ use std::{cmp::Ordering, future::Future, ops::RangeInclusive, pin::Pin, task::{C
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::{self, BoxStream}};
 use logkeeper_contract::Lsn;
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 
 use super::{SegmentLog, SegmentLogError, SegmentLogResult, PAGE_SIZE, Page, replay_order};
 
@@ -61,14 +61,14 @@ impl SegmentLog {
 
     /// Finds the first record the transaction predicate accepts.
     pub async fn find_tx(
-        &self, range: RangeInclusive<Lsn>, predicate: impl FnMut(Lsn, &[u8]) -> rtdb_types::Result<bool>,
+        &self, range: RangeInclusive<Lsn>, predicate: impl FnMut(Lsn, &[u8]) -> rtdb_value::error::Result<bool>,
     ) -> Result<Option<Lsn>, FindTxError> {
         find_tx(self.records(range), predicate).await
     }
 }
 
 async fn find_tx(
-    mut records: Records<'_>, mut predicate: impl FnMut(Lsn, &[u8]) -> rtdb_types::Result<bool>,
+    mut records: Records<'_>, mut predicate: impl FnMut(Lsn, &[u8]) -> rtdb_value::error::Result<bool>,
 ) -> Result<Option<Lsn>, FindTxError> {
     while let Some(record) = records.next().await {
         let (at, bytes) = record.map_err(FindTxError::Scan)?;

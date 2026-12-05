@@ -7,12 +7,12 @@ use rtdb_identity::{Clock as _, Standing};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::directory::{Db, registers::suspension::WriterAdmission};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_types::{Anomaly, AnomalyCategory, HostClock, OverloadCause, Result, lineage::LineageDbId};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, lineage::LineageDbId}, rtdb_types::HostClock};
 use rtdb_writer::{JobDispatcher, JobPacing};
 use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
 
 #[cfg(test)]
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     PlacementAt, PlacedOpenPermit, database_handle::DatabaseHandle, databases::WriterDatabases,
@@ -782,7 +782,7 @@ async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Optio
 }
 
 pub(super) fn not_held() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node does not write the database")
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, "This node does not write the database")
 }
 
 #[cfg(test)]

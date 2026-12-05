@@ -21,10 +21,7 @@ use rtdb_fold_core::temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };
 use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
-use rtdb_types::{
-    Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TableRef, TimeUnit, TxId, Value,
-    kernel::{ObjectName, ObjectRef, Pos, Publication},
-};
+use {rtdb_value::{error::{Anomaly, Result}, time::{EventPosition, Interval}, id::{StatsSeed, TableRef}, ordered::StructFields, logical::TimeUnit, position::{TxId, Pos}, value::Value}, rtdb_types::kernel::{ObjectName, ObjectRef, Publication}};
 use tokio_util::sync::CancellationToken;
 
 /// When the live index is cut: at `bytes` of live rows, or once its oldest batch is `max_age` old.
@@ -404,7 +401,7 @@ fn io_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.replication/flush-io", error.to_string())
 }
 fn cancelled() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/ingestion-interrupted", "Replication operation was cancelled")
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/ingestion-interrupted", "Replication operation was cancelled")
 }
 fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
     if cancellation.is_cancelled() {
@@ -436,7 +433,7 @@ mod tests {
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
         use rtdb_fold_persisted::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
+        use {rtdb_value::{timestamp::Timestamp, position::TransactionKey}, rtdb_types::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let catalog = BoundedCatalog::empty(
@@ -546,7 +543,7 @@ mod tests {
         use rtdb_fold_persisted::pages::PageCache;
         use rtdb_fold_persisted::meta::FoldMeta;
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::DatabaseId};
+        use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::TransactionKey}, rtdb_types::kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);

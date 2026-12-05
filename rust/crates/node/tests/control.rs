@@ -2,7 +2,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_session::{connection::{control_schema, transaction_settings}};
 use rtdb_session::{connection::{AccessSettings, OptionUpdate}};
 use rtdb_plan::{ControlStatement, Schema};
-use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
 fn parse(source: &str) -> ControlStatement { rtdb_sql::parse_control(source, &Default::default()).unwrap().unwrap() }
 
@@ -13,7 +13,7 @@ async fn retained_control_cast_uses_each_execution_timezone() {
     let Some(rtdb_plan::ControlValue::Expression(expression)) = &options.metadata else { panic!() };
     for zone in ["UTC","Europe/Paris"] {
         let value = rtdb_expr::evaluate_async(expression,&Schema::default(),&[],&rtdb_expr::EvalContext { timezone: zone,..Default::default() }).await.unwrap();
-        assert_eq!(value,Value::Timestamp { value: 0,unit: rtdb_types::TimeUnit::Microsecond,timezone: Some(zone.into()) });
+        assert_eq!(value,Value::Timestamp { value: 0,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some(zone.into()) });
     }
 }
 
@@ -97,19 +97,19 @@ async fn clock_literal_is_resolved_after_timezone_without_arrow_microsecond_admi
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME +(TIMESTAMP '1970-01-01T01:00:00.000000999'), TIMEZONE '+01:00')") else { panic!() };
     let settings = transaction_settings(&options,&[],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
-    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_types::Instant::new(0,999).unwrap()));
+    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_value::instant_text::Instant::new(0,999).unwrap()));
     let ControlStatement::Begin(options) = parse("BEGIN READ ONLY WITH (CLOCK_TIME ?)") else { panic!() };
-    let parameter = Value::Timestamp { value: -1,unit: rtdb_types::TimeUnit::Nanosecond,timezone: Some("UTC".into()) };
+    let parameter = Value::Timestamp { value: -1,unit: rtdb_value::logical::TimeUnit::Nanosecond,timezone: Some("UTC".into()) };
     let settings = transaction_settings(&options,&[parameter],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
     let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };
-    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_types::Instant::new(-1,999_999_999).unwrap()));
+    assert!(matches!(settings.clock_time,OptionUpdate::Set(value) if value == rtdb_value::instant_text::Instant::new(-1,999_999_999).unwrap()));
 }
 
 #[tokio::test]
 async fn clock_string_date_fallback_differs_from_a_typed_timestamp_literal() {
     let memory = MemoryBudget::new(1_000_000);
     let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-    for (value,expected) in [("'1970-01-01T12:00:00.000000999'",rtdb_types::Instant::default()),("TIMESTAMP '1970-01-01T12:00:00.000000999'",rtdb_types::Instant::new(43_200,999).unwrap())] {
+    for (value,expected) in [("'1970-01-01T12:00:00.000000999'",rtdb_value::instant_text::Instant::default()),("TIMESTAMP '1970-01-01T12:00:00.000000999'",rtdb_value::instant_text::Instant::new(43_200,999).unwrap())] {
         let ControlStatement::Begin(options) = parse(&format!("BEGIN READ ONLY WITH (CLOCK_TIME {value})")) else { panic!() };
         let settings = transaction_settings(&options,&[],"UTC","UTC",Timestamp(0),&memory,&allocation,None).await.unwrap();
         let Some(AccessSettings::ReadOnly(settings)) = settings.access else { panic!() };

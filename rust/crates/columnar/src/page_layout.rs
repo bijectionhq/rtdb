@@ -10,7 +10,7 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_types::{Anomaly, Result, page_layout::{Chunk, ChunkOf, PageLayout}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout}};
 
 const ARROW_MAGIC: &[u8; 6] = b"ARROW1";
 

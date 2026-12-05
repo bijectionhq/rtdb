@@ -1,6 +1,6 @@
 use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
 use rtdb_fold_core::erase_mask::LineageErasures;
-use rtdb_types::TableRef;
+use rtdb_value::id::TableRef;
 
 /// Applies lineage and custody masks to a decoded event while retaining erase markers.
 pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> bool {

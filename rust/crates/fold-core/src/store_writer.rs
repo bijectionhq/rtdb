@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, AnomalyCategory, Result, store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff}};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

@@ -188,7 +188,7 @@ fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
     struct Administrators;
 
     impl DeploymentAdminAuthority<rtdb_auth::Principal> for Administrators {
-        fn authorize(&self, principal: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+        fn authorize(&self, principal: &rtdb_auth::Principal, action: DeploymentAdminAction<'_>) -> rtdb_value::error::Result<()> {
             assert_eq!(principal.user_id(), Some("xtdb"));
             assert_eq!(action, DeploymentAdminAction::ReclaimKeys { deployment: "xtdb" });
             Ok(())

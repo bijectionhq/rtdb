@@ -3,11 +3,7 @@ use std::collections::BTreeSet;
 
 use rtdb_fold_persisted::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
 use super::read_files::DatabaseFiles;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, LogicalType, OverloadCause, Result, StructFields, TableRef,
-    applied_cut::Cut,
-    rtdb_v1::{At, Basis},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, OverloadCause, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, position::WireBasis as Basis}, rtdb_types::{applied_cut::Cut, rtdb_v1::At}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -54,7 +50,7 @@ impl CapturedHead {
         require_erasures_masked(&self.0, cut, tables).await
     }
 
-    pub fn history_floor(&self) -> rtdb_types::Timestamp {
+    pub fn history_floor(&self) -> rtdb_value::timestamp::Timestamp {
         self.0.catalog.fold().read_floor()
     }
 
@@ -110,7 +106,7 @@ impl DatabaseRead {
         self.0.cut()
     }
 
-    pub fn tx_basis(&self) -> Option<rtdb_types::TransactionKey> {
+    pub fn tx_basis(&self) -> Option<rtdb_value::position::TransactionKey> {
         self.0.tx_basis()
     }
 
@@ -118,7 +114,7 @@ impl DatabaseRead {
         self.0.contains_table(table)
     }
 
-    pub fn with_system_time_cap(self, cap: Option<rtdb_types::Timestamp>) -> Result<Self> {
+    pub fn with_system_time_cap(self, cap: Option<rtdb_value::timestamp::Timestamp>) -> Result<Self> {
         self.0.with_system_time_cap(cap).map(Self)
     }
 
@@ -240,6 +236,6 @@ mod tests {
         within_residency(2, 2).unwrap();
         let refused = within_residency(3, 2).unwrap_err();
         assert_eq!(refused.code, "rtdb/overloaded-awake-state");
-        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Busy);
+        assert_eq!(refused.category, rtdb_value::error::AnomalyCategory::Busy);
     }
 }

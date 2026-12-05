@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{Anomaly, MemoryReservation, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::MemoryReservation};
 use crate::java_text::{JavaString, JavaText};
 use rtdb_types::AllocationScope;
 use super::{overflow, reserve};
@@ -30,7 +30,7 @@ pub(super) enum Description<'a> { Static(&'static str), Points { prefix: &'stati
 
 impl CompileFailure {
     pub(super) fn retain(error: Anomaly, pattern: JavaText<'_>, adapter_point: Option<usize>, syntax: Option<Syntax<'_>>, allocation: Option<&AllocationScope>) -> Self {
-        if error.is(rtdb_types::AnomalyKind::ResourceExhausted) { return Self::Resource(error); }
+        if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) { return Self::Resource(error); }
         match PatternFailure::retain(error, pattern, adapter_point, syntax, allocation) {
             Ok(failure) => Self::Pattern(failure),
             Err(error) => Self::Resource(error),

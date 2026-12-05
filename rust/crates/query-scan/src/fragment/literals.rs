@@ -7,8 +7,8 @@ use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::BatchBuilder;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, RegexForm, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, TemporalFilter};
-use rtdb_types::{CalendarDate, CivilDate, DateUnit};
-use rtdb_types::{DecimalValue, ListValue, LogicalType, Result, TimeUnit, Value};
+use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
+use rtdb_value::{decimal_text::DecimalValue, list_value::ListValue, logical::{LogicalType, TimeUnit}, error::Result, value::Value};
 
 use super::{FragmentBytes, ScanFragment, invalid, numeric_literal, portable};
 
@@ -30,7 +30,7 @@ impl ScanFragment {
                 Ok(array)
             })?;
             columns.push(array);
-            Ok::<_, rtdb_types::Anomaly>(columns.len() - 1)
+            Ok::<_, rtdb_value::error::Anomaly>(columns.len() - 1)
         };
         rewrite_scan(&mut fragment.scan, |root| {
             root.rewrite(&mut |expr| {
@@ -473,5 +473,5 @@ fn decode_literal(field: &Field, array: &dyn Array) -> Result<Value> {
     }
 }
 
-fn encode_error(error: impl std::fmt::Display) -> rtdb_types::Anomaly { invalid("fragment-argument", error) }
-fn malformed() -> rtdb_types::Anomaly { encode_error("Invalid delegated literal argument") }
+fn encode_error(error: impl std::fmt::Display) -> rtdb_value::error::Anomaly { invalid("fragment-argument", error) }
+fn malformed() -> rtdb_value::error::Anomaly { encode_error("Invalid delegated literal argument") }

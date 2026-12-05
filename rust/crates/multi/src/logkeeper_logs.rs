@@ -14,7 +14,7 @@ use rtdb_store::ObjectStore;
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_log::keeper::{LogTier, Placement, Scale, Zones};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 
 mod watch;
 

@@ -1,7 +1,7 @@
 use std::{future::Future, sync::{Arc, Weak}, time::Duration};
 
 use parking_lot::Mutex;
-use rtdb_types::{NOT_HELD, Result};
+use rtdb_value::error::{NOT_HELD, Result};
 use tokio::time::Instant;
 
 /// How long a connection waits for its attachment to reopen.

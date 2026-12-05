@@ -1,8 +1,8 @@
 use rtdb_plan::{JoinKind, Relation, RelationNode};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{context::Execution, invalid};
 
-fn size_error() -> rtdb_types::Anomaly { invalid("join-size","Join output or comparator metadata exceeds supported allocation bounds") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size","Join output or comparator metadata exceeds supported allocation bounds") }
 
 pub(crate) fn build_left(left: &Relation,right: &Relation,kind: JoinKind,execution: &Execution) -> Result<bool> {
     Ok(match kind {

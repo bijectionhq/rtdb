@@ -8,6 +8,7 @@ publish.workspace = true
 description = "RTDB cell: names, routes, members, timers and the database lifecycle on a shared cell"
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-observe.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true

@@ -1,6 +1,6 @@
 use crate::{Edn, EdnKind, error};
 use rtdb_plan::CastTarget;
-use rtdb_types::{IntervalUnit, ListKind, LogicalType, Result, RunEndWidth, ScalarType as S, TimeUnit};
+use rtdb_value::{logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType as S, TimeUnit}, error::Result};
 
 pub(crate) fn target(form: &Edn, options: Option<&Edn>) -> Result<CastTarget> {
     let EdnKind::Tagged { tag, value } = &form.kind else { return Err(error("xtdb/invalid-type", "Cast target requires #xt/type")); };
@@ -212,7 +212,7 @@ fn field_text(form: &Edn, readable: bool) -> Result<String> {
             () if readable && value.is_nan() => "##NaN".into(),
             () if readable && *value == f64::INFINITY => "##Inf".into(),
             () if readable && *value == f64::NEG_INFINITY => "##-Inf".into(),
-            () => rtdb_types::java_f64_text(*value),
+            () => rtdb_value::float_text::java_f64_text(*value),
         },
         EdnKind::BigInteger(value) => {
             use std::str::FromStr;
@@ -258,7 +258,7 @@ fn decimal_field_text(text: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
     use super::*;
     
 

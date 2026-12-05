@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use zeroize::Zeroizing;
 use super::{JksEntry, KeyStore, invalid, x500::lowercase_utf16};
 use super::private_factory::PrivateKey;
@@ -98,7 +98,7 @@ impl<'a> Entry<'a> {
     }
 }
 
-fn overflow() -> rtdb_types::Anomaly { invalid("SunX509 JKS allocation exceeds range") }
+fn overflow() -> rtdb_value::error::Anomaly { invalid("SunX509 JKS allocation exceeds range") }
 
 #[cfg(test)]
 mod tests;

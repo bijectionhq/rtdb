@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, Timestamp, applied_cut::Cut, store::writer::StoreWriterClaim};
+use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, crate::{applied_cut::Cut, store::writer::StoreWriterClaim}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {

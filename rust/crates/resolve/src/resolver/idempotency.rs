@@ -7,7 +7,7 @@ use rtdb_tx::{
     replay_submission::{ReplaySubmission, is_replay_table},
     source::{SourceGuard, SourceTransaction},
 };
-use rtdb_types::{Anomaly, Result, SourcePosition, TableRef, Timestamp, TransactionKey, TxId, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value}, rtdb_types::SourcePosition};
 
 use super::{
     ResolveContext, footprint_grant_state::ASSERT_FAILED,

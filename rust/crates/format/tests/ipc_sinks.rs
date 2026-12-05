@@ -1,10 +1,10 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 use arrow_array::{Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
 use rtdb_format::ipc::{ArrowFileWriter, inspect_file_reserved, write_file, write_stream, write_stream_to};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 
 fn page() -> RecordBatch {
     RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, false)])), vec![Arc::new(Int64Array::from(vec![1, 2, 3]))]).unwrap()
@@ -38,7 +38,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
     use arrow_ipc::{MetadataVersion, writer::IpcWriteOptions};
     use rtdb_types::MemoryBudget;
     use rtdb_format::ipc::{OwnedStream, UncompressedBuffer::Slice, write_arrow_stream, write_uncompressed_stream_from_buffers};
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let ty = LogicalType::Scalar(ScalarType::Decimal { precision: 256, scale: -130, bit_width: 128 });
     let decimal = rtdb_columnar::to_field("amount", &ty).unwrap();
@@ -210,14 +210,14 @@ fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
 fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     use std::collections::BTreeMap;
     use rtdb_format::{data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, ipc::{ArrowFile, ArrowStream}};
-    use rtdb_types::{EntityId, Interval, LogicalType, ScalarType, Timestamp, Value};
+    use rtdb_value::{id::EntityId, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [Value::Null, Value::I64(7), Value::Utf8("mixed".into())].into_iter().enumerate()
         .map(|(index, value)| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
             entity_key: None,
-            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&EntityId::Integer(index as i64)),
+            iid: rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&EntityId::Integer(index as i64)),
             system_from: Timestamp(100),
             valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
@@ -249,7 +249,7 @@ fn decoding_a_map_preserves_the_nonnullable_union_key_field() {
     use arrow_buffer::{OffsetBuffer, ScalarBuffer};
     use arrow_schema::{Fields, UnionFields};
     use rtdb_format::ipc::{ArrowFile, ArrowStream};
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     let legs = UnionFields::try_new([1, 4, 7], [Field::new("null", DataType::Null, true), Field::new("i64", DataType::Int64, false), Field::new("utf8", DataType::Utf8, false)]).unwrap();
     let keys = UnionArray::try_new(legs, ScalarBuffer::from(vec![4, 7]), Some(ScalarBuffer::from(vec![0, 0])), vec![
@@ -355,7 +355,7 @@ fn output_limit_rejects_growth_before_touching_the_file() {
 
 #[test]
 fn reserved_file_writer_precharges_schema_inventory_and_footer_before_writes() {
-    let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Decimal { precision: 1, scale: i32::MAX, bit_width: 128 });
+    let ty = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Decimal { precision: 1, scale: i32::MAX, bit_width: 128 });
     let schema = Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]);
     let schema_bound = rtdb_format::ipc::schema_translation_bound(&schema).unwrap();
     let memory = rtdb_types::MemoryBudget::new(schema_bound - 1);
@@ -381,7 +381,7 @@ fn inspection_must_acquire_a_guard_before_allocating_a_footer() {
     let batch = page();
     let bytes = write_file(&batch.schema(), &[batch]).unwrap();
     let mut calls = 0;
-    let result = inspect_file_reserved(&mut std::io::Cursor::new(bytes), |size| -> rtdb_types::Result<()> {
+    let result = inspect_file_reserved(&mut std::io::Cursor::new(bytes), |size| -> rtdb_value::error::Result<()> {
         assert!(size > 0);
         calls += 1;
         Err(Anomaly::fault("test/reservation", "budget exhausted"))
@@ -524,7 +524,7 @@ fn empty_dense_union_stream_keeps_offset_buffers_aligned() {
 fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
     use arrow_buffer::Buffer;
     use rtdb_format::{data::{EncodedEvent, EventBatch, PutColumn, StoredEvent, StoredOperation, build_event_batch}, ipc::{ArrowFile, PageDecoder}};
-    use rtdb_types::{Iid, Interval, LogicalType, RunEndWidth, ScalarType, Timestamp, Value};
+    use rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, RunEndWidth, ScalarType}, timestamp::Timestamp, value::Value};
 
     let events = [
         StoredEvent {
@@ -565,7 +565,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
         panic!("projected geometry column");
     };
     assert_eq!(rtdb_columnar::binary_cell(field, array, row).unwrap(), Some(&[1, 2, 3][..]));
-    assert_eq!(projected.header(1).unwrap().op, rtdb_types::EventOp::Delete);
+    assert_eq!(projected.header(1).unwrap().op, rtdb_value::time::EventOp::Delete);
 }
 
 #[test]

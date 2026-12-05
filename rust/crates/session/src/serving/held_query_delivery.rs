@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, PlacementToken};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 

@@ -8,11 +8,11 @@ pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors
 pub use layout::{may_have_date64, can_interleave_layout, compact_arrow_rows, flat, nested_layout, scalar_layout};
 pub use selection::PredicateSelection;
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
-pub fn size_error() -> rtdb_types::Anomaly {
+pub fn size_error() -> rtdb_value::error::Anomaly {
     invalid("column-size", "Column page exceeds addressable memory")
 }
 
@@ -28,16 +28,16 @@ pub use layout::{captured_list_child, primitive_numeric, readable_numeric_union}
 
 pub trait BatchWork: Sync {
     fn memory(&self) -> &std::sync::Arc<rtdb_types::MemoryBudget>;
-    fn check_cancelled(&self) -> rtdb_types::Result<()>;
+    fn check_cancelled(&self) -> rtdb_value::error::Result<()>;
 
-    fn check_cancelled_at(&self, index: usize) -> rtdb_types::Result<()> {
+    fn check_cancelled_at(&self, index: usize) -> rtdb_value::error::Result<()> {
         if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
     }
 }
 
 impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
     fn memory(&self) -> &std::sync::Arc<rtdb_types::MemoryBudget> { (**self).memory() }
-    fn check_cancelled(&self) -> rtdb_types::Result<()> { (**self).check_cancelled() }
+    fn check_cancelled(&self) -> rtdb_value::error::Result<()> { (**self).check_cancelled() }
 }
 
 pub mod keys;
@@ -47,7 +47,7 @@ pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};
 
 pub mod result;
 
-pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_types::Result<Option<ColumnBatch>> {
+pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_value::error::Result<Option<ColumnBatch>> {
     let mut pull = input.next_batch();
     std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
 }

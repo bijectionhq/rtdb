@@ -40,20 +40,20 @@ pub use generated::xtdb::{block, cols, database, log, postgres};
 pub use custody_index::{CUSTODY_GROUP_COLUMN, CUSTODY_INDEX_GROUPS, CustodyGroup, CustodyIndex, custody_group};
 pub use format_floor::{FORMAT_BELOW_FLOOR, FORMAT_UNSUPPORTED, FORMAT_VERSION, raises_format_floor, require_format};
 pub use publication::{Derivation, IID_PREFIX_BYTES, IidPrefixRange, PublishRecord, Retirement, derived_publication, derived_retirement, file_meta, publication_files, sealed_under};
-impl From<rtdb_types::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
-    fn from(object: rtdb_types::PhysicalObjectVersion) -> Self {
-        let rtdb_types::PhysicalObjectVersion { namespace, key, version } = object;
+impl From<rtdb_value::position::PhysicalObjectVersion> for log::proto::PublishedObjectVersion {
+    fn from(object: rtdb_value::position::PhysicalObjectVersion) -> Self {
+        let rtdb_value::position::PhysicalObjectVersion { namespace, key, version } = object;
         Self { bucket: Some(namespace.bucket), endpoint: namespace.endpoint, region: namespace.region,
             key: Some(key), version: Some(version), terminal: None }
     }
 }
 
-impl From<rtdb_types::PhysicalObjectPublication> for log::proto::PublishedObjectVersion {
-    fn from(publication: rtdb_types::PhysicalObjectPublication) -> Self {
+impl From<rtdb_value::position::PhysicalObjectPublication> for log::proto::PublishedObjectVersion {
+    fn from(publication: rtdb_value::position::PhysicalObjectPublication) -> Self {
         match publication {
-            rtdb_types::PhysicalObjectPublication::Version(version) => version.into(),
-            rtdb_types::PhysicalObjectPublication::Terminal(publication) => {
-                let rtdb_types::TerminalObjectPublication { namespace, key, allocation, etag } = publication;
+            rtdb_value::position::PhysicalObjectPublication::Version(version) => version.into(),
+            rtdb_value::position::PhysicalObjectPublication::Terminal(publication) => {
+                let rtdb_value::position::TerminalObjectPublication { namespace, key, allocation, etag } = publication;
                 Self { bucket: Some(namespace.bucket), endpoint: namespace.endpoint, region: namespace.region,
                     key: Some(key), version: None, terminal: Some(log::proto::TerminalPublication {
                         allocation: Some(allocation.as_bytes().to_vec()), etag: Some(etag),
@@ -64,23 +64,23 @@ impl From<rtdb_types::PhysicalObjectPublication> for log::proto::PublishedObject
 }
 
 impl log::proto::PublishedObjectVersion {
-    pub fn physical_version(&self) -> Option<rtdb_types::PhysicalObjectVersion> {
+    pub fn physical_version(&self) -> Option<rtdb_value::position::PhysicalObjectVersion> {
         if self.terminal.is_some() { return None; }
-        Some(rtdb_types::PhysicalObjectVersion {
-            namespace: rtdb_types::S3ObjectNamespace {
+        Some(rtdb_value::position::PhysicalObjectVersion {
+            namespace: rtdb_value::position::S3ObjectNamespace {
                 bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
             },
             key: self.key.clone()?, version: self.version.clone()?,
         })
     }
 
-    pub fn terminal_publication(&self) -> Option<rtdb_types::TerminalObjectPublication> {
+    pub fn terminal_publication(&self) -> Option<rtdb_value::position::TerminalObjectPublication> {
         if self.version.is_some() { return None; }
         let terminal = self.terminal.as_ref()?;
         let allocation = uuid::Uuid::from_slice(terminal.allocation.as_deref()?).ok()?;
         if allocation.is_nil() { return None; }
-        Some(rtdb_types::TerminalObjectPublication {
-            namespace: rtdb_types::S3ObjectNamespace {
+        Some(rtdb_value::position::TerminalObjectPublication {
+            namespace: rtdb_value::position::S3ObjectNamespace {
                 bucket: self.bucket.clone()?, endpoint: self.endpoint.clone(), region: self.region.clone(),
             },
             key: self.key.clone()?, allocation, etag: terminal.etag.clone()?,

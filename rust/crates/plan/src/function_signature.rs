@@ -1,6 +1,6 @@
 use crate::expr::{decimal_scale_error, is_null_only};
 use crate::{BinaryOp, BuiltinFunction as B, Expr, FunctionId, UnaryOp};
-use rtdb_types::{Anomaly, ListKind, LogicalType as L, Result, ScalarType as S, StructFields, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType as L, ScalarType as S, TimeUnit}, ordered::StructFields, value::Value};
 
 enum Arity {
     Exact(usize),
@@ -287,7 +287,7 @@ fn numeric_double_type(function: B, arguments: &[L]) -> Result<L> {
     for argument in arguments[0].legs() {
         let ty = if argument == L::Null { L::Null }
             else if numeric(&argument) { L::Scalar(S::F64) }
-            else { return Err(rtdb_types::function_type_mismatch(function.name(), [&argument])); };
+            else { return Err(rtdb_value::type_edn::function_type_mismatch(function.name(), [&argument])); };
         output = output.join(&ty);
     }
     Ok(output)
@@ -301,7 +301,7 @@ fn mod_type(function: B, arguments: &[L]) -> Result<L> {
                 else if numeric(&left) && numeric(&right) {
                     L::least_upper_bound(&[left.clone(), right]).ok_or_else(||
                         Anomaly::incorrect("xtdb.expression/function-type-mismatch", "Incomparable MOD types"))?
-                } else { return Err(rtdb_types::function_type_mismatch(function.name(), [&left, &right])); };
+                } else { return Err(rtdb_value::type_edn::function_type_mismatch(function.name(), [&left, &right])); };
             output = output.join(&ty);
         }
     }
@@ -346,7 +346,7 @@ fn epoch_nanos_be(_: B, arguments: &[L]) -> Result<L> {
         output = output.join(&match leg {
             L::Null => L::Null,
             L::Scalar(S::Timestamp { timezone: Some(_), .. }) => L::Scalar(S::Binary),
-            other => return Err(rtdb_types::function_type_mismatch("epoch_nanos_be", [&other])),
+            other => return Err(rtdb_value::type_edn::function_type_mismatch("epoch_nanos_be", [&other])),
         });
     }
     Ok(output)
@@ -380,7 +380,7 @@ fn pg_null_type(function: B, arguments: &[L]) -> Result<L> {
             if first == L::Null || second == L::Null { continue; }
             let valid = if function == B::ColDescription { (signed(&first) || first == L::Scalar(S::Oid)) && signed(&second) }
                 else { signed(&first) && second == L::Scalar(S::Utf8) };
-            if !valid { return Err(rtdb_types::function_type_mismatch(function.name(), [&first, &second])); }
+            if !valid { return Err(rtdb_value::type_edn::function_type_mismatch(function.name(), [&first, &second])); }
         }
     }
     Ok(L::Null)
@@ -425,13 +425,13 @@ fn lower_upper(function: B, arguments: &[L]) -> Result<L> {
     let mut outputs = Vec::new();
     for leg in arguments[0].legs() {
         outputs.push(match leg {
-            L::List { kind: rtdb_types::ListKind::TimestampTzRange, .. } => {
+            L::List { kind: rtdb_value::logical::ListKind::TimestampTzRange, .. } => {
                 let instant = instant_type();
                 if function == B::Upper { instant.maybe() } else { instant }
             }
             L::Null => L::Null,
             L::Scalar(S::Utf8) => L::Scalar(S::Utf8),
-            other => return Err(rtdb_types::function_type_mismatch(function.name(), [&other])),
+            other => return Err(rtdb_value::type_edn::function_type_mismatch(function.name(), [&other])),
         });
     }
     Ok(strict(L::join_all(&outputs), arguments))

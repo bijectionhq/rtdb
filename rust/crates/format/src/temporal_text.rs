@@ -1,7 +1,7 @@
-use rtdb_types::{Anomaly, Result, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 
 pub fn nanos(value: i64, unit: TimeUnit) -> i128 { i128::from(value) * match unit { TimeUnit::Second => 1_000_000_000, TimeUnit::Millisecond => 1_000_000, TimeUnit::Microsecond => 1000, TimeUnit::Nanosecond => 1 } }
-pub fn date_text(days: i64) -> Result<String> { Ok(rtdb_types::CivilDate::from_epoch_day(days)?.to_string()) }
+pub fn date_text(days: i64) -> Result<String> { Ok(rtdb_value::calendar::CivilDate::from_epoch_day(days)?.to_string()) }
 fn fraction(nanos: u32, grouped: bool) -> String {
     if nanos == 0 { return String::new(); }
     let width = if grouped { if nanos % 1_000_000 == 0 { 3 } else if nanos % 1000 == 0 { 6 } else { 9 } } else { 9 };
@@ -19,8 +19,8 @@ pub enum TimestampText { Iso, Pg }
 pub fn timestamp_text(value: i64, unit: TimeUnit, timezone: Option<&str>, format: TimestampText) -> Result<String> {
     let iso = format == TimestampText::Iso;
     let total = nanos(value, unit); let seconds = i64::try_from(total.div_euclid(1_000_000_000)).map_err(invalid)?; let sub = total.rem_euclid(1_000_000_000) as u32;
-    let offset = timezone.map(rtdb_types::ZoneId::parse).transpose()?.map_or(Ok(rtdb_types::FixedOffset::UTC), |zone| zone.offset_at(seconds))?;
-    let local = rtdb_types::CivilDateTime::from_epoch_second(seconds.checked_add(i64::from(offset.seconds())).ok_or_else(|| invalid("Timestamp offset overflow"))?, sub)?;
+    let offset = timezone.map(rtdb_value::zone::ZoneId::parse).transpose()?.map_or(Ok(rtdb_value::zone::FixedOffset::UTC), |zone| zone.offset_at(seconds))?;
+    let local = rtdb_value::calendar::CivilDateTime::from_epoch_second(seconds.checked_add(i64::from(offset.seconds())).ok_or_else(|| invalid("Timestamp offset overflow"))?, sub)?;
     let second = local.second_of_day();
     let mut output = if iso { format!("{}T{}", local.date(), time_text(i128::from(local.nano_of_day()), false)?) }
     else { format!("{} {:02}:{:02}:{:02}{}", local.date(), second / 3600, second / 60 % 60, second % 60, fraction(local.nano() / 1000 * 1000, false)) };

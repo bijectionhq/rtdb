@@ -1,5 +1,5 @@
 use arrow_schema::Schema;
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 
 
 /// Digest of the encoded checkpoint root, before encryption or packing.
@@ -19,7 +19,7 @@ pub fn legacy_table_ref(name: &str) -> Result<TableRef> {
 pub const DECLARED_COLUMNS: &str = "io.rtdb.sql.declared-columns.v1";
 
 pub fn schema_with_declarations(
-    schema: Schema, declarations: &rtdb_types::StructFields<rtdb_types::LogicalType>,
+    schema: Schema, declarations: &rtdb_value::ordered::StructFields<rtdb_value::logical::LogicalType>,
 ) -> Result<Schema> {
     if schema.metadata().contains_key(DECLARED_COLUMNS) {
         return Err(invalid("The SQL declaration metadata is reserved"));
@@ -32,7 +32,7 @@ pub fn schema_with_declarations(
 
 pub fn schema_declarations(
     schema: &Schema,
-) -> Result<rtdb_types::StructFields<rtdb_types::LogicalType>> {
+) -> Result<rtdb_value::ordered::StructFields<rtdb_value::logical::LogicalType>> {
     schema.metadata().get(DECLARED_COLUMNS)
         .map(|declarations| serde_json::from_str(declarations).map_err(invalid))
         .transpose().map(Option::unwrap_or_default)

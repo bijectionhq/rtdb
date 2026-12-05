@@ -12,7 +12,7 @@ use rtdb_store::directory::{Db, Millis, Pool, registers::{
     named::SurvivingCut, suspension::WriterAdmission, terminal::TerminalCut,
 }};
 use rtdb_tx::external_source::SourceFactories;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, applied_cut::RestoreScopeChange, lineage::LineageDbId, source::{SourceBinding, SourceCursor}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, lineage::LineageDbId}, rtdb_types::{applied_cut::RestoreScopeChange, source::{SourceBinding, SourceCursor}}};
 use rtdb_writer::{DomainStorage, RecordedRestore, Roll};
 
 use crate::{
@@ -75,7 +75,7 @@ async fn prepared_filtered_fork(
 
 fn selection_cut(parent: Db, selection: &ForkSelection) -> rtdb_types::applied_cut::Cut {
     rtdb_types::applied_cut::Cut {
-        basis: rtdb_types::rtdb_v1::Basis::new(*parent.0.as_bytes(), selection.position),
+        basis: rtdb_value::position::WireBasis::new(*parent.0.as_bytes(), selection.position),
         system_time: Timestamp(selection.time_micros),
     }
 }

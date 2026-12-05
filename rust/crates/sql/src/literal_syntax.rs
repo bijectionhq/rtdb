@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use sqlparser::ast;
 use crate::literal_admission::LiteralAdmission;
 
@@ -165,7 +165,7 @@ impl LiteralAdmission<'_> {
                     }
                 };
                 if let Some(kind) = kind
-                    && let rtdb_types::Value::Utf8(text) = crate::types::literal(&value.value.value)?
+                    && let rtdb_value::value::Value::Utf8(text) = crate::types::literal(&value.value.value)?
                 {
                     self.temporal(value.value.span, kind, &text);
                 }

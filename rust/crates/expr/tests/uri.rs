@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext, EvaluationScope, cast, scalar_call};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn part(name: &str, text: &str) -> V { scalar_call(name,&[V::Uri(text.into())],&EvalContext::default()).unwrap() }
 fn text(value: &str) -> V { V::Utf8(value.into()) }
@@ -65,7 +65,7 @@ fn uri_expression_equality_uses_objects_and_ordering_reaches_the_byte_buffer_err
 
 #[test]
 fn nested_uri_ascii_rendering_uses_nfc_and_keeps_direct_text_and_escape_spelling() {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     for (original,ascii) in [
         ("HTTP://host/e\u{301}","HTTP://host/%C3%A9"),
         ("/\u{1100}\u{1161}","/%EA%B0%80"),
@@ -96,7 +96,7 @@ fn uri_nfc_scratch_is_admitted_before_nested_rendering() {
 
 #[test]
 fn transit_uri_rendering_rejects_invalid_object_construction() {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     for representation in [T::String("bad space".into()),T::Integer(1)] {
         let value = V::Transit(encode_msgpack(&T::Tagged { tag: "r".into(),representation: Box::new(representation) }).unwrap());
         assert!(scalar_call("str",&[value],&EvalContext::default()).is_err());

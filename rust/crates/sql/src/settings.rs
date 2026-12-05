@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
 use rtdb_plan::{Expr, QuerySettings, Schema, SettingValue, TemporalFilter};
-use rtdb_types::{Result, TimeUnit, Value};
+use rtdb_value::{error::Result, logical::TimeUnit, value::Value};
 use sqlparser::{ast, tokenizer::{Token, TokenWithSpan}};
 use sqlparser::ast::{Spanned, VisitMut};
 
@@ -134,7 +134,7 @@ fn validate_setting_expression(value: &ast::Expr, source: &str) -> Result<()> {
     struct SettingGrammar<'a>(&'a str);
 
     impl ast::Visitor for SettingGrammar<'_> {
-        type Break = rtdb_types::Anomaly;
+        type Break = rtdb_value::error::Anomaly;
 
         fn pre_visit_expr(&mut self, expression: &ast::Expr) -> ControlFlow<Self::Break> {
             use ast::{BinaryOperator as B, Expr as E, UnaryOperator as U};

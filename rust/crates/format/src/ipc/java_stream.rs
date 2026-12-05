@@ -15,8 +15,8 @@ use arrow_data::{ArrayData, BufferSpec};
 use arrow_ipc::MessageHeader;
 use arrow_schema::{ArrowError, DataType, Field, IntervalUnit, Schema, TimeUnit, UnionMode};
 use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, WIPOffset};
-use rtdb_columnar::{INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::decimal_arrow::{INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters};
+use rtdb_value::error::{Anomaly, Result};
 
 use super::invalid;
 use super::java_layout::{bitmap_tail_mask, frame, message, write_all_valid, write_masked_tail};

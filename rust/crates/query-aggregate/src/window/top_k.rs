@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, PhysicalNode, PhysicalOperator, Schema, SortExpr, WindowExpr, WindowFunction};
-use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, Value};
+use {rtdb_value::{error::{AnomalyKind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_types::ObjectSort};
 
 use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
 use rtdb_query_columnar::keys::KeyWork;
@@ -274,7 +274,7 @@ impl TopKWindow {
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize, memory_bytes: usize) -> Result<()> {
     let total = reservation.bytes().checked_add(bytes).ok_or_else(window_size)?;
     if total > memory_bytes {
-        return Err(rtdb_types::Anomaly::incorrect("rtdb.query/window-top-k-size", "Window top-k exceeds the sort memory limit")
+        return Err(rtdb_value::error::Anomaly::incorrect("rtdb.query/window-top-k-size", "Window top-k exceeds the sort memory limit")
             .with_kind(AnomalyKind::ResourceExhausted));
     }
     Arc::get_mut(reservation).expect("Window top-k owns its inventory").grow_to(total)

@@ -1,4 +1,4 @@
-use rtdb_types::write_decimal_digits;
+use rtdb_value::decimal_text::write_decimal_digits;
 use std::fmt;
 #[cfg(feature = "arrow")]
 use std::fmt::Write as _;

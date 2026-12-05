@@ -1,6 +1,6 @@
 use std::num::NonZeroU32;
 
-use rtdb_types::{Anomaly, EntityId, Interval, Result, StructFields, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 pub const OWNED_CHANGE_PAGE_GROUPS: usize = 128;
 
@@ -136,7 +136,7 @@ impl OwnedChange {
 
 pub fn change_feed_uncovered() -> Anomaly {
     Anomaly::new(
-        rtdb_types::AnomalyCategory::Unavailable,
+        rtdb_value::error::AnomalyCategory::Unavailable,
         "rtdb.owned/change-feed-uncovered",
         "The held cut does not cover this owned change feed",
     )
@@ -151,7 +151,7 @@ mod tests {
         for value in [
             Value::Binary(vec![0, 255, 0, 1]),
             Value::Utf8("text/λ".into()),
-            Value::Keyword(rtdb_types::Keyword::from_name(":stored/name")),
+            Value::Keyword(rtdb_value::id::Keyword::from_name(":stored/name")),
         ] {
             let address = match &value {
                 Value::Binary(value) => value.as_ptr(),

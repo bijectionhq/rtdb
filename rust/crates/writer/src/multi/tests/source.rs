@@ -175,7 +175,7 @@ async fn a_fresh_snapshot_after_a_stream_reinsert_of_an_erased_id_reads_it_as_pr
     child.source_ingest().ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Stream { lsn: 31 }) }).await.unwrap();
 
     let (at, root) = child.forks().retained_root(None).await.unwrap();
-    child.forks().fork(rtdb_types::lineage::LineageDbId(GRANDCHILD), at).await.unwrap();
+    child.forks().fork(rtdb_value::lineage::LineageDbId(GRANDCHILD), at).await.unwrap();
     cell.child_for(GRANDCHILD, CHILD, at, root).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
     let binding = binding(grandchild.database_id());

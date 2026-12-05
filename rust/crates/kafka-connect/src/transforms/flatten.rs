@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 use super::{ConnectData, ConnectField, ConnectSchema, SchemaKind, SinkRecord, Transform, error, string_map};
 
 pub(super) struct Flatten { delimiter: String, key: bool }

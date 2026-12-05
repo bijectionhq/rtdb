@@ -2,7 +2,7 @@ use std::{ffi::c_void, sync::{Arc, OnceLock}};
 use foreign_types::ForeignTypeRef;
 use openssl::{error::ErrorStack, ex_data::Index, ssl::{Ssl, SslContextBuilder, SslRef}};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{invalid, keys::{self, KeyType}};
 
 pub(super) struct Request {

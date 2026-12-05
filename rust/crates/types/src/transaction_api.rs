@@ -2,7 +2,7 @@ pub mod request;
 pub mod settlement;
 pub mod submission;
 
-use crate::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp, position::WireBasis as Basis};
 
 pub const PHYSICAL_ERASURE: &str = "erasure";
 pub const ROW_CUSTODY: &str = "row-custody";
@@ -54,7 +54,7 @@ pub struct AppointmentEvidence {
     pub basis: Basis,
     pub reading: Timestamp,
     pub decision_before: Timestamp,
-    pub log: crate::TimedLogCutoff,
+    pub log: rtdb_value::time::TimedLogCutoff,
 }
 
 pub enum NativeTxStatus {
@@ -68,7 +68,7 @@ pub mod workload;
 
 pub trait TransactionAuthorization: Send + Sync {
     /// Rejects an absent principal or a principal without the reference superuser authority.
-    fn check_role_membership(&self, database: &str, principal: Option<&str>) -> crate::Result<()>;
+    fn check_role_membership(&self, database: &str, principal: Option<&str>) -> rtdb_value::error::Result<()>;
 }
 
 /// The resolver's durable footprint grant settings, configured from the node configuration.

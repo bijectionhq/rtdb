@@ -10,7 +10,7 @@ use bytes::Bytes;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::StatementRead;
-use rtdb_types::TableRef;
+use rtdb_value::id::TableRef;
 use tonic::{Response, Status};
 
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
@@ -142,7 +142,7 @@ impl Service {
 }
 
 fn encode_table_schema<'a, S: AsRef<str> + 'a>(
-    columns: impl IntoIterator<Item = (S, &'a rtdb_types::LogicalType)>,
+    columns: impl IntoIterator<Item = (S, &'a rtdb_value::logical::LogicalType)>,
     memory: &Arc<MemoryBudget>,
 ) -> Result<Bytes, Status> {
     let fields = columns.into_iter()
@@ -183,7 +183,7 @@ fn with_table_schemas(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     #[test]
     fn table_schema_ipc_patches_extended_decimals_without_internal_metadata() {

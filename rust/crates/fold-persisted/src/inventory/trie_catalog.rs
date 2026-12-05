@@ -1,12 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
-use rtdb_types::CivilDate;
+use rtdb_value::calendar::CivilDate;
 use rtdb_format::{IidPrefixRange, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_types::object_keys::{ArtefactId, BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key};
 use rtdb_store::ExpectedObject;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::kernel::ObjectName;
-use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
+use rtdb_value::{position::Pos, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 mod edges;
 mod naming;
@@ -142,8 +142,8 @@ impl CatalogTrie {
 
     /// Whether a read of this trie skips `header`: an assertion above the fork's cap. An erase is never skipped, so
     /// the parent's erases after the cap still reach the fork.
-    pub fn hides(&self, header: &rtdb_types::EventHeader) -> bool {
-        self.fork_cap.is_some_and(|cap| header.op != rtdb_types::EventOp::Erase && header.system_from > cap)
+    pub fn hides(&self, header: &rtdb_value::time::EventHeader) -> bool {
+        self.fork_cap.is_some_and(|cap| header.op != rtdb_value::time::EventOp::Erase && header.system_from > cap)
     }
 
     /// Whether the file may hold rows of a position in the nonempty interval `(after, upper]`.
@@ -597,7 +597,7 @@ impl TrieCatalog {
 
     pub fn with_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>, as_of: Timestamp) -> Result<Self> {
         let mut next = self.clone();
-        let expiring_metadata = table.stores_expiring_transaction_metadata();
+        let expiring_metadata = rtdb_types::stores_expiring_transaction_metadata(table);
         let state = next.table_or_default(table);
         let mut directories = Vec::new();
         for mut trie in tries {
@@ -609,7 +609,7 @@ impl TrieCatalog {
     }
     pub fn without_tries(&self, table: &TableRef, keys: &BTreeSet<TrieKey>) -> Self {
         let mut next = self.clone();
-        let expiring_metadata = table.stores_expiring_transaction_metadata();
+        let expiring_metadata = rtdb_types::stores_expiring_transaction_metadata(table);
         if let Some(table) = next.table_mut(table) {
             for key in keys {
                 if key.level() == 0 && !expiring_metadata { continue; }

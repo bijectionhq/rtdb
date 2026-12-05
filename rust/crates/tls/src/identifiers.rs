@@ -1,6 +1,6 @@
 use std::{borrow::Cow, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result, UriParts};
+use rtdb_value::{error::{Anomaly, Result}, uri::UriParts};
 use crate::{DistinguishedName, TlsError, TlsResult, invalid};
 use crate::java_der::{Der, encoded, malformed, octets, single, valid_oid};
 

@@ -1,5 +1,5 @@
 use rtdb_plan::{BinaryOp as B, Expr, UnaryOp as U};
-use rtdb_types::{LogicalType as L, PgType, ScalarType as S, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, pg::PgType, value::Value as V};
 
 #[test]
 fn strict_comparisons_and_not_with_pure_null_report_null_type_and_text_oid() {

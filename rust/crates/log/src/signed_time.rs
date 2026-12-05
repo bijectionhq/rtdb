@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{Clock, IdentityVerifier, Lsn, Scope, TimeWitness};
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 /// A time interval the keepers signed over `challenge`: the true time of the witness lies within `[lower, upper]`.
 /// A timed or funded write is decided on it.
@@ -174,7 +174,7 @@ impl WitnessSource for SeatedKeeperWitness {
 }
 
 fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed",
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed",
         format!("The keepers' time witness does not check ({error:?})"))
 }
 

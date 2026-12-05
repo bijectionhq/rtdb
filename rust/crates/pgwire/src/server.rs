@@ -4,7 +4,7 @@ use std::time::Duration;
 use std::sync::{Arc, Mutex, Weak};
 use rtdb_auth::Authenticator;
 use rtdb_session::connection::NativeSessionHost;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;

@@ -3,7 +3,7 @@ use arrow_array::{Array, ArrayRef, Int32Array, Int64Array, ListArray, RecordBatc
 use arrow_buffer::NullBuffer;
 use arrow_ipc::{CompressionType, writer::IpcWriteOptions};
 use arrow_schema::{Field, Schema};
-use rtdb_types::{LogicalType, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 use crate::ipc;
 
 fn batch() -> RecordBatch {

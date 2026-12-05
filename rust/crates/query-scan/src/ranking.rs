@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use event_listener::Event;
 use parking_lot::Mutex;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, RowVersion};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::RowVersion};
 use tokio_util::sync::CancellationToken;
 
 use crate::rank_cutoff::RankKey;
@@ -307,7 +307,7 @@ pub async fn run_rank_partition<R: RankedRow, S: RankSource<R>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{Iid, Timestamp};
+    use rtdb_value::{id::Iid, timestamp::Timestamp};
 
     struct TestRow { version: RowVersion, key: RankKey }
 

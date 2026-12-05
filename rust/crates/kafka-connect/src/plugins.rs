@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use crate::transport::BrokerTransport;
 use super::{ConnectConfig, ConnectData, PluginSpec, SinkRecord, error};
@@ -60,7 +60,7 @@ impl ConversionContext {
     pub(crate) fn into_charges(self) -> Vec<Arc<MemoryReservation>> { self.charges }
 }
 #[cfg(test)]
-fn parser_scope_overflow() -> rtdb_types::Anomaly { error("allocation-overflow", "Registry parser scope allocation overflow") }
+fn parser_scope_overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow", "Registry parser scope allocation overflow") }
 pub trait ConverterFactory: Send + Sync { fn open(&self, options: &BTreeMap<String, String>, is_key: bool) -> Result<Box<dyn Converter>>; }
 pub trait Transform: Send {
     /// Peak additional allocation before `apply`; override when expansion exceeds four times the input's retained bytes.

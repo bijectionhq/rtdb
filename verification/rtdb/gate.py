@@ -39,7 +39,7 @@ READINESS_FEATURES = {
 PHASE_1B_CLOSED = "closed p1b = true"
 DISALLOWED_METHODS = (
     "std::time::SystemTime::now", "std::time::Instant::now",
-    "rtdb_types::Timestamp::now", "chrono::Utc::now", "chrono::Local::now",
+    "rtdb_value::timestamp::Timestamp::now", "chrono::Utc::now", "chrono::Local::now",
     "rand::random", "rand::random_range", "rand::random_bool", "rand::random_ratio",
     "rand::rng", "rand::thread_rng",
 )

@@ -8,7 +8,7 @@ use rtdb_reclaim::erase::{
     state::{EraseRestoreError, ErasureState},
 };
 use rtdb_reclaim::*;
-use rtdb_types::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName, Pos};
+use {rtdb_types::kernel::{Cut, HistoryFloor, Intake, KeyName, ObjectName}, rtdb_value::position::Pos};
 
 const DATABASE: DatabaseId = DatabaseId([10; 32]);
 const PRODUCER: DatabaseId = DatabaseId([11; 32]);
@@ -967,7 +967,7 @@ fn shared_names_preserve_full_database_ids_and_external_source_ids() {
 
 #[test]
 fn feed_hold_ends_at_its_recorded_history_time() {
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     struct Applied(Option<Timestamp>);
 
@@ -1047,7 +1047,7 @@ fn feed_hold_ends_at_its_recorded_history_time() {
 
 #[test]
 fn history_floor_checks_only_selected_tables_and_includes_system_time_caps() {
-    use rtdb_types::{TableRef, Timestamp};
+    use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
     let events = TableRef::new("public", "events");
     let jobs = TableRef::new("public", "jobs");

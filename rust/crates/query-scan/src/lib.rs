@@ -41,8 +41,8 @@ pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, 
 mod scores;
 pub use scores::{CandidateScores, LiveSearchTerms, SnapshotRow};
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
 mod scan_parts;

@@ -144,7 +144,7 @@ pub fn decode(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) ->
 pub(crate) mod tests;
 
 
-pub fn frame_evidence(frame: &rtdb_types::sealed_frame::FrameProof) -> rtdb_types::Result<proto::FrameEvidence> {
+pub fn frame_evidence(frame: &rtdb_types::sealed_frame::FrameProof) -> rtdb_value::error::Result<proto::FrameEvidence> {
     Ok(proto::FrameEvidence {
         header: frame.opening.header.encode()?.into(),
         record_leaf: bytes::Bytes::copy_from_slice(&frame.opening.record_leaf),
@@ -153,7 +153,7 @@ pub fn frame_evidence(frame: &rtdb_types::sealed_frame::FrameProof) -> rtdb_type
     })
 }
 
-pub fn fork_birth(birth: &rtdb_types::sealed_frame::SealedBirth) -> rtdb_types::Result<proto::ForkBirthEvidence> {
+pub fn fork_birth(birth: &rtdb_types::sealed_frame::SealedBirth) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
@@ -198,8 +198,8 @@ pub fn verify_fork_birth(
 
 pub fn verify_fork_filter_opening(
     evidence: &proto::ForkBirthEvidence, opening: &proto::ForkFilterOpening,
-) -> Result<rtdb_types::lineage::ForkFilter, SealRefused> {
-    use rtdb_types::{frame_header::ForkFilterOpening, lineage::ForkFilter};
+) -> Result<rtdb_value::lineage::ForkFilter, SealRefused> {
+    use {rtdb_types::frame_header::ForkFilterOpening, rtdb_value::lineage::ForkFilter};
 
     let birth = verify_fork_birth(evidence)?;
     let filter = ForkFilter::from_split_bytes(&opening.canonical_filter).map_err(|_| SealRefused::Malformed)?;

@@ -1,5 +1,5 @@
 use rtdb_plan::{BinaryOp as B, Expr, UnaryOp};
-use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 #[test]
 fn bitwise_signatures_keep_signed_widths_null_legs_and_operator_admission() {

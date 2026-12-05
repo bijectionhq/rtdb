@@ -8,10 +8,7 @@ use rtdb_fold_persisted::meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_query_scan::CandidateIids;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, FloatComponent, Interval, LogicalType, NumericCell, Result,
-    ScalarType, TableRef, TemporalBounds, TimeUnit, Timestamp, Value,
-};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, list_value::FloatComponent, time::{Interval, TemporalBounds}, logical::{LogicalType, ScalarType, TimeUnit}, numeric_list::NumericCell, timestamp::Timestamp, value::Value};
 use crate::{Cut, NativeVectorPath, Partition, Round, Shortlist, UnitProbe, VectorDefinition};
 
 use super::{
@@ -244,7 +241,7 @@ fn score_f32(
     if cell.is_null()? {
         return Ok(None);
     }
-    let score = |values: rtdb_types::ListView<'_>, range: std::ops::Range<usize>| {
+    let score = |values: rtdb_value::list_value::ListView<'_>, range: std::ops::Range<usize>| {
         query
             .distance(range.map(|index| match values.typed_float(index) {
                 Some(FloatComponent::F32(value)) => f64::from(value),
@@ -273,7 +270,7 @@ fn score_f32(
 
 #[test]
 fn native_nearest_scores_run_encoded_f32_and_preserves_admission_and_component_errors() {
-    use rtdb_types::{ListKind, RunEndWidth};
+    use rtdb_value::logical::{ListKind, RunEndWidth};
 
     let logical = LogicalType::List {
         kind: ListKind::FixedSizeList(2),
@@ -375,7 +372,7 @@ mod reply_tests {
     use rtdb_types::MemoryBudget;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
     use rtdb_unit_store::sealing::PlaintextDelivery;
-    use rtdb_types::{EntityId, Keyword, Result, Timestamp, Value};
+    use rtdb_value::{id::{EntityId, Keyword}, error::Result, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
 
     use super::{NearestWindow, finish, reply_bytes, reply_schema};

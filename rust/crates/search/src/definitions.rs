@@ -8,8 +8,8 @@ use rtdb_types::MemoryBudget;
 use rtdb_types::object_keys::ArtefactId;
 use rtdb_plan::{Catalog, IndexDefinitionRead, index_definitions_relation};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Result, TableRef, Value};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, value::Value};
+use rtdb_value::instant_text::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// One version of a search index definition, as `xt.search_indexes` holds it (fts.allium: SearchIndexDefinition).
@@ -156,7 +156,7 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
+    use {rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId, WireBasis as Basis}, value::Value}, rtdb_types::kernel::DatabaseId};
 
     use super::*;
 

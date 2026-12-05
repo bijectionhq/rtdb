@@ -5,8 +5,7 @@ use std::{collections::BTreeSet, ops::Range};
 use bytes::Bytes;
 use rtdb_keys::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_store::{Condition, ObjectRead, PutOutcome, Tag};
-use rtdb_types::{Result, frame_header::FrameOpening, kernel::UnitSeal, seal_pack, sealed_frame::{FrameProof, SealedFrames},
-    store::ObjectKey, writer_seal::WriterSeal};
+use {rtdb_value::error::Result, rtdb_types::{frame_header::FrameOpening, kernel::UnitSeal, seal_pack, sealed_frame::{FrameProof, SealedFrames}, store::ObjectKey, writer_seal::WriterSeal}};
 use uuid::Uuid;
 
 use super::{ObjectStore, receipt_seals};

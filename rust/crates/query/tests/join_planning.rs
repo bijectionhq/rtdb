@@ -6,7 +6,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PreparedStatement, Re
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn input(id: u32, rows: impl IntoIterator<Item = (i64, i64)>) -> Arc<Relation> {

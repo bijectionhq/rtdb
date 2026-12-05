@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, TableRef, Timestamp, rtdb_v1::{Basis, ValidTime, ValidTimeBound}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -401,7 +401,7 @@ pub(super) fn placement_conflict() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_format::data::StoredOperation;
-    use rtdb_types::{StructFields, Timestamp, Value};
+    use rtdb_value::{ordered::StructFields, timestamp::Timestamp, value::Value};
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;

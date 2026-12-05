@@ -38,7 +38,7 @@ use rtdb_types::writer_seal::WriterSeal;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
 use rtdb_types::log_address;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 #[cfg(test)]
 use rtdb_cell::edge::{Control, Edge, Next as EdgeNext, writer_digest};
@@ -234,7 +234,7 @@ async fn born_child(
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
     let filtered = selection.map(|selection| {
         Ok::<_, Anomaly>(rtdb_fold_persisted::placed_roots::FilteredFork {
-            owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_types::Timestamp(selection.time_micros),
+            owner: child.0, digest: [0; 32], position: selection.position, time: rtdb_value::timestamp::Timestamp(selection.time_micros),
             filter_digest: rtdb_types::frame_header::fork_filter_digest(&[4; 32], &selection.filter)?,
             sealed_filter: Bytes::from_static(b"fixture ciphertext"), parent_root: root_at(cap),
         })
@@ -470,7 +470,7 @@ impl SuspensionWriter for FakeWriter {
                     if self.suspended.within_margin.load(Ordering::SeqCst) {
                         self.suspended.late_incidents.fetch_add(1, Ordering::SeqCst);
                     }
-                    SegmentReading::Unread { from, end, erase_by: Some(rtdb_types::Timestamp(0)) }
+                    SegmentReading::Unread { from, end, erase_by: Some(rtdb_value::timestamp::Timestamp(0)) }
                 }
                 Some(position) => SegmentReading::NonErase { from, end, position },
                 None => SegmentReading::Erasure { from, end },
@@ -749,7 +749,7 @@ impl RestoreStorage for FakeStorage {
         Box::pin(async move {
             let end = restore_end(&log, &head.value).await?;
             if to.position > end {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "No committed frame at the restore cut"));
+                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_UNSEALABLE, "No committed frame at the restore cut"));
             }
             let surviving = self.restores.lock().iter().find(|((db, _), recorded)| db.0 == log.database() && recorded.restore.at == end)
                 .map_or(end, |(_, recorded)| recorded.restore.position);
@@ -780,7 +780,7 @@ impl RestoreStorage for FakeStorage {
                     sealed: WriterSeal { genesis: segment.genesis, seal: Some(seal) }.bytes().unwrap(),
                 })
             } else { RestoreCutProof::Genesis });
-            let cap = scope_change.cut_time_micros.map_or(rtdb_types::Timestamp::MIN, rtdb_types::Timestamp);
+            let cap = scope_change.cut_time_micros.map_or(rtdb_value::timestamp::Timestamp::MIN, rtdb_value::timestamp::Timestamp);
             let root = root_digest(&root_at(through));
             let bytes = rtdb_format::log_record::Record::Restored {
                 position: to.position, cap: cap.0, at: through.0, root, kept: None, scope_change: Some(scope_change.clone()),

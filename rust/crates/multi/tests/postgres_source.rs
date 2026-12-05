@@ -10,7 +10,7 @@ use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_pg_source::PostgresCredential;
 use rtdb_host::source_factories;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 /// The key home's source credentials, as a map from name to entry.
 struct Credentials(BTreeMap<String, SourceSecret>);

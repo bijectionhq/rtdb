@@ -2,8 +2,8 @@ use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{CastTarget, Expr, Schema};
-use rtdb_types::{CivilDate, DateUnit};
-use rtdb_types::{ListKind, LogicalType as L, ScalarType as S, TimeUnit, Value as V};
+use rtdb_value::calendar::{CivilDate, DateUnit};
+use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
 
 fn call(name: &str, args: Vec<Expr>) -> Expr {
     let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
@@ -12,7 +12,7 @@ fn call(name: &str, args: Vec<Expr>) -> Expr {
 fn count(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn list() -> Expr { Expr::List(vec![count(42), count(43)]) }
 fn trim(input: Expr, amount: i64) -> Expr { call("trim_array", vec![input, count(amount)]) }
-fn run(expr: &Expr) -> rtdb_types::Result<V> { evaluate(expr, &Schema::default(), &[], &EvalContext::default()) }
+fn run(expr: &Expr) -> rtdb_value::error::Result<V> { evaluate(expr, &Schema::default(), &[], &EvalContext::default()) }
 fn sleep(millis: i64) -> Expr { call("sleep", vec![Expr::Literal(V::Duration { value: millis, unit: TimeUnit::Millisecond })]) }
 
 #[test]

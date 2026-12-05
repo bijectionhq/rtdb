@@ -1,6 +1,6 @@
 use rtdb_tx::transact::{EpochPredecessorRoster, OriginalClosureRequest};
 use super::{ClosureProposal, ClosureReadiness};
-use rtdb_types::rtdb_v1::Basis;
+use rtdb_value::position::WireBasis as Basis;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

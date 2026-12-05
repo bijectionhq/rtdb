@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_plan::{ApplyKind, BinaryOp, Binder, Catalog, Expr as PlanExpr, QualifiedTable, Relation, RelationNode, Statement, TableBinding, TemporalFilter};
-use rtdb_types::{LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, id::TableRef, value::Value};
 use rtdb_xtql::{CompileOptions, EdnKind, Expr, Query, compile, compile_query, parse_query, read};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -324,7 +324,7 @@ fn temporal_scan_bounds_admit_null_upper_endpoints() {
                                :for-valid-time :all-time :for-system-time :all-time})";
     let result = plan(source);
     let timestamp = LogicalType::Scalar(ScalarType::Timestamp {
-        unit: rtdb_types::TimeUnit::Microsecond,
+        unit: rtdb_value::logical::TimeUnit::Microsecond,
         timezone: Some("UTC".into()),
     });
     let fields: BTreeMap<_, _> = result.schema().fields().iter().map(|field| (field.name.as_str(), &field.data_type)).collect();

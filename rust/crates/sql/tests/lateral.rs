@@ -1,6 +1,6 @@
 
 use rtdb_store::ObjectStore as _;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
@@ -11,7 +11,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{AnomalyCategory, Interval, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
+use rtdb_value::{error::{AnomalyCategory, Result}, time::Interval, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -191,31 +191,31 @@ async fn unnest_ordinal_width_follows_the_bound_table_and_cross_apply_shapes() {
         (
             "SELECT v,n FROM UNNEST(ARRAY[1,2]) WITH ORDINALITY AS u(v,n)",
             vec![vec![Value::I64(1),Value::I64(1)],vec![Value::I64(2),Value::I64(2)]],
-            rtdb_types::ScalarType::I64,
+            rtdb_value::logical::ScalarType::I64,
         ),
         (
             "SELECT k,v,n FROM (VALUES (1),(2)) AS t(k) CROSS JOIN UNNEST(ARRAY[1,2]) WITH ORDINALITY AS u(v,n)",
             vec![vec![Value::I64(1),Value::I64(1),Value::I64(1)],vec![Value::I64(1),Value::I64(2),Value::I64(2)],
                  vec![Value::I64(2),Value::I64(1),Value::I64(1)],vec![Value::I64(2),Value::I64(2),Value::I64(2)]],
-            rtdb_types::ScalarType::I64,
+            rtdb_value::logical::ScalarType::I64,
         ),
         (
             "SELECT k,v,n FROM (VALUES (1),(2)) AS t(k) CROSS JOIN UNNEST(ARRAY[k,k+1]) WITH ORDINALITY AS u(v,n)",
             vec![vec![Value::I64(1),Value::I64(1),Value::I32(1)],vec![Value::I64(1),Value::I64(2),Value::I32(2)],
                  vec![Value::I64(2),Value::I64(2),Value::I32(1)],vec![Value::I64(2),Value::I64(3),Value::I32(2)]],
-            rtdb_types::ScalarType::I32,
+            rtdb_value::logical::ScalarType::I32,
         ),
         (
             "SELECT k,v,n FROM (VALUES (1),(2)) AS t(k), LATERAL (SELECT v,n FROM UNNEST(ARRAY[t.k]) WITH ORDINALITY AS u(v,n)) AS u",
             vec![vec![Value::I64(1),Value::I64(1),Value::I64(1)],vec![Value::I64(2),Value::I64(2),Value::I64(1)]],
-            rtdb_types::ScalarType::I64,
+            rtdb_value::logical::ScalarType::I64,
         ),
     ];
     let context = context();
     for (sql, expected, ordinal) in cases {
         let prepared = prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap();
         let query_plan = PreparedQuery::from_prepared(prepared, &context.memory).unwrap();
-        let expected_type = rtdb_types::LogicalType::Scalar(ordinal);
+        let expected_type = rtdb_value::logical::LogicalType::Scalar(ordinal);
         assert_eq!(query_plan.schema().fields().last().unwrap().data_type, expected_type, "{sql}");
         let mut cursor = query_plan.execute(Arc::clone(&context), vec![]).await.unwrap();
         assert_eq!(cursor.runtime_schema().fields().last().unwrap().data_type, expected_type, "{sql}");

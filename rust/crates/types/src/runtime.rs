@@ -1,6 +1,6 @@
 use std::{future::{Future, poll_fn}, pin::Pin, sync::OnceLock, task::Poll, time::Duration};
 
-use crate::Result;
+use rtdb_value::error::Result;
 
 pub type RuntimePause<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 

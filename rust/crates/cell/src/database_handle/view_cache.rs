@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::sync::Mutex;
 
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio::sync::{Notify, watch};
 
 struct WaitingRound<T> {

@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use apache_avro::{Schema, schema::{Aliases, Name}};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{Avro, AvroDatumPlan, AvroDatum, ConversionContext, datum::{NumericKind, PackedArray, PackedLayout}, error};
 #[path = "resolution_default.rs"] mod defaults;
 #[path = "resolution_value.rs"] mod value;
@@ -296,5 +296,5 @@ fn kind(schema: &Schema) -> Kind {
 }
 fn promotes(writer: Kind, reader: Kind) -> bool { matches!((writer, reader), (Kind::Int, Kind::Long | Kind::Float | Kind::Double) | (Kind::Long, Kind::Float | Kind::Double) | (Kind::Float, Kind::Double) | (Kind::Bytes, Kind::String) | (Kind::String, Kind::Bytes)) }
 fn nesting(depth: usize) -> Result<()> { if depth > 128 { Err(error("avro-resolution", "Avro resolution nesting limit exceeded")) } else { Ok(()) } }
-fn invalid() -> rtdb_types::Anomaly { error("avro-resolution", "Datum does not match its writer schema") }
-pub(super) fn overflow() -> rtdb_types::Anomaly { error("allocation-overflow", "Avro resolution allocation exceeds addressable memory") }
+fn invalid() -> rtdb_value::error::Anomaly { error("avro-resolution", "Datum does not match its writer schema") }
+pub(super) fn overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow", "Avro resolution allocation exceeds addressable memory") }

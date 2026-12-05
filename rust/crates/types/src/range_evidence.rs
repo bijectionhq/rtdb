@@ -1,4 +1,4 @@
-use crate::{Anomaly, EntityId, Interval, Result, StructFields, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 pub const FIXED_RANGE_COMPONENT_BYTES: usize = 4096;
 pub const FIXED_RANGE_MAX_GROUPS: i64 = 64;
@@ -34,7 +34,7 @@ impl FixedRangeRule {
         if fields.len() != 3 || *valid_at == Timestamp::MAX.0 {
             return Err(invalid());
         }
-        crate::RangeRelation::new(path.as_str())?;
+        rtdb_value::id::RangeRelation::new(path.as_str())?;
         if column.is_empty() || column.len() > 96 || column.starts_with('_') {
             return Err(invalid());
         }
@@ -218,7 +218,7 @@ impl RangeEvidence {
 mod tests {
     #[test]
     fn binary_fixed_range_tie_break_uses_the_complete_id() {
-        use crate::{EntityId, Value};
+        use rtdb_value::{id::EntityId, value::Value};
         use super::FixedRangeKey;
 
         let prefix = EntityId::Binary(vec![0, 255]);
@@ -249,9 +249,9 @@ mod tests {
             Arc::new(StringArray::from(vec!["a"])),
         ]).unwrap();
         let field = Arc::new(Field::new("value", array.data_type().clone(), false));
-        let list = crate::ListValue::from_scalar_arrow(field, Arc::new(array)).unwrap();
-        let key = super::FixedRangeKey::from_value(&crate::Value::List(list)).unwrap();
+        let list = rtdb_value::list_value::ListValue::from_scalar_arrow(field, Arc::new(array)).unwrap();
+        let key = super::FixedRangeKey::from_value(&rtdb_value::value::Value::List(list)).unwrap();
         assert_eq!(key.binary, bytes);
-        assert_eq!(key.id, crate::EntityId::String("a".into()));
+        assert_eq!(key.id, rtdb_value::id::EntityId::String("a".into()));
     }
 }

@@ -4,7 +4,7 @@ use rtdb_types::CatalogCut;
 #[async_trait]
 pub trait CatalogAuthority: Send + Sync {
     /// Returns false while the authority expects the caller to retry installation.
-    async fn advance_catalog_floor(&self, installed: CatalogCut) -> rtdb_types::Result<bool>;
+    async fn advance_catalog_floor(&self, installed: CatalogCut) -> rtdb_value::error::Result<bool>;
 }
 
 pub fn catalog_cut_is_well_formed(cut: CatalogCut) -> bool {

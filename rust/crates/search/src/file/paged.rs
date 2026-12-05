@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow_array::{Array, Float64Array, Int64Array, LargeListArray, StructArray, UInt32Array, builder::BooleanBuilder, cast::AsArray, types::{Float64Type, UInt32Type}};
 use rtdb_text::{Query, RankScorer, Scorer, stored_length};
-use rtdb_types::{Iid, Result, TemporalBounds};
+use rtdb_value::{id::Iid, error::Result, time::TemporalBounds};
 
 use super::{ScoredRuns, SearchFile, corrupt, fault, layout::{self, Table, item_of, list}, postings::{Impact, PostingBuilder, PostingValues, Postings, POSTING_TERMS}};
 use crate::{rank_cutoff::RankKey, rank_windows::{document_range, window_of}};

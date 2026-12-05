@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::Expr;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 
 /// Evaluates an expression with no column references, such as a literal or a bound parameter.
 #[async_trait]

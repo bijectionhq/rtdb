@@ -7,7 +7,7 @@ use rtdb_query_columnar::may_have_date64;
 use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
 use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
 use rtdb_format::trie::TemporalSummary;
-use rtdb_types::{EventHeader, LogicalType, Result, ScalarType, StatsSeed, Timestamp, Value};
+use rtdb_value::{time::EventHeader, logical::{LogicalType, ScalarType}, error::Result, id::StatsSeed, timestamp::Timestamp, value::Value};
 
 #[derive(Clone, Copy)]
 pub enum Extremum { Min, Max }
@@ -119,7 +119,7 @@ impl PageTest {
 
 /// The reference's `_meta_double`: the flavour column a value's bounds live in, and the value on that column's scale.
 fn meta_double(value: &Value) -> Option<(&'static str, f64)> {
-    let per_second = |unit: rtdb_types::TimeUnit| unit.units_per_second() as f64;
+    let per_second = |unit: rtdb_value::logical::TimeUnit| unit.units_per_second() as f64;
     Some(match value {
         Value::I8(v) => ("numbers", f64::from(*v)), Value::I16(v) => ("numbers", f64::from(*v)), Value::I32(v) => ("numbers", f64::from(*v)),
         Value::I64(v) => ("numbers", *v as f64), Value::F32(v) => ("numbers", f64::from(*v)), Value::F64(v) => ("numbers", *v),
@@ -187,7 +187,7 @@ pub fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Opt
 mod tests {
     use super::*;
     use rtdb_format::metadata::LeafColumns;
-    use rtdb_types::{Keyword, StructFields};
+    use rtdb_value::{id::Keyword, ordered::StructFields};
 
     fn byte_statistics(column: &str, bloom: Option<Vec<u8>>) -> Value {
         let mut fields = StructFields::from([

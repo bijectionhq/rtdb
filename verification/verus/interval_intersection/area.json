@@ -2,8 +2,8 @@
   "summary": "Shared half-open interval intersection and rectangle admission preserve validity at every point in the query.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--verify-module", "link_projection"],
   "required_functions": {
-    "proof::production::intersect": "rust/crates/types/src/interval_step.rs",
-    "proof::production::admit_fragment": "rust/crates/types/src/interval_step.rs",
+    "proof::production::intersect": "rust/crates/value/src/interval_step.rs",
+    "proof::production::admit_fragment": "rust/crates/value/src/interval_step.rs",
     "proof::laws::intersection_preserves_point_membership": "verification/verus/interval_intersection/laws.rs",
     "proof::laws::adjacent_validity_ranges_never_intersect": "verification/verus/interval_intersection/laws.rs",
     "proof::laws::admission_preserves_the_answer_inside_the_query": "verification/verus/interval_intersection/laws.rs",
@@ -15,12 +15,12 @@
     "admit_touching_ranges": {
       "defect": "A zero-width overlap is returned as an intersection.",
       "mutate": [{
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "if upper > lower",
         "replace": "if upper >= lower"
       }],
       "expect": [{
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "function": "intersect",
         "category": "postcondition not satisfied"
       }]
@@ -28,11 +28,11 @@
     "admit_touching_ranges_with_weakened_contract": {
       "defect": "Both the implementation and local contract admit an empty overlap.",
       "mutate": [{
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "if upper > lower",
         "replace": "if upper >= lower"
       }, {
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "if lower < upper",
         "replace": "if lower <= upper"
       }],
@@ -57,11 +57,11 @@
     "use_lesser_lower_endpoint": {
       "defect": "A result can include points from just one input interval.",
       "mutate": [{
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "let lower = if left.0 > right.0 ",
         "replace": "let lower = if left.0 < right.0 "
       }, {
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "let lower = if left.0 >= right.0 ",
         "replace": "let lower = if left.0 <= right.0 "
       }],
@@ -94,15 +94,15 @@
     "ignore-system-with-weakened-contract": {
       "defect": "The implementation and local contract admit a fragment solely on valid-time overlap.",
       "mutate": [{
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "    intersect(system, requested_system)?;\n",
         "replace": ""
       }, {
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "    ensures out == if expected_intersection(system, requested_system).is_some() {\n        match",
         "replace": "    ensures out == match"
       }, {
-        "file": "rust/crates/types/src/interval_step.rs",
+        "file": "rust/crates/value/src/interval_step.rs",
         "find": "        }\n    } else { None },\n",
         "replace": "    },"
       }],

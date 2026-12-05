@@ -1,5 +1,5 @@
 use rtdb_session::node_runtime::NodeOptions;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{NodeConfiguration, invalid};
 

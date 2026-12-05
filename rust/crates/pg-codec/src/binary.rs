@@ -3,7 +3,7 @@ use std::{io::Write, sync::Arc};
 use arrow_array::{ArrayRef, Int32Array, Int64Array, NullArray, builder::StringBuilder};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
-use rtdb_types::{Anomaly, PgType, Result, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, pg::PgType, logical::TimeUnit, value::Value};
 use crate::invalid;
 use crate::numeric::Numeric;
 use crate::output::write_bytes;

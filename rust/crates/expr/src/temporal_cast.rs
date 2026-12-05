@@ -1,12 +1,12 @@
 use rtdb_plan::{TemporalCast, TemporalKind, fractional_precision};
-use rtdb_types::{Anomaly, LogicalType, Result, TimeUnit, Value};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, TimeUnit}, value::Value};
+use rtdb_value::instant_text::Instant;
 use crate::{numeric::overflow, temporal::IntervalParts};
 
 pub(crate) fn with_context_resolved(value: &Value, target: &TemporalCast, context: &crate::EvalContext<'_>) -> Result<Value> {
     if let Value::Time { value, unit, .. } = value {
         if matches!(target.kind, TemporalKind::TimestampLocal | TemporalKind::TimestampZone(_)) {
-            let LogicalType::Scalar(rtdb_types::ScalarType::Timestamp { timezone, .. }) = target.data_type(context.timezone) else { unreachable!() };
+            let LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { timezone, .. }) = target.data_type(context.timezone) else { unreachable!() };
             let raw = time_to_timestamp(*value, *unit, target.unit, timezone.is_some(), context.timezone, context.current_time)?;
             return Ok(Value::Timestamp { value: raw, unit: target.unit, timezone });
         }
@@ -48,9 +48,9 @@ pub(crate) fn cast_resolved(value: &Value, target: &TemporalCast, timezone: &str
     };
     let raw = quantize(nanos, target)?;
     Ok(match scalar {
-        rtdb_types::ScalarType::Timestamp { unit, timezone } => Value::Timestamp { value: raw, unit: *unit, timezone: timezone.clone() },
-        rtdb_types::ScalarType::Time { unit, bit_width } => Value::Time { value: raw, unit: *unit, bit_width: *bit_width },
-        rtdb_types::ScalarType::Duration(unit) => Value::Duration { value: raw, unit: *unit },
+        rtdb_value::logical::ScalarType::Timestamp { unit, timezone } => Value::Timestamp { value: raw, unit: *unit, timezone: timezone.clone() },
+        rtdb_value::logical::ScalarType::Time { unit, bit_width } => Value::Time { value: raw, unit: *unit, bit_width: *bit_width },
+        rtdb_value::logical::ScalarType::Duration(unit) => Value::Duration { value: raw, unit: *unit },
         _ => unreachable!(),
     })
 }
@@ -93,5 +93,5 @@ fn quantize(nanos: i128, target: &TemporalCast) -> Result<i64> {
 pub(crate) fn invalid_temporal_text(text: &str, kind: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression/invalid-temporal-string", format!("String '{text}' has invalid format for type {kind}")).with_context("s", text.into()).with_context("date-type", kind.into()) }
 
 pub(crate) fn time_nanos(text: &str) -> Result<u64> {
-    rtdb_types::parse_iso_local_time(text).map_err(|_| invalid_temporal_text(text, "time without timezone"))
+    rtdb_value::calendar::parse_iso_local_time(text).map_err(|_| invalid_temporal_text(text, "time without timezone"))
 }

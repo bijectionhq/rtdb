@@ -1,10 +1,7 @@
 use std::collections::BTreeMap;
 
 use rtdb_cell::database_handle::history::{ReadFloorRefusal, check_read_floor};
-use rtdb_types::{
-    TableRef, Timestamp,
-    kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Pos, Time},
-};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{Digest, HistoryFloor, Hold, HoldId, HoldTarget, Time}};
 use tonic::Status;
 
 use crate::protocol::{

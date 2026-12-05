@@ -6,7 +6,7 @@ use rtdb_store::directory::{Cell, Db};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::{named::{LossStage, NamedRecord}, parked_seal::ParkedSeal};
 use crate::registers::{name::NameRecord};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{applied_cut::DeclaredLossBasis, fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal}};
 
 use crate::seal_history::SealHistory;
 

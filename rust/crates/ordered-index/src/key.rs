@@ -5,7 +5,7 @@ use arrow_array::{
     types::{Int16Type, Int32Type, Int64Type},
 };
 use arrow_schema::{DataType, Field, TimeUnit as ArrowTimeUnit, UnionMode};
-use rtdb_types::{Interval, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_value::{time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 
 use super::{
     domain::{bucket_start, cover_step, offset, upper_bound},
@@ -199,7 +199,7 @@ impl<'a> AtomRef<'a> {
             DataType::Utf8 => Self::Text(value!(StringArray)),
             DataType::Binary => Self::Binary(value!(BinaryArray)),
             DataType::Date32 => Self::Day(value!(Date32Array).into()),
-            DataType::Date64 => Self::Day(value!(Date64Array).div_euclid(rtdb_types::MILLIS_PER_DAY)),
+            DataType::Date64 => Self::Day(value!(Date64Array).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
             DataType::Timestamp(ArrowTimeUnit::Microsecond, Some(_)) => {
                 Self::InstantMicros(value!(TimestampMicrosecondArray))
             }

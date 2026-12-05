@@ -13,8 +13,8 @@ use rtdb_plan::AccessMode;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
-use rtdb_types::Instant;
+use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis, TxId}, timestamp::Timestamp, value::Value};
+use rtdb_value::instant_text::Instant;
 use tokio_util::sync::CancellationToken;
 
 struct State { clock: i64, extra_nanos: u32, submissions: Vec<(String, Vec<TxOp>, SubmitOptions)>, observations: Vec<&'static str>, abort: Option<Anomaly> }
@@ -211,7 +211,7 @@ async fn consecutive_sql_argument_batches_coalesce_without_collapsing_an_absent_
         session.execute_operation(TxOp::sql(sql.clone(), Some(args))).await.unwrap();
     }
     session.execute_operation(TxOp::sql(sql.clone(), None)).await.unwrap();
-    let empty = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::I64)], vec![], &memory).unwrap();
+    let empty = SqlArguments::new(vec![rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)], vec![], &memory).unwrap();
     session.execute_operation(TxOp::sql(sql, Some(empty))).await.unwrap();
     session.commit_tx(None).await.unwrap();
     let state = service.state.lock(); let ops = &state.submissions[0].1;

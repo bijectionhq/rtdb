@@ -1,4 +1,4 @@
-use rtdb_types::{LogicalType as L, ScalarType as S};
+use rtdb_value::logical::{LogicalType as L, ScalarType as S};
 
 #[test]
 fn uri_extractors_accept_only_uri_legs_and_keep_nullable_result_types() {

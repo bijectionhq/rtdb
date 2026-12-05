@@ -1,11 +1,11 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::HashMap, sync::Arc};
 
 use arrow_array::{Array, ListArray, RecordBatch, UnionArray};
 use arrow_schema::{DataType, Field, Schema, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, OwnedBatch, conform_batch, copy_array, from_field, read_value, to_field};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn extension(name: &str, data_type: DataType, extension: &str) -> Field {
     Field::new(name, data_type, false).with_metadata(HashMap::from([(EXTENSION_NAME_KEY.into(), extension.into())]))

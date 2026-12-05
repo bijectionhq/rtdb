@@ -3,7 +3,7 @@ use foreign_types::ForeignTypeRef;
 use openssl::{asn1::Asn1Time, ssl::{SslContextBuilder, SslOptions, SslRef, SslVersion}, x509::{X509, store::X509StoreBuilder}};
 use rtdb_types::MemoryReservation;
 use rtdb_tls::{StoreFormat, StoreUse};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 
 mod policy;
@@ -228,7 +228,7 @@ impl TlsConfigError {
 impl From<TlsConfigError> for Anomaly {
     fn from(error: TlsConfigError) -> Self {
         match error {
-            TlsConfigError::Invalid(message) => Anomaly::new_nullable(rtdb_types::AnomalyCategory::Incorrect, "xtdb.kafka/invalid-tls-config", message),
+            TlsConfigError::Invalid(message) => Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.kafka/invalid-tls-config", message),
             TlsConfigError::Other(anomaly) => anomaly,
         }
     }

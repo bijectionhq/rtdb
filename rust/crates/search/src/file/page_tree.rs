@@ -13,8 +13,8 @@ use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{MemoryBudget, MemoryReservation, Result};
-use rtdb_types::AnomalyKind;
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
+use rtdb_value::error::AnomalyKind;
 
 use super::{corrupt, fault, layout::{AuthenticatedPage, PageRef, RootSpan, Table, Writer, schema, table}};
 
@@ -325,7 +325,7 @@ impl PageOwner {
     }
 
     fn storage(&self) -> Result<Arc<BufferPool>> {
-        self.storage.upgrade().ok_or_else(|| rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.search/storage-released", "Search storage has been released"))
+        self.storage.upgrade().ok_or_else(|| rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.search/storage-released", "Search storage has been released"))
     }
 }
 
@@ -446,7 +446,7 @@ impl TreeReader {
                         observe_request(kind, group.end - group.start);
                         let lease = if whole { storage.get(object).await? }
                             else { storage.get_scan_range(object, group.clone()).await? };
-                        Ok::<_, rtdb_types::Anomaly>(Buffer::from(bytes::Bytes::from_owner(lease)))
+                        Ok::<_, rtdb_value::error::Anomaly>(Buffer::from(bytes::Bytes::from_owner(lease)))
                     }).await?;
                     let start = usize::try_from(range.start - group.start).map_err(fault)?;
                     let length = usize::try_from(range.end - range.start).map_err(fault)?;
@@ -458,7 +458,7 @@ impl TreeReader {
                 }).await?;
                 result.push((reference, batch.clone()));
             }
-            Ok::<_, rtdb_types::Anomaly>(result)
+            Ok::<_, rtdb_value::error::Anomaly>(result)
         }).buffer_unordered(8).try_collect::<Vec<_>>().await?;
         result.extend(fetched.into_iter().flatten());
         Ok(result)
@@ -539,7 +539,7 @@ impl TreeReader {
                     let last = selected.partition_point(|key| key.as_ref() <= child.upper.as_slice());
                     if first < last { following.push((child.page, rows.start + first..rows.start + last)); }
                 }
-                Ok::<_, rtdb_types::Anomaly>(following)
+                Ok::<_, rtdb_value::error::Anomaly>(following)
             }).buffered(concurrency).try_concat().await?;
         }
         let mut found = vec![None; keys.len()];

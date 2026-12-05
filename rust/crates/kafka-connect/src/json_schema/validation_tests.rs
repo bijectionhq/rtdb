@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 fn strict(schema: &str) -> JsonPlan {
     JsonPlan::parse(schema, &BTreeMap::new(), &BTreeMap::from([("json.fail.invalid.schema".into(), "true".into())])).unwrap()

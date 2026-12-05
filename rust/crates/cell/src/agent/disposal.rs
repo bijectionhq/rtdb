@@ -4,7 +4,7 @@ use logkeeper_contract::Head;
 use rtdb_identity::Clock as _;
 use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
 use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded, registers::dropped::DropRecord};
-use rtdb_types::{HostClock, Result, Timestamp, lineage::LineageDbId};
+use {rtdb_types::HostClock, rtdb_value::{error::Result, timestamp::Timestamp, lineage::LineageDbId}};
 use rtdb_writer::domain::DisposalStep;
 
 use crate::{databases::WriterDatabases, registers::{Registers, due::DueKind}, seam::{DisposalStorage, Fut}};

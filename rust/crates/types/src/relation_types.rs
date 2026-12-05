@@ -1,4 +1,4 @@
-use crate::{LogicalType, StructFields};
+use rtdb_value::{logical::LogicalType, ordered::StructFields};
 
 pub fn absent_type(types: &StructFields<LogicalType>) -> LogicalType {
     LogicalType::absent_contribution(types.values().any(|ty| *ty != LogicalType::Nothing))

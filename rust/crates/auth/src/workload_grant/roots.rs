@@ -1,6 +1,6 @@
 use std::{sync::{Arc, RwLock}, time::{Duration, Instant}};
 
-use rtdb_types::{HostClock, Result, Timestamp, capability::{Chain, DUE_ROOT_ID, Root, RootSet, Target}};
+use {rtdb_types::{HostClock, capability::{Chain, DUE_ROOT_ID, Root, RootSet, Target}}, rtdb_value::{error::Result, timestamp::Timestamp}};
 
 use super::invalid_grant;
 

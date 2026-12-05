@@ -14,7 +14,7 @@ use crate::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_
 use rtdb_auth::{Clock as _, CurrentWorkloadScope, DatabaseAccess, Principal, ServingGrantRoute, SessionIdentity, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, ServingEpoch, keeper_refusal};
 use rtdb_cell::head_evidence::BindingRefusal;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::lifecycle::refusal;
 
@@ -181,7 +181,7 @@ impl HeadsBackend for BoundHeads {
             return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
         }
         let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::new(
-            rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", "The pool change feed is unavailable",
+            rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", "The pool change feed is unavailable",
         ))?;
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
     }
@@ -243,7 +243,7 @@ impl WorkloadScopeLookup for NodeHeads {
 }
 
 fn no_binding() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
         "The workload grant has no current database binding")
 }
 

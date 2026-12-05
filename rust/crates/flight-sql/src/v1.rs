@@ -17,7 +17,7 @@ use rtdb_session::node_runtime::Database;
 use rtdb_auth::{DatabaseAccess, GrantKind, Verb};
 use rtdb_session::{StatementRead, query_arguments::ReadPlanCache};
 use rtdb_types::transaction_api::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
-use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
+use {rtdb_value::timestamp::Timestamp, rtdb_types::rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINESS, RANKED_IVF}};
 use tonic::{Response, Status};
 
 use crate::service::{Call, Output, Service};

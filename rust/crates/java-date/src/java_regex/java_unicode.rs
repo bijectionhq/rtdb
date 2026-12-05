@@ -2,7 +2,7 @@
 mod data;
 
 use std::fmt::Write;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 fn uppercase_ascii(value: &str) -> Option<String> {
     case_ascii(value, true)

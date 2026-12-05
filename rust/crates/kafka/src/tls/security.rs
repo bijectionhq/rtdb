@@ -1,7 +1,7 @@
 use std::{cmp::Ordering, ptr};
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{asn1::{Asn1BitString, Asn1Time}, hash::MessageDigest, nid::Nid, pkey::{Id, PKeyRef, Public}, x509::X509Ref};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::invalid;
 
 mod parameters;

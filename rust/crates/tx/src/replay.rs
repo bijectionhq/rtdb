@@ -14,7 +14,7 @@ use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_log::segment_log::Epoch;
 use crate::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos, WireBasis as Basis}}, rtdb_types::kernel::{RootPublish, Cut, ForkEdge, ObjectRef}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -819,7 +819,7 @@ impl Committed {
                     {
                         return Err(invalid("The re-publication changes its root’s system time or reader lease floor"));
                     }
-                    if !self.transactions.head().live().tables_through(rtdb_types::TxId(i64::try_from(root_publish.through.0)
+                    if !self.transactions.head().live().tables_through(rtdb_value::position::TxId(i64::try_from(root_publish.through.0)
                         .map_err(|_| invalid("A published position exceeds the transaction id range"))?)).is_empty()
                     {
                         return Err(invalid("The published root covers live rows no file it names holds"));
@@ -935,7 +935,7 @@ mod scan_tests {
         assert_eq!(error.code, "rtdb/log-regressed");
         for (error, code) in [
             (ScanError::Gap, "rtdb/log-unavailable"),
-            (ScanError::Trimmed { floor: Lsn(3) }, rtdb_types::HISTORY_WINDOW),
+            (ScanError::Trimmed { floor: Lsn(3) }, rtdb_value::error::HISTORY_WINDOW),
             (ScanError::Read(SegmentLogError::Corrupted), "rtdb/log-corrupted"),
         ] {
             let ReplayError::Failed { error, resume: None } = replay_scan_failure(error, None) else {

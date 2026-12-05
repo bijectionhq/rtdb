@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{cell::Cell, fmt};
 use rtdb_plan::{RegexForm as F, RegexReplacement};
-use rtdb_types::{CalendarDate, CivilDate, DateUnit};
-use rtdb_types::{DecimalValue, Keyword, TimeUnit, Value as V};
+use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
+use rtdb_value::{decimal_text::DecimalValue, id::Keyword, logical::TimeUnit, value::Value as V};
 use serde::{Serialize, Serializer, ser::{SerializeMap, SerializeSeq}};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -427,12 +427,12 @@ fn structural_equality_retains_nonreflexive_nan_and_signed_zero_rules() {
     assert_ne!(serde_json::to_string(&raw_literal(V::F64(0.0))).unwrap(), serde_json::to_string(&raw_literal(V::F64(-0.0))).unwrap());
 }
 
-fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> rtdb_plan::RegexForm {
+fn raw_build(emit: impl FnOnce(&mut rtdb_plan::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> rtdb_plan::RegexForm {
     let mut builder = rtdb_plan::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> rtdb_plan::RegexForm { raw_build(|builder| builder.literal(&value)) }
 fn raw_character(value: char) -> rtdb_plan::RegexForm { raw_build(|builder| builder.character(value)) }
 fn raw_symbol(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.symbol(&value)) }
 fn raw_big_integer(value: String) -> rtdb_plan::RegexForm { raw_build(|builder| builder.big_integer(&value)) }

@@ -12,7 +12,7 @@ use rtdb_types::store::Error as StorageError;
 use crate::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::upload_tags::hex;

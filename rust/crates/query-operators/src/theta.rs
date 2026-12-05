@@ -14,7 +14,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use rtdb_query_columnar::{Column, ColumnBatch, ScalarKey};
-use rtdb_types::{Anomaly, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value};
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
@@ -63,7 +63,7 @@ impl ThetaKind {
         }
         Some(match (self, array.data_type()) {
             (Self::DateDay, DataType::Date32) => ticks!(Date32Type),
-            (Self::DateMilli, DataType::Date64) => ticks!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY),
+            (Self::DateMilli, DataType::Date64) => ticks!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY),
             (Self::Timestamp(T::Second, zoned), DataType::Timestamp(A::Second, zone)) if zoned == zone.is_some() => ticks!(TimestampSecondType),
             (Self::Timestamp(T::Millisecond, zoned), DataType::Timestamp(A::Millisecond, zone)) if zoned == zone.is_some() => ticks!(TimestampMillisecondType),
             (Self::Timestamp(T::Microsecond, zoned), DataType::Timestamp(A::Microsecond, zone)) if zoned == zone.is_some() => ticks!(TimestampMicrosecondType),
@@ -144,7 +144,7 @@ impl ThetaNumber {
         match value {
             Value::F32(value) => Some(Self::Float(f64::from(*value))),
             Value::F64(value) => Some(Self::Float(*value)),
-            _ => rtdb_types::numeric::integer(value).map(Self::Integer),
+            _ => rtdb_value::numeric::integer(value).map(Self::Integer),
         }
     }
 

@@ -1,5 +1,5 @@
 use crate::EvaluationScope;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Admission<'a> { Tracked(&'a EvaluationScope), Standalone }

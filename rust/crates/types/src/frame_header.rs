@@ -3,7 +3,7 @@
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::{Anomaly, Result, lineage::ForkFilter};
+use rtdb_value::{error::{Anomaly, Result}, lineage::ForkFilter};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkBirthCut {

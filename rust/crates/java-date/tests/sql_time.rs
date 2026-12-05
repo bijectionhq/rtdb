@@ -1,4 +1,4 @@
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use rtdb_java_date::{parse_query_clock, parse_sql_timestamp_micros, parse_sql_date_literal, parse_sql_timestamp_instant};
 
 #[test]
@@ -42,8 +42,8 @@ fn query_clock_uses_date_fallback_and_java_dst_resolution() {
 
 #[test]
 fn date_only_region_precedes_offset_but_a_present_clock_preserves_offset_precedence() {
-    let midnight = rtdb_types::Instant::parse_iso("2019-12-31T23:00:00Z").unwrap();
-    let explicit = rtdb_types::Instant::parse_iso("2020-01-01T00:00:00Z").unwrap();
+    let midnight = rtdb_value::instant_text::Instant::parse_iso("2019-12-31T23:00:00Z").unwrap();
+    let explicit = rtdb_value::instant_text::Instant::parse_iso("2020-01-01T00:00:00Z").unwrap();
     for (text,expected) in [("2020-01-01Z[Europe/Paris]",midnight),("2020-01-01T00:00Z[Europe/Paris]",explicit)] {
         assert_eq!(rtdb_java_date::parse_sql_timestamp_instant(text,"UTC").unwrap(),expected);
         assert_eq!(rtdb_java_date::parse_sql_zoned_datetime(text).unwrap().0,expected);
@@ -55,7 +55,7 @@ fn date_only_region_precedes_offset_but_a_present_clock_preserves_offset_precede
 
 #[test]
 fn clock_date_fallback_resolves_midnight_inside_a_partial_midnight_gap() {
-    let expected = rtdb_types::Instant::parse_iso("1919-03-31T05:00:00Z").unwrap();
+    let expected = rtdb_value::instant_text::Instant::parse_iso("1919-03-31T05:00:00Z").unwrap();
     assert_eq!(parse_query_clock("1919-03-31","America/Toronto").unwrap(),expected);
     assert_eq!(parse_query_clock("1919-03-31[America/Toronto]","UTC").unwrap(),expected);
     assert_eq!(parse_query_clock("1919-03-31T12:34","America/Toronto").unwrap(),expected);
@@ -70,7 +70,7 @@ fn time_planning_validation_preserves_reference_fraction_and_offset_spelling() {
 #[test]
 fn sql_parser_resolves_wide_calendar_values_before_arrow_narrowing() {
     use rtdb_java_date::{parse_sql_timestamp_cast};
-    use rtdb_types::{CivilDate};
+    use rtdb_value::calendar::CivilDate;
     let date = CivilDate::from_ymd(300_000, 7, 1).unwrap();
     let expected = i128::from(date.epoch_day() * 86_400 - 7200) * 1_000_000_000;
     assert_eq!(parse_sql_timestamp_cast("300000-07-01T00:00[Europe/Paris]", true).unwrap(), expected);
@@ -81,13 +81,13 @@ fn sql_parser_resolves_wide_calendar_values_before_arrow_narrowing() {
     }
     assert_eq!(rtdb_java_date::parse_sql_local_datetime("2021-03-28T02:30[Europe/Paris]").unwrap().second_of_day(), 9000);
     let local = parse_sql_timestamp_cast("2021-03-28T02:30[Europe/Paris]", false).unwrap();
-    assert_eq!(rtdb_types::CivilDateTime::from_epoch_nanos(local).unwrap().second_of_day(), 12_600);
+    assert_eq!(rtdb_value::calendar::CivilDateTime::from_epoch_nanos(local).unwrap().second_of_day(), 12_600);
     assert!(rtdb_java_date::parse_sql_local_datetime("2020-01-01").is_err());
 }
 
 #[test]
 fn query_clock_string_retains_submicrosecond_fractions_and_negative_instants() {
-    for (text,expected) in [("1970-01-01T00:00:00.000000999Z",rtdb_types::Instant::new(0,999).unwrap()),("1969-12-31T23:59:59.999999999Z",rtdb_types::Instant::new(-1,999_999_999).unwrap())] {
+    for (text,expected) in [("1970-01-01T00:00:00.000000999Z",rtdb_value::instant_text::Instant::new(0,999).unwrap()),("1969-12-31T23:59:59.999999999Z",rtdb_value::instant_text::Instant::new(-1,999_999_999).unwrap())] {
         assert_eq!(parse_query_clock(text,"UTC").unwrap(),expected);
     }
 }

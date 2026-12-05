@@ -6,7 +6,7 @@ use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_types::store::ObjectKey;
 use rtdb_store::ObjectStore;
-use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef, lru::Lru};
+use {rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, kernel::ObjectRef, lru::Lru}, rtdb_value::error::Result};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
     corrupt, decode, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};

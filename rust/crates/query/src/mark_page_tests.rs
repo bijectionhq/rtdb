@@ -5,7 +5,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType,ScalarType,Timestamp};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
@@ -383,7 +383,7 @@ fn page_rows(page: ColumnBatch) -> Vec<Vec<Value>> {
 
 #[tokio::test]
 async fn spilled_timestamp_membership_preserves_the_typed_multiset() {
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
     use Value::{Bool, Null};
 
     let timestamp = |value, zone: &str| Value::Timestamp {

@@ -3,7 +3,7 @@ use std::{mem::size_of, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest};
 use super::{AuthenticatedEpochClose, EpochRetirementProposal, NativeCoverage, RetirementRoutes};
-use rtdb_types::{Result, rtdb_v1::Basis};
+use rtdb_value::{error::Result, position::WireBasis as Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;

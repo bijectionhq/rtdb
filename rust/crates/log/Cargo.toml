@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-value.workspace = true
 logkeeper-net = { workspace = true, features = ["tls"] }
 logkeeper = { workspace = true, features = ["stream"] }
 rtdb-identity.workspace = true

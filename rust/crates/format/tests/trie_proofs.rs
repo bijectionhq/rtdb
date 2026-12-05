@@ -2,7 +2,7 @@
 #![cfg(kani)]
 
 use rtdb_format::trie::Bucketer;
-use rtdb_types::Iid;
+use rtdb_value::id::Iid;
 
 #[kani::proof]
 fn bucket_reads_the_designated_iid_bits_at_every_supported_width() {

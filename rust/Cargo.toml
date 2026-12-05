@@ -26,6 +26,7 @@ rtdb-auth = { path = "crates/auth" }
 rtdb-fold-core = { path = "crates/fold-core" }
 rtdb-fold-persisted = { path = "crates/fold-persisted" }
 rtdb-types = { path = "crates/types" }
+rtdb-value = { path = "crates/value" }
 rtdb-java-date = { path = "crates/java-date" }
 rtdb-columnar = { path = "crates/columnar" }
 rtdb-format = { path = "crates/format" }

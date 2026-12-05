@@ -1,7 +1,7 @@
 use std::{cell::Cell, collections::BTreeMap, fmt};
 
 use arrow_array::builder::Float64Builder;
-use rtdb_types::{ListValue, Result, Value};
+use rtdb_value::{list_value::ListValue, error::Result, value::Value};
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(read_json(&deep).unwrap(), expected);
         for oid in [114, 3802] {
             let value = super::super::read_text(oid, "[-0.0,null,1e-300,1e999]").unwrap();
-            let Some(rtdb_types::ListView::F64(array)) = value.list_view() else {
+            let Some(rtdb_value::list_value::ListView::F64(array)) = value.list_view() else {
                 panic!("Expected packed doubles")
             };
             assert_eq!(array.value(0).to_bits(), (-0.0f64).to_bits());

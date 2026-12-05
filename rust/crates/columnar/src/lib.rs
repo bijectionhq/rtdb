@@ -21,7 +21,7 @@ mod values;
 pub use allocation::{estimate_builder_bytes, estimate_builder_bytes_refs, estimate_scalar_builder_bytes};
 pub use cell::{ArrowCell, lendable_list_child};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
-pub use decimal::{DecimalParameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters, decimal_parameters, decimal_scale, decimal_storage_precision, decimal_storage_scale, map_schema_fields, validate_projected_decimals, with_decimal_parameters, with_decimal_scale};
+pub use decimal::{map_schema_fields, validate_projected_decimals};
 pub use entity_id::{EntityIdRef, entity_id_array, entity_id_type, read_entity_id, read_owned_entity_id, try_entity_id_array};
 pub use execution::{admit_execution_value, execution_field_type, execution_type, read_execution_value, read_execution_value_as};
 pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, estimate_null_copy_cell_bytes,
@@ -37,7 +37,7 @@ pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, from_field, leg_nam
 pub use text::{TextCell, binary_cell, selected_cell, text_cell, utf8_list};
 pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_execution_owned_entity_id, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
 
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 
 pub fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-arrow", error.to_string())

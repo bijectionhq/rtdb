@@ -1,6 +1,6 @@
 
 use rtdb_store::ObjectStore as _;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
-use rtdb_types::{Anomaly, Interval, LogicalType, PgType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
+use rtdb_value::{error::Anomaly, time::Interval, logical::{LogicalType, ScalarType}, pg::PgType, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<QueryContext> {
@@ -268,7 +268,7 @@ async fn prepared_vector_projection_propagates_memory_exhaustion_instead_of_decl
     let tight_context = context(None, &exhausted);
     let error = query.try_open_parameter_projection(tight_context, &arguments, &types).await
         .err().expect("a memory budget refusal must fail the query instead of falling through to a second bind");
-    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
 }
 
 #[tokio::test]
@@ -309,7 +309,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
     use arrow_array::{RecordBatch, TimestampMicrosecondArray};
     use arrow_schema::Schema;
     use rtdb_columnar::{OwnedBatch, to_field};
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
 
     let memory = MemoryBudget::new(1 << 24);
     let initial = context(None, &memory);
@@ -348,7 +348,7 @@ async fn prepared_projection_shifts_arrow_timestamps_by_constant_offsets() {
     use arrow_array::{RecordBatch, TimestampMicrosecondArray};
     use arrow_schema::Schema;
     use rtdb_columnar::{OwnedBatch, to_field};
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
 
     let memory = MemoryBudget::new(1 << 24);
     let context = context(None, &memory);
@@ -437,12 +437,12 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)]),false).unwrap();
     let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris",QueryOptions::default(),&CancellationToken::new()).unwrap();
     let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default(),ResultSignaturePolicy::Dynamic).unwrap();
-    let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
+    let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
     assert_eq!(statement.result_schema(&later,&[]).unwrap().schema().fields()[0].data_type,expected);
     let mut cursor = statement.open_query(Arc::clone(&later),vec![]).await.unwrap();
     assert_eq!(cursor.runtime_schema().fields()[0].data_type,expected);
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
+    assert_eq!(read_value(page.batch().schema().field(0),page.batch().column(0).as_ref(),0).unwrap(),Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
     let exact = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default(),ResultSignaturePolicy::Exact).unwrap();
     assert_eq!(exact.open_query(later,vec![]).await.err().unwrap().code,"xtdb/prepared-query-out-of-date");
 }
@@ -479,9 +479,9 @@ fn write(state: &PartitionState, tx: i64, value: Value, memory: &Arc<MemoryBudge
 async fn minmax_type_errors_are_emitted_without_reading_input_rows() {
     let context = context(None, &MemoryBudget::new(1 << 26));
     for (values, category, code) in [
-        ("(12), ('twelve')", rtdb_types::AnomalyCategory::Incorrect, "xtdb.group-by/incomparable-min-max-types"),
-        ("(true)", rtdb_types::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
-        ("(ARRAY[12])", rtdb_types::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
+        ("(12), ('twelve')", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.group-by/incomparable-min-max-types"),
+        ("(true)", rtdb_value::error::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
+        ("(ARRAY[12])", rtdb_value::error::AnomalyCategory::Unsupported, "xtdb.group-by/unsupported-min-max-type"),
     ] {
         let sql = format!("SELECT MIN(v) AS m FROM (VALUES {values}) AS t(v) WHERE FALSE");
         let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
@@ -713,7 +713,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
     let context = context(None, &MemoryBudget::new(1 << 26));
     let statement = PreparedSql::prepare("SELECT $1::DECIMAL AS value", &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).unwrap();
     for scale in [2, 4, -1000, 1000, i32::MIN, i32::MAX] {
-        let value = Value::Decimal(rtdb_types::DecimalValue::new(125i128.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
+        let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(125i128.to_be_bytes().to_vec(), 10, scale, 128).unwrap());
         let mut cursor = statement.open_query(Arc::clone(&context), vec![value.clone()]).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(rtdb_columnar::from_field(page.batch().schema().field(0)).unwrap(), value.logical_type());
@@ -725,7 +725,7 @@ async fn prepared_unqualified_decimal_rebinds_scale_and_preserves_annotated_deci
     assert_eq!(annotated.prepared_schema().unwrap().fields()[0].data_type, data_type);
     let mut cursor = annotated.open_query(context, vec![Value::Utf8("1.25".into())]).await.unwrap();
     let page = cursor.next_batch().await.unwrap().unwrap();
-    assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::Decimal(rtdb_types::DecimalValue::new(12500i128.to_be_bytes().to_vec(), 10, 4, 128).unwrap()));
+    assert_eq!(read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(12500i128.to_be_bytes().to_vec(), 10, 4, 128).unwrap()));
 }
 
 #[tokio::test]
@@ -1154,7 +1154,7 @@ fn statements_outside_the_reference_grammar_are_sql_errors_while_session_control
     let context = context(None, &memory);
     for sql in ["CREATE VIEW v AS SELECT 1", "DROP TABLE foo", "CREATE UNIQUE INDEX i ON foo (a)", "TRUNCATE foo", "ALTER TABLE foo ADD COLUMN x INT"] {
         let error = PreparedSql::prepare(sql, &context, PrepareOptions::default(), ResultSignaturePolicy::Dynamic).err().unwrap();
-        assert_eq!((error.code.as_str(), error.category), ("xtdb/sql-error", rtdb_types::AnomalyCategory::Incorrect), "{sql}");
+        assert_eq!((error.code.as_str(), error.category), ("xtdb/sql-error", rtdb_value::error::AnomalyCategory::Incorrect), "{sql}");
         let error = PreparedSql::prepare_postgres(sql, &context, vec!["public".into()], &[]).err().unwrap();
         assert_eq!(error.code, "xtdb/sql-error", "{sql}");
     }

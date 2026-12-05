@@ -7,7 +7,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use rtdb_query_columnar::{JoinPositions, ProbeRuns};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use {crate::expressions::ArrowPredicate, rtdb_query_functions::periods, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column, poll_nested_batch}};
 use crate::expression_execution::ExpressionExecution;
@@ -461,7 +461,7 @@ impl Spec {
         let pushdowns = Pushdowns::merge(probe.pushdowns.as_ref(), filters, &memory)?;
         let probe_batches = match (probe.open)(pushdowns).await? {
             Some((batches, projected)) if projected == self.projected[1] => batches,
-            _ => return Err(rtdb_types::Anomaly::fault("rtdb.query/batch-join", "A batch join's probe input did not open as batches")),
+            _ => return Err(rtdb_value::error::Anomaly::fault("rtdb.query/batch-join", "A batch join's probe input did not open as batches")),
         };
         if self.tracks_build() {
             let charge = memory.reserve(rows)?;
@@ -1075,7 +1075,7 @@ impl BatchCursor for BatchJoin {
     }
 }
 
-fn size_error() -> rtdb_types::Anomaly { invalid("join-size", "Join output exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size", "Join output exceeds addressable memory") }
 
 #[test]
 fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {

@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Field};
 use rtdb_columnar::{estimate_read_cell_bytes, from_field, leg_name, read_value};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{OwnedStream, schema_translation_bound};
-use rtdb_types::{Anomaly, ListKind, ListValue, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}, list_value::ListValue, value::Value};
 
 pub enum OperationValue {
     Scalar(Value),

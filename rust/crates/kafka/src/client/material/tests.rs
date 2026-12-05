@@ -37,7 +37,7 @@ fn crl(root: &support::Credential) -> Vec<u8> {
 
 #[test]
 fn an_unrepresentable_snapshot_is_resource_exhaustion() {
-    assert!(overflow().is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(overflow().is(rtdb_value::error::AnomalyKind::ResourceExhausted));
 }
 
 #[test]

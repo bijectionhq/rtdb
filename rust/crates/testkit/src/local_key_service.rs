@@ -10,7 +10,7 @@ macro_rules! local_key_service_fixture {
             DataKey, Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceGeneration, key_state,
             random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
         };
-        use rtdb_types::{Result, kernel::RetirementGrant};
+        use {rtdb_value::error::Result, rtdb_types::kernel::RetirementGrant};
 
         enum Slot {
             Live(DataKey),

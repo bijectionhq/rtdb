@@ -1,5 +1,5 @@
 use std::{mem::size_of, sync::Arc};
-use rtdb_types::{MemoryBudget, murmur3_32};
+use {rtdb_types::MemoryBudget, rtdb_value::murmur3::murmur3_32};
 use super::*;
 use super::super::{PredictionAccess, PredictionStorage, with_configurations, with_prediction_contexts, with_prediction_storage};
 use crate::parser::grammar::OwnedGrammar;

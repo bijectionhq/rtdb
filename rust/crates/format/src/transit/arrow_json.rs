@@ -4,7 +4,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use base64::write::EncoderWriter;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{ListKind, MemoryBudget, Result, TimeUnit};
+use {rtdb_value::{logical::{ListKind, TimeUnit}, error::Result}, rtdb_types::MemoryBudget};
 
 use super::{MAX_DEPTH, STANDARD, TransitValue as T, invalid, stringable, value_to_transit};
 use crate::temporal_text::{TimestampText, date_text, interval_text, nanos, time_text, timestamp_text};
@@ -161,7 +161,7 @@ fn cell_stringable(cell: ArrowCell<'_>, typed_structs: bool) -> Result<bool> {
         | (DataType::FixedSizeBinary(16), Some("uuid"))
         | (DataType::FixedSizeBinary(_), None) => return Ok(true),
         (DataType::Utf8, Some("uri")) => {
-            rtdb_types::UriParts::parse(array.as_string::<i32>().value(row))?;
+            rtdb_value::uri::UriParts::parse(array.as_string::<i32>().value(row))?;
             return Ok(true);
         }
         (DataType::Int32, Some("xt/oid" | "xt/regclass" | "xt/regproc")) => return Ok(false),
@@ -170,7 +170,7 @@ fn cell_stringable(cell: ArrowCell<'_>, typed_structs: bool) -> Result<bool> {
             return Ok(stringable(&value));
         }
         (DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..), None) => {
-            rtdb_columnar::decimal_field_parameters(field)?;
+            rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
             return Ok(true);
         }
         _ => {}
@@ -310,7 +310,7 @@ fn wire(output: &mut impl Write, value: &T, key: bool, depth: usize) -> Result<(
         T::Float(value) => float(output, *value, key),
         T::Float32(value) if !value.is_finite() => float(output, f64::from(*value), key),
         T::Float32(value) => {
-            let value = rtdb_types::java_f32_text(*value);
+            let value = rtdb_value::float_text::java_f32_text(*value);
             if key { return json(output, &format!("~d{value}")); }
             let number: serde_json::Number = serde_json::from_str(&value).map_err(invalid)?;
             json(output, &number)
@@ -423,7 +423,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
     let (tag, text) = match (field.data_type(), extension) {
         (DataType::Utf8, Some("xt/clj-keyword" | "uri")) => {
             let value = array.as_string::<i32>().value(row);
-            let prefix = if extension == Some("uri") { rtdb_types::UriParts::parse(value)?; "~r" } else { "~:" };
+            let prefix = if extension == Some("uri") { rtdb_value::uri::UriParts::parse(value)?; "~r" } else { "~:" };
             quoted(output, top, |output| prefixed_text(output, prefix, value))?;
             return Ok(true);
         }
@@ -471,7 +471,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             return Ok(true);
         }
         (DataType::Date32, None) => ("time/date", date_text(i64::from(value!(Date32Type)))?),
-        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY))?),
+        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         (DataType::Time32(ArrowTimeUnit::Second), None) => ("time/time", time_text(nanos(i64::from(value!(Time32SecondType)), TimeUnit::Second), false)?),
         (DataType::Time32(ArrowTimeUnit::Millisecond), None) => ("time/time", time_text(nanos(i64::from(value!(Time32MillisecondType)), TimeUnit::Millisecond), false)?),
         (DataType::Time64(ArrowTimeUnit::Microsecond), None) => ("time/time", time_text(nanos(value!(Time64MicrosecondType), TimeUnit::Microsecond), false)?),
@@ -498,7 +498,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             let Some((parameters, coefficient)) = cell.decimal_coefficient()? else { return Ok(false); };
             let width = usize::from(parameters.bit_width / 8);
             let coefficient = num_bigint::BigInt::from_signed_bytes_be(&coefficient[coefficient.len() - width..]);
-            let value = rtdb_types::decimal_parts_text(&coefficient, parameters.scale);
+            let value = rtdb_value::decimal_text::decimal_parts_text(&coefficient, parameters.scale);
             quoted(output, top, |output| json(output, &format!("~f{value}")))?;
             return Ok(true);
         }

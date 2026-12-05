@@ -5,7 +5,7 @@ mod vocabulary;
 mod tests;
 
 use std::{fmt::Write, sync::Arc};
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result};
+use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::{Anomaly, Result}};
 pub(crate) use vocabulary::{Keyword, Punctuation, keyword};
 #[cfg(test)]
 pub(crate) use vocabulary::spellings;
@@ -369,4 +369,4 @@ fn whitespace(value: char) -> bool { matches!(value, ' ' | '\n' | '\r' | '\t') }
 fn identifier_start(value: char) -> bool { value.is_ascii_alphabetic() || value == '_' }
 fn tag_part(value: char) -> bool { identifier_start(value) || value.is_ascii_digit() }
 fn identifier_part(value: char) -> bool { tag_part(value) || value == '$' }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.sql/allocation-size", "SQL lexer allocation exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.sql/allocation-size", "SQL lexer allocation exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

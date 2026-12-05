@@ -16,7 +16,7 @@ use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_tx::transact::{Cell, Op, Row, ValidTime, ValidTimeBound};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -324,11 +324,11 @@ async fn a_limit_over_hashed_ids_in_id_order_sorts_them() {
 const WEEK: i64 = 7 * 86_400_000_000;
 /// 2020-01-06T00:00:00Z, a Monday, so that week `n` after it is one recency partition.
 const EPOCH: i64 = 1_578_268_800_000_000;
-fn instant(micros: i64) -> Value { Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
+fn instant(micros: i64) -> Value { Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
 fn timestamp_literal(micros: i64) -> String {
     let (seconds, fraction) = (micros.div_euclid(1_000_000), micros.rem_euclid(1_000_000));
     let (days, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    let date = rtdb_types::CivilDate::from_epoch_day(days).unwrap();
+    let date = rtdb_value::calendar::CivilDate::from_epoch_day(days).unwrap();
     format!("TIMESTAMP '{date}T{:02}:{:02}:{:02}.{fraction:06}Z'", second / 3600, second % 3600 / 60, second % 60)
 }
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

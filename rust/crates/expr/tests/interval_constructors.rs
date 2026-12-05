@@ -1,13 +1,13 @@
 use rtdb_expr::{EvalContext,evaluate,scalar_call};
 use rtdb_plan::{BinaryOp,Expr,Schema};
-use rtdb_types::{IntervalUnit,LogicalType as L,ScalarType as S,Value as V};
+use rtdb_value::{logical::{IntervalUnit, LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn lit(value: V) -> Expr { Expr::Literal(value) }
 fn text(value: &str) -> Expr { lit(V::Utf8(value.into())) }
 fn int(value: i64) -> Expr { lit(V::I64(value)) }
 fn division() -> Expr { Expr::binary(BinaryOp::Divide,int(1),int(0)) }
 fn call(name: &str,args: Vec<Expr>) -> Expr { Expr::Call { return_type: rtdb_plan::FunctionId::from(name).signature_with_args(&args).unwrap(),name: name.into(),args } }
-fn run(expression: &Expr) -> rtdb_types::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
 fn single(value: Expr,unit: &str,fraction: Expr) -> Expr { call("single_field_interval",vec![value,text(unit),int(2),fraction]) }
 
 #[test]

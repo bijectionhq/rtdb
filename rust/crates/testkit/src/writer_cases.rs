@@ -62,7 +62,7 @@ macro_rules! writer_case_helpers {
         pub(super) async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp, child: Uuid) -> MultiDatabase {
             let point = parent.forks().fork_point(time).await.unwrap();
             assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
-            assert_eq!(parent.forks().fork(rtdb_types::lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
+            assert_eq!(parent.forks().fork(rtdb_value::lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
             cell.capped_child(child, DATABASE, point.at, point.root, time).await;
             cell.writer(child, 1).await
         }
@@ -254,7 +254,7 @@ macro_rules! erased_family_fixture {
             parent.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
             parent.apply_transaction(&put(2, 2, "kept")).await.unwrap();
             let (at, root) = parent.forks().retained_root(None).await.unwrap();
-            parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
+            parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
             cell.child(DATABASE, at, root).await;
             let mut child = cell.writer(CHILD, 1).await;
             cell.at(2_000);
@@ -389,7 +389,7 @@ macro_rules! replay_source_fixture {
             parent.source_ingest().ingest(IngestBatch { bound_at, rows, end }).await.unwrap();
             erase(&mut parent).await;
             let (at, root) = parent.forks().retained_root(None).await.unwrap();
-            parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
+            parent.forks().fork(rtdb_value::lineage::LineageDbId(CHILD), at).await.unwrap();
             cell.child(DATABASE, at, root).await;
             let mut child = cell.writer(CHILD, 1).await;
             let binding = SourceBinding { snapshot_until, ..binding(child.database_id()) };

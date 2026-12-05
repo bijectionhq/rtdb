@@ -5,7 +5,7 @@ use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Anomaly, LogicalType, Timestamp, Value};
+use rtdb_value::{error::Anomaly, logical::LogicalType, timestamp::Timestamp, value::Value};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeMap, sync::Arc};
@@ -95,7 +95,7 @@ pub(super) async fn observe(cases: Vec<Input>) -> Result<Vec<ObservationReceipt>
                         .iter()
                         .zip(batch.batch().columns())
                         .map(|(field, values)| read_value(field, values.as_ref(), row))
-                        .collect::<rtdb_types::Result<Vec<_>>>()?,
+                        .collect::<rtdb_value::error::Result<Vec<_>>>()?,
                 );
             }
         }

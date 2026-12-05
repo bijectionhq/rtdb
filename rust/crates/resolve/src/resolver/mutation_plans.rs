@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 
 use rtdb_query::PreparedQuery;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::transaction_sql::PlannedMutation;
 
@@ -56,7 +56,7 @@ impl MutationPlans {
         let kept = (|| {
             let query = mutation_query(&planned.mutation, &self.memory)?;
             let lookups = self.memory.reserve(planned.lookups.retained_bytes()?)?;
-            rtdb_types::Result::Ok(Kept { planned: PlannedMutation { query, ..planned.clone() }, _lookups: lookups, used: 0 })
+            rtdb_value::error::Result::Ok(Kept { planned: PlannedMutation { query, ..planned.clone() }, _lookups: lookups, used: 0 })
         })();
         let Ok(mut kept) = kept else { return; };
         let evicted = {

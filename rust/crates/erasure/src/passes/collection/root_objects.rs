@@ -17,7 +17,7 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_fold_persisted::pages::{BoundedCatalog, PageCache};
-use rtdb_types::lineage::Digest;
+use rtdb_value::lineage::Digest;
 use rtdb_types::ObjectNameKey;
 
 use super::*;

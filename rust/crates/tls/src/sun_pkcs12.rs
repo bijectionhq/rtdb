@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{KeyStore, invalid, private_factory::PrivateKey};
 mod attributes;
 mod der;
@@ -53,7 +53,7 @@ fn scratch(length: usize, password: Option<&str>, memory: &Arc<MemoryBudget>) ->
     let bound = length.checked_mul(512).and_then(|bytes| password.map_or(Some(0), |password| password.len().checked_mul(16)).and_then(|password| bytes.checked_add(password))).and_then(|bytes| bytes.checked_add(65_536)).ok_or_else(overflow)?;
     memory.reserve(bound)
 }
-fn overflow() -> rtdb_types::Anomaly { invalid("SunX509 PKCS12 allocation exceeds range") }
+fn overflow() -> rtdb_value::error::Anomaly { invalid("SunX509 PKCS12 allocation exceeds range") }
 
 #[cfg(test)]
 mod tests;

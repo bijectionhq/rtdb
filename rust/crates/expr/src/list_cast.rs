@@ -3,10 +3,7 @@ use std::str::FromStr;
 use bigdecimal::BigDecimal;
 use num_bigint::BigInt;
 use rtdb_plan::CastTarget;
-use rtdb_types::{
-    ListBuilder, ListValue, ListView, LogicalType, NumericCell, NumericSpan, Result, ScalarType,
-    decimal_arrow::DecimalParameters,
-};
+use rtdb_value::{list_value::{ListBuilder, ListValue, ListView}, logical::{LogicalType, ScalarType}, numeric_list::{NumericCell, NumericSpan}, error::Result, decimal_arrow::DecimalParameters};
 
 use crate::numeric::overflow;
 
@@ -53,7 +50,7 @@ pub(crate) fn numeric(
     {
         return Ok(None);
     }
-    let per_component = 2 * std::mem::size_of::<rtdb_types::Value>() + 32;
+    let per_component = 2 * std::mem::size_of::<rtdb_value::value::Value>() + 32;
     reserve(len.checked_mul(per_component).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
     let mut output = ListBuilder::with_capacity(len);
     for index in 0..len {
@@ -156,7 +153,7 @@ pub(crate) fn cast_number(input: NumericCell, ty: &ScalarType, target: Target<'_
                     rtdb_java_date::scalar::float_integer(number)?
                 }
             };
-            rtdb_types::numeric::integer_cell(integer, target)?
+            rtdb_value::numeric::integer_cell(integer, target)?
         }
     })
 }
@@ -175,17 +172,17 @@ pub(crate) fn cast_text_number(text: &str, target: Target<'_>) -> Result<Numeric
         Target::DefaultDecimal => &S::Decimal { precision: 64, scale: 9, bit_width: 256 },
         Target::Scalar(ty) => ty,
     };
-    let mismatch = |name| rtdb_types::function_type_mismatch(name, &[LogicalType::Scalar(S::Utf8)]);
+    let mismatch = |name| rtdb_value::type_edn::function_type_mismatch(name, &[LogicalType::Scalar(S::Utf8)]);
     Ok(match target {
         S::Decimal { precision, scale, bit_width } => {
-            let value = rtdb_types::parse_decimal(text).map_err(|_| mismatch("decimal"))?;
+            let value = rtdb_value::decimal_text::parse_decimal(text).map_err(|_| mismatch("decimal"))?;
             let params = DecimalParameters { precision: *precision, scale: *scale, bit_width: *bit_width };
             NumericCell::Decimal(crate::decimal::cast_coefficient(value, params)?, params)
         }
         S::F16 | S::F32 | S::F64 => rtdb_java_date::scalar::parse_java_float(text, target)?,
         S::I8 | S::I16 | S::I32 | S::I64 => {
-            rtdb_types::numeric::integer_cell(rtdb_java_date::scalar::parse_java_integer(text, target)?, target)?
+            rtdb_value::numeric::integer_cell(rtdb_java_date::scalar::parse_java_integer(text, target)?, target)?
         }
-        _ => rtdb_types::numeric::integer_cell(text.parse::<i128>().map_err(|_| mismatch("integer"))?, target)?,
+        _ => rtdb_value::numeric::integer_cell(text.parse::<i128>().map_err(|_| mismatch("integer"))?, target)?,
     })
 }

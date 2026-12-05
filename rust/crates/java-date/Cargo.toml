@@ -12,6 +12,7 @@ legacy-date = ["dep:fancy-regex"]
 java-regex = ["dep:fancy-regex", "dep:regex-syntax"]
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 fancy-regex = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
 bigdecimal.workspace = true

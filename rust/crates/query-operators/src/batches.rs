@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema, SetOperator};
 use rtdb_query_columnar::keys::{BatchKeyIndex, KeyWork};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, PredicateSelection, poll_nested_batch};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{EmittedRelation, RuntimeSchema, expression_execution::ExpressionExecution, invalid};
 
@@ -220,7 +220,7 @@ impl BatchCursor for BatchUnnest {
                 };
                 if let Some((column, owner)) = constructed {
                     let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
-                    Some(expanded.ok_or_else(|| rtdb_types::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
+                    Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::fault("rtdb.query/list-result", "An Arrow list constructor produced an unreadable list"))?)
                 } else {
                     None
                 }

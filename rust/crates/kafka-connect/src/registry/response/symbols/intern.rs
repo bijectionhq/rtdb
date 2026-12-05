@@ -4,7 +4,7 @@ use std::{
     mem::size_of,
     sync::{Arc, Mutex, Weak},
 };
-use rtdb_types::{MemoryReservation, Result};
+use {rtdb_types::MemoryReservation, rtdb_value::error::Result};
 use rtdb_java_date::java_text::JavaText;
 use super::{ConversionContext, InternAuthority, Profile, SymbolName, poisoned_lock};
 

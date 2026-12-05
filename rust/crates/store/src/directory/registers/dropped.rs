@@ -9,7 +9,7 @@ use crate::directory::Pool;
 use crate::directory::RegisterObjects;
 use crate::{PutOutcome};
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 /// The value of `dropped/<pool>/<db>`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

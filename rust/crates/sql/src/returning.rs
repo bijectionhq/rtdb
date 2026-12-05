@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, ops::ControlFlow};
 
-use rtdb_types::{Anomaly, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, AnomalyKind, Result};
 use sqlparser::{ast, parser::Parser, tokenizer::{Location, Span, Token, TokenWithSpan}};
 use sqlparser::ast::Visit;
 use crate::{bind::{grammar_join, grammar_query, grammar_records, grammar_rejected, grammar_select, grammar_table_alias, grammar_table_name}, dialect::{CustomStringLiteral, SqlDialect}, parse::{TemporalExtent, sql_error, word}};

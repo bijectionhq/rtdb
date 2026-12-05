@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use crate::{ColumnId, Expr};
-use rtdb_types::{Anomaly, AnomalyKind, LogicalType, Result, ScalarType, TableRef, TimeUnit};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -156,7 +156,7 @@ impl TableBinding {
     pub fn catalog(database: &str, source: TableSource, columns: StructFields<LogicalType>) -> Option<Self> {
         let (schema, table) = source.catalog_name()?;
         let table = TableRef::new(schema, table);
-        let oid = Some(rtdb_types::pg_table_oid(None, &table));
+        let oid = Some(rtdb_value::pg::pg_table_oid(None, &table));
         Some(Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source })
     }
 
@@ -165,7 +165,7 @@ impl TableBinding {
         let timestamp = || LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         match name {
             "_iid" => LogicalType::Scalar(ScalarType::FixedSizeBinary(16)),
-            rtdb_types::RANGE_EVENT_POSITION_COLUMN => LogicalType::Scalar(ScalarType::Binary).maybe(),
+            rtdb_value::time::RANGE_EVENT_POSITION_COLUMN => LogicalType::Scalar(ScalarType::Binary).maybe(),
             "_valid_from" | "_system_from" => timestamp(),
             "_valid_to" | "_system_to" => timestamp().maybe(),
             _ => self.columns.get(name).cloned().unwrap_or(LogicalType::Null),
@@ -247,7 +247,7 @@ impl ColumnQualifier {
             Self::Alias(alias) => &[alias],
             Self::ScopedAlias { alias, symbol } => &[alias, symbol],
         };
-        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/qualifier-size", "Column qualifier exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?; }
+        for part in parts { bytes = bytes.checked_add(part.capacity()).ok_or_else(|| Anomaly::incorrect("rtdb.plan/qualifier-size", "Column qualifier exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?; }
         Ok(bytes)
     }
 
@@ -376,7 +376,7 @@ enum Lookup {
 pub struct CatalogLookups(Vec<Lookup>);
 impl CatalogLookups {
     pub fn retained_bytes(&self) -> Result<usize> {
-        let overflow = || Anomaly::incorrect("rtdb.plan/catalog-size", "Catalog lookup storage exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+        let overflow = || Anomaly::incorrect("rtdb.plan/catalog-size", "Catalog lookup storage exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
         let name_bytes = |name: &QualifiedTable| name.database.capacity().saturating_add(name.table.schema.capacity()).saturating_add(name.table.table.capacity());
         let table_bytes = |table: &TableBinding| -> Result<usize> {
             let mut size = name_bytes(&table.name);

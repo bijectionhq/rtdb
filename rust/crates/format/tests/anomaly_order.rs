@@ -1,5 +1,5 @@
-use rtdb_format::transit::{TransitValue, decode_msgpack, encode_anomaly};
-use rtdb_types::Anomaly;
+use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_anomaly};
+use rtdb_value::error::Anomaly;
 
 /// The reference's `xt$txs` error for an inverted valid time writes its data in this order, a `PersistentHashMap`'s.
 #[test]

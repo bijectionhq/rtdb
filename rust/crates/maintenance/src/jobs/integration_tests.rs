@@ -9,7 +9,7 @@ use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::{ObjectStore};
 use rtdb_types::{kernel::{Edge, Name}, object_keys::legacy_database_id};
-use rtdb_types::{TableRef, Timestamp, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
+use {rtdb_value::{id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 
 fn name(seq: u64) -> ObjectName {
     ObjectName { database_id: legacy_database_id(uuid::Uuid::from_bytes([0x17, 7, 7, 7, 7, 7, 0x47, 7, 0x87, 7, 7, 7, 7, 7, 7, 7])), seq }
@@ -100,7 +100,7 @@ async fn a_horizon_requires_every_live_file_and_a_complete_flush() {
 async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
     let source: Arc<dyn ErasedSource> = Arc::new(NoErasures);
     let mut historical = file(1, 1, &[]);
-    let date = rtdb_types::CivilDate::from_ymd(1970, 1, 1).unwrap();
+    let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, 1).unwrap();
     historical.trie_key = Some(TrieKey::new(1, Some(date), Vec::new(), Pos(1)).unwrap().to_string());
     let jobs = available_jobs_erasing(&catalog(vec![historical]), &source, Some(Timestamp(25))).await.unwrap();
     assert!(jobs.is_empty());
@@ -110,7 +110,7 @@ async fn a_horizon_does_not_schedule_a_file_by_its_historical_partition() {
 async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
     let catalog = catalog(vec![file(1, 0, &[]), file(2, 1, &[]), file(3, 2, &[1])]);
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Pos(5), rtdb_types::Timestamp(0), vec![(table.clone(), rtdb_types::Iid([0; 16]), 0)]);
+    let (taints, _notice) = Taint::erased(Pos(5), rtdb_value::timestamp::Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
     let erased = catalog.step(Pos(5), &taints[0]).unwrap();
     assert!(available_jobs(&erased).await.unwrap().is_empty());
 
@@ -135,7 +135,7 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
     use rtdb_types::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaEffect};
-    use rtdb_types::rtdb_v1::Basis;
+    use rtdb_value::position::WireBasis as Basis;
     let group = [5; 16];
     let unprotected = publication::File {
         summary: Some(publication::Summary::default().with_custody(&rtdb_format::CustodyIndex::none())), ..file(2, 2, &[2])
@@ -196,7 +196,7 @@ async fn job_edges_refuse_conflicting_digests_for_one_object() {
 fn capped_fold(at: u64) -> rtdb_fold_persisted::meta::FoldMeta {
     use rtdb_types::applied_cut::Cut;
     use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaLimits};
-    use rtdb_types::{Timestamp, kernel::{Cut as KernelCut, ForkEdge}, rtdb_v1::Basis};
+    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::kernel::{Cut as KernelCut, ForkEdge}};
     const PARENT: [u8; 16] = [3; 16];
     let parent = FoldMeta::new(PARENT).advance(Cut { basis: Basis::new(PARENT, at), system_time: Timestamp(200) }).unwrap();
     let cut = Cut { basis: Basis::new(PARENT, 1), system_time: Timestamp(100) };
@@ -214,7 +214,7 @@ async fn a_forks_inherited_files_above_level_zero_are_rewritten_alone_under_its_
     let jobs = available_jobs(&capped).await.unwrap();
     assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![2]]);
     for job in &jobs {
-        assert_eq!(job.inputs()[0].cap(), Some(rtdb_types::Timestamp(100)), "the input is read under the fork's cap");
+        assert_eq!(job.inputs()[0].cap(), Some(rtdb_value::timestamp::Timestamp(100)), "the input is read under the fork's cap");
         assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
         assert_eq!(job.recency_mode(), RecencyMode::Preserve);
     }
@@ -226,7 +226,7 @@ async fn a_tainted_fork_input_requires_the_masked_route() {
     assert_eq!(available_jobs(&capped).await.unwrap().len(), 1);
 
     let table = TableRef::new("public", "foo");
-    let (taints, _notice) = Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table, rtdb_types::Iid([0; 16]), 0)]);
+    let (taints, _notice) = Taint::erased(Pos(3), rtdb_value::timestamp::Timestamp(0), vec![(table, rtdb_value::id::Iid([0; 16]), 0)]);
     let tainted = capped.step(Pos(3), &taints[0]).unwrap();
     assert!(available_jobs(&tainted).await.unwrap().is_empty());
 }

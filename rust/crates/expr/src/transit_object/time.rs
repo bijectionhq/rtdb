@@ -1,7 +1,7 @@
 use regex::Regex;
-use rtdb_format::transit::TransitValue as T;
-use rtdb_types::{CivilDate, CivilDateTime, FixedOffset, Instant, ZoneId};
-use rtdb_types::Result;
+use rtdb_value::transit_value::TransitValue as T;
+use rtdb_value::{calendar::{CivilDate, CivilDateTime}, zone::{FixedOffset, ZoneId}, instant_text::Instant};
+use rtdb_value::error::Result;
 use super::{Object,invalid,tagged};
 mod xml_date;
 
@@ -66,14 +66,14 @@ impl Time {
             "time/period" => Self::Period(Period::parse(text)?),
             "time/duration" => Self::Duration(crate::temporal_text::iso_duration(text)?),
             "time/date" => Self::Date(CivilDate::parse_iso(text)?),
-            "time/time" => Self::LocalTime(rtdb_types::parse_iso_local_time(text)?),
+            "time/time" => Self::LocalTime(rtdb_value::calendar::parse_iso_local_time(text)?),
             "time/date-time" => Self::LocalDateTime(rtdb_java_date::parse_sql_local_datetime(text)?),
             "time/offset-time" => {
                 let at = text.find(['Z','z','+','-']).ok_or_else(invalid)?;
                 let offset = &text[at..];
                 if offset != "Z" && offset != "z" && !matches!(offset.len(),6 | 9) { return Err(invalid()); }
                 let offset = FixedOffset::parse(if offset == "z" { "Z" } else { offset })?;
-                Self::OffsetTime { local: rtdb_types::parse_iso_local_time(&text[..at])?,offset }
+                Self::OffsetTime { local: rtdb_value::calendar::parse_iso_local_time(&text[..at])?,offset }
             }
             "time/instant" => Self::Instant(Zoned::parse(text)?.instant),
             "time/zoned-date-time" => Self::ZonedDateTime(Zoned::parse(text)?),
@@ -243,7 +243,7 @@ pub(super) fn decode_long(text: &str) -> Result<i64> {
     let limit = if negative { i64::MIN } else { -i64::MAX };
     let mut value = 0i64;
     for digit in digits.chars() {
-        let digit = rtdb_types::hexadecimal_digit(digit).map(u32::from).filter(|digit|*digit < radix).ok_or_else(invalid)?;
+        let digit = rtdb_value::decimal_text::hexadecimal_digit(digit).map(u32::from).filter(|digit|*digit < radix).ok_or_else(invalid)?;
         value = value.checked_mul(i64::from(radix)).and_then(|value|value.checked_sub(i64::from(digit))).filter(|value|*value >= limit).ok_or_else(invalid)?;
     }
     Ok(if negative { value } else { -value })

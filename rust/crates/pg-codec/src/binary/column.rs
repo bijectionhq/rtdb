@@ -5,7 +5,7 @@ use arrow_array::{Array, ArrayRef, NullArray, builder::{
 }, types::{ArrowPrimitiveType, Int16Type, Int32Type, Int64Type}};
 use arrow_schema::Field;
 use rtdb_columnar::BatchBuilder;
-use rtdb_types::{LogicalType, Result, ScalarType};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use super::{Input, boolean, invalid, read_fixed};
 
@@ -82,7 +82,7 @@ pub fn read_source_binary_column<'a>(
     Ok(Some((rtdb_columnar::to_field(name, &logical)?, array)))
 }
 
-fn overflow() -> rtdb_types::Anomaly { invalid("PostgreSQL binary column allocation overflow") }
+fn overflow() -> rtdb_value::error::Anomaly { invalid("PostgreSQL binary column allocation overflow") }
 
 fn primitive<'a, T: ArrowPrimitiveType>(
     count: usize, mut cell: impl FnMut(usize) -> Result<Option<&'a [u8]>>,

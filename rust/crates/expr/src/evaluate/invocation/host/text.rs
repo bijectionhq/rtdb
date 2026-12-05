@@ -1,5 +1,5 @@
 use rtdb_plan::{RegexFormKind as FormKind, RegexFormView as FormView, RegexLiteralKind as LiteralKind};
-use rtdb_types::{Result,Value};
+use rtdb_value::{error::Result, value::Value};
 use rtdb_java_date::java_text::JavaText;
 use crate::EvalContext;
 use crate::jvm_number::Number;
@@ -213,7 +213,7 @@ fn write_printed(value: &HostValue<'_>,output: &mut Units<'_,'_>,context: &EvalC
         HostValue::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
         HostValue::Text(value) => quoted(value.view().units(),output),
         HostValue::Number(value) => { reserve_text(value.text_capacity().map_err(|_|limit())?,context)?;output.push_str(&value.printed()) }
-        HostValue::Vector(values) => sequence(values.iter().map(|value|Ok::<_,rtdb_types::Anomaly>(value.clone())),"[","]",output,context,depth),
+        HostValue::Vector(values) => sequence(values.iter().map(|value|Ok::<_,rtdb_value::error::Anomaly>(value.clone())),"[","]",output,context,depth),
         HostValue::Constant(form) => write_form(*form,output,context,depth),
         HostValue::Function(_) => Err(unsupported("Host object string rendering is not implemented for this value")),
     }

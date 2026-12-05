@@ -1,9 +1,9 @@
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::kernel::LabelScope};
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
-use rtdb_types::{EntityId, TableRef};
+use rtdb_value::id::{EntityId, TableRef};
 
 use super::{Addresses, FoldMeta, Visibility, retention::Retention};
 use rtdb_format::protected_row::written_basis;
@@ -149,7 +149,7 @@ fn unavailable() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{Interval, StructFields, Value};
+    use rtdb_value::{time::Interval, ordered::StructFields, value::Value};
 
     use super::*;
     use crate::meta::fold_meta::FoldMetaEffect;

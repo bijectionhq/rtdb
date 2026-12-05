@@ -297,7 +297,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
-    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_types::Result<Arc<rtdb_auth::Principal>> {
+    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<rtdb_auth::Principal>> {
         self.service.0.auth.subscription_principal(capability_chain, self.origin.certificate, self.service.0.node.now())
     }
     fn database_name(&self) -> &str { &self.call.database }
@@ -311,7 +311,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
             Some(database) => database,
             // A name with no open database here was dropped or moved: the caller re-resolves it (SPEC §9.2).
             None => catalog.database(&self.call.database).map_err(|_| {
-                self.call.error(status(rtdb_types::Anomaly::gone(format!(
+                self.call.error(status(rtdb_value::error::Anomaly::gone(format!(
                     "No open database is named {} here",
                     self.call.database
                 ))))
@@ -350,9 +350,9 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
 }
 
 impl Service {
-    pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_types::Result<Self> {
+    pub fn new(node: Node, auth: Arc<Authenticator>, config: FlightConfig, clock: Arc<dyn Clock>, cancellation: CancellationToken, status: watch::Sender<ServerStatus>, binding: Binding) -> rtdb_value::error::Result<Self> {
         let memory = Arc::clone(node.memory());
-        let clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync> = Arc::new(move || clock.now());
+        let clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync> = Arc::new(move || clock.now());
         let runtime_clock = node.runtime_clock();
         let exact_reads = Registry::new(clock.clone(), memory.clone(), runtime_clock);
         #[cfg(feature = "multi")]

@@ -1,9 +1,9 @@
 use std::cmp::Ordering;
 use rtdb_expr::{arithmetic, cast, compare, decimal_long_value, decimal_rescale, decimal_to_f64, scalar_call, sql_eq, CompiledExpr, EvalContext};
-use rtdb_types::decimal_text;
-use rtdb_types::parse_decimal;
+use rtdb_value::decimal_text::decimal_text;
+use rtdb_value::decimal_text::parse_decimal;
 use rtdb_plan::{BinaryOp as B, Expr, Schema};
-use rtdb_types::{DecimalValue, LogicalType as T, ScalarType as S, Value as V};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType as T, ScalarType as S}, value::Value as V};
 
 fn decimal(coefficient: i128, scale: i32) -> DecimalValue { DecimalValue::new(coefficient.to_be_bytes().to_vec(), 32, scale, 128).unwrap() }
 fn value(coefficient: i128, scale: i32) -> V { V::Decimal(decimal(coefficient, scale)) }

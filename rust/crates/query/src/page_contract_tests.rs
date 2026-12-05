@@ -6,7 +6,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_plan::{ColumnId,Field};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType,ScalarType,Timestamp};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
@@ -17,7 +17,7 @@ struct Input { pages: VecDeque<Vec<i64>>,polls: Arc<AtomicUsize>,failure: Option
 impl BatchCursor for Input {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let poll = self.polls.fetch_add(1,Ordering::SeqCst);
-        if self.failure == Some(poll) { return Err(rtdb_types::Anomaly::fault("test/page","Source page failed")); }
+        if self.failure == Some(poll) { return Err(rtdb_value::error::Anomaly::fault("test/page","Source page failed")); }
         let Some(rows) = self.pages.pop_front() else { return Ok(None); };
         let mut page = PageBuilder::new(rows.len(),&self.memory)?;
         for value in rows { page.push(OwnedRow::new(vec![Value::I64(value)],&self.memory)?)?; }
@@ -35,7 +35,7 @@ fn input(pages: Vec<Vec<i64>>,execution: &Execution) -> (BoxBatchCursor,Arc<Atom
     (Box::new(Input { pages: pages.into(),polls: Arc::clone(&polls),failure: None,memory: Arc::clone(&execution.context.memory) }),polls)
 }
 fn values(batch: ColumnBatch) -> Vec<i64> {
-    (0..batch.len).map(|row| rtdb_types::numeric::integer(&batch.columns[0].value(row).unwrap()).unwrap() as i64).collect()
+    (0..batch.len).map(|row| rtdb_value::numeric::integer(&batch.columns[0].value(row).unwrap()).unwrap() as i64).collect()
 }
 fn schema() -> Schema { Schema::new(vec![Field { id: ColumnId(0),name: "n".into(),qualifier: None,qualified_only: false,unnamed: false,data_type: LogicalType::Scalar(ScalarType::I64) }]).unwrap() }
 fn table(rows: &[i64]) -> Arc<Relation> {

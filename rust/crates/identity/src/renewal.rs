@@ -88,7 +88,7 @@ impl Standing {
 /// Installs a renewed identity into one consumer that copied the chain, such
 /// as the keepers' transport. It must keep the key and the names, and be
 /// idempotent: a failed renewal repeats every hook.
-pub type InstallHook = Arc<dyn Fn(&NodeIdentity) -> rtdb_types::Result<()> + Send + Sync>;
+pub type InstallHook = Arc<dyn Fn(&NodeIdentity) -> rtdb_value::error::Result<()> + Send + Sync>;
 
 type Hooks = Arc<Mutex<Vec<InstallHook>>>;
 
@@ -260,12 +260,12 @@ async fn run(
 }
 
 /// Installs the renewed identity through every hook, each once.
-fn install(identity: &NodeIdentity, hooks: &Hooks) -> rtdb_types::Result<()> {
+fn install(identity: &NodeIdentity, hooks: &Hooks) -> rtdb_value::error::Result<()> {
     let hooks: Vec<InstallHook> = hooks.lock().clone();
     hooks.iter().try_for_each(|hook| hook(identity))
 }
 
-async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime) -> rtdb_types::Result<()> {
+async fn renew(identity: &NodeIdentity, port: &dyn IdentityPort, now: SystemTime) -> rtdb_value::error::Result<()> {
     let certificate = port.renew(identity.key()).await?;
     identity.install(certificate, now)
 }

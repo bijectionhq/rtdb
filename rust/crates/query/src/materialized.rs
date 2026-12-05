@@ -3,7 +3,7 @@ use async_lock::Mutex;
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::poll_nested_batch, rtdb_query_operators::spill::{SpillFile, SpillReader}};
 
 pub(crate) struct BindingScope {
@@ -180,7 +180,7 @@ mod tests {
     use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
     use tokio::sync::oneshot;
     use tokio_util::sync::CancellationToken;
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
@@ -256,7 +256,7 @@ mod tests {
     async fn materialized_arrow_replay_keeps_the_record_fields_present_in_each_page() {
         use arrow_array::RecordBatch;
         use rtdb_columnar::{OwnedBatch, copy_array, to_field};
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let context = context_with_options(QueryOptions { materialized_spill_rows: 0, ..Default::default() });
         let value = Value::Struct(StructFields::from([("a".into(), Value::I64(3))]));
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn replay_admits_value_copies_and_retains_packed_children() {
         use arrow_array::Float32Array;
-        use rtdb_types::{ListValue, StructFields};
+        use rtdb_value::{list_value::ListValue, ordered::StructFields};
 
         for packed in [false, true] {
             let memory = MemoryBudget::new(1 << 20);

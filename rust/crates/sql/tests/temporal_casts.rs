@@ -5,7 +5,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit as U, Timestamp, Value as V};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit as U}, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 async fn query(source: &str, timezone: &str) -> Result<(LogicalType,V)> {

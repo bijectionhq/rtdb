@@ -238,8 +238,8 @@ fn generalized_numeric_writer_branches_resolve_to_one_typed_reader_child() {
 
     let connect = reader.connect_plan(None, None, &mut 0, &mut context).unwrap();
     for datum in [binary, legacy] {
-        let rtdb_types::Value::Struct(fields) = connect.convert(datum, &mut 0, &mut context).unwrap().value else { panic!("expected Connect record"); };
-        let rtdb_types::Value::List(list) = &fields["a"] else { panic!("expected Connect array"); };
+        let rtdb_value::value::Value::Struct(fields) = connect.convert(datum, &mut 0, &mut context).unwrap().value else { panic!("expected Connect record"); };
+        let rtdb_value::value::Value::List(list) = &fields["a"] else { panic!("expected Connect array"); };
         let out = list.array().unwrap().as_any().downcast_ref::<Float64Array>().unwrap();
         assert_eq!(out.value(1).to_bits(), f64::from(nan).to_bits());
         assert!(out.is_null(2));
@@ -277,7 +277,7 @@ fn numeric_arrays_keep_buffers_when_entering_singleton_or_nullable_reader_unions
         assert_eq!(packed.branches, branches);
         assert_eq!(packed.values.array().unwrap().as_any().downcast_ref::<Float32Array>().unwrap().values().as_ptr(), values);
         let bridge = writer.connect_plan(None, None, &mut 0, &mut context).unwrap();
-        let rtdb_types::Value::List(list) = bridge.convert(datum, &mut 0, &mut context).unwrap().value else { panic!("expected packed writer output"); };
+        let rtdb_value::value::Value::List(list) = bridge.convert(datum, &mut 0, &mut context).unwrap().value else { panic!("expected packed writer output"); };
         assert_eq!(list.array().unwrap().as_any().downcast_ref::<Float32Array>().unwrap().values().as_ptr(), values);
     }
 }

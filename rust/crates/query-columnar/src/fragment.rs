@@ -9,7 +9,7 @@ use futures::io::{AsyncRead, AsyncReadExt};
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
-use rtdb_types::{Anomaly, LogicalType, Result};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType};
 
 use crate::{Column, ColumnBatch, compact_arrow_rows, fragment_column, invalid, nested_layout, pack_evaluated_column, size_error, stable_read_layout};
 
@@ -515,7 +515,7 @@ fn decode_fragment_batch(page: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result
 #[cfg(test)]
 mod tests {
     use arrow_ipc::writer::StreamWriter;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
     use super::*;
 
     #[test]
@@ -540,12 +540,12 @@ mod tests {
         use arrow_array::{Array, FixedSizeListArray, Float32Array, Float64Array, UnionArray};
         let memory = MemoryBudget::new(4 << 20);
         let nan = f64::from_bits(0x7ff8_0000_0000_4321);
-        let mut unpacked = rtdb_types::ListValue::from(vec![Value::Bool(false), Value::Bool(true)]);
+        let mut unpacked = rtdb_value::list_value::ListValue::from(vec![Value::Bool(false), Value::Bool(true)]);
         unpacked.values_mut().unwrap().splice(.., [Value::F32(11.0), Value::F64(-0.0)]);
         let values = vec![
-            Value::FixedSizeList(rtdb_types::ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None]))),
+            Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None]))),
             Value::Null,
-            Value::FixedSizeList(rtdb_types::ListValue::from_f64(Float64Array::from(vec![Some(nan), Some(7.5)]))),
+            Value::FixedSizeList(rtdb_value::list_value::ListValue::from_f64(Float64Array::from(vec![Some(nan), Some(7.5)]))),
             Value::FixedSizeList(unpacked),
         ];
         let batch = ColumnBatch::settled(vec![Column::Values(values.clone())], 4, memory.reserve(4096).unwrap()).unwrap();
@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn a_sliced_fragment_fits_without_staging_and_matches_the_arrow_writer() {
         use arrow_array::StringArray;
-        use rtdb_types::ScalarType;
+        use rtdb_value::logical::ScalarType;
 
         let source_memory = MemoryBudget::new(1 << 20);
         let memory = MemoryBudget::new(256 << 10);
@@ -615,7 +615,7 @@ mod tests {
     #[test]
     fn fragment_frames_round_trip_wide_decimal_metadata_with_or_without_record_spans() {
         use arrow_array::{builder::StringDictionaryBuilder, cast::AsArray, types::Int8Type};
-        use rtdb_types::DecimalValue;
+        use rtdb_value::decimal_text::DecimalValue;
 
         let memory = MemoryBudget::new(1 << 20);
         let value = Value::Decimal(DecimalValue::new((-451i128).to_be_bytes().to_vec(), 300, -130, 128).unwrap());
@@ -639,8 +639,8 @@ mod tests {
             encode_batch(&batch, &memory, &mut bytes).unwrap();
 
             let decoded = decode_batches_observed(bytes.into_ipc_buffer(), &memory, |record| {
-                assert_eq!(rtdb_columnar::decimal_field_parameters(record.schema_ref().field(0)).unwrap(),
-                    Some(rtdb_columnar::DecimalParameters { precision: 300, scale: -130, bit_width: 128 }));
+                assert_eq!(rtdb_value::decimal_arrow::decimal_field_parameters(record.schema_ref().field(0)).unwrap(),
+                    Some(rtdb_value::decimal_arrow::DecimalParameters { precision: 300, scale: -130, bit_width: 128 }));
                 if with_dictionary {
                     let dictionary = record.column(1).as_dictionary::<Int8Type>();
                     let labels = dictionary.values().as_string::<i32>();
@@ -855,7 +855,7 @@ mod tests {
         let prefix = out.as_slice().to_vec();
 
         let error = encode_batch(&batch, &memory, &mut out).unwrap_err();
-        assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
         assert_eq!(out.as_slice(), prefix);
 
         let frames = decode_batches(out.into_ipc_buffer(), &source_memory).unwrap();
@@ -901,7 +901,7 @@ mod tests {
         use arrow_array::{Array, Int64Array, ListArray, StringArray};
         use arrow_buffer::{NullBuffer, OffsetBuffer};
         use arrow_schema::DataType;
-        use rtdb_types::{ListKind, ScalarType};
+        use rtdb_value::logical::{ListKind, ScalarType};
         use crate::SelectedColumn;
 
         let source_memory = MemoryBudget::new(16 << 20);
@@ -1013,9 +1013,9 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         let ints: arrow_array::ArrayRef = Arc::new(arrow_array::Int64Array::from(vec![Some(1), None, Some(3)]));
         let nested = vec![
-            Value::Struct(rtdb_types::StructFields::from([("a".to_owned(), Value::I64(1)), ("b".to_owned(), Value::Utf8("x".into()))])),
+            Value::Struct(rtdb_value::ordered::StructFields::from([("a".to_owned(), Value::I64(1)), ("b".to_owned(), Value::Utf8("x".into()))])),
             Value::list(vec![Value::F64(f64::NAN), Value::Null]),
-            Value::Timestamp { value: 7, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+            Value::Timestamp { value: 7, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
         ];
         let columns = vec![
             Column::Arrow { array: ints, field: Arc::new(ArrowField::new("total", arrow_schema::DataType::Int64, true)), logical: None },

@@ -1,5 +1,5 @@
 use rtdb_plan::{BinaryOp as B,Expr};
-use rtdb_types::{LogicalType as L,ScalarType as S,TimeUnit,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
 fn int(n: i64) -> Expr { Expr::Literal(V::I64(n)) }
 
 #[test]
@@ -24,7 +24,7 @@ fn complex_subject_and_both_bounds_participate_in_metadata_and_serialization() {
 #[test]
 fn ordered_predicate_admission_keeps_generic_pairs_and_rejects_unregistered_heads() {
     use rtdb_plan::validate_ordered_predicate_types as admit;
-    use rtdb_types::{IntervalUnit,ListKind};
+    use rtdb_value::logical::{IntervalUnit, ListKind};
     assert!(admit(&L::Scalar(S::I64),&L::Scalar(S::Utf8)).is_ok());
     assert!(admit(&L::Scalar(S::F16),&L::Null).is_ok());
     assert!(admit(&L::Nothing,&L::Scalar(S::F16)).is_ok());

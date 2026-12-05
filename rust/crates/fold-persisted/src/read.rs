@@ -19,7 +19,7 @@
 
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
@@ -196,12 +196,12 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 mod tests {
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use crate::snapshot::hides_stored_event;
-    use rtdb_types::HISTORY_WINDOW;
+    use rtdb_value::error::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::{ObjectStore};
-    use rtdb_types::{Iid, kernel::DatabaseId, rtdb_v1::Basis};
+    use {rtdb_value::{id::Iid, position::WireBasis as Basis}, rtdb_types::kernel::DatabaseId};
 
     use super::*;
     use crate::pages::PageCache;
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn a_version_naming_a_revoked_group_is_hidden_whether_or_not_a_placement_records_it() {
-        use rtdb_types::{StructFields, Value};
+        use rtdb_value::{ordered::StructFields, value::Value};
         let docs = TableRef::new("public", "docs");
         let version = |group: Option<[u8; 16]>, operation: fn(StructFields<Value>) -> StoredOperation| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
@@ -256,7 +256,7 @@ mod tests {
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
         use crate::live::LiveIndex;
         use crate::meta::FoldMetaEffect;
-        use rtdb_types::{TransactionKey, TxId};
+        use rtdb_value::position::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
         let altered = BranchTable { generation: 2, ..BranchTable::default() };
@@ -300,7 +300,7 @@ mod tests {
     /// A root whose fold placed one protected version of `docs` at system time 100 in group `[5; 16]`, then revoked
     /// the group at 300.
     fn revoked_root() -> Result<(HeadState, Iid)> {
-        use rtdb_types::{EntityId, Interval};
+        use rtdb_value::{id::EntityId, time::Interval};
         use sha2::{Digest, Sha256};
         use crate::live::LiveIndex;
         use crate::meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
@@ -319,7 +319,7 @@ mod tests {
             .advance(timed(2, 300))?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group })?;
         let empty = head();
-        let live = LiveIndex::new(Some(rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(2), system_time: Timestamp(300) }), Default::default());
+        let live = LiveIndex::new(Some(rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(2), system_time: Timestamp(300) }), Default::default());
         let snapshot = Snapshot::new(Arc::default(), Arc::new(catalog), Arc::new(live), keys.clone());
         let iid = keys.table(&docs()).of(&EntityId::Integer(1));
         Ok((HeadState { snapshot, catalog: empty.catalog, meta: Arc::new(meta) }, iid))
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_revoked_group_hides_its_own_version_and_not_a_later_version_of_the_entity() -> Result<()> {
-        use rtdb_types::Interval;
+        use rtdb_value::time::Interval;
         let (root, iid) = revoked_root()?;
         let read = read(&root, None, root.cut())?;
         let masks = read.lineage_erasures();

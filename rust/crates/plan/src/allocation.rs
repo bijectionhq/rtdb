@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::{Expr, Field, Relation, RelationNode, Schema};
 
@@ -51,7 +51,7 @@ fn cast_bound(target: &crate::CastTarget) -> Result<usize> {
 }
 pub fn local_relation_allocation_bound(relation: &Relation) -> Result<usize> {
     let mut bytes = schema_allocation_bound(relation.schema())?;
-    let mut expression = |expr: &Expr| { bytes = add(bytes, expression_allocation_bound(expr)?)?; Ok::<_, rtdb_types::Anomaly>(()) };
+    let mut expression = |expr: &Expr| { bytes = add(bytes, expression_allocation_bound(expr)?)?; Ok::<_, rtdb_value::error::Anomaly>(()) };
     match relation.node() {
         RelationNode::Values { rows } => for row in rows { for expr in row { expression(expr)?; } },
         RelationNode::LiteralPages { pages } => {
@@ -112,6 +112,6 @@ pub fn relation_allocation_bound(relation: &Relation) -> Result<usize> {
     Ok(bytes)
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

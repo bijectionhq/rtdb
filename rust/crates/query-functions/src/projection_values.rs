@@ -11,7 +11,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_types::MemoryReservation;
 use rtdb_plan::Expr;
 use rtdb_query_columnar::{Column, ColumnBatch, observed_scalar_column, plain_scalar, size_error};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::projection;
 
@@ -51,7 +51,7 @@ impl ProjectionValues {
     }
 
     pub fn new(expression: &Expr, output: &LogicalType, len: usize, input: Option<(&rtdb_plan::Schema, &ColumnBatch)>) -> Self {
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
         if plain_scalar(output) == Some(&ScalarType::Utf8)
             && let Some(width) = text_result_width(expression, input)
             && let Some(payload) = len.checked_mul(width).filter(|bytes| *bytes <= i32::MAX as usize)
@@ -97,7 +97,7 @@ impl ProjectionValues {
             Date32Type, DurationMicrosecondType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
             TimestampMicrosecondType,
         }};
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
         let array: ArrayRef = match std::mem::replace(&mut self.cells, ProjectionCells::Dynamic(Vec::new())) {
             ProjectionCells::Dynamic(values) => {
                 self.cells = ProjectionCells::Dynamic(values);
@@ -197,7 +197,7 @@ impl ProjectionValues {
 impl ProjectionCells {
     /// Writes a cell of the builder's type, or hands back one outside it.
     fn append(&mut self, value: Value) -> Option<Value> {
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
         match (self, value) {
             (Self::Dynamic(values), value) => values.push(value),
             (Self::Bool(values), Value::Bool(value)) => values.append_value(value),

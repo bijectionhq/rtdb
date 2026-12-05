@@ -2,7 +2,7 @@ use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
 use std::{collections::BTreeMap, mem::size_of, ops::ControlFlow, sync::Arc};
 
 use rtdb_plan::{AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Identifier, ReadOnlyOptions, ReadWriteOptions, TransactionOptions};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
 use sqlparser::{ast, parser::Parser, tokenizer::{Span, Token, TokenWithSpan}};
 use sqlparser::ast::VisitMut;
 
@@ -51,7 +51,7 @@ pub fn parse_admitted_control_in(source: &str, options: &PrepareOptions, memory:
     syntax.map(|syntax| syntax.bind(options).map(|statement| AdmittedControl { statement, _reservation: reservation })).transpose()
 }
 
-fn control_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/control-size", "SQL control statement exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn control_size() -> Anomaly { Anomaly::incorrect("rtdb.sql/control-size", "SQL control statement exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 fn control_parser_bytes(source_len: usize, tokens: usize) -> Result<usize> {
     let per_token = 4 * (size_of::<TokenWithSpan>() + size_of::<ast::Expr>() + size_of::<rtdb_plan::Expr>()) + 64;
@@ -234,7 +234,7 @@ impl ControlParser<'_> {
     fn current_span(&self) -> Span {
         self.tokens.get(self.index).or_else(|| self.tokens.last()).map_or_else(Span::empty, |token| token.span)
     }
-    fn error(&self, message: impl Into<String>) -> rtdb_types::Anomaly {
+    fn error(&self, message: impl Into<String>) -> rtdb_value::error::Anomaly {
         sql_error(message, self.source, self.current_span())
     }
     fn eat(&mut self, expected: &str) -> bool {

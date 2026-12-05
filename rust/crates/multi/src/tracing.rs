@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_metrics::{TraceReceiver, TraceRecord, TraceRecorder};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
@@ -87,5 +87,5 @@ impl TraceExporter {
 }
 impl Drop for TraceExporter { fn drop(&mut self) { self.handle.close(); } }
 fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("rtdb.tracing/export", message) }
-fn unavailable() -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.tracing/unavailable", "OTLP endpoint was unavailable before the export deadline") }
+fn unavailable() -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.tracing/unavailable", "OTLP endpoint was unavailable before the export deadline") }
 fn size_error() -> Anomaly { invalid("Trace exporter allocation size overflow") }

@@ -1,7 +1,7 @@
 use super::{
     Avro, AvroDatumPlan, AvroMap, BinaryWindow, MapKey, Preflight, datum, error, resolution,
 };
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use std::sync::Arc;
 
 pub(crate) struct WireDatum {

@@ -1,7 +1,7 @@
 use std::{ffi::c_void, sync::OnceLock};
 use foreign_types::ForeignTypeRef;
 use openssl::{error::ErrorStack, ex_data::Index, nid::Nid, ssl::{SslContext, SslContextBuilder, SslContextRef, SslOptions}, x509::X509Ref};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::super::invalid;
 
 type Callback = unsafe extern "C" fn(*const openssl_sys::SSL, *const openssl_sys::SSL_CTX, i32, i32, i32, *mut c_void, *mut c_void) -> i32;

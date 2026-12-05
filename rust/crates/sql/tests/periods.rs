@@ -1,6 +1,6 @@
 
 use rtdb_store::ObjectStore as _;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
@@ -12,7 +12,7 @@ use rtdb_sql::{Mutation, PrepareOptions, prepare, prepare_tx};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{Interval, LogicalType, Result, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value as V};
+use rtdb_value::{time::Interval, logical::{LogicalType, TimeUnit}, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -203,7 +203,7 @@ async fn virtual_runtime_types_propagate_through_correlated_nested_and_outer_pro
 
 #[tokio::test]
 async fn virtual_runtime_type_narrowing_preserves_negative_round_scale() {
-    let value = V::Decimal(rtdb_types::DecimalValue::new(12i128.to_be_bytes().to_vec(), 19, -1, 128).unwrap());
+    let value = V::Decimal(rtdb_value::decimal_text::DecimalValue::new(12i128.to_be_bytes().to_vec(), 19, -1, 128).unwrap());
     assert_eq!(query("SELECT ROUND(COALESCE(CAST(_valid_from AS BIGINT),123),-1) FROM pg_catalog.pg_namespace LIMIT 1").await.unwrap().1, [vec![value]]);
 }
 
@@ -236,7 +236,7 @@ async fn correlated_aggregate_uses_the_same_runtime_null_dispatch() {
 
 #[tokio::test]
 async fn decimal_min_max_keep_the_declared_type_across_multiple_pages() {
-    let decimal = |n: i128| V::Decimal(rtdb_types::DecimalValue::new(n.to_be_bytes().to_vec(), 4, 2, 128).unwrap());
+    let decimal = |n: i128| V::Decimal(rtdb_value::decimal_text::DecimalValue::new(n.to_be_bytes().to_vec(), 4, 2, 128).unwrap());
     for (function, expected) in [("MIN", decimal(-240)), ("MAX", decimal(199))] {
         let sql = format!("SELECT {function}(CAST(n AS DECIMAL(4,2))) FROM (VALUES (1.99),(-2.40),(NULL),(1.10)) v(n)");
         let (schema, rows) = query(&sql).await.unwrap();

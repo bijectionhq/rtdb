@@ -10,7 +10,7 @@
 //! that asks the keepers for a witness lets a parked database's expired pin go without a write. Only an early release
 //! is logged (`HistoryPinReleased`).
 
-use rtdb_types::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use super::{FoldMeta, MAX_HISTORY_WINDOW, retention::Retention};
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn a_pin_expires_by_the_witnessed_lower_bound_and_never_by_the_folded_batch_time() -> Result<()> {
         let held = FoldMeta::new([1; 16]).apply(pin("nightly", 0, 10))?;
-        let stamped = held.advance(rtdb_types::applied_cut::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], 1), system_time: Timestamp(50) })?;
+        let stamped = held.advance(rtdb_types::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([1; 16], 1), system_time: Timestamp(50) })?;
         assert!(stamped.pin("nightly").is_some(), "a writer's batch time past the expiry does not expire the pin");
         assert!(stamped.apply(witnessed(9))?.pin("nightly").is_some());
         let later = stamped.apply(witnessed(10))?;
@@ -173,7 +173,7 @@ mod tests {
         let meta = FoldMeta::new([1; 16]).apply(at(7, 3))?.apply(at(9, 3))?;
         assert_eq!(meta.pin("feed").and_then(|held| held.at), Some(7));
         assert_eq!(meta.apply(at(9, 4)).unwrap_err().code, PIN_CONFLICT, "a hold from another cursor at the same time conflicts");
-        assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect);
+        assert_eq!(meta.apply(pin("feed", 6, 100)).unwrap_err().category, rtdb_value::error::AnomalyCategory::Incorrect);
         Ok(())
     }
 

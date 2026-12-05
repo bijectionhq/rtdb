@@ -1,6 +1,6 @@
 use ::store::{layout::{Place, ROOT_WORLD, stored}, order::prefix_successor, segment::segment};
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
 
 use rtdb_types::store::read::{KeyRange, Projection, StoreRead};
 use super::{StoreReads, StoreStamp, StoreView, value_of};

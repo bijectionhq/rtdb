@@ -1,7 +1,7 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
 use rtdb_plan::{BinaryOp as B,CastTarget,Expr,Schema};
-use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn text(value: &str) -> V { V::Utf8(value.into()) }
 fn call(name: &str,args: Vec<Expr>) -> Expr {

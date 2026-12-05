@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{ColumnId, Relation, RelationNode};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 pub fn with_children(relation: &Arc<Relation>, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {
     let mut changed = false;
@@ -70,4 +70,4 @@ impl Ids {
     }
 }
 
-fn exhausted() -> rtdb_types::Anomaly { rtdb_types::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted") }
+fn exhausted() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted") }

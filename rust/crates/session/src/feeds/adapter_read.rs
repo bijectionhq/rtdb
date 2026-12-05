@@ -18,7 +18,7 @@ use rtdb_cell::database_handle::delivery::{AnswerRead, DeliveryGrant};
 use rtdb_cell::database_handle::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, TypedRange, Value, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef, TypedRange}, value::Value, position::WireBasis as Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
 /// with `reverse`, strictly past `after` in that direction, and at most `limit` rows, every row without one.
@@ -160,14 +160,14 @@ fn page(mut rows: Vec<AdapterRow>, limit: Option<NonZeroUsize>) -> AdapterPage {
 }
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
-pub(super) fn written(cells: &rtdb_types::StructFields<Value>) -> Option<Basis> {
+pub(super) fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<Basis> {
     match cells.get(rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN)? {
         Value::Binary(bytes) => Basis::from_bytes(bytes).ok(),
         _ => None,
     }
 }
 
-fn value(table: &TableRef, cells: &rtdb_types::StructFields<Value>) -> Result<AdapterValue> {
+fn value(table: &TableRef, cells: &rtdb_value::ordered::StructFields<Value>) -> Result<AdapterValue> {
     match (cells.get(VALUE_CELL), cells.get(COUNTER_CELL)) {
         (Some(Value::Binary(bytes)), None) => Ok(AdapterValue::Bytes(bytes.clone().into())),
         (None, Some(Value::I64(counter))) => Ok(AdapterValue::Counter(*counter)),

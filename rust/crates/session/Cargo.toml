@@ -10,6 +10,7 @@ publish.workspace = true
 checkpoint-bench = ["rtdb-format/checkpoint-bench"]
 
 [dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-tx.workspace = true
 rtdb-keys.workspace = true
 rtdb-auth.workspace = true

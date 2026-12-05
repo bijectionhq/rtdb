@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_session::node_runtime::Database;
 use rtdb_session::StatementRead;
-use rtdb_types::{Timestamp, rtdb_v1::Basis};
+use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 use tokio::{sync::OwnedSemaphorePermit, time::Instant};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;

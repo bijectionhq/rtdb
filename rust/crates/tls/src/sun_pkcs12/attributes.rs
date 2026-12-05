@@ -1,4 +1,4 @@
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::{java_der::{Der, valid_oid}, secret_der::{SecretBytes, Value, next}};
 use super::der::{expect, malformed, octets};
 

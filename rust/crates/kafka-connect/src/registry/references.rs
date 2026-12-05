@@ -165,7 +165,7 @@ pub(super) fn serialized_size(value: &impl serde::Serialize) -> Result<usize> {
 }
 
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
-fn overflow() -> rtdb_types::Anomaly { error("allocation-overflow", "Schema reference allocation exceeds range") }
+fn overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow", "Schema reference allocation exceeds range") }
 
 #[cfg(test)]
 mod tests;

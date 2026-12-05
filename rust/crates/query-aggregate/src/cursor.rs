@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use rtdb_columnar::ArrowCell;
 use rtdb_types::MemoryReservation;
 use rtdb_expr::{is_true, sql_eq_in_timezone};
-use rtdb_types::numeric::number;
+use rtdb_value::numeric::number;
 use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileFraction, PercentileKind, Schema};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_query_columnar::keys::KeyWork;
@@ -81,12 +81,12 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 if let PercentileFraction::Parameter { index } = *fraction {
                     let _scratch = execution.memory().reserve(4096)?;
                     let value = execution.parameter(index)?.unwrap_or(&Value::Null);
-                    let resolved = number(value).ok_or_else(|| rtdb_types::Anomaly::incorrect("xtdb/expected-number", "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
+                    let resolved = number(value).ok_or_else(|| rtdb_value::error::Anomaly::incorrect("xtdb/expected-number", "Percentile fraction parameter must be a number").with_context("param", serde_json::json!(format!("?_{}", index))))?;
                     *fraction = PercentileFraction::Literal(resolved);
                 }
                 if let PercentileFraction::Literal(value) = *fraction && !(0.0..=1.0).contains(&value) {
-                    return Err(rtdb_types::Anomaly::incorrect("xtdb.operator.group-by/percentile-fraction-out-of-range",
-                        format!("percentile fraction must be between 0 and 1, got: {}", rtdb_types::java_f64_text(value))).with_context("fraction", serde_json::json!(value)));
+                    return Err(rtdb_value::error::Anomaly::incorrect("xtdb.operator.group-by/percentile-fraction-out-of-range",
+                        format!("percentile fraction must be between 0 and 1, got: {}", rtdb_value::float_text::java_f64_text(value))).with_context("fraction", serde_json::json!(value)));
                 }
             }
         }
@@ -286,7 +286,7 @@ impl PercentileKey {
         let key = match ty {
             LogicalType::Scalar(S::Decimal { .. }) => Self::Decimal,
             LogicalType::Scalar(S::Timestamp { .. } | S::Time { .. } | S::Duration(_) | S::DateDay | S::DateMilli
-                | S::Uuid | S::Interval(rtdb_types::IntervalUnit::YearMonth)) =>
+                | S::Uuid | S::Interval(rtdb_value::logical::IntervalUnit::YearMonth)) =>
                 Self::Native(NativeKeyKind::of(ty).expect("Fixed-width percentile key has a native sort reader")),
             _ => return Ok(None),
         };
@@ -483,7 +483,7 @@ impl DistinctSeen {
                 if argument.is_some() {
                     match KeyColumns::projection(input.batch, &positions).bind_typed(execution) {
                         Ok(readers) => typed = readers,
-                        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {},
+                        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {},
                         Err(error) => return Err(error),
                     }
                 }
@@ -737,7 +737,7 @@ impl CollectionVectors {
                 .ok_or_else(|| invalid("aggregate-size", "Percentile decimal conversion exceeds addressable memory"))?;
             match lease.grow_to(bytes) {
                 Ok(()) => {},
-                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => compatible = None,
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => compatible = None,
                 Err(error) => return Err(error),
             }
         }

@@ -100,10 +100,10 @@ impl Analyzer {
         ANALYZERS.iter().find(|(known, _)| *known == name).map(|&(_, analyzer)| analyzer)
     }
 
-    pub fn require(name: &str) -> rtdb_types::Result<Self> {
+    pub fn require(name: &str) -> rtdb_value::error::Result<Self> {
         Self::parse(name).ok_or_else(|| {
             let names = Self::names().collect::<Vec<_>>().join(", ");
-            rtdb_types::Anomaly::incorrect(
+            rtdb_value::error::Anomaly::incorrect(
                 "rtdb.search/unknown-analyzer",
                 format!("Unknown search analyzer '{name}'; expected one of {names}"),
             )

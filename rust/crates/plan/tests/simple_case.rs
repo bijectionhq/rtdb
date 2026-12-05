@@ -1,5 +1,5 @@
 use rtdb_plan::{Expr};
-use rtdb_types::{ListKind,LogicalType as L,ScalarType as S,TimeUnit,Value as V};
+use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V};
 
 #[test]
 fn simple_case_traverses_the_operand_and_every_candidate_and_result() {

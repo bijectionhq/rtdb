@@ -9,7 +9,7 @@ use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_types::source::CredentialRef;
-use rtdb_types::lineage::ForkFilter;
+use rtdb_value::lineage::ForkFilter;
 use rtdb_types::applied_cut::RestoreScopeChange;
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis};
@@ -41,7 +41,7 @@ pub struct SourceDeclaration {
 }
 
 /// A boxed future of a port's answer.
-pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_types::Result<T>> + Send + 'a>>;
+pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<T>> + Send + 'a>>;
 
 /// Something a database owes while it may be parked: a timer of `kind` due at `at`. Folded state, so it survives
 /// every crash; the writer hands its full set to [`timers::arm_owed`](super::timers::arm_owed) on every open and before

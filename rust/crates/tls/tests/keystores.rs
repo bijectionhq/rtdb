@@ -2,7 +2,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_tls::{KeyStore, ProtectedKeyStore, StoreFormat, StoreUse};
 use sha1::{Digest, Sha1};
 
-fn decode(bytes: &[u8], store: Option<&str>, key: Option<&str>, usage: StoreUse) -> rtdb_types::Result<KeyStore> {
+fn decode(bytes: &[u8], store: Option<&str>, key: Option<&str>, usage: StoreUse) -> rtdb_value::error::Result<KeyStore> {
     let memory = MemoryBudget::new(16 * 1024 * 1024);
     KeyStore::decode(bytes, StoreFormat::Java, usage, store, key, memory.reserve(KeyStore::allocation_bound_with_passwords(bytes.len(),store,key)?)?)
 }
@@ -209,7 +209,7 @@ fn pem_identity_has_no_java_store_alias() {
     assert_eq!(store.identities()[0].alias(), None);
 }
 
-fn protected(bytes: &[u8], password: Option<&str>, memory: &std::sync::Arc<MemoryBudget>) -> rtdb_types::Result<ProtectedKeyStore> {
+fn protected(bytes: &[u8], password: Option<&str>, memory: &std::sync::Arc<MemoryBudget>) -> rtdb_value::error::Result<ProtectedKeyStore> {
     ProtectedKeyStore::decode(bytes, password, memory.reserve(ProtectedKeyStore::allocation_bound(bytes.len(), password)?)?)
 }
 

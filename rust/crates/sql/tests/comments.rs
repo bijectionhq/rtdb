@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_sql::{PrepareOptions, parse, parse_control, prepare, split_statements};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 struct EmptyCatalog;
 impl Catalog for EmptyCatalog {

@@ -12,7 +12,7 @@ use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::spill::LocalSpillStorage;
-use rtdb_types::{Result, TableRef, kernel::Pos};
+use rtdb_value::{error::Result, id::TableRef, position::Pos};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_fold_persisted::io::read_page;

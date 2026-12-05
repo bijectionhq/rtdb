@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
-use rtdb_types::{Anomaly, PgType, Result};
+use rtdb_value::{error::{Anomaly, Result}, pg::PgType};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use crate::error::{cancelled, network, protocol};
 
@@ -15,7 +15,7 @@ pub(crate) async fn while_sending<T>(
 }
 
 pub(crate) fn delivery_error(error: Anomaly) -> Anomaly {
-    if error.is(rtdb_types::AnomalyKind::ReadExpired) {
+    if error.is(rtdb_value::error::AnomalyKind::ReadExpired) {
         network(error.message.as_deref().unwrap_or("The plaintext delivery grant expired"))
     } else {
         error
@@ -168,8 +168,8 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         let severity = if fatal { "FATAL" } else { "ERROR" };
         let mut fields = vec![(b'S', severity), (b'V', severity), (b'C', crate::error::frame_state(error)), (b'M', error.message.as_deref().unwrap_or(""))];
         if let Some(detail) = &detail { fields.push((b'D', detail)); }
-        if matches!(error.code.as_str(), rtdb_types::NOT_HELD | "xtdb/ingestion-stopped" | "rtdb.storage/closed")
-            || (self.gateway && error.code == rtdb_types::REPLICA_BEHIND)
+        if matches!(error.code.as_str(), rtdb_value::error::NOT_HELD | "xtdb/ingestion-stopped" | "rtdb.storage/closed")
+            || (self.gateway && error.code == rtdb_value::error::REPLICA_BEHIND)
         {
             fields.push((ANOMALY_CODE_FIELD, &error.code));
         }
@@ -219,7 +219,7 @@ mod tests {
     #[tokio::test]
     async fn nullable_error_primary_text_and_structured_details_preserve_their_policies() {
         for message in [None, Some(String::new()), Some("detail".into())] {
-            let error = Anomaly::new_nullable(rtdb_types::AnomalyCategory::Fault, "test/error", message.clone());
+            let error = Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Fault, "test/error", message.clone());
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let memory = MemoryBudget::new(1 << 20);
                 let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
@@ -242,8 +242,8 @@ mod tests {
 
     #[tokio::test]
     async fn placement_error_codes_are_independent_of_the_detail_format() {
-        for code in [rtdb_types::NOT_HELD, rtdb_types::REPLICA_BEHIND, "xtdb/ingestion-stopped", "rtdb.storage/closed"] {
-            let error = Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, code, "writer stopped");
+        for code in [rtdb_value::error::NOT_HELD, rtdb_value::error::REPLICA_BEHIND, "xtdb/ingestion-stopped", "rtdb.storage/closed"] {
+            let error = Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, code, "writer stopped");
             for fallback in [PgType::Json, PgType::JsonLd, PgType::Transit] {
                 let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
                 writer.error(&error, fallback, false).await.unwrap();

@@ -7,7 +7,7 @@ use ring::signature::{ED25519, UnparsedPublicKey};
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::RemoteStore;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, S3ObjectNamespace};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -240,7 +240,7 @@ mod tests {
                 assert_eq!(enrolled.unwrap(), allocation, "{case}");
                 let store = config.open_cell(&root, &remotes, IoRegion::new()).await.unwrap();
                 assert_eq!(store.read_object(&marker, ObjectRead::Whole).await.unwrap().as_ref(), allocation.as_bytes());
-                let Some(rtdb_types::PhysicalObjectPublication::Terminal(publication)) =
+                let Some(rtdb_value::position::PhysicalObjectPublication::Terminal(publication)) =
                     store.put_if(&object, Bytes::from_static(b"after enrollment"), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&object).unwrap()
                 else { panic!("the terminal provider returned no publication identity"); };
                 assert_eq!(config.enroll_terminal_cell(&remotes, evidence).await.unwrap(), allocation);
@@ -249,9 +249,9 @@ mod tests {
                 let inventory = config.versioned_inventory(&root, &remotes).await.unwrap();
                 let matched = inventory.terminal_release_targets(&object, &release, &publication).await.unwrap().unwrap();
                 assert_eq!(matched[0].condition, rtdb_types::S3TombstoneCondition::Matches(publication.etag.clone()));
-                let foreign = rtdb_types::TerminalObjectPublication { allocation: Uuid::new_v4(), ..publication.clone() };
+                let foreign = rtdb_value::position::TerminalObjectPublication { allocation: Uuid::new_v4(), ..publication.clone() };
                 assert!(inventory.terminal_release_targets(&object, &release, &foreign).await.unwrap().is_none());
-                let stale = rtdb_types::TerminalObjectPublication { etag: "\"old\"".into(), ..publication };
+                let stale = rtdb_value::position::TerminalObjectPublication { etag: "\"old\"".into(), ..publication };
                 assert!(inventory.terminal_release_targets(&object, &release, &stale).await.unwrap().is_none());
             } else {
                 assert!(enrolled.is_err(), "{case}");

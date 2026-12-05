@@ -4,7 +4,7 @@ use arrow_array::TimestampMicrosecondArray;
 use rtdb_plan::{Expr, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_query_functions::{calendar::CalendarProjection, parameters::BoundParameters, periods::{bounds, construct, range_bins}};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 use super::fixture_context;
 
@@ -14,7 +14,7 @@ fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
     use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Field};
 
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     let memory = MemoryBudget::new(1 << 20);
     let context = fixture_context(Arc::clone(&memory), "UTC", Timestamp(0));
@@ -47,8 +47,8 @@ mod tests {
     use rtdb_types::MemoryBudget;
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind};
 
-    use rtdb_types::CivilDate;
-    use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
+    use rtdb_value::calendar::CivilDate;
+    use rtdb_value::{logical::{LogicalType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 
     use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::{bounds, construct, range_bins, CalendarProjection}};
     use rtdb_query_functions::parameters::BoundParameters;

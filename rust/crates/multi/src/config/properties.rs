@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_types::MemoryBudget;
-use rtdb_types::{ObjectSort,Result};
+use {rtdb_types::ObjectSort, rtdb_value::error::Result};
 
 const MAX_BYTES: usize = 4096;
 

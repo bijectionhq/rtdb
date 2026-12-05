@@ -1,11 +1,11 @@
 use rtdb_plan::ScanCounts;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_observe::CursorPull;
 use rtdb_plan::{PhysicalNode, PhysicalOperator, ScanPath};
-use rtdb_types::{HostClock, Keyword, Result, TimeUnit, Value};
+use {rtdb_types::HostClock, rtdb_value::{id::Keyword, error::Result, logical::TimeUnit, value::Value}};
 use crate::{QueryContext, invalid};
 use rtdb_plan::{BoxPageCursor, OwnedPage, PageCursor};
 
@@ -95,7 +95,7 @@ impl AnalysisNode {
         let mut counts = self.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
         let child_time = self.children.iter().try_fold(0i64, |sum, child| {
             let counts = child.counts.lock().map_err(|_| invalid("analysis-state", "Analysis counters were poisoned"))?;
-            Ok::<_, rtdb_types::Anomaly>(sum.saturating_add(micros(counts.total)))
+            Ok::<_, rtdb_value::error::Anomaly>(sum.saturating_add(micros(counts.total)))
         })?;
         let attributes = match &self.attributes {
             Attributes::None => Value::Null,
@@ -128,7 +128,7 @@ fn bound(physical: &PhysicalNode) -> Result<usize> {
     let own = match physical.operator() { PhysicalOperator::Scan { scan, .. } => 4096usize.checked_add(scan.table.name.database.len()).and_then(|n| n.checked_add(scan.table.name.table.schema.len())).and_then(|n| n.checked_add(scan.table.name.table.table.len())).ok_or_else(size_error)?, _ => 4096 };
     physical.children().iter().try_fold(own, |bytes, child| bytes.checked_add(bound(child)?).ok_or_else(size_error))
 }
-fn size_error() -> rtdb_types::Anomaly { invalid("analysis-size", "Analysis metadata exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("analysis-size", "Analysis metadata exceeds addressable memory") }
 fn micros(value: Duration) -> i64 { value.as_micros().min(i64::MAX as u128) as i64 }
 fn integer(value: u64) -> Value { Value::I64(value.min(i64::MAX as u64) as i64) }
 fn duration(value: i64) -> Value { Value::Duration { value, unit: TimeUnit::Microsecond } }

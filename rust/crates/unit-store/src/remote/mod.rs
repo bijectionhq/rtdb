@@ -18,9 +18,7 @@ use object_store::{
     list::{PaginatedListOptions, PaginatedListStore},
     path::Path,
 };
-use rtdb_types::{
-    PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TerminalObjectPublication,
-};
+use rtdb_value::position::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TerminalObjectPublication};
 use std::{ops::Range, sync::Arc};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
@@ -219,7 +217,7 @@ impl RemoteStore {
         Ok(self)
     }
 
-    pub fn reclamation_ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
+    pub fn reclamation_ledger(&self) -> rtdb_value::error::Result<crate::ledger::Ledger> {
         let key = LEDGER_KEY;
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
         let exchange = ledger_exchange::ObjectLedgerExchange::new(self.objects.client.clone(), path, ObjectKey::new(key)?);
@@ -534,7 +532,7 @@ impl crate::ledger::LedgerRevisionSource for RemoteStore {
 
 #[async_trait::async_trait]
 impl crate::catalog_authority::CatalogAuthority for RemoteStore {
-    async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
+    async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_value::error::Result<bool> {
         let Some(ledger) = self.catalog.clone() else { return Ok(true); };
         self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
     }
@@ -609,7 +607,7 @@ impl ReservedReads for RemoteStore {
 
 #[async_trait]
 impl crate::retirement::Retirement for RemoteStore {
-    fn ledger(&self) -> rtdb_types::Result<Ledger> {
+    fn ledger(&self) -> rtdb_value::error::Result<Ledger> {
         self.reclamation_ledger()
     }
 
@@ -1332,8 +1330,8 @@ mod tests {
         };
         let error = provider_error(&key, error);
         assert!(matches!(&error, Error::PermissionDenied { key: actual, .. } if actual == key.as_str()));
-        let anomaly = rtdb_types::Anomaly::from(error);
-        assert_eq!(anomaly.category, rtdb_types::AnomalyCategory::Forbidden);
+        let anomaly = rtdb_value::error::Anomaly::from(error);
+        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["key"], key.as_str());
         assert!(anomaly.message.as_deref().is_some_and(|message| message.contains("injected provider denial")));

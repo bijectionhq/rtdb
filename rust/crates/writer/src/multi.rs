@@ -15,7 +15,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
     Decision, Frame, TransactPipeline, TransactState, TransactionRecord,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::MemoryBudget};
 use uuid::Uuid;
 
 use rtdb_log::segment_log::{SegmentLog, Epoch, segment_log_error, next};

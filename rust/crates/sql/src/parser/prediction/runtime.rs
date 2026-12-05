@@ -1,5 +1,5 @@
 use std::{alloc::Layout, marker::PhantomData, sync::Arc};
-use rtdb_types::{AllocationScope, Anomaly, MemoryBudget};
+use {rtdb_types::{AllocationScope, MemoryBudget}, rtdb_value::error::Anomaly};
 use rtdb_java_date::java_text::JavaText;
 use crate::lexer::{IndexedLexeme, StreamError, TokenStream};
 use crate::parser::grammar::{Grammar, GrammarError, OwnedGrammar, State, StateKindView, TokenSet, TokenType, TransitionView};
@@ -342,7 +342,7 @@ impl<'parse, 'sql, 'work> ParserSession<'parse, 'sql, '_, 'work> {
             self.work.reserve(layout.size()).map_err(PredictionError::Admission)?;
             let mut replacement = Vec::new();
             replacement.try_reserve_exact(capacity).map_err(|_| PredictionError::Admission(
-                Anomaly::incorrect("rtdb/allocation-failed", "Unable to allocate parser context children").with_kind(rtdb_types::AnomalyKind::ResourceExhausted)))?;
+                Anomaly::incorrect("rtdb/allocation-failed", "Unable to allocate parser context children").with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted)))?;
             replacement.append(children);
             *children = replacement;
         }

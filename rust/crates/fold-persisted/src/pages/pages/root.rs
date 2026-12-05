@@ -6,7 +6,7 @@ use rtdb_format::log::proto::publication;
 use rtdb_types::catalog::TableEntry;
 use rtdb_types::object_keys::TableSlug;
 use rtdb_store::ObjectStore;
-use rtdb_types::{Anomaly, ObjectNameKey, Result, TableRef, Timestamp, kernel::{DatabaseId, Digest, ObjectName, ObjectRef, Pos}};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{ObjectNameKey, kernel::{DatabaseId, Digest, ObjectName, ObjectRef}}};
 use serde::Serialize;
 
 use super::{

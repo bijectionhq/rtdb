@@ -7,7 +7,7 @@ use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::log_record::Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, segment_log_error}};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 
@@ -28,7 +28,7 @@ impl SeatLifecycle<'_> {
 impl MultiDatabase {
     pub fn admission(&self) -> WriterAdmission { self.seat.admission }
 
-    /// Refuses [`rtdb_types::SUSPENDED`] a commit this writer does not admit: any while its database is suspended, but one
+    /// Refuses [`rtdb_value::error::SUSPENDED`] a commit this writer does not admit: any while its database is suspended, but one
     /// that is `erasure_only`.
     pub(super) fn require_admitted(&self, erasure_only: bool) -> Result<()> {
         self.require_locally_clear()?;
@@ -56,7 +56,7 @@ impl MultiDatabase {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
         if pool.is_some_and(|pool| pool != log.db.pool.as_str()) {
-            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
                 "The workload grant names a different writer pool"));
         }
         let admission = match self.options.domain_storage.directory_registers() {
@@ -97,7 +97,7 @@ pub enum SegmentReading {
     NonErase { from: u64, end: u64, position: u64 },
     /// The reading failed: the segment stays until a later one succeeds. `erase_by` is the earliest deadline of the
     /// erases the database holds open, which its drop serves.
-    Unread { from: u64, end: u64, erase_by: Option<rtdb_types::Timestamp> },
+    Unread { from: u64, end: u64, erase_by: Option<rtdb_value::timestamp::Timestamp> },
 }
 
 impl SegmentReading {
@@ -227,7 +227,7 @@ fn suspended_scan_error(error: FindTxError) -> Result<Option<u64>> {
 }
 
 impl WriteView<'_> {
-    /// The append-time backstop of [`MultiDatabase::require_admitted`]: refuses [`rtdb_types::SUSPENDED`] a record that
+    /// The append-time backstop of [`MultiDatabase::require_admitted`]: refuses [`rtdb_value::error::SUSPENDED`] a record that
     /// commits more than an erase while the database is suspended.
     pub(super) fn require_append_admitted(&self, record: &Record) -> Result<()> {
         let admission = self.database.seat.admission;
@@ -258,7 +258,7 @@ mod scan_tests {
             assert_eq!(suspended_scan_error(FindTxError::Scan(error)).unwrap(), None);
         }
         let trimmed = suspended_scan_error(FindTxError::Scan(ScanError::Trimmed { floor: Lsn(3) }));
-        assert_eq!(trimmed.unwrap_err().code, rtdb_types::HISTORY_WINDOW);
+        assert_eq!(trimmed.unwrap_err().code, rtdb_value::error::HISTORY_WINDOW);
         let read = suspended_scan_error(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable)));
         assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
         let predicate = Anomaly::fault("test/predicate", "A malformed transaction");

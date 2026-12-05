@@ -4,7 +4,7 @@ use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{D
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{AllocationScope, ListKind, LogicalType, MemoryBudget, MemoryReservation, Result, ScalarType, StatsSeed, TimeUnit, Value};
+use {rtdb_types::{AllocationScope, MemoryBudget, MemoryReservation}, rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, id::StatsSeed, value::Value}};
 
 use crate::{Column, ColumnBatch, FloatVector, ScalarColumn, ScalarKey, nonnull, plain_key_metadata};
 use super::{KeyWork, NullEquality, combine_cell_hash};
@@ -296,7 +296,7 @@ impl TimestampKey {
     }
 
     fn local_micros(self, timezone: &str) -> Option<i64> {
-        let zone = self.zoned.then(|| rtdb_types::ZoneId::parse(timezone)).transpose().ok()?;
+        let zone = self.zoned.then(|| rtdb_value::zone::ZoneId::parse(timezone)).transpose().ok()?;
         self.unit.rescale_ticks(self.unit.local_ticks(self.value, zone.as_ref()).ok()?, TimeUnit::Microsecond).ok()
     }
 
@@ -349,7 +349,7 @@ impl<'a> DirectKey<'a> {
                 (LogicalType::Scalar(ScalarType::DateDay), DataType::Date32) =>
                     return Some(Self::Date(i64::from(cell.array.as_primitive::<Date32Type>().value(cell.row)))),
                 (LogicalType::Scalar(ScalarType::DateMilli), DataType::Date64) =>
-                    return Some(Self::Date(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_types::MILLIS_PER_DAY))),
+                    return Some(Self::Date(cell.array.as_primitive::<Date64Type>().value(cell.row).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))),
                 _ => {}
             }
         }
@@ -418,7 +418,7 @@ impl<'a> DirectKey<'a> {
                 unknown = true;
             } else if matches!(value.as_ref(), Value::Transit(_)) {
                 return None;
-            } else if left != rtdb_types::numeric::number(value.as_ref()) {
+            } else if left != rtdb_value::numeric::number(value.as_ref()) {
                 return Some(Some(false));
             }
         }
@@ -468,7 +468,7 @@ pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Opti
     let key = DirectKey::read_with_temporals(column, row, true)?;
     let scalar = match key { DirectKey::Scalar(scalar) => Some(scalar), _ => None };
     let retain_iid_limit = matches!(key, DirectKey::ScalarList(_) | DirectKey::Timestamp(_) | DirectKey::Date(_));
-    let hashes = (key.clone().hash_with(rtdb_columnar::xxhash32, seed.bloom.0), key.hash_with(rtdb_types::murmur3_32, seed.bloom.1));
+    let hashes = (key.clone().hash_with(rtdb_columnar::xxhash32, seed.bloom.0), key.hash_with(rtdb_value::murmur3::murmur3_32, seed.bloom.1));
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
@@ -848,7 +848,7 @@ impl DecodedKeys {
         };
         match result {
             Ok(()) => Ok(true),
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(false),
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(false),
             Err(error) => Err(error),
         }
     }
@@ -1098,7 +1098,7 @@ impl BatchKeyIndex {
         let bytes = positions.len().checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
         let _scratch = match context.memory().reserve(bytes) {
             Ok(scratch) => scratch,
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(()),
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(()),
             Err(error) => return Err(error),
         };
         let mut picks = Vec::with_capacity(positions.len());
@@ -1114,7 +1114,7 @@ impl BatchKeyIndex {
                 }
                 Ok(())
             }
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(()),
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -1243,7 +1243,7 @@ impl BatchKeyIndex {
     }
 }
 
-fn size_error() -> rtdb_types::Anomaly {
+fn size_error() -> rtdb_value::error::Anomaly {
     invalid("set-size", "Set key index exceeds addressable memory")
 }
 
@@ -1251,8 +1251,8 @@ pub fn validate_distinct_types(schema: &rtdb_plan::Schema) -> Result<()> {
     for field in schema.fields() { rtdb_plan::validate_equality_types(&field.data_type, &field.data_type)?; }
     Ok(())
 }
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
 
 #[cfg(test)]
@@ -1566,7 +1566,7 @@ mod tests {
             Value::F32(1.5), Value::F64(-2.25), Value::Utf8("text".into()), Value::Binary(vec![1, 2, 3]),
             Value::FixedSizeBinary(vec![4; 8]), Value::Uuid([7; 16]), Value::Oid(5), Value::Uri("http://example.com/a".into()),
             Value::list(vec![Value::F64(1.0), Value::Null, Value::F64(2.5)]), Value::list(vec![Value::I64(1), Value::I64(2)]),
-            Value::DateDay(19_000), Value::Timestamp { value: 1_700_000_000_000_000, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
+            Value::DateDay(19_000), Value::Timestamp { value: 1_700_000_000_000_000, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) },
         ];
         for value in values {
             let logical = value.logical_type();
@@ -1636,7 +1636,7 @@ mod tests {
         let Column::Arrow { array, field, logical } = &plain.columns[0] else { unreachable!() };
         for (annotation, value) in [
             (rtdb_columnar::EXTENSION_NAME_KEY, "unknown"),
-            (rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY, "1000"),
+            (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "1000"),
         ] {
             let metadata = HashMap::from([(annotation.into(), value.into())]);
             let invalid = (**field).clone().with_metadata(metadata.clone());
@@ -1655,7 +1655,7 @@ mod tests {
     fn date_keys_share_hashes_and_compare_by_the_containing_day() {
         let context = context();
         let days = [Value::DateDay(-1), Value::DateDay(i32::MAX)];
-        let millis = [Value::DateMilli(-1), Value::DateMilli(i64::from(i32::MAX) * rtdb_types::MILLIS_PER_DAY)];
+        let millis = [Value::DateMilli(-1), Value::DateMilli(i64::from(i32::MAX) * rtdb_value::calendar::MILLIS_PER_DAY)];
         let page = |values: &[Value]| {
             let logical = values[0].logical_type();
             let array = rtdb_columnar::copy_array(&logical, values).unwrap();
@@ -1696,7 +1696,7 @@ mod tests {
     #[test]
     fn generic_row_key_borrows_the_existing_value_and_releases_its_scratch() {
         let context = context();
-        let mut fields = rtdb_types::StructFields::new();
+        let mut fields = rtdb_value::ordered::StructFields::new();
         fields.insert("text".into(), Value::Utf8("payload".repeat(4096)));
         let page = ColumnBatch::settled(vec![Column::Values(vec![Value::Struct(fields)])],
             1, context.memory.reserve(1 << 16).unwrap()).unwrap();
@@ -1713,10 +1713,10 @@ mod tests {
 
     #[test]
     fn projected_row_key_admits_calendar_objects_on_an_owned_copy() {
-        use rtdb_types::{CalendarDate, CivilDate, DateUnit};
+        use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
 
         let context = context();
-        let mut fields = rtdb_types::StructFields::new();
+        let mut fields = rtdb_value::ordered::StructFields::new();
         fields.insert("day".into(), Value::Date(CalendarDate::new(CivilDate::from_epoch_day(7).unwrap(), DateUnit::Day)));
         let page = ColumnBatch::settled(vec![Column::Values(vec![Value::Struct(fields)])],
             1, context.memory.reserve(4096).unwrap()).unwrap();
@@ -1995,7 +1995,7 @@ mod tests {
     #[test]
     fn direct_key_candidates_preserve_scalar_uri_preflight_on_hash_collisions() {
         use arrow_array::BinaryArray;
-        use rtdb_types::Value;
+        use rtdb_value::value::Value;
 
         let context = context();
         let n = 1_i64 << 55;
@@ -2042,7 +2042,7 @@ mod tests {
 
     #[test]
     fn composite_keys_decode_only_the_column_that_needs_scalar_semantics() {
-        use rtdb_types::{LogicalType, ScalarType};
+        use rtdb_value::logical::{LogicalType, ScalarType};
 
         let context = context();
         let vector = |value| Value::list(vec![value]);
@@ -2080,7 +2080,7 @@ mod tests {
     fn selected_uri_alias_keys_keep_raw_hash_preflight_and_borrow_the_text() {
         use arrow_array::{Array, UnionArray};
         use arrow_schema::UnionFields;
-        use rtdb_types::{LogicalType, ScalarType};
+        use rtdb_value::logical::{LogicalType, ScalarType};
 
         let context = context();
         let uri = LogicalType::Scalar(ScalarType::Uri);

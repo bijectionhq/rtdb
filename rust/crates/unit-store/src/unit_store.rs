@@ -115,7 +115,7 @@ fn lease_ended(key: &ObjectKey) -> Error {
 
 
 
-fn malformed(key: &ObjectKey, error: rtdb_types::Anomaly) -> Error {
+fn malformed(key: &ObjectKey, error: rtdb_value::error::Anomaly) -> Error {
     Error::MalformedUnit { key: key.to_string(), reason: error.message.unwrap_or(error.code) }
 }
 
@@ -909,8 +909,8 @@ mod tests {
             let key = ObjectKey::new(key).unwrap();
             let refused = writer.put(&key, Bytes::from_static(b"plaintext")).await.unwrap_err();
             assert!(matches!(&refused, Error::UnsealedKeyFamily { .. }), "{key} is refused");
-            let anomaly = rtdb_types::Anomaly::from(refused);
-            assert_eq!((anomaly.code.as_str(), anomaly.category), ("rtdb/unsealed-key-family", rtdb_types::AnomalyCategory::Fault));
+            let anomaly = rtdb_value::error::Anomaly::from(refused);
+            assert_eq!((anomaly.code.as_str(), anomaly.category), ("rtdb/unsealed-key-family", rtdb_value::error::AnomalyCategory::Fault));
             assert!(matches!(store.read_object(&key, ObjectRead::Whole).await, Err(Error::UnsealedKeyFamily { .. })));
             assert!(matches!(store.delete(&key).await, Err(Error::UnsealedKeyFamily { .. })));
         }
@@ -957,8 +957,8 @@ mod tests {
         clock.advance(keyhome::L_KEY);
         let erased = store.read_object(&unit, ObjectRead::Whole).await.unwrap_err();
         assert!(matches!(&erased, Error::KeyPunctured { .. }));
-        assert_eq!(rtdb_types::Anomaly::from(erased).code, "rtdb/unit-unreadable");
-        assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Range(0..4)).await.unwrap_err()).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_value::error::Anomaly::from(erased).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_value::error::Anomaly::from(store.read_object(&unit, ObjectRead::Range(0..4)).await.unwrap_err()).code, "rtdb/unit-unreadable");
     }
 
     #[tokio::test]
@@ -1050,7 +1050,7 @@ mod tests {
         assert_eq!(&store.read_object(&unit, ObjectRead::Whole).await.unwrap()[..], b"forgettable", "another node's puncture reaches the cache with the lease");
         clock.advance(keyhome::L_KEY);
         for _ in 0..2 {
-            assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
+            assert_eq!(rtdb_value::error::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
         }
     }
 
@@ -1066,7 +1066,7 @@ mod tests {
         puncture_elsewhere(&store, &raw, &unit, &clock).await;
         clock.advance(keyhome::L_KEY);
         let refused = pool.get(&unit).await.err().unwrap();
-        assert_eq!(rtdb_types::Anomaly::from(refused).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_value::error::Anomaly::from(refused).code, "rtdb/unit-unreadable");
     }
 
     #[tokio::test]
@@ -1078,7 +1078,7 @@ mod tests {
         assert_eq!(pool.get(&unit).await.unwrap().as_slice(), b"forgettable");
 
         puncture(&store, &raw, &unit).await;
-        assert_eq!(rtdb_types::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
-        assert_eq!(rtdb_types::Anomaly::from(pool.get(&unit).await.err().unwrap()).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_value::error::Anomaly::from(store.read_object(&unit, ObjectRead::Whole).await.unwrap_err()).code, "rtdb/unit-unreadable");
+        assert_eq!(rtdb_value::error::Anomaly::from(pool.get(&unit).await.err().unwrap()).code, "rtdb/unit-unreadable");
     }
 }

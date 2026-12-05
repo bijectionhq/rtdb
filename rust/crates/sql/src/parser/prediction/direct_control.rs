@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{AllocationScope, Anomaly, MemoryReservation};
+use {rtdb_types::{AllocationScope, MemoryReservation}, rtdb_value::error::Anomaly};
 use crate::lexer::{ScanError, StreamError};
 use super::{ParserEnvironment, PredictionError, RuntimeError, with_bail_fallback};
 use super::no_viable_report::ListenerDiagnostic;
@@ -15,10 +15,10 @@ impl StatementSyntaxDiagnostic {
 
     /// Copies the unnormalized input into `sql` context under the listener’s existing budget.
     /// Returns an error if the size overflows or the budget declines the reservation.
-    pub fn with_sql_context(self, original: &str) -> rtdb_types::Result<ContextualStatementDiagnostic> {
+    pub fn with_sql_context(self, original: &str) -> rtdb_value::error::Result<ContextualStatementDiagnostic> {
         let mut listener = self.0;
         let bytes = original.len().checked_add(1024)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.sql/allocation-size", "SQL diagnostic context exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?;
+            .ok_or_else(|| Anomaly::incorrect("rtdb.sql/allocation-size", "SQL diagnostic context exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?;
         let context_charge = listener.budget().reserve(bytes)?;
         listener.anomaly.context.insert("sql".into(), original.into());
         Ok(ContextualStatementDiagnostic { listener, _context_charge: context_charge })
@@ -40,7 +40,7 @@ impl ContextualStatementDiagnostic {
 impl ParserEnvironment {
     pub(in crate::parser) fn statement_syntax_diagnostic(
         &mut self, source: &str, root: StatementRoot, work: &AllocationScope,
-    ) -> rtdb_types::Result<Option<StatementSyntaxDiagnostic>> {
+    ) -> rtdb_value::error::Result<Option<StatementSyntaxDiagnostic>> {
         let result = with_bail_fallback(self, source, work, |session, _| {
             match root {
                 StatementRoot::Direct => session.direct_sql_statement()?,

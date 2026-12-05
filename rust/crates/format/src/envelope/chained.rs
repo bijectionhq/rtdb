@@ -1,9 +1,6 @@
 use bytes::{BufMut, Bytes};
 use prost::Message;
-use rtdb_types::{
-    Result, Term, TermSequence,
-    kernel::{RootPublish, Header, Pos, Removed},
-};
+use {rtdb_value::{error::Result, position::Pos}, rtdb_types::{Term, TermSequence, kernel::{RootPublish, Header, Removed}}};
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
@@ -297,7 +294,7 @@ fn require_writer_sequence(sequence: Option<TermSequence>) -> Result<TermSequenc
 }
 
 impl TryFrom<RootPublish> for proto::CheckpointPublish {
-    type Error = rtdb_types::Anomaly;
+    type Error = rtdb_value::error::Anomaly;
 
     fn try_from(root_publish: RootPublish) -> Result<Self> {
         Ok(Self {
@@ -314,7 +311,7 @@ impl TryFrom<RootPublish> for proto::CheckpointPublish {
 }
 
 impl TryFrom<proto::CheckpointPublish> for RootPublish {
-    type Error = rtdb_types::Anomaly;
+    type Error = rtdb_value::error::Anomaly;
 
     fn try_from(wire: proto::CheckpointPublish) -> Result<Self> {
         let missing = || super::invalid("Checkpoint publication is missing a required field");
@@ -335,8 +332,8 @@ impl TryFrom<proto::CheckpointPublish> for RootPublish {
             codec: wire.codec.ok_or_else(missing)?,
             chain: digest(wire.chain)?,
             fold: digest(wire.fold)?,
-            t_through: rtdb_types::Timestamp(wire.t_through.ok_or_else(missing)?),
-            reader_lease_floor: rtdb_types::Timestamp(wire.reader_lease_floor.ok_or_else(missing)?),
+            t_through: rtdb_value::timestamp::Timestamp(wire.t_through.ok_or_else(missing)?),
+            reader_lease_floor: rtdb_value::timestamp::Timestamp(wire.reader_lease_floor.ok_or_else(missing)?),
             writer_history_floor,
         })
     }
@@ -411,7 +408,7 @@ mod tests {
                     version: None,
                 }),
                 trie_key: Some(
-                    rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(14))
+                    rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(14))
                         .unwrap()
                         .to_string(),
                 ),
@@ -508,8 +505,8 @@ mod tests {
             codec: u64::MAX,
             chain: [4; DIGEST_LENGTH],
             fold: [5; DIGEST_LENGTH],
-            t_through: rtdb_types::Timestamp(-3),
-            reader_lease_floor: rtdb_types::Timestamp::MIN,
+            t_through: rtdb_value::timestamp::Timestamp(-3),
+            reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
             writer_history_floor: 0,
         };
         let wire = proto::CheckpointPublish::try_from(root_publish.clone()).unwrap();

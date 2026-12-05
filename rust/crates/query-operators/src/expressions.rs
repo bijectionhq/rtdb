@@ -35,7 +35,7 @@ use rtdb_plan::{Expr, NamedExpr, Schema};
 use rtdb_plan::Field;
 #[cfg(test)]
 use rtdb_query_columnar::single_batch;
-use rtdb_types::{HostClock, ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
+use {rtdb_types::HostClock, rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value}};
 
 use crate::invalid;
 use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods, projection, search};
@@ -306,7 +306,7 @@ mod tests {
     use super::*;
     use arrow_array::{BooleanArray, Float32Array, Float64Array, Int32Array, Int64Array, StringArray};
     use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Schema, UnaryOp};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     struct Random(u64);
     impl Random {
@@ -467,7 +467,7 @@ mod tests {
 
         let pressure = memory.reserve(memory.available_bytes()).unwrap();
         assert!(matches!(crate::unnest::list_expansion(&batch, 0, &logical, context.as_ref()),
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted)));
+            Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted)));
         drop(pressure);
         let wrong_width = LogicalType::List {
             kind: ListKind::FixedSizeList(1), element: Box::new(LogicalType::Scalar(ScalarType::I64)),
@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn row_evaluated_declared_scalars_build_the_column_scalar_result_packs() {
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
         let memory = MemoryBudget::new(1 << 24);
         let baseline = memory.used_bytes();
         let micros = |value, timezone: Option<&str>| Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: timezone.map(Into::into) };
@@ -873,7 +873,7 @@ mod tests {
     async fn residual_predicates_borrow_selected_struct_fields_and_list_cells() {
         let source = MemoryBudget::new(1 << 25);
         let large = "x".repeat(1 << 21);
-        let ty = LogicalType::Struct(rtdb_types::StructFields::from([
+        let ty = LogicalType::Struct(rtdb_value::ordered::StructFields::from([
             ("selected".into(), LogicalType::Scalar(ScalarType::I64)),
             ("untouched".into(), LogicalType::Scalar(ScalarType::Utf8)),
         ]));
@@ -973,7 +973,7 @@ mod tests {
     #[test]
     fn projections_the_kernels_bind_or_the_calendar_writes_are_shaped() {
         use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
-        use rtdb_types::{StructFields, TimeUnit};
+        use rtdb_value::{ordered::StructFields, logical::TimeUnit};
 
         let instant = ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let mut record = field(4, ScalarType::I64);
@@ -1183,7 +1183,7 @@ mod tests {
     async fn a_text_timestamp_literal_filters_a_zoned_column_without_the_row_evaluator() {
         let memory = MemoryBudget::new(1 << 22);
         let zone = Some("UTC".to_owned());
-        let input = field(0, ScalarType::Timestamp { unit: rtdb_types::TimeUnit::Microsecond, timezone: zone.clone() });
+        let input = field(0, ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: zone.clone() });
         let schema = Schema::new(vec![input.clone()]).unwrap();
         let at = 1_578_528_000_000_000_i64;
         let array = arrow_array::TimestampMicrosecondArray::from(vec![Some(at - 1), Some(at), None, Some(at + 1)]).with_timezone("UTC");
@@ -1197,7 +1197,7 @@ mod tests {
         filter.scalar_fallbacks = Some(0);
         let page = filter.next_batch().await.unwrap().unwrap();
         assert_eq!(filter.scalar_fallbacks, Some(0));
-        let timestamp = |value| Value::Timestamp { value, unit: rtdb_types::TimeUnit::Microsecond, timezone: zone.clone() };
+        let timestamp = |value| Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: zone.clone() };
         assert_eq!((0..page.len).map(|row| page.columns[0].value(row).unwrap()).collect::<Vec<_>>(), [timestamp(at), timestamp(at + 1)]);
     }
 
@@ -1212,7 +1212,7 @@ mod tests {
     #[tokio::test]
     async fn session_dependent_temporal_predicates_filter_without_the_row_evaluator() {
         let memory = MemoryBudget::new(1 << 22);
-        let micros = rtdb_types::TimeUnit::Microsecond;
+        let micros = rtdb_value::logical::TimeUnit::Microsecond;
         let zone = Some("America/New_York".to_owned());
         let input = field(0, ScalarType::Timestamp { unit: micros, timezone: zone.clone() });
         let schema = Schema::new(vec![input.clone()]).unwrap();
@@ -1247,7 +1247,7 @@ mod tests {
     #[tokio::test]
     async fn session_dependent_projections_keep_clock_and_date_children_in_arrow() {
         let memory = MemoryBudget::new(1 << 20);
-        let micros = rtdb_types::TimeUnit::Microsecond;
+        let micros = rtdb_value::logical::TimeUnit::Microsecond;
         let at = 1_704_085_200_000_000_i64;
         let timezone = "America/New_York";
         let timestamp = ScalarType::Timestamp { unit: micros, timezone: Some("UTC".to_owned()) };
@@ -1281,7 +1281,7 @@ mod tests {
     #[tokio::test]
     async fn a_shifted_clock_filters_without_the_row_evaluator() {
         let memory = MemoryBudget::new(1 << 22);
-        let micros = rtdb_types::TimeUnit::Microsecond;
+        let micros = rtdb_value::logical::TimeUnit::Microsecond;
         let zone = Some("Europe/London".to_owned());
         let input = field(0, ScalarType::Timestamp { unit: micros, timezone: zone.clone() });
         let schema = Schema::new(vec![input.clone()]).unwrap();
@@ -1307,13 +1307,13 @@ mod tests {
     #[tokio::test]
     async fn duration_shifts_stay_in_the_filter_kernel() {
         let memory = MemoryBudget::new(1 << 20);
-        let unit = rtdb_types::TimeUnit::Microsecond;
+        let unit = rtdb_value::logical::TimeUnit::Microsecond;
         let timezone = "America/New_York";
         let timestamp = |timezone: &str| ScalarType::Timestamp { unit, timezone: Some(timezone.into()) };
         let schema = Schema::new(vec![field(0, timestamp(timezone))]).unwrap();
         let at = 1_730_611_800_000_000_i64;
         let day = Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("P1DT0.0000019S").unwrap());
-        let quarter_second = Expr::Literal(Value::Duration { value: 250, unit: rtdb_types::TimeUnit::Millisecond });
+        let quarter_second = Expr::Literal(Value::Duration { value: 250, unit: rtdb_value::logical::TimeUnit::Millisecond });
         let now = Expr::Call { name: "now".into(), args: vec![], return_type: LogicalType::Scalar(timestamp("UTC")) };
         let now = rtdb_plan::bind_clock_timezone(now, Some(timezone)).unwrap();
         for (shifted, boundary) in [
@@ -1338,7 +1338,7 @@ mod tests {
 
     #[tokio::test]
     async fn promoted_duration_shifts_stay_in_the_filter_kernel() {
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
         let duration = Expr::DurationLiteral(rtdb_java_date::DurationLiteral::parse("PT0.0000019S").unwrap());
@@ -2087,7 +2087,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 20);
         let ids = [
-            Value::Utf8("東京".into()), Value::Keyword(rtdb_types::Keyword::from_name(":ns/東京")),
+            Value::Utf8("東京".into()), Value::Keyword(rtdb_value::id::Keyword::from_name(":ns/東京")),
             Value::I8(i8::MIN), Value::I16(-1), Value::I32(0), Value::I64(i64::MAX),
             Value::U8(u8::MAX), Value::Uuid([0xa5; 16]), Value::Null,
         ];
@@ -2122,7 +2122,7 @@ mod tests {
             for (row, value) in ids[range].iter().enumerate() {
                 match value {
                     Value::Null => assert!(handles.is_null(row)),
-                    Value::U8(_) => assert_eq!(handles.value(row), rtdb_types::EntityId::Integer(-1).handle_bytes().as_slice()),
+                    Value::U8(_) => assert_eq!(handles.value(row), rtdb_value::id::EntityId::Integer(-1).handle_bytes().as_slice()),
                     id => assert_eq!(handles.value(row), id.entity_id().unwrap().handle_bytes().as_slice()),
                 }
             }
@@ -2236,7 +2236,7 @@ mod tests {
 
         for [first, second] in [[5, 0], [0, 5]] {
             let mut cursor = record_projection_cursor(batch(&[(0, 1), (0, first), (0, second)]), schema.clone(), vec![host.clone()], &memory);
-            let expected = rtdb_types::UriParts::parse(uris[first].unwrap()).unwrap_err();
+            let expected = rtdb_value::uri::UriParts::parse(uris[first].unwrap()).unwrap_err();
             let error = cursor.next_batch().await.err().unwrap();
             assert_eq!(error.code, expected.code);
             assert_eq!(error.message, expected.message);
@@ -2335,7 +2335,7 @@ mod tests {
                         let expected = if extension == "uri" {
                             Value::Uri(text.into())
                         } else {
-                            Value::Keyword(rtdb_types::Keyword::from_name(text))
+                            Value::Keyword(rtdb_value::id::Keyword::from_name(text))
                         };
                         assert_eq!(column.value(row).unwrap(), expected);
                     }
@@ -2371,7 +2371,7 @@ mod tests {
             let mut cursor =
                 record_projection_cursor(batch, schema.clone(), vec![cast.clone()], &memory);
             cursor.scalar_fallbacks = Some(0);
-            let expected = rtdb_types::UriParts::parse(first).unwrap_err();
+            let expected = rtdb_value::uri::UriParts::parse(first).unwrap_err();
             let error = cursor.next_batch().await.err().unwrap();
             assert_eq!(error.code, expected.code);
             assert_eq!(error.message, expected.message);
@@ -2647,7 +2647,7 @@ mod tests {
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         for (index, expression) in expressions.iter().enumerate() {
             for (row, values) in rows.iter().enumerate() {
@@ -2710,7 +2710,7 @@ mod tests {
         assert_eq!(cursor.scalar_fallbacks, Some(0));
         drop(cursor);
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         for (index, expression) in expressions.iter().enumerate() {
             for (row, values) in rows.iter().enumerate() {
@@ -3109,7 +3109,7 @@ mod tests {
         assert_eq!(source_memory.used_bytes(), 0);
 
         let mut cursor = record_projection_cursor(batch(&"a".repeat(1 << 18)), schema, vec![reverse], &memory);
-        assert!(cursor.next_batch().await.err().unwrap().is(rtdb_types::AnomalyKind::ResourceExhausted));
+        assert!(cursor.next_batch().await.err().unwrap().is(rtdb_value::error::AnomalyKind::ResourceExhausted));
         drop(cursor);
         assert_eq!(memory.used_bytes(), 0);
         assert_eq!(source_memory.used_bytes(), 0);
@@ -3434,7 +3434,7 @@ mod tests {
                 assert!(page.column_reservation(index).backing()[0].bytes() >= child.get_array_memory_size());
                 for (row, label) in expected.into_iter().enumerate() {
                     let label = cells[row].map_or(Value::Null, |_| Value::Utf8(label.into()));
-                    assert_eq!(page.columns[index].value(row).unwrap(), Value::Struct(rtdb_types::StructFields::from([("label".into(), label)])));
+                    assert_eq!(page.columns[index].value(row).unwrap(), Value::Struct(rtdb_value::ordered::StructFields::from([("label".into(), label)])));
                 }
             }
         }
@@ -3471,7 +3471,7 @@ mod tests {
             assert!(page.column_reservation(0).backing()[0].bytes() >= child.get_array_memory_size());
             for (row, label) in expected.into_iter().enumerate() {
                 let label = label.map_or(Value::Null, |text| Value::Utf8(text.into()));
-                assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_types::StructFields::from([("label".into(), label)])));
+                assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_value::ordered::StructFields::from([("label".into(), label)])));
             }
             drop(page);
             assert_eq!(memory.used_bytes(), 0);
@@ -3525,7 +3525,7 @@ mod tests {
         let child = record.column(0).as_any().downcast_ref::<StringArray>().unwrap();
         assert_eq!(child.iter().collect::<Vec<_>>(), [Some("ABC"), None]);
         for (row, label) in [Value::Utf8("ABC".into()), Value::Null].into_iter().enumerate() {
-            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_types::StructFields::from([("label".into(), label)])));
+            assert_eq!(page.columns[0].value(row).unwrap(), Value::Struct(rtdb_value::ordered::StructFields::from([("label".into(), label)])));
         }
     }
 
@@ -3563,7 +3563,7 @@ mod tests {
 
     #[tokio::test]
     async fn multi_field_record_keeps_case_and_division_children_beside_peer_columns() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let schema = Schema::new(vec![
@@ -3600,7 +3600,7 @@ mod tests {
 
     #[tokio::test]
     async fn multi_field_record_division_keeps_mixed_nulls_columnar_and_row_path_errors() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let schema = Schema::new(vec![field(0, ScalarType::I64), field(1, ScalarType::I64), field(2, ScalarType::Utf8)]).unwrap();
@@ -3643,7 +3643,7 @@ mod tests {
 
     fn row_path_projection(expression: &Expr, schema: &Schema, batch: &ColumnBatch, memory: &Arc<MemoryBudget>) -> Vec<Result<Value>> {
         let scope = rtdb_expr::EvaluationScope::new(memory).unwrap();
-        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+        let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
             outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
         (0..batch.len).map(|row| {
             let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -3896,7 +3896,7 @@ mod tests {
 
     #[tokio::test]
     async fn computed_record_lends_nested_concat_and_coalesced_field_columns() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let first = Value::Struct(StructFields::from([("note".into(), Value::Utf8("é".into()))]));
@@ -3987,7 +3987,7 @@ mod tests {
     #[tokio::test]
     async fn row_evaluated_decimals_within_their_precision_pack_to_one_decimal128_column() {
         use arrow_array::Decimal128Array;
-        use rtdb_types::DecimalValue;
+        use rtdb_value::decimal_text::DecimalValue;
 
         let memory = MemoryBudget::new(1 << 20);
         let input = field(0, ScalarType::I64);
@@ -4021,7 +4021,7 @@ mod tests {
 
     #[test]
     fn a_decimal_beyond_its_declared_precision_stays_out_of_a_scalar_page() {
-        use rtdb_types::DecimalValue;
+        use rtdb_value::decimal_text::DecimalValue;
 
         let memory = MemoryBudget::new(1 << 20);
         let decimal = |coefficient: i128| Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), 2, 0, 128).unwrap());
@@ -4039,7 +4039,7 @@ mod tests {
 
     #[tokio::test]
     async fn computed_patch_keeps_each_selected_old_layout_and_missing_row() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let first = Value::Struct(StructFields::from([("a".into(), Value::I64(1)), ("kept".into(), Value::I64(7))]));
@@ -4183,7 +4183,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_projection_reads_nested_nullable_selected_parents() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let source = MemoryBudget::new(1 << 20);
         let memory = MemoryBudget::new(1 << 17);
@@ -4230,7 +4230,7 @@ mod tests {
 
     #[tokio::test]
     async fn nested_field_keeps_selected_children_when_one_record_layout_omits_the_parent() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let source = MemoryBudget::new(1 << 20);
@@ -4274,7 +4274,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_projection_row_copy_keeps_selected_nested_layout_and_last_field() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let mut documents = field(0, ScalarType::I64);
@@ -4312,7 +4312,7 @@ mod tests {
 
     #[tokio::test]
     async fn record_projection_row_copy_distinguishes_absent_and_null_nested_keys() {
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let absent = Value::Struct(StructFields::from([("id".into(), Value::I64(1))]));
@@ -4360,7 +4360,7 @@ mod tests {
     #[test]
     fn collected_lists_preserve_nested_record_presence_for_the_next_expression() {
         use arrow_array::RecordBatch;
-        use rtdb_types::StructFields;
+        use rtdb_value::ordered::StructFields;
 
         let memory = MemoryBudget::new(1 << 20);
         let first = Value::Struct(StructFields::from([("a".into(), Value::I64(1))]));
@@ -4508,7 +4508,7 @@ mod tests {
             let batch = batch(&mut random, 64, &memory);
             let expression = arithmetic(&mut random, &schema, 3);
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
             let column = match rtdb_query_functions::column(&expression, &schema, &batch, rtdb_expr::Parameters::Values(&[]), &memory) {
@@ -4579,7 +4579,7 @@ mod tests {
             };
             let truth = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&parameters)).unwrap().unwrap_or_else(|| panic!("the kernel evaluates {predicate:?}"));
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&parameters), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             for (row, expected) in truth.iter().enumerate() {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -4601,7 +4601,7 @@ mod tests {
             let Some(truth) = rtdb_query_functions::truth(&predicate, &schema, &batch, rtdb_expr::Parameters::Values(&[])).unwrap() else { continue };
             evaluated += 1;
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             for (row, expected) in truth.iter().enumerate() {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();
@@ -4618,7 +4618,7 @@ mod tests {
         use super::*;
         use arrow_array::TimestampMicrosecondArray;
         use rtdb_plan::CastTarget;
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
 
         fn utc() -> ScalarType { ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) } }
         fn local() -> ScalarType { ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: None } }
@@ -4727,7 +4727,7 @@ mod tests {
             for round in 0..3000 {
                 let batch = batch(&mut random, 32, &memory);
                 let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-                let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
+                let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_value::instant_text::Instant::from(Timestamp(0)), timezone: "UTC",
                     outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
                 let rows: Vec<Vec<Value>> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect()).collect();
                 if round % 2 == 0 {
@@ -4999,7 +4999,7 @@ impl BatchCursor for BatchExpressions {
                         }
                         lease.shrink_to(retained)?;
                     }
-                    Err(error) if matches!(kernel, rtdb_plan::Expr::List(_)) && error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {},
+                    Err(error) if matches!(kernel, rtdb_plan::Expr::List(_)) && error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {},
                     Err(error) => return Err(error),
                 }
             }
@@ -5115,7 +5115,7 @@ impl BatchCursor for BatchExpressions {
                         drop(scratch);
                         columns.push(column);
                     }
-                    Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => columns.push(Column::Values(values)),
+                    Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => columns.push(Column::Values(values)),
                     Err(error) => return Err(error),
                 }
             } else {
@@ -5146,7 +5146,7 @@ async fn evaluate_score_column(
     let retained = lease.bytes();
     match lease.grow_to(retained.checked_add(bound).ok_or_else(size_error)?) {
         Ok(()) => (),
-        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => return Ok(None),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => return Ok(None),
         Err(error) => return Err(error),
     }
 
@@ -5156,7 +5156,7 @@ async fn evaluate_score_column(
         match execution.evaluate_invocation_row(scope, invocation, rtdb_expr::ExpressionRow::Borrowed(&input)).await? {
             Value::F64(score) => scores.append_value(score),
             Value::Null => scores.append_null(),
-            _ => return Err(rtdb_types::Anomaly::fault("rtdb.query/cosine-result", "Cosine projection produced a value other than a score or null")),
+            _ => return Err(rtdb_value::error::Anomaly::fault("rtdb.query/cosine-result", "Cosine projection produced a value other than a score or null")),
         }
         scope.reset()?;
     }
@@ -5176,7 +5176,7 @@ fn settle_primitive_column(column: &Column, lease: &mut MemoryReservation, retai
 mod integer_comparison_tests {
     use super::*;
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
-    use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 
     #[test]
     fn an_integer_column_compared_with_a_constant_keeps_nulls_unknown_either_way_round() {

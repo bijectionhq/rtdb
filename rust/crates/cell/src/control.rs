@@ -38,7 +38,7 @@ use rtdb_store::directory::registers::named::{LossRecord, LossStage, NamedRecord
 use crate::registers::name::NameRecord;
 use crate::registers::route::Tier;
 use rtdb_identity::{Certified, Clock as _};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::edge::{Control, Edge, PoolSide, WindowSide};
 use crate::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, check_window};
@@ -411,8 +411,8 @@ fn asked_window(tier: Tier, window_secs: Option<u64>) -> Result<()> {
 /// Whether a node's refusal leaves another node of the pool to try.
 fn retryable(refusal: &Anomaly) -> bool {
     matches!(refusal.code.as_str(), "rtdb.multi/stopping" | "rtdb.multi/peer-io" | "rtdb.multi/peer-unreachable"
-        | rtdb_types::TERMINAL_UNSEALED)
-        || refusal.code.as_str() == rtdb_types::NOT_HELD
+        | rtdb_value::error::TERMINAL_UNSEALED)
+        || refusal.code.as_str() == rtdb_value::error::NOT_HELD
         || refusal.code.starts_with("rtdb.overload")
 }
 
@@ -638,7 +638,7 @@ mod tests {
     #[test]
     fn missing_terminal_evidence_is_retryable_through_the_lifecycle() {
         use rtdb_adapter_server::protocol::proto::{Empty, refusal::Reason};
-        use rtdb_types::TERMINAL_UNSEALED;
+        use rtdb_value::error::TERMINAL_UNSEALED;
 
         let missing = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED, "");
         assert!(retryable(&missing));

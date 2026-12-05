@@ -5,7 +5,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_keys::UnitName;
 use rtdb_unit_store::spill::SpilledFile;
 use rtdb_types::object_keys::legacy_database_id;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_types::kernel::ObjectName;
 
 use super::SegmentCompactor;
@@ -30,7 +30,7 @@ impl SegmentCompactor {
         let name = names.next();
         let unit = ObjectKey::new(name.to_string()).and_then(UnitName::new).map_err(crate::invalid)?;
         let stored = self.store.put_unit_file(&unit, form, file.path()).await.map_err(|error| {
-            rtdb_types::Anomaly::from(error).with_context("key", unit.key().to_string().into()).with_context("operation", "put_file".into())
+            rtdb_value::error::Anomaly::from(error).with_context("key", unit.key().to_string().into()).with_context("operation", "put_file".into())
         })?;
         Ok(publication::PhysicalObject {
             sealed: rtdb_format::sealed_under(stored.sealed.map(|sealed| (sealed.seal, sealed.pages))),

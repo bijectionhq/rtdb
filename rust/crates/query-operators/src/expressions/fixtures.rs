@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::MemoryBudget;
 use rtdb_query_columnar::BatchWork;
-use rtdb_types::{Instant, Result};
+use rtdb_value::{instant_text::Instant, error::Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::expression_execution::ExpressionContext;

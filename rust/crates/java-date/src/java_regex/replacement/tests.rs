@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_types::{AnomalyCategory, MemoryBudget};
+use {rtdb_value::error::AnomalyCategory, rtdb_types::MemoryBudget};
 use rtdb_types::AllocationScope;
 
 fn units(value: &str) -> Vec<u16> { value.encode_utf16().collect() }

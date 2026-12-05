@@ -42,11 +42,11 @@ impl Collection for FixtureCollection {
         ByReachability.audit(storage, db).await
     }
 
-    async fn page_unfinished_drop(&self, storage: &DomainStorage, db: Uuid, deadline: Option<rtdb_types::Timestamp>) {
+    async fn page_unfinished_drop(&self, storage: &DomainStorage, db: Uuid, deadline: Option<rtdb_value::timestamp::Timestamp>) {
         ByReachability.page_unfinished_drop(storage, db, deadline).await
     }
 
-    async fn page_unread_suspension(&self, storage: &DomainStorage, db: Uuid, end: u64, erase_by: rtdb_types::Timestamp) {
+    async fn page_unread_suspension(&self, storage: &DomainStorage, db: Uuid, end: u64, erase_by: rtdb_value::timestamp::Timestamp) {
         ByReachability.page_unread_suspension(storage, db, end, erase_by).await
     }
 

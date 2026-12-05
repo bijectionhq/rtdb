@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use arrow_schema::{Schema, SchemaRef};
-use rtdb_columnar::{DecimalParameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters, decimal_parameters, decimal_storage_precision, decimal_storage_scale, map_schema_fields, with_decimal_parameters};
-use rtdb_types::{Anomaly, Result};
+use {rtdb_value::decimal_arrow::DecimalParameters, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, rtdb_value::decimal_arrow::decimal_field_parameters, rtdb_value::decimal_arrow::decimal_parameters, rtdb_value::decimal_arrow::decimal_storage_precision, rtdb_value::decimal_arrow::decimal_storage_scale, rtdb_columnar::map_schema_fields, rtdb_value::decimal_arrow::with_decimal_parameters};
+use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) struct DecimalSchema { native: SchemaRef, pub wire: SchemaRef, decimals: Vec<DecimalParameters> }
 impl DecimalSchema {

@@ -7,7 +7,7 @@ use rtdb_cell::database_handle::read_progress::AppliedProgress;
 use rtdb_cell::database_handle::read_capture::CapturedHead;
 use rtdb_cell::database_handle::read_files::DatabaseFiles;
 use rtdb_cell::database_handle::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::MemoryBudget};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -212,7 +212,7 @@ fn image_at(history: &[StoredEvent], valid_at: Timestamp) -> Option<Arc<StructFi
 
 #[test]
 fn change_rows_close_the_previous_image_and_open_the_written_one() {
-    use rtdb_types::Iid;
+    use rtdb_value::id::Iid;
 
     let table = TableRef::new("public", "facts");
     let id = EntityId::Integer(2);

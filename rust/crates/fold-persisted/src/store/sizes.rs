@@ -3,7 +3,7 @@
 
 use ::store::derive;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value, position::WireBasis as Basis};
 use serde::{Deserialize, Serialize};
 
 use crate::meta::store_rows::STORE_SCHEMA;
@@ -122,7 +122,7 @@ pub struct StorageSizes {
 
 impl StorageSizes {
     /// The balances at `at`, from every entity of [`store_sizes_table`] as read there, newest version first.
-    pub fn from_rows(at: Basis, entities: &[(Vec<u8>, Vec<StoredEvent>)], system_time: rtdb_types::Timestamp) -> Result<Self> {
+    pub fn from_rows(at: Basis, entities: &[(Vec<u8>, Vec<StoredEvent>)], system_time: rtdb_value::timestamp::Timestamp) -> Result<Self> {
         let mut buckets = Vec::new();
         for (_, events) in entities {
             let Some(current) = events.iter().find(|event| event.valid_time.contains(system_time)) else { continue; };

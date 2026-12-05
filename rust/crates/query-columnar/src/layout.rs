@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, Stru
 use arrow_schema::{DataType, Field as ArrowField, UnionMode};
 use rtdb_columnar::copy_selected_cells;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{LogicalType, Result, ScalarType};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result};
 
 use crate::size_error;
 
@@ -74,7 +74,7 @@ pub fn primitive_numeric(ty: &LogicalType) -> bool {
 
 pub fn readable_numeric_union(field: &ArrowField) -> bool {
     let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
-    rtdb_types::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
+    rtdb_value::list_value::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
         rtdb_columnar::from_field(leg).is_ok_and(|ty| {
             let ty = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
             primitive_numeric(ty) && rtdb_columnar::leg_name(ty).is_ok_and(|name| name == *leg.name())

@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_types::{MemoryBudget, MemoryReservation, Result};
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 pub(crate) fn partition_count(blocks: usize,minimum: usize) -> Result<usize> {
     if minimum == 0 || minimum > i32::MAX as usize || !minimum.is_power_of_two() { return Err(invalid("join-partitions","Minimum join partitions must be a positive signed power of two")); }
@@ -52,7 +52,7 @@ impl Iterator for Candidates<'_> {
     }
 }
 
-fn size_error() -> rtdb_types::Anomaly { invalid("join-size","Join rows, partitions or index exceed supported allocation bounds") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("join-size","Join rows, partitions or index exceed supported allocation bounds") }
 
 #[cfg(test)]
 mod tests {
@@ -78,6 +78,6 @@ mod tests {
 
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

@@ -2,7 +2,7 @@ use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
 use rtdb_log::{log_error, write_error};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::decide::{self, Outcome};
 

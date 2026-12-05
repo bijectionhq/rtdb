@@ -1,6 +1,6 @@
 #![allow(unexpected_cfgs)]
 
-use crate::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

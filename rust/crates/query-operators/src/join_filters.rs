@@ -5,7 +5,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
-use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
+use {rtdb_value::{id::{Iid, StatsSeed}, logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::TableIids};
 use {rtdb_query_columnar::{Column, ColumnBatch}, crate::invalid, rtdb_query_columnar::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 use rtdb_query_columnar::nonnull;
 use rtdb_query_columnar::{BatchWork, ScalarKey};
@@ -492,7 +492,7 @@ fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rt
     let Ok(Some((_, bytes))) = cell.decimal_coefficient() else { return Ok(None); };
     scope.reserve(column.bound(row)?)?;
     let width = usize::from(*bit_width / 8);
-    let key = ScalarKey::Float(rtdb_types::decimal_bytes_to_f64(&bytes[bytes.len() - width..], *scale));
+    let key = ScalarKey::Float(rtdb_value::decimal_float::decimal_bytes_to_f64(&bytes[bytes.len() - width..], *scale));
     Ok(Some(key.bloom_hashes(seed)))
 }
 
@@ -503,7 +503,7 @@ fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
 
 fn keyword(name: &str) -> TransitValue { TransitValue::Keyword(name.into()) }
 fn map_bound(count: usize) -> Result<usize> { count.checked_mul(512).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error) }
-fn size_error() -> rtdb_types::Anomaly { invalid("pushdown-size", "Join filter allocation exceeds addressable memory") }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("pushdown-size", "Join filter allocation exceeds addressable memory") }
 
 #[cfg(test)]
 mod tests {
@@ -512,12 +512,12 @@ mod tests {
         SortedIidProbe, StatsSeed, Value, iid_candidate_limit};
     use rtdb_format::metadata::LeafColumns;
     use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
-    use rtdb_types::{EntityId, StructFields, TableIids};
+    use {rtdb_value::{id::EntityId, ordered::StructFields}, rtdb_types::TableIids};
 
     fn seed() -> StatsSeed { rtdb_testkit::keys::stats_seed() }
     fn seeded() -> SeededBloom { SeededBloom { seed: seed(), filter: BloomFilter::default() } }
 
-    fn probe_iids() -> TableIids { rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")) }
+    fn probe_iids() -> TableIids { rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")) }
     use std::sync::Arc;
 
     #[test]
@@ -678,7 +678,7 @@ mod tests {
         assert!(filters.needs_entity_iid_proof(schema.fields()));
         assert!(filters.sorted_iid_probe(schema.fields(), false, Iid::MIN).is_none());
         let candidates = filters.iid_filter(schema.fields(), true).unwrap();
-        assert_eq!(candidates, &[probe_iids().of(&EntityId::Keyword(rtdb_types::Keyword::from_name(spelling.as_str())))]);
+        assert_eq!(candidates, &[probe_iids().of(&EntityId::Keyword(rtdb_value::id::Keyword::from_name(spelling.as_str())))]);
     }
 
     #[test]
@@ -801,8 +801,8 @@ mod tests {
     #[test]
     fn a_join_bloom_finds_its_own_lineage_values_and_never_prunes_another_lineage_page() {
         let memory = MemoryBudget::new(2 << 20);
-        let one = StatsSeed::derive(&[1; 32]).unwrap();
-        let two = StatsSeed::derive(&[2; 32]).unwrap();
+        let one = StatsSeed::from_subkey([1; 32]);
+        let two = StatsSeed::from_subkey([2; 32]);
         let field = Field { id: ColumnId(0), name: "k".into(), qualifier: None, qualified_only: false, unnamed: false,
             data_type: LogicalType::Scalar(ScalarType::Utf8) };
         let schema = Schema::new(vec![field.clone()]).unwrap();

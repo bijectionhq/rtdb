@@ -311,7 +311,7 @@ fn admitted_utf16_copy_preserves_authority_failure_before_copying_storage() {
     let cause = JavaString::copy_utf16_with_admission(&source, |bytes| {
         calls += 1;
         assert_eq!(bytes, JavaString::allocation_bound_utf16(&source).unwrap());
-        Err(rtdb_types::Anomaly::incorrect("fixture/text-admission-denied", "denied by caller"))
+        Err(rtdb_value::error::Anomaly::incorrect("fixture/text-admission-denied", "denied by caller"))
     }).unwrap_err();
     assert_eq!(calls, 1);
     assert_eq!(cause.code, "fixture/text-admission-denied");

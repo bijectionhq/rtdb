@@ -13,7 +13,7 @@ use rtdb_columnar::{
     estimate_null_copy_cell_bytes, from_field, leg_name,
 };
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{ListKind, ListValue, ListView, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, error::Result, value::Value};
 
 use crate::{Column, scalar_layout, size_error};
 
@@ -272,7 +272,7 @@ fn output_row(cell: ArrowCell<'_>, logical: LogicalType) -> Option<OutputRow<'_>
     };
     if !cell.has_scalar_storage(scalar) { return None; }
     if *scalar == ScalarType::Uri {
-        rtdb_types::UriParts::parse(cell.array.as_string::<i32>().value(cell.row)).ok()?;
+        rtdb_value::uri::UriParts::parse(cell.array.as_string::<i32>().value(cell.row)).ok()?;
     }
     let LogicalType::Scalar(mut scalar) = rtdb_columnar::execution_type(nonnull(&logical)) else { return None; };
     if let (ScalarType::FixedSizeBinary(width), DataType::FixedSizeBinary(actual)) = (&mut scalar, cell.field.data_type()) {
@@ -534,7 +534,7 @@ fn gather_sequence(field: &Field, rows: &[OutputRow<'_>]) -> Result<Option<Array
                     if *kind == ListKind::TimestampTzRange {
                         let OutputRow::Scalar(_, scalar @ ScalarType::Timestamp { .. }) = &mut row else { return Ok(None); };
                         *scalar = ScalarType::Timestamp {
-                            unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+                            unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
                         };
                     }
                     selections.push(row);

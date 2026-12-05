@@ -19,8 +19,8 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::Instant;
-use rtdb_types::Result;
+use rtdb_value::instant_text::Instant;
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchAccelerator, SearchArtefacts, SearchDefinition, SearchFile, definitions_in};
@@ -79,14 +79,14 @@ type DefinitionKey = (String, Vec<(Option<(i64, i64)>, Option<i64>)>);
 
 /// A recorded search file a scan could not read, awaiting the lane's check; its owner is the trie or partition group the file was built over.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Suspect { pub database: String, pub table: rtdb_types::TableRef, pub owner: rtdb_types::object_keys::ArtefactOwner, pub artefact_id: rtdb_types::object_keys::ArtefactId, pub version: i64 }
+pub struct Suspect { pub database: String, pub table: rtdb_value::id::TableRef, pub owner: rtdb_types::object_keys::ArtefactOwner, pub artefact_id: rtdb_types::object_keys::ArtefactId, pub version: i64 }
 
 /// The recorded files, logical runs and term directories scans could not read, which each database's lane waits on and repairs.
 #[derive(Default)]
 pub struct Repairs {
     files: Mutex<BTreeSet<Suspect>>,
-    runs: Mutex<BTreeSet<(String, rtdb_types::TableRef, [u8; 32])>>,
-    term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_types::object_keys::ArtefactId, i64)>>,
+    runs: Mutex<BTreeSet<(String, rtdb_value::id::TableRef, [u8; 32])>>,
+    term_directories: Mutex<BTreeSet<(String, rtdb_value::id::TableRef, rtdb_types::object_keys::ArtefactId, i64)>>,
     reported: Mutex<BTreeMap<String, Arc<RepairSignal>>>,
 }
 
@@ -121,41 +121,41 @@ impl Repairs {
     pub fn is_suspect(&self, suspect: &Suspect) -> bool { self.files.lock().contains(suspect) }
     pub fn clear(&self, suspect: &Suspect) { self.files.lock().remove(suspect); }
 
-    pub(crate) fn report_run(&self, database: &str, table: &rtdb_types::TableRef,
-        run: &rtdb_format::log::proto::SearchRun, error: &rtdb_types::Anomaly) {
+    pub(crate) fn report_run(&self, database: &str, table: &rtdb_value::id::TableRef,
+        run: &rtdb_format::log::proto::SearchRun, error: &rtdb_value::error::Anomaly) {
         if !FileError::from_anomaly(error.clone()).needs_repair() { return; }
         if let Ok(id) = run.identity() {
             self.mark_run(database, table, id);
         }
     }
 
-    pub(crate) fn mark_run(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
+    pub(crate) fn mark_run(&self, database: &str, table: &rtdb_value::id::TableRef, id: [u8; 32]) {
         let mut runs = self.runs.lock();
         if runs.len() < 1024 && runs.insert((database.to_owned(), table.clone(), id)) {
             self.notifier(database).report();
         }
     }
 
-    pub(crate) fn runs(&self, database: &str) -> Vec<(rtdb_types::TableRef, [u8; 32])> {
+    pub(crate) fn runs(&self, database: &str) -> Vec<(rtdb_value::id::TableRef, [u8; 32])> {
         self.runs.lock().iter().filter(|(name, _, _)| name == database).map(|(_, table, id)| (table.clone(), *id)).collect()
     }
 
-    pub(crate) fn clear_run(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
+    pub(crate) fn clear_run(&self, database: &str, table: &rtdb_value::id::TableRef, id: [u8; 32]) {
         self.runs.lock().remove(&(database.to_owned(), table.clone(), id));
     }
 
-    fn mark_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
+    fn mark_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
         let mut directories = self.term_directories.lock();
         if directories.len() < 1024 && directories.insert((database.to_owned(), table.clone(), id.clone(), version)) {
             self.notifier(database).report();
         }
     }
 
-    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) -> bool {
+    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) -> bool {
         self.term_directories.lock().contains(&(database.to_owned(), table.clone(), id.clone(), version))
     }
 
-    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
+    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
         self.term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
     }
 
@@ -302,7 +302,7 @@ impl LivePostingPage {
                 minimum_id = minimum_id.zip(id).map(|(left, right)| left.min(right));
                 if let Some((present, _, range)) = &prepared {
                     if !present.value(range.start + ids.len()) {
-                        return Err(rtdb_types::Anomaly::fault("rtdb.search/invalid-delta", "Committed text row has no token sequence"));
+                        return Err(rtdb_value::error::Anomaly::fault("rtdb.search/invalid-delta", "Committed text row has no token sequence"));
                     }
                 } else if let Some(builder) = &mut builder {
                     analyzer.append_tokens(text, builder.values());
@@ -518,7 +518,7 @@ struct ServingColumn {
 }
 
 pub(crate) struct ServingPostings {
-    flushed: Option<rtdb_types::TransactionKey>,
+    flushed: Option<rtdb_value::position::TransactionKey>,
     columns: BTreeMap<crate::delta::Column, ServingColumn>,
 }
 
@@ -619,39 +619,39 @@ impl LivePostings {
     }
 }
 
-type LiveKey = (String, rtdb_types::TableRef, String, rtdb_text::Analyzer, usize);
+type LiveKey = (String, rtdb_value::id::TableRef, String, rtdb_text::Analyzer, usize);
 
 /// Why a recorded search file could not be used; only a file that is gone or whose bytes are wrong is worth rebuilding.
 #[derive(Debug)]
-pub enum FileError { Missing, Corrupt(rtdb_types::Anomaly), Unavailable(rtdb_types::Anomaly) }
+pub enum FileError { Missing, Corrupt(rtdb_value::error::Anomaly), Unavailable(rtdb_value::error::Anomaly) }
 
 impl FileError {
     pub fn needs_repair(&self) -> bool { !matches!(self, Self::Unavailable(_)) }
 
-    pub(crate) fn into_anomaly(self) -> rtdb_types::Anomaly {
+    pub(crate) fn into_anomaly(self) -> rtdb_value::error::Anomaly {
         match self {
-            Self::Missing => rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "Search artefact object is missing"),
+            Self::Missing => rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "Search artefact object is missing"),
             Self::Corrupt(error) | Self::Unavailable(error) => error,
         }
     }
 
-    pub(crate) fn from_anomaly(error: rtdb_types::Anomaly) -> Self {
+    pub(crate) fn from_anomaly(error: rtdb_value::error::Anomaly) -> Self {
         match error.kind {
-            Some(rtdb_types::AnomalyKind::MissingObject) => Self::Missing,
-            Some(rtdb_types::AnomalyKind::CorruptObject) => Self::Corrupt(error),
+            Some(rtdb_value::error::AnomalyKind::MissingObject) => Self::Missing,
+            Some(rtdb_value::error::AnomalyKind::CorruptObject) => Self::Corrupt(error),
             _ => Self::Unavailable(error),
         }
     }
 }
 
 /// A recorded search file that is gone from the object store, reported as the object store reports it.
-pub(crate) fn missing_object(key: &str) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::fault("rtdb.storage/missing-object", rtdb_types::store::Error::MissingObject(key.to_owned()).to_string())
-        .with_kind(rtdb_types::AnomalyKind::MissingObject)
+pub(crate) fn missing_object(key: &str) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::fault("rtdb.storage/missing-object", rtdb_types::store::Error::MissingObject(key.to_owned()).to_string())
+        .with_kind(rtdb_value::error::AnomalyKind::MissingObject)
 }
 
-pub(crate) fn corrupt_file(message: &str) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::fault("rtdb.search/corrupt-file", message).with_kind(rtdb_types::AnomalyKind::CorruptObject)
+pub(crate) fn corrupt_file(message: &str) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::fault("rtdb.search/corrupt-file", message).with_kind(rtdb_value::error::AnomalyKind::CorruptObject)
 }
 
 /// An opened file, and the buffer pool it was read through: a pool is one database's storage for as long as it is open.
@@ -846,7 +846,7 @@ impl SearchRuntime {
         let store = storage.object_store();
         let remote = !fresh && store.supports_scan_ranges(key);
         let memory = storage.prepaid_metadata_budget().unwrap_or(&self.tree_admission);
-        let result: rtdb_types::Result<_> = async {
+        let result: rtdb_value::error::Result<_> = async {
             let local = store.local_file(key).await?;
             if let Some(local) = local {
                 let bytes = bytes::Bytes::from_owner(crate::Source::mapped(local)?);
@@ -964,7 +964,7 @@ impl SearchRuntime {
         }
         if let Some(locator) = ranged {
             let opened = match SearchFile::open_remote(storage, key, locator, columns).await {
-                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) && self.files.lock().weight > 0 => {
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) && self.files.lock().weight > 0 => {
                     self.release_file_cache();
                     SearchFile::open_remote(storage, key, locator, columns).await
                 }
@@ -1036,7 +1036,7 @@ impl SearchRuntime {
         match self.built_inner(database, storage, build, memory, cancellation).await {
             Ok(file) => Ok(Some(file)),
             Err(crate::file::BuildError::InputOrder(_)) => Ok(None),
-            Err(crate::file::BuildError::Anomaly(error)) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
+            Err(crate::file::BuildError::Anomaly(error)) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
             Err(crate::file::BuildError::Anomaly(error)) => Err(error),
         }
     }
@@ -1059,7 +1059,7 @@ impl SearchRuntime {
             Arc::new(OnceCell::new())
         };
         let outcome = cell.get_or_try_init(|| async {
-            let lease = storage.get(data).await.map_err(rtdb_types::Anomaly::from)?;
+            let lease = storage.get(data).await.map_err(rtdb_value::error::Anomaly::from)?;
             let ceiling = crate::file::ceiling_of(trie.recency());
             let indexing = memory.reserve(crate::lane::indexing_allowance(i64::try_from(lease.as_slice().len()).unwrap_or(i64::MAX)))?;
             let (indexed, token) = (columns.to_vec(), cancellation.clone());
@@ -1070,7 +1070,7 @@ impl SearchRuntime {
                     arrow_buffer::Buffer::from(bytes::Bytes::from_owner(lease)), &indexed, analyzer, token, input_memory)?;
                 crate::file::build_query_pages(&indexed, pages, ceiling, indexing,
                     |bytes| built.and_then(|built| built.lock().reserve(bytes)))
-            }).await.map_err(|error| rtdb_types::Anomaly::fault("rtdb.search/build", error.to_string()))??;
+            }).await.map_err(|error| rtdb_value::error::Anomaly::fault("rtdb.search/build", error.to_string()))??;
             let file = Arc::new(file);
             if let Some(weight) = weight {
                 self.built.lock().cache.insert(cache_key.clone(), (Arc::downgrade(storage), Arc::clone(&file)), weight);
@@ -1210,7 +1210,7 @@ impl SearchRuntime {
         })
     }
 
-    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
+    pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_value::id::TableRef, id: &rtdb_types::object_keys::ArtefactId, version: i64) {
         self.record_serving_gap();
         self.repairs.mark_term_directory(database, table, id, version);
     }
@@ -1227,7 +1227,7 @@ impl rtdb_fold_persisted::io::SearchAudit for SearchRunAudit {
     async fn visit_run_versions(
         &self, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_types::object_keys::TableSlug,
         run: &rtdb_format::log::proto::SearchRun,
-        visit: &mut (dyn FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send),
+        visit: &mut (dyn FnMut(rtdb_value::id::Iid, rtdb_value::timestamp::Timestamp, u64) -> Result<()> + Send),
     ) -> Result<usize> {
         visit_run_versions(storage, memory, slug, run, visit).await
     }
@@ -1238,7 +1238,7 @@ impl rtdb_fold_persisted::io::SearchAudit for SearchRunAudit {
 /// reads to confirm that no erased version remains in a reachable run. Returns the number of document pages read.
 async fn visit_run_versions(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, slug: &rtdb_types::object_keys::TableSlug, run: &rtdb_format::log::proto::SearchRun,
-    mut visit: impl FnMut(rtdb_types::Iid, rtdb_types::Timestamp, u64) -> Result<()> + Send,
+    mut visit: impl FnMut(rtdb_value::id::Iid, rtdb_value::timestamp::Timestamp, u64) -> Result<()> + Send,
 ) -> Result<usize> {
     let key = ObjectKey::new(run.object_key()?)?;
     let locator = std::str::from_utf8(run.locator()).ok().and_then(crate::file::TreeLocator::decode)
@@ -1253,7 +1253,7 @@ async fn visit_run_versions(
         for document in documents {
             let document = document?;
             let (system_from, position, commit_position) = document.position;
-            let version = rtdb_types::RowVersion { iid: document.iid, system_from, position, commit_position };
+            let version = rtdb_value::time::RowVersion { iid: document.iid, system_from, position, commit_position };
             visit(document.iid, system_from, version.ordinal())?;
         }
         Ok(())
@@ -1269,7 +1269,7 @@ mod tests {
     #[tokio::test]
     async fn repair_reports_coalesce_and_wake_a_waiting_lane() {
         let repairs = Repairs::default();
-        let table = rtdb_types::TableRef::new("public", "docs");
+        let table = rtdb_value::id::TableRef::new("public", "docs");
         repairs.mark_run("db", &table, [1; 32]);
         repairs.mark_run("db", &table, [2; 32]);
 
@@ -1287,7 +1287,7 @@ mod tests {
         assert!(matches!(FileError::from_anomaly(missing), FileError::Missing));
         assert!(matches!(FileError::from_anomaly(rtdb_types::store::Error::MissingObject("k".into()).into()), FileError::Missing));
         assert!(matches!(FileError::from_anomaly(corrupt_file("bad root")), FileError::Corrupt(_)));
-        let worded_alike = rtdb_types::Anomaly::fault("rtdb.storage/missing-object", "k");
+        let worded_alike = rtdb_value::error::Anomaly::fault("rtdb.storage/missing-object", "k");
         assert!(matches!(FileError::from_anomaly(worded_alike), FileError::Unavailable(_)));
     }
 
@@ -1296,7 +1296,7 @@ mod tests {
         use rtdb_format::data::{StoredEvent, StoredOperation};
         use rtdb_fold_persisted::live::{LiveIndex, StagedWrite, TableWrite};
         use rtdb_fold_persisted::live::IndexBatch;
-        use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value};
+        use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 
         let table = TableRef::new("public", "docs");
         let memory = MemoryBudget::new(8 << 20);
@@ -1388,14 +1388,14 @@ mod tests {
         let store = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         let columns = vec!["body".to_string()];
-        let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];
+        let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_value::time::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a2f3-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &rows, "job").unwrap().into()).await.unwrap();
         let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let file = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         assert_eq!(pool.retained_bytes(), 0, "nothing was read through the buffer pool");
         store.delete(&key).await.unwrap();
-        assert_eq!(file.matches("body", &rtdb_text::Query::parse("overdue"), rtdb_types::TemporalBounds { valid_time: rtdb_types::Interval::ALL, system_time: rtdb_types::Interval::ALL }).unwrap().len(), 1, "the mapping outlives the delete");
+        assert_eq!(file.matches("body", &rtdb_text::Query::parse("overdue"), rtdb_value::time::TemporalBounds { valid_time: rtdb_value::time::Interval::ALL, system_time: rtdb_value::time::Interval::ALL }).unwrap().len(), 1, "the mapping outlives the delete");
         assert!(Arc::ptr_eq(&file, &runtime.file("xtdb", &pool, &key, &columns).await.unwrap()), "a mapped file is kept");
         runtime.forget_file("xtdb", &key);
         assert!(matches!(runtime.file("xtdb", &pool, &key, &columns).await, Err(FileError::Missing)));
@@ -1412,9 +1412,9 @@ mod tests {
         let (memory, cancellation) = (rtdb_types::MemoryBudget::new(1 << 30), CancellationToken::new());
         let data = ObjectKey::new("tables/docs/data/l00-rc-b00.arrow").unwrap();
         let data_file = || {
-            let event = rtdb_format::data::StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_types::Iid([1; 16]), system_from: rtdb_types::Timestamp(1), valid_time: rtdb_types::Interval::new(rtdb_types::Timestamp(0), rtdb_types::Timestamp::MAX).unwrap(),
-                operation: rtdb_format::data::StoredOperation::Put(rtdb_types::StructFields::from([("body".into(), rtdb_types::Value::Utf8("an overdue invoice".into()))])), recency: None };
-            let batch = rtdb_format::data::build_event_batch(&[event], Some(rtdb_types::StructFields::from([("body".into(), rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8))])), None).unwrap();
+            let event = rtdb_format::data::StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_value::id::Iid([1; 16]), system_from: rtdb_value::timestamp::Timestamp(1), valid_time: rtdb_value::time::Interval::new(rtdb_value::timestamp::Timestamp(0), rtdb_value::timestamp::Timestamp::MAX).unwrap(),
+                operation: rtdb_format::data::StoredOperation::Put(rtdb_value::ordered::StructFields::from([("body".into(), rtdb_value::value::Value::Utf8("an overdue invoice".into()))])), recency: None };
+            let batch = rtdb_format::data::build_event_batch(&[event], Some(rtdb_value::ordered::StructFields::from([("body".into(), rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8))])), None).unwrap();
             bytes::Bytes::from(rtdb_format::ipc::write_file(&batch.schema(), &[batch]).unwrap())
         };
         store.put(&data, data_file()).await.unwrap();
@@ -1480,7 +1480,7 @@ mod tests {
         use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
-        let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put,
+        let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_value::time::EventOp::Put,
             values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} another{} overdue", index * 7)))] }).collect();
         let bytes = crate::build_search_file(&columns, &rows, "job").unwrap();
         let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2, &rtdb_testkit::TestHostClock));
@@ -1520,7 +1520,7 @@ mod live_coverage_tests {
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_fold_persisted::live::{LiveTable, TableWrite};
     use rtdb_fold_persisted::live::IndexBatch;
-    use rtdb_types::{EntityId, Interval, StructFields, TableRef, Timestamp, Value};
+    use rtdb_value::{id::{EntityId, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     #[test]
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {

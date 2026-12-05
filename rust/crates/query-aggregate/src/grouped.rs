@@ -6,7 +6,7 @@ use rtdb_columnar::CellReadCheck;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{AggregateExpr, AggregateFunction};
 use rtdb_query_columnar::{BatchWork, Column, ColumnBatch};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
 use crate::{AggregateTypes, NumericCell, ScalarAccumulator, ScalarEvaluation, ScalarState, SumFactory,
     decimal_type, duration_null, sum_state, vector_double, without_nullability};
@@ -31,15 +31,15 @@ impl ScalarEvaluation for AggregateScalars {
     }
 
     fn decimal_sum(
-        previous: Option<&rtdb_types::DecimalValue>, input: Option<&rtdb_types::DecimalValue>,
+        previous: Option<&rtdb_value::decimal_text::DecimalValue>, input: Option<&rtdb_value::decimal_text::DecimalValue>,
         precision: i32, scale: i32, bit_width: u16,
-    ) -> Result<rtdb_types::DecimalValue> {
+    ) -> Result<rtdb_value::decimal_text::DecimalValue> {
         rtdb_expr::decimal_sum(previous, input, precision, scale, bit_width)
     }
 
-    fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_types::decimal_text(value) }
+    fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String { rtdb_value::decimal_text::decimal_text(value) }
 
-    fn decimal_to_f64(value: &rtdb_types::DecimalValue) -> f64 { rtdb_expr::decimal_to_f64(value) }
+    fn decimal_to_f64(value: &rtdb_value::decimal_text::DecimalValue) -> f64 { rtdb_expr::decimal_to_f64(value) }
 }
 
 #[derive(Clone, Copy)]
@@ -100,7 +100,7 @@ impl<'a> Rows<'a> {
                     }
                 };
                 if logical == &LogicalType::Nothing {
-                    return Err(rtdb_types::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+                    return Err(rtdb_value::error::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
                 }
                 CellReadCheck::admit(field, array, logical, offset, work.memory())?
             };
@@ -241,10 +241,10 @@ impl ScalarGroups {
                 }));
                 let decimal = column.filter(|column| {
                     let Some((precision, scale, 128)) = decimal_type(output) else { return false; };
-                    let expected = rtdb_columnar::DecimalParameters { precision, scale, bit_width: 128 };
+                    let expected = rtdb_value::decimal_arrow::DecimalParameters { precision, scale, bit_width: 128 };
                     admits_reduction_column(column, |field, logical| decimal_leaf(field, logical) && (
                         field.data_type() == &DataType::Null
-                            || rtdb_columnar::decimal_field_parameters(field).is_ok_and(|params| params == Some(expected))
+                            || rtdb_value::decimal_arrow::decimal_field_parameters(field).is_ok_and(|params| params == Some(expected))
                     ))
                 });
                 let required = without_nullability(output);
@@ -283,14 +283,14 @@ impl ScalarGroups {
                                     }
                                     LogicalType::Scalar(ScalarType::Keyword) => {
                                         let text = array.as_string_opt::<i32>()
-                                            .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree"))?
+                                            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree"))?
                                             .value(offset);
-                                        state.byte_extremum(text.as_bytes(), minimum, &self.state, || Value::Keyword(rtdb_types::Keyword::from_name(text)))?;
+                                        state.byte_extremum(text.as_bytes(), minimum, &self.state, || Value::Keyword(rtdb_value::id::Keyword::from_name(text)))?;
                                     }
                                     LogicalType::Scalar(ScalarType::Uri) => {
                                         // Rows::columns validates URI syntax in page order before the aggregate filter runs.
                                         let text = array.as_string_opt::<i32>()
-                                            .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree"))?
+                                            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree"))?
                                             .value(offset);
                                         state.byte_extremum(text.as_bytes(), minimum, &self.state, || Value::Uri(text.to_owned()))?;
                                     }
@@ -419,7 +419,7 @@ impl ScalarGroups {
 #[doc(hidden)]
 pub fn square_column(page: Rows<'_>,argument: Option<usize>,input: &LogicalType,scope: &rtdb_expr::EvaluationScope,work: &impl BatchWork) -> Result<Vec<Option<f64>>> {
     if !matches!(without_nullability(input),LogicalType::Scalar(ScalarType::I32 | ScalarType::I64 | ScalarType::U32 | ScalarType::U64 | ScalarType::F64)) {
-        return Err(rtdb_types::Anomaly::unsupported("rtdb.query/variance-input","Reference variance requires an IntVector, LongVector or DoubleVector"));
+        return Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/variance-input","Reference variance requires an IntVector, LongVector or DoubleVector"));
     }
     scope.reserve(page.len().checked_mul(std::mem::size_of::<Option<f64>>()).ok_or_else(||invalid("aggregate-size","Variance square column capacity overflow"))?)?;
     let mut squares = Vec::with_capacity(page.len());

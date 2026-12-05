@@ -9,9 +9,9 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{Expr, Relation, RelationNode, Schema, TemporalFilter};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, timestamp::Timestamp, value::Value};
 #[cfg(test)]
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_sql::{PrepareOptions, PreparedDml, StaticMutation, StaticMutationKind, StaticSubmission};
 
 use rtdb_tx::scheduled_operation::ScheduledOperation;
@@ -41,7 +41,7 @@ mod prepared_tests {
     use super::{ArrowDocumentWrite, MemoryBudget, Operation, PrepareOptions, PreparedDml, ScheduledOperation, SqlArguments, SubmitOptions, TxOp,
         prepare_scheduled_submission, prepare_submission, prepare_submission_with_sql_options};
     use rtdb_tx::scheduled_operation::ScheduledWrite;
-    use rtdb_types::{Anomaly, AnomalyKind, Result, Timestamp, Value};
+    use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, timestamp::Timestamp, value::Value};
     use std::sync::Arc;
 
     fn schedule(statement: &PreparedDml, args: Option<SqlArguments>) -> ScheduledOperation<PreparedDml> {
@@ -390,7 +390,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
 fn valid_time_column(name: &str) -> bool { matches!(name, "_valid_from" | "_valid_to") }
 
 fn projected_timed_puts(
-    input: &Relation, pages: &[&RecordBatch], canonical_row: bool, table: &rtdb_types::TableRef, timezone: &str,
+    input: &Relation, pages: &[&RecordBatch], canonical_row: bool, table: &rtdb_value::id::TableRef, timezone: &str,
     scope: &rtdb_expr::EvaluationScope, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<Vec<Operation>>> {
     let Some(first) = pages.first() else { return Ok(None); };
@@ -559,7 +559,7 @@ fn infer_document_decimals(value: &mut Value) -> Result<()> {
             if let Some(items) = values.values_mut() {
                 for value in items { infer_document_decimals(value)?; }
             } else if values.element_type().legs().iter().any(|ty| matches!(ty, LogicalType::Scalar(ScalarType::Decimal { .. }))) {
-                let mut inferred = rtdb_types::ListBuilder::with_capacity(values.len());
+                let mut inferred = rtdb_value::list_value::ListBuilder::with_capacity(values.len());
                 for value in values.iter() {
                     let mut value = value.into_owned();
                     infer_document_decimals(&mut value)?;
@@ -603,7 +603,7 @@ impl<'a> StaticArrowRow<'a> {
 
 fn record_field(field: &arrow_schema::Field) -> bool {
     static_scalar_cell_field(field) || canonical_float_field(field)
-        || rtdb_columnar::decimal_field_parameters(field).is_ok_and(|decimal| decimal.is_some())
+        || rtdb_value::decimal_arrow::decimal_field_parameters(field).is_ok_and(|decimal| decimal.is_some())
         || matches!(field.data_type(), DataType::Struct(fields) if field.metadata().is_empty() && fields.iter().all(|field| record_field(field)))
 }
 
@@ -673,7 +673,7 @@ fn project_static_cell<'a>(
         && fields.iter().all(|(_, expr)| match expr {
             Expr::Parameter { index, .. } => binding.argument(*index).is_some_and(|(cell, _)| {
                 static_scalar_cell_field(cell.field) || canonical_float_field(cell.field)
-                    || rtdb_columnar::decimal_field_parameters(cell.field).is_ok_and(|decimal| decimal.is_some())
+                    || rtdb_value::decimal_arrow::decimal_field_parameters(cell.field).is_ok_and(|decimal| decimal.is_some())
             }),
             Expr::Literal(value) => matches!(value, Value::Null | Value::Bool(_) | Value::I64(_) | Value::I32(_) | Value::Utf8(_) | Value::Decimal(_)),
             _ => false,
@@ -704,7 +704,7 @@ fn patch_bound_value(expression: &rtdb_plan::Expr, fallback: Timestamp, context:
     if matches!(value, Value::Null | Value::Undefined) { Ok(None) }
     else { rtdb_expr::query_clock_instant(&value, context.timezone)?.as_micros().map(Some) }
 }
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {
@@ -923,7 +923,7 @@ mod tests {
     }
 
     fn decimal(coefficient: i128, precision: i32, scale: i32) -> Value {
-        Value::Decimal(rtdb_types::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128).unwrap())
+        Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128).unwrap())
     }
 
     fn expanded(value: Value, memory: &Arc<MemoryBudget>) -> SourceTransaction {
@@ -939,11 +939,11 @@ mod tests {
     #[test]
     fn static_unsigned_arguments_become_signed_documents_before_source_encoding() {
         let memory = MemoryBudget::new(1 << 24);
-        let args = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::U64)], vec![vec![Value::U64(u64::MAX)]], &memory).unwrap();
+        let args = SqlArguments::new(vec![rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::U64)], vec![vec![Value::U64(u64::MAX)]], &memory).unwrap();
         let source = prepare_submission(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) VALUES (1, ?)".into(), args: Some(args.clone()) }], SubmitOptions::default(), "xtdb", &memory).unwrap();
         assert_eq!(document(&source, &memory)["v"], Value::I64(-1));
         assert_eq!(&*args.rows().next().unwrap().unwrap(), &[Value::U64(u64::MAX)]);
-        assert_eq!(args.types(), &[rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::U64)]);
+        assert_eq!(args.types(), &[rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::U64)]);
         let encoded = source.encode().unwrap();
         let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         let replay = SourceTransaction::decode(&message, &memory).unwrap();
@@ -988,10 +988,10 @@ mod tests {
     #[test]
     fn static_document_inference_rejects_coefficients_above_sixty_four_digits_without_retaining_scratch() {
         let memory = MemoryBudget::new(1 << 24);
-        let value = Value::Decimal(rtdb_types::DecimalValue::new(vec![127; 32], i32::MAX, i32::MIN, 256).unwrap());
+        let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(vec![127; 32], i32::MAX, i32::MIN, 256).unwrap());
         let args = SqlArguments::new(vec![value.logical_type()], vec![vec![value]], &memory).unwrap();
         let error = prepare_submission(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) VALUES (1, ?)".into(), args: Some(args) }], SubmitOptions::default(), "xtdb", &memory).err().unwrap();
-        assert_eq!(error.category, rtdb_types::AnomalyCategory::Unsupported);
+        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unsupported);
         assert_eq!(error.code, "");
         assert_eq!(error.message.as_deref(), Some("Unsupported precision: 77"));
         assert_eq!(memory.used_bytes(), 0);
@@ -1052,7 +1052,7 @@ mod patch_endpoint_tests {
         let source = prepare_submission(vec![TxOp::Sql { sql: "PATCH INTO docs FOR VALID_TIME FROM NULL TO NULL RECORDS {_id: 1}".into(),args: None }],SubmitOptions::default(),"xtdb",&memory).unwrap();
         assert_eq!(bounds(&source),(Some(Timestamp::MIN),Some(Timestamp::MAX)));
         drop(source);
-        let args = SqlArguments::new(vec![rtdb_types::LogicalType::Null,rtdb_types::LogicalType::Null],vec![vec![Value::Null,Value::Null]],&memory).unwrap();
+        let args = SqlArguments::new(vec![rtdb_value::logical::LogicalType::Null,rtdb_value::logical::LogicalType::Null],vec![vec![Value::Null,Value::Null]],&memory).unwrap();
         let source = prepare_submission(vec![TxOp::Sql { sql: "PATCH INTO docs FOR VALID_TIME FROM $1 TO $2 RECORDS {_id: 1}".into(),args: Some(args) }],SubmitOptions::default(),"xtdb",&memory).unwrap();
         assert_eq!(bounds(&source),(None,None));
         drop(source);assert_eq!(memory.used_bytes(),0);
@@ -1067,7 +1067,7 @@ mod patch_endpoint_tests {
             drop(source);
         }
         for clause in ["FROM $1", "FROM NULL TO $1"] {
-            let args = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool)],vec![vec![Value::Bool(false)]],&memory).unwrap();
+            let args = SqlArguments::new(vec![rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool)],vec![vec![Value::Bool(false)]],&memory).unwrap();
             assert!(prepare_submission(vec![TxOp::Sql { sql: format!("PATCH INTO docs FOR VALID_TIME {clause} RECORDS {{_id: 1}}"),args: Some(args) }],SubmitOptions::default(),"xtdb",&memory).is_err());
         }
         assert_eq!(memory.used_bytes(),0);
@@ -1089,7 +1089,7 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
     let first = Value::FixedSizeList(vec![Value::F32(-0.0), Value::Null, Value::F32(f32::from_bits(0x7fc00001))].into());
     let last = Value::list(vec![Value::F64(2.0), Value::Null]);
     let start = Value::Utf8("2020-01-01T00:00:00Z".into());
-    let decimal = |coefficient: i32| Value::Decimal(rtdb_types::DecimalValue::new(coefficient.to_be_bytes().to_vec(), 9, 2, 32).unwrap());
+    let decimal = |coefficient: i32| Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), 9, 2, 32).unwrap());
     let observed = |value| Value::Timestamp { value, unit: TimeUnit::Nanosecond, timezone: Some("America/New_York".into()) };
     let rows = vec![vec![Value::I64(1), first, start.clone(), decimal(123), observed(-1999)],
         vec![Value::I64(2), Value::Null, start.clone(), decimal(456), Value::Null],

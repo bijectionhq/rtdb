@@ -1,5 +1,5 @@
 use crate::BuiltinFunction as B;
-use rtdb_types::{Anomaly, OrderedSet, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, ordered::OrderedSet, logical::{LogicalType, ScalarType}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -106,7 +106,7 @@ impl Expr {
         use UnaryOp as U;
         match self {
             Self::Literal(value) => value.logical_type(),
-            Self::DurationLiteral(_) => LogicalType::Scalar(ScalarType::Duration(rtdb_types::TimeUnit::Microsecond)),
+            Self::DurationLiteral(_) => LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Microsecond)),
             Self::Column { data_type, .. } | Self::Parameter { data_type, .. }
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),
@@ -149,7 +149,7 @@ impl Expr {
                         results.push(match (&left, &right) {
                             (LogicalType::Null, _) | (_, LogicalType::Null) => LogicalType::Null,
                             (LogicalType::Scalar(ScalarType::Binary), LogicalType::Scalar(ScalarType::Binary)) => LogicalType::Scalar(ScalarType::Binary),
-                            (LogicalType::List { kind: rtdb_types::ListKind::List, element: left }, LogicalType::List { kind: rtdb_types::ListKind::List, element: right }) => LogicalType::list(left.join(right)),
+                            (LogicalType::List { kind: rtdb_value::logical::ListKind::List, element: left }, LogicalType::List { kind: rtdb_value::logical::ListKind::List, element: right }) => LogicalType::list(left.join(right)),
                             _ => LogicalType::Scalar(ScalarType::Utf8),
                         });
                     }
@@ -353,8 +353,8 @@ fn equality_nullable(left: &LogicalType, right: &LogicalType) -> bool {
     if left.nullable() || right.nullable() { return true; }
     left.legs().iter().any(|left| right.legs().iter().any(|right| match (left, right) {
         (LogicalType::Struct(left), LogicalType::Struct(right)) => left.keys().eq(right.keys()),
-        (LogicalType::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::FixedSizeList(_), .. },
-         LogicalType::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::FixedSizeList(_), .. }) => true,
+        (LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), .. },
+         LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::FixedSizeList(_), .. }) => true,
         _ => false,
     }))
 }

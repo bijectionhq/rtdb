@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot};
 use rtdb_format::funded_control::FundedControl;
-use rtdb_types::{Anomaly, EntityId, FUNDED_RECEIPTS_TABLE, Result, Timestamp, TxId, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::EntityId, timestamp::Timestamp, position::TxId, value::Value}, rtdb_types::FUNDED_RECEIPTS_TABLE};
 use rtdb_format::PlacedAttemptScope;
 
 use super::{NativeSession, NativeSessionBackend};
@@ -110,7 +110,7 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
 
     #[test]
     fn requires_exactly_the_original_create_only_terminal() -> Result<()> {

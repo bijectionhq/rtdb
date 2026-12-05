@@ -4,7 +4,7 @@ use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::database_handle::read_progress::InflightBasis;
 use rtdb_cell::database_handle::read_capture::DatabaseRead;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
-use rtdb_types::{Anomaly, Instant, Result, Timestamp, rtdb_v1::At};
+use {rtdb_value::{error::{Anomaly, Result}, instant_text::Instant, timestamp::Timestamp}, rtdb_types::rtdb_v1::At};
 
 use crate::{CaptureResidency, LogQueryCapture, connection::QueryBasis, QueryCapture, QueryHead};
 

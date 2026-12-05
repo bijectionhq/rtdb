@@ -2,7 +2,7 @@ use std::sync::Arc;
 use base64::Engine;
 use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, Principal};
 use rtdb_auth::SessionIdentity;
-use rtdb_types::{Anomaly, AnomalyCategory};
+use rtdb_value::error::{Anomaly, AnomalyCategory};
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
@@ -74,13 +74,13 @@ impl Authentication {
 
     #[cfg(feature = "multi")]
     pub fn subscription_principal(
-        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp,
-    ) -> rtdb_types::Result<Arc<Principal>> {
+        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp,
+    ) -> rtdb_value::error::Result<Arc<Principal>> {
         self.authenticator.authenticate_capability_chain(raw, certificate, now)
     }
 
     pub fn authenticate_capability_chain(
-        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp,
+        &self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp,
     ) -> Result<Arc<Caller<Principal>>, Status> {
         let principal = self.authenticator.authenticate_capability_chain(raw, certificate, now).map_err(auth_error)?;
         Ok(Arc::new(Caller { owner: CallerOwner::Authenticated(Uuid::new_v4()), principal, mac: None, verified_credential: true }))
@@ -156,7 +156,7 @@ mod tests {
 
         #[async_trait::async_trait]
         impl HttpTransport for Issuer {
-            async fn request(&self, request: HttpRequest) -> rtdb_types::Result<HttpResponse> {
+            async fn request(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
                 let body = match request {
                     HttpRequest::Get { bearer: None, .. } => json!({
                         "token_endpoint": "https://issuer.example/token",
@@ -277,7 +277,7 @@ mod tests {
         struct Issuer(Arc<MemoryBudget>);
         #[async_trait::async_trait]
         impl HttpTransport for Issuer {
-            async fn request(&self, request: HttpRequest) -> rtdb_types::Result<HttpResponse> {
+            async fn request(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
                 let body = match request {
                     HttpRequest::Get { bearer: None, .. } => json!({
                         "token_endpoint": "https://issuer.example/token",
@@ -361,7 +361,7 @@ mod tests {
 
         #[async_trait::async_trait]
         impl HttpTransport for Issuer {
-            async fn request(&self, request: HttpRequest) -> rtdb_types::Result<HttpResponse> {
+            async fn request(&self, request: HttpRequest) -> rtdb_value::error::Result<HttpResponse> {
                 let body = match request {
                     HttpRequest::Get { bearer: None, .. } => json!({
                         "token_endpoint": "https://issuer.example/token",

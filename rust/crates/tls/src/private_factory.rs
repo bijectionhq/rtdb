@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 use crate::{TlsError, TlsResult, invalid, java_der::Der, secret_der::{self, Algorithm, SecretBytes, concatenate, encode}};
 use failure::{FactoryFailure, FactoryResult};

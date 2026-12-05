@@ -18,7 +18,7 @@ use rtdb_cell::custody_retirement::{
     request::{Request, ResponseRequest, ScopedResponseRequest},
 };
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
-use rtdb_types::{Timestamp, rtdb_v1::Basis};
+use rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{sync::Mutex, time::Instant};

@@ -1,11 +1,11 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::Any;
 
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
-use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableRef}, timestamp::Timestamp, position::{TransactionKey, Pos}}, rtdb_types::{CatalogCheckpoint, CatalogCut, LineageKeys, TableIids}};
 
 use crate::inventory::{CatalogTrie, TrieCatalog};
 use crate::live::{LiveIndex, LiveTable, StagedWrite, TransactionBase};
@@ -129,7 +129,7 @@ impl Snapshot {
 
     /// This snapshot's lineage erasures re-read once past its ancestors' moved marks; `None` where none moved or no
     /// re-read applies.
-    pub async fn remasked(&self) -> rtdb_types::Result<Option<Arc<rtdb_fold_core::erase_mask::LineageErasures>>> {
+    pub async fn remasked(&self) -> rtdb_value::error::Result<Option<Arc<rtdb_fold_core::erase_mask::LineageErasures>>> {
         match &self.visible.remask {
             Some(RemaskHandle(remask)) => remask.remasked(&self.visible.erased).await,
             None => Ok(None),
@@ -225,7 +225,7 @@ impl Snapshot {
     pub fn system_time_cap(&self) -> Option<Timestamp> { self.visible.system_time_cap }
     /// Bounds a clone's owned overlay map, table names and segment references; immutable index buffers stay shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
-        let overflow = || Anomaly::incorrect("rtdb.index/snapshot-size", "Snapshot clone metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+        let overflow = || Anomaly::incorrect("rtdb.index/snapshot-size", "Snapshot clone metadata exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
         self.visible.layered.iter().try_fold(std::mem::size_of::<Self>(), |bytes, (table, segments)| {
             bytes.checked_add(table.schema.len()).and_then(|bytes| bytes.checked_add(table.table.len()))
                 .and_then(|bytes| segments.len().checked_mul(std::mem::size_of::<Arc<LiveTable>>()).and_then(|segments| bytes.checked_add(segments)))
@@ -363,7 +363,7 @@ impl Snapshot {
     }
 
     /// Layers a transaction's own segments over this snapshot, as staging its whole write would.
-    pub fn with_transaction_segments(&self, tx_key: rtdb_types::TransactionKey, segments: &std::collections::BTreeMap<TableRef, Arc<LiveTable>>) -> Result<Self> {
+    pub fn with_transaction_segments(&self, tx_key: rtdb_value::position::TransactionKey, segments: &std::collections::BTreeMap<TableRef, Arc<LiveTable>>) -> Result<Self> {
         let mut next = self.clone();
         next.mutate_visible(|visible| {
             for (table, segment) in segments { visible.layered.entry(table.clone()).or_default().push(Arc::clone(segment)); }
@@ -439,7 +439,7 @@ fn schema_sources_bound<'a>(
     database: &str,
     sources: impl Iterator<Item = (&'a TableRef, &'a StructFields<LogicalType>)>,
 ) -> Result<usize> {
-    let overflow = || Anomaly::incorrect("rtdb.index/schema-size", "Schema allocation bound exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+    let overflow = || Anomaly::incorrect("rtdb.index/schema-size", "Schema allocation bound exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
     let mut bytes = 4096usize;
     for (table, types) in sources {
         bytes = bytes.checked_add(database.len()).and_then(|n| n.checked_add(table.schema.len()))
@@ -469,7 +469,7 @@ fn the_store_key_index_refuses_iids_derived_from_its_id() {
 fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     #[derive(Default)]
     struct Memo;
-    let transaction = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(10) };
+    let transaction = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(10) };
     let live = LiveIndex::new(Some(transaction), rtdb_format::trie::TrieConfig::default());
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
     let memo = snapshot.memo(Memo::default);

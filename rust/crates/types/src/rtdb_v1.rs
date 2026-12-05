@@ -1,10 +1,11 @@
+use crate::kernel::LabelScope;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ring::{aead, digest, rand::{SecureRandom, SystemRandom}};
 use serde::{Deserialize, Serialize};
 
-pub use crate::kernel::{LabelScope, WireBasis as Basis};
-use crate::{Anomaly, EntityId, Iid, Interval, Result, TableRef, Timestamp};
+use rtdb_value::position::WireBasis as Basis;
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 pub type Branch = String;
 pub const MAIN_BRANCH: &str = "main";
@@ -105,19 +106,6 @@ impl ValidTime {
 
 impl From<Interval> for ValidTime {
     fn from(interval: Interval) -> Self { Self::Literal(interval) }
-}
-
-impl LabelScope {
-    pub fn main_read_database_id(&self, database_database_id: [u8; 16]) -> [u8; 16] {
-        let mut hash = digest::Context::new(&digest::SHA256);
-        hash.update(b"rtdb.v1/main-merged-visibility");
-        hash.update(&database_database_id);
-        for label in &self.read {
-            hash.update(&(label.len() as u64).to_be_bytes());
-            hash.update(label);
-        }
-        hash.finish().as_ref()[..16].try_into().expect("SHA-256 contains 16 bytes")
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

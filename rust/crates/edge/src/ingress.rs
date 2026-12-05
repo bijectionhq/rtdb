@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, OverloadCause, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;

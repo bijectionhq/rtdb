@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
-use rtdb_types::TableRef;
+use rtdb_value::id::TableRef;
 use tonic::{Response, Status, Streaming};
 use rtdb_native_api::flight::error::{cancelled, invalid, status, unsupported};
 use rtdb_native_api::flight::wire;

@@ -8,7 +8,7 @@ use rtdb_store::strong_entity_tag;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::remote::PublicationResult;
 use crate::versioning::S3_RETIREMENT_ATTRIBUTE;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, S3TombstoneCondition, S3TombstoneTarget, TerminalObjectPublication};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::TerminalObjectPublication}, rtdb_types::{S3TombstoneCondition, S3TombstoneTarget}};
 use uuid::Uuid;
 
 use super::VersionedInventory;

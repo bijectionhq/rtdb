@@ -7,7 +7,7 @@ use rtdb_types::capability::{Chain, Confirmation, RootSet, Target};
 
 mod roots;
 pub use roots::{CapabilityAdmission, CapabilityRoots, ROOT_SET_REFRESH};
-use rtdb_types::{Anomaly, Result, Timestamp, feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_types::feed_key::{FeedInterval, MAX_FEED_INTERVALS}};
 use rtdb_types::transaction_api::workload::{Authority, FundedAppointmentScope, Point, bounded};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -730,7 +730,7 @@ pub(super) fn invalid_grant() -> Anomaly {
 mod tests {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use rtdb_types::transaction_api::workload::{Applied, Fence, Writer, Placement};
-    use rtdb_types::rtdb_v1::Basis;
+    use rtdb_value::position::WireBasis as Basis;
     use serde_json::json;
 
     use super::*;

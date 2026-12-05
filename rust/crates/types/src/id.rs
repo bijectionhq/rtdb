@@ -1,73 +1,12 @@
-use crate::{Anomaly, Result};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::{fmt, str::FromStr};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, StatsSeed, TableRef}};
+use std::fmt;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Iid(pub [u8; 16]);
+pub const PLACED_ATTEMPT_OUTCOME_TABLE: &str = "placed_attempt_outcomes";
+pub const FUNDED_RECEIPTS_TABLE: &str = "bj_fact_root_receipts";
 
-impl Iid {
-    pub const MIN: Self = Self([0; 16]);
-    pub const MAX: Self = Self([u8::MAX; 16]);
-
-    pub fn from_slice(bytes: &[u8]) -> Result<Self> {
-        let bytes: [u8; 16] = bytes.try_into().map_err(|_| {
-            Anomaly::incorrect("xtdb/invalid-iid", "An IID contains exactly 16 bytes")
-                .with_context("length", bytes.len().into())
-        })?;
-        Ok(Self(bytes))
-    }
-
-    pub fn as_bytes(&self) -> &[u8; 16] { &self.0 }
-
-    /// Returns the unsigned two-bit bucket at a trie depth in `0..64`.
-    pub fn bucket(&self, depth: usize) -> Result<u8> {
-        if depth >= 64 {
-            return Err(Anomaly::incorrect("xtdb/invalid-trie-depth", "IID trie depth exceeds 63"));
-        }
-        Ok((self.0[depth / 4] >> (6 - (depth % 4) * 2)) & 3)
-    }
-}
-
-/// Indexed rows must keep the same IID for every operation sharing those rows.
-pub trait IidReader {
-    fn iid(&self, row: u32) -> Result<Iid>;
-}
-
-impl IidReader for [Iid] {
-    fn iid(&self, row: u32) -> Result<Iid> {
-        self.get(row as usize).copied().ok_or_else(|| Anomaly::incorrect("rtdb/trie-row", "Trie row exceeds IID vector length"))
-    }
-}
-
-impl IidReader for Vec<Iid> {
-    fn iid(&self, row: u32) -> Result<Iid> { self.as_slice().iid(row) }
-}
-
-impl fmt::Display for Iid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 { write!(f, "{byte:02x}")?; }
-        Ok(())
-    }
-}
-
-impl fmt::Debug for Iid {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { fmt::Display::fmt(self, f) }
-}
-
-impl FromStr for Iid {
-    type Err = Anomaly;
-    fn from_str(value: &str) -> Result<Self> {
-        if value.len() != 32 || !value.is_ascii() {
-            return Err(Anomaly::incorrect("xtdb/invalid-iid", "An IID is 32 hexadecimal digits"));
-        }
-        let mut bytes = [0; 16];
-        for (idx, byte) in bytes.iter_mut().enumerate() {
-            *byte = u8::from_str_radix(&value[idx * 2..idx * 2 + 2], 16)
-                .map_err(|_| Anomaly::incorrect("xtdb/invalid-iid", "Invalid hexadecimal IID"))?;
-        }
-        Ok(Self(bytes))
-    }
+pub fn stores_expiring_transaction_metadata(table: &TableRef) -> bool {
+    table.schema == "xt" && matches!(table.table.as_str(),
+        "idempotency_receipts" | "bounded_retry_receipts" | "rtdb_replay_keys" | PLACED_ATTEMPT_OUTCOME_TABLE)
 }
 
 /// The keys of one lineage, derived once from the lineage secret that every database of the fork family shares: the
@@ -108,7 +47,7 @@ impl LineageKeys {
     pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
         Ok(Self(std::sync::Arc::new(DerivedKeys {
             iid: LineageKeyMaterial::derive(lineage_secret, Self::INFO)?,
-            stats: StatsSeed::derive(lineage_secret)?,
+            stats: derive_stats_seed(lineage_secret)?,
             object_names: ObjectNameKey::derive(lineage_secret)?,
             counted_groups: LineageKeyMaterial::derive(lineage_secret, Self::COUNTED_GROUP_INFO)?,
         })))
@@ -158,42 +97,8 @@ fn lineage_subkey(lineage_secret: &[u8; 32], info: &'static [u8]) -> Result<[u8;
     Ok(bytes)
 }
 
-/// The keys the hashes of a lineage's value-derived statistics are taken under: the column HLL sketches of the
-/// catalog's sketch pages and the value blooms of trie meta files.
-/// Keyed, a sketch's registers and a bloom's bits are no function of the values alone, so they cannot confirm a guess
-/// at a value without the lineage secret.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct StatsSeed {
-    /// The 128-bit SipHash-2-4 key an HLL sketch's cell hash is taken under.
-    hll: (u64, u64),
-    /// The seeds of a value bloom's two hashes, xxHash32 then Murmur3.
-    pub bloom: (u32, u32),
-}
-
-impl fmt::Debug for StatsSeed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str("StatsSeed(..)") }
-}
-
-impl StatsSeed {
-    const INFO: &'static [u8] = b"rtdb/stats/v2";
-
-    pub fn derive(lineage_secret: &[u8; 32]) -> Result<Self> {
-        let bytes = lineage_subkey(lineage_secret, Self::INFO)?;
-        let word = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().expect("eight bytes"));
-        let seed = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("four bytes"));
-        Ok(Self { hll: (word(0), word(8)), bloom: (seed(16), seed(20)) })
-    }
-
-    /// The hash an HLL sketch registers a cell under: SipHash-2-4, under the full 128-bit key, of the cell's canonical
-    /// unkeyed hash. A sketch's registers are then a pseudorandom function of the values under the lineage's secret,
-    /// however the values' own hash collides.
-    pub fn hll_hash(&self, canonical: i32) -> i32 {
-        use std::hash::Hasher;
-        #[allow(deprecated)]
-        let mut hasher = std::hash::SipHasher::new_with_keys(self.hll.0, self.hll.1);
-        hasher.write(&canonical.to_be_bytes());
-        hasher.finish() as i32
-    }
+pub fn derive_stats_seed(lineage_secret: &[u8; 32]) -> Result<StatsSeed> {
+    lineage_subkey(lineage_secret, b"rtdb/stats/v2").map(StatsSeed::from_subkey)
 }
 
 /// The key behind the names of a lineage's content-addressed objects: such an object is named by
@@ -276,259 +181,11 @@ impl TableIids {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(from = "String", into = "String")]
-pub struct Keyword(String);
-
-impl Keyword {
-    /// Accepts a Clojure keyword spelling, with or without its leading colon.
-    pub fn parse(value: impl AsRef<str>) -> Result<Self> {
-        let value = value.as_ref();
-        let name = value.strip_prefix(':').unwrap_or(value);
-        if name.is_empty() || name.starts_with(':') || name.chars().any(char::is_whitespace) {
-            return Err(Anomaly::incorrect("xtdb/invalid-keyword", "Invalid keyword spelling"));
-        }
-        Ok(Self(name.to_owned()))
-    }
-    pub fn as_str(&self) -> &str { &self.0 }
-    pub fn retained_bytes(&self) -> usize { self.0.capacity() }
-    pub fn from_name(name: impl Into<String>) -> Self { Self(name.into()) }
-}
-
-impl From<String> for Keyword { fn from(value: String) -> Self { Self::from_name(value) } }
-impl From<Keyword> for String {
-    fn from(value: Keyword) -> Self { value.0 }
-}
-impl fmt::Display for Keyword {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, ":{}", self.0) }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum EntityId {
-    String(String),
-    Keyword(Keyword),
-    Integer(i64),
-    Uuid([u8; 16]),
-    Binary(Vec<u8>),
-}
-
-impl EntityId {
-    #[cfg(feature = "arrow")]
-    pub fn as_value(&self) -> crate::Value {
-        match self {
-            Self::String(value) => crate::Value::Utf8(value.clone()),
-            Self::Keyword(value) => crate::Value::Keyword(value.clone()),
-            Self::Integer(value) => crate::Value::I64(*value),
-            Self::Uuid(value) => crate::Value::Uuid(*value),
-            Self::Binary(value) => crate::Value::Binary(value.clone()),
-        }
-    }
-
-    /// The handle's tag and payload; the sign-biased integer payload keeps typed identity order bytewise.
-    pub fn handle_parts<'a>(&'a self, integer: &'a mut [u8; 8]) -> (u8, &'a [u8]) {
-        match self {
-            Self::String(value) => (0, value.as_bytes()),
-            Self::Keyword(value) => (1, value.as_str().as_bytes()),
-            Self::Integer(value) => {
-                *integer = ((*value as u64) ^ (1 << 63)).to_be_bytes();
-                (2, integer)
-            }
-            Self::Uuid(value) => (3, value),
-            Self::Binary(value) => (4, value),
-        }
-    }
-
-    /// Complete typed handle bytes. The enclosing value frames its length.
-    /// No logical identifier equality depends on the IID digest.
-    pub fn handle_bytes(&self) -> Vec<u8> {
-        let mut integer = [0; 8];
-        let (tag, payload) = self.handle_parts(&mut integer);
-        let mut handle = Vec::with_capacity(payload.len() + 1);
-        handle.push(tag);
-        handle.extend_from_slice(payload);
-        handle
-    }
-
-    pub fn from_handle_bytes(handle: &[u8]) -> Result<Self> {
-        let invalid = || Anomaly::incorrect("rtdb.owned/invalid-handle", "Invalid complete typed identity");
-        let (tag, payload) = handle.split_first().ok_or_else(invalid)?;
-        match tag {
-            0 | 1 => {
-                let value = std::str::from_utf8(payload).map_err(|_| invalid())?.to_owned();
-                Ok(if *tag == 0 { Self::String(value) } else { Self::Keyword(Keyword::from_name(value)) })
-            }
-            2 => Ok(Self::Integer((u64::from_be_bytes(payload.try_into().map_err(|_| invalid())?) ^ (1 << 63)) as i64)),
-            3 => Ok(Self::Uuid(payload.try_into().map_err(|_| invalid())?)),
-            4 => Ok(Self::Binary(payload.to_vec())),
-            _ => Err(invalid()),
-        }
-    }
-
-    pub fn retained_bytes(&self) -> usize {
-        match self {
-            Self::String(value) => value.capacity(),
-            Self::Keyword(value) => value.retained_bytes(),
-            Self::Binary(value) => value.capacity(),
-            Self::Integer(_) | Self::Uuid(_) => 0,
-        }
-    }
-
-    pub fn uuid(value: &str) -> Result<Self> {
-        uuid::Uuid::parse_str(value).map(|value| Self::Uuid(*value.as_bytes()))
-            .map_err(|_| Anomaly::invalid_entity_id("Invalid UUID ID"))
-    }
-}
-
-/// A half-open range of entity ids in [`EntityId`]'s order, over its order-preserving encoding, the complete typed
-/// handle ([`EntityId::handle_bytes`]): one tag byte, 0 for a string, 1 for a keyword, 2 for an integer, 3 for a uuid
-/// and 4 for binary, then the payload: the UTF-8 bytes of a string or a keyword's name, the integer's eight bytes
-/// big-endian with the sign bit flipped, the uuid's sixteen bytes, or the binary bytes. Unsigned lexicographic order of
-/// encodings is the ids' order, across types and within each.
-///
-/// A bound is any byte string, not only an id's encoding, so a range can name every id of one type: `[2]` to `[3]`
-/// holds every integer id. Entity ids carry no float or timestamp, so the encoding has none to mis-order.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct TypedRange {
-    start: Vec<u8>,
-    end: Option<Vec<u8>>,
-}
-
-/// The refusal of a typed range that holds no id: its end at or below its start.
-pub const INVALID_TYPED_RANGE: &str = "rtdb/invalid-typed-range";
-
-impl TypedRange {
-    /// `[start, end)` over encodings; no `end` is unbounded. Refuses [`INVALID_TYPED_RANGE`] unless `start < end`.
-    pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
-        if end.as_ref().is_some_and(|end| *end <= start) {
-            return Err(Anomaly::incorrect(INVALID_TYPED_RANGE, "A typed range's end must lie above its start"));
-        }
-        Ok(Self { start, end })
-    }
-
-    /// `[start, end)` between two ids of one type; refuses [`INVALID_TYPED_RANGE`] for ids of two types, whose range
-    /// would hold every id of each type between theirs. A range over every id of a type is [`Self::new`] over its tag.
-    pub fn between(start: &EntityId, end: Option<&EntityId>) -> Result<Self> {
-        if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {
-            return Err(Anomaly::incorrect(INVALID_TYPED_RANGE, "A typed range's ends must be ids of one type"));
-        }
-        Self::new(start.handle_bytes(), end.map(EntityId::handle_bytes))
-    }
-
-    pub fn start(&self) -> &[u8] { &self.start }
-
-    pub fn end(&self) -> Option<&[u8]> { self.end.as_deref() }
-
-    /// Whether the id whose [`EntityId::handle_bytes`] are `handle` lies in the range.
-    pub fn contains_handle(&self, handle: &[u8]) -> bool {
-        self.start.as_slice() <= handle && self.end.as_deref().is_none_or(|end| handle < end)
-    }
-
-    /// Whether `id` lies in the range.
-    pub fn contains(&self, id: &EntityId) -> bool {
-        let mut integer = [0; 8];
-        let (tag, payload) = id.handle_parts(&mut integer);
-        let at_or_above = |bound: &[u8]| (tag, payload) >= encoding_parts(bound);
-        at_or_above(&self.start) && self.end.as_deref().is_none_or(|end| !at_or_above(end))
-    }
-}
-
-/// An encoding's tag and payload; the empty encoding sorts below every tag.
-fn encoding_parts(bound: &[u8]) -> (u8, &[u8]) {
-    match bound.split_first() {
-        Some((tag, payload)) => (*tag, payload),
-        None => (0, &[]),
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct TableRef {
-    pub schema: String,
-    pub table: String,
-}
-
-pub const PLACED_ATTEMPT_OUTCOME_TABLE: &str = "placed_attempt_outcomes";
-
-impl TableRef {
-    pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
-        Self { schema: schema.into(), table: table.into() }
-    }
-
-    pub fn parse(value: &str) -> Result<Self> {
-        let parts: Vec<_> = value.split('.').collect();
-        let (schema, table) = match parts.as_slice() {
-            [table] => ("public", *table),
-            [schema, table] => (*schema, *table),
-            _ => return Err(Self::invalid(value)),
-        };
-        if schema.is_empty() || table.is_empty() || schema.contains('/') || table.contains('/') {
-            return Err(Self::invalid(value));
-        }
-        Ok(Self::new(schema, table))
-    }
-
-    fn invalid(value: &str) -> Anomaly {
-        Anomaly::incorrect("xtdb.table/invalid-table-ref", format!("Invalid table reference: '{value}'"))
-            .with_context("table-ref", value.into())
-    }
-
-    pub fn stores_expiring_transaction_metadata(&self) -> bool {
-        self.schema == "xt" && matches!(self.table.as_str(),
-            "idempotency_receipts" | "bounded_retry_receipts" | "rtdb_replay_keys" | PLACED_ATTEMPT_OUTCOME_TABLE)
-    }
-
-    pub fn schema_and_table(&self) -> String { format!("{}/{}", self.schema, self.table) }
-}
-
-const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
-pub const FUNDED_RECEIPTS_TABLE: &str = "bj_fact_root_receipts";
-
-/// Names the historical relation named by an authenticated durable range.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RangeRelation(String);
-
-impl RangeRelation {
-    pub fn new(name: impl Into<String>) -> Result<Self> {
-        let name = name.into();
-        if name.is_empty() || name.len() > 96
-            || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
-        {
-            return Err(Anomaly::incorrect("rtdb.owned/invalid-relation", "A durable range requires a nonempty lower-case relation name of at most 96 bytes"));
-        }
-        Ok(Self(name))
-    }
-
-    pub fn name(&self) -> &str { &self.0 }
-
-    pub fn table(&self, owner: &str) -> TableRef { self.evidence_table(owner, "") }
-
-    pub fn fixed_range_table(&self, owner: &str) -> TableRef { self.evidence_table(owner, ".fixed-range-") }
-
-    pub fn change_log(&self, owner: &str) -> TableRef { self.evidence_table(owner, ".changes-") }
-
-    fn evidence_table(&self, owner: &str, prefix: &str) -> TableRef {
-        let mut physical = String::with_capacity(65 + prefix.len() + self.0.len());
-        for byte in Sha256::digest(owner.as_bytes()) {
-            use fmt::Write;
-            write!(&mut physical, "{byte:02x}").expect("writing to a string cannot fail");
-        }
-        physical.push('-');
-        physical.push_str(prefix);
-        physical.push_str(&self.0);
-        TableRef::new("rtdb_owned_v1", physical)
-    }
-}
-
-impl TableRef {
-    pub fn retired_owned_schema(schema: &str) -> bool { schema.starts_with(RETIRED_OWNED_SCHEMA_PREFIX) }
-}
-
-impl fmt::Display for TableRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}.{}", self.schema, self.table) }
-}
-
 #[cfg(test)]
 mod iid_tests {
     use super::*;
+    use rtdb_value::id::Keyword;
+    use sha2::{Digest, Sha256};
 
     const TEST_SECRET: [u8; 32] = [0x5a; 32];
 
@@ -564,20 +221,25 @@ mod iid_tests {
 
     #[test]
     fn two_lineage_secrets_give_two_stats_seeds() {
-        let one = StatsSeed::derive(&[1; 32]).unwrap();
-        assert_ne!(one, StatsSeed::derive(&[2; 32]).unwrap());
+        let one = derive_stats_seed(&[1; 32]).unwrap();
+        assert_ne!(one, derive_stats_seed(&[2; 32]).unwrap());
         assert_eq!(one, LineageKeys::derive(&[1; 32]).unwrap().stats_seed());
         assert_ne!(one.bloom.0, one.bloom.1, "the two bloom hashes are seeded apart");
     }
 
     #[test]
     fn an_hll_hash_is_keyed_by_the_whole_128_bit_key() {
-        let one = StatsSeed::derive(&[1; 32]).unwrap();
+        let one = derive_stats_seed(&[1; 32]).unwrap();
+        let original = lineage_subkey(&[1; 32], b"rtdb/stats/v2").unwrap();
+        let mut first_half = original;
+        let mut second_half = original;
+        first_half[7] ^= 1;
+        second_half[15] ^= 1;
         let hashes = |seed: &StatsSeed| (0..64).map(|canonical| seed.hll_hash(canonical)).collect::<Vec<_>>();
-        assert_ne!(hashes(&one), hashes(&StatsSeed::derive(&[2; 32]).unwrap()));
-        assert_ne!(hashes(&one), hashes(&StatsSeed { hll: (one.hll.0, one.hll.1 ^ 1), ..one }), "the key's second half keys it");
-        assert_ne!(hashes(&one), hashes(&StatsSeed { hll: (one.hll.0 ^ 1, one.hll.1), ..one }), "and so does its first");
-        assert_eq!(hashes(&one), hashes(&StatsSeed::derive(&[1; 32]).unwrap()));
+        assert_ne!(hashes(&one), hashes(&derive_stats_seed(&[2; 32]).unwrap()));
+        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(second_half)), "the key's second half keys it");
+        assert_ne!(hashes(&one), hashes(&StatsSeed::from_subkey(first_half)), "and so does its first");
+        assert_eq!(hashes(&one), hashes(&derive_stats_seed(&[1; 32]).unwrap()));
         assert_eq!(format!("{one:?}"), "StatsSeed(..)", "a debug rendering holds no key");
     }
 
@@ -638,107 +300,5 @@ mod iid_tests {
         assert_ne!(name, other.counted_group(&table, "per_room", b"salary"), "another lineage names the group apart");
         let unkeyed = Sha256::digest([&6u64.to_be_bytes()[..], b"public", &5u64.to_be_bytes(), b"seats", &8u64.to_be_bytes(), b"per_room", &6u64.to_be_bytes(), b"salary"].concat());
         assert_ne!(&name[..], unkeyed.as_slice(), "a guess at the group cannot be checked without the lineage secret");
-    }
-}
-
-#[cfg(test)]
-mod typed_range_tests {
-    use std::cmp::Ordering;
-
-    use super::*;
-
-    /// Boundary ids of every type: integers at both edges of each byte width and of the sign, strings and keywords
-    /// with shared prefixes, embedded NULs and multi-byte characters, and uuids and binaries at their extremes.
-    fn boundaries() -> Vec<EntityId> {
-        let texts = ["", "\0", "\0\0", "a", "a\0", "a\0b", "a\u{1}", "ab", "abc", "b", "z\u{7f}", "\u{80}", "é", "\u{ffff}", "\u{10ffff}"];
-        let mut ids = Vec::new();
-        for value in [i64::MIN, i64::MIN + 1, -(1 << 32), -(1 << 31) - 1, -(1 << 31), -65_536, -256, -255, -2, -1, 0, 1, 2, 255, 256,
-            65_535, (1 << 31) - 1, 1 << 31, 1 << 32, i64::MAX - 1, i64::MAX]
-        {
-            ids.push(EntityId::Integer(value));
-        }
-        for text in texts {
-            ids.push(EntityId::String(text.to_owned()));
-            if !text.is_empty() { ids.push(EntityId::Keyword(Keyword::from_name(text))); }
-        }
-        for bytes in [[0; 16], { let mut low = [0; 16]; low[15] = 1; low }, { let mut high = [0; 16]; high[0] = 0x80; high }, [0xff; 16]] {
-            ids.push(EntityId::Uuid(bytes));
-        }
-        for bytes in [&[][..], &[0], &[0, 0], &[0, 1], &[1], &[0x7f], &[0x80], &[0xff], &[0xff, 0]] {
-            ids.push(EntityId::Binary(bytes.to_vec()));
-        }
-        ids
-    }
-
-    /// `count` ids drawn from a fixed xorshift seed, spread over every type.
-    fn drawn(count: usize) -> Vec<EntityId> {
-        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut next = move || { state ^= state << 13; state ^= state >> 7; state ^= state << 17; state };
-        (0..count).map(|_| {
-            let word = next();
-            let short = |word: u64| (0..word % 5).map(|shift| (word >> (8 * shift)) as u8).collect::<Vec<u8>>();
-            match word % 5 {
-                0 => EntityId::String(short(next()).into_iter().map(|byte| char::from(byte % 0x80)).collect()),
-                1 => EntityId::Keyword(Keyword::from_name(format!("k{}", next() % 1000))),
-                2 => EntityId::Integer(next() as i64 >> (next() % 64)),
-                3 => EntityId::Uuid([next().to_be_bytes(), next().to_be_bytes()].concat().try_into().unwrap()),
-                _ => EntityId::Binary(short(next())),
-            }
-        }).collect()
-    }
-
-    fn corpus() -> Vec<EntityId> { boundaries().into_iter().chain(drawn(400)).collect() }
-
-    #[test]
-    fn the_typed_encodings_byte_order_is_the_ids_order() {
-        let ids = corpus();
-        for left in &ids {
-            assert_eq!(&EntityId::from_handle_bytes(&left.handle_bytes()).unwrap(), left, "the encoding decodes to its id");
-            for right in &ids {
-                assert_eq!(left.handle_bytes().cmp(&right.handle_bytes()), left.cmp(right), "{left:?} against {right:?}");
-            }
-        }
-        assert_eq!(EntityId::Integer(-1).cmp(&EntityId::Integer(0)), Ordering::Less, "the id order is the integers' own");
-    }
-
-    #[test]
-    fn a_typed_range_holds_exactly_the_ids_between_its_bounds() {
-        let ids = boundaries();
-        for lo in &ids {
-            for hi in ids.iter().filter(|hi| *hi > lo && std::mem::discriminant(*hi) == std::mem::discriminant(lo)) {
-                let range = TypedRange::between(lo, Some(hi)).unwrap();
-                let open = TypedRange::between(lo, None).unwrap();
-                for id in &ids {
-                    assert_eq!(range.contains(id), lo <= id && id < hi, "{id:?} in [{lo:?}, {hi:?})");
-                    assert_eq!(open.contains(id), lo <= id, "{id:?} in [{lo:?}, ..)");
-                    assert_eq!(range.contains_handle(&id.handle_bytes()), range.contains(id), "{id:?} by its handle");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_typed_range_over_one_tag_holds_every_id_of_that_type_alone() {
-        let integers = TypedRange::new(vec![2], Some(vec![3])).unwrap();
-        for id in corpus() {
-            assert_eq!(integers.contains(&id), matches!(id, EntityId::Integer(_)), "{id:?}");
-        }
-        let everything = TypedRange::new(Vec::new(), None).unwrap();
-        assert!(corpus().iter().all(|id| everything.contains(id)));
-    }
-
-    #[test]
-    fn a_typed_range_between_ids_of_different_types_is_refused() {
-        let refused = TypedRange::between(&EntityId::String("a".into()), Some(&EntityId::Integer(1))).unwrap_err();
-        assert_eq!(refused.code, INVALID_TYPED_RANGE);
-        assert!(TypedRange::between(&EntityId::Integer(1), Some(&EntityId::Integer(2))).is_ok());
-        assert!(TypedRange::between(&EntityId::Integer(1), None).is_ok(), "an open range holds every id above its start");
-    }
-
-    #[test]
-    fn a_typed_range_whose_end_is_not_above_its_start_is_refused() {
-        for (start, end) in [(vec![2], vec![2]), (vec![3], vec![2]), (vec![2, 0], vec![2])] {
-            assert_eq!(TypedRange::new(start, Some(end)).unwrap_err().code, INVALID_TYPED_RANGE);
-        }
     }
 }

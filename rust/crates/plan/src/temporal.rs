@@ -1,5 +1,5 @@
 use crate::BinaryOp;
-use rtdb_types::{IntervalUnit, ScalarType, TimeUnit};
+use rtdb_value::logical::{IntervalUnit, ScalarType, TimeUnit};
 
 fn date(value: &ScalarType) -> bool { matches!(value, ScalarType::DateDay | ScalarType::DateMilli) }
 fn integer(value: &ScalarType) -> bool { matches!(value, ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) }

@@ -35,10 +35,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_store::ObjectStore;
 use rtdb_types::kernel::{Edge, Name};
 use rtdb_format::trie::FileMeta;
-use rtdb_types::{
-    Anomaly, LogicalType, Result, StructFields, TableRef, Timestamp,
-    ObjectNameKey, kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Pos, Src},
-};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::{ObjectNameKey, kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Src}}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
@@ -875,7 +872,7 @@ fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
 
 fn corrupt(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::fault("rtdb.catalog/corrupt-page", message.to_string()).with_kind(rtdb_types::AnomalyKind::CorruptObject)
+    Anomaly::fault("rtdb.catalog/corrupt-page", message.to_string()).with_kind(rtdb_value::error::AnomalyKind::CorruptObject)
 }
 
 #[cfg(test)]
@@ -910,7 +907,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output(seq).name.into()), sha256: Some(output(seq).digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(seq)).unwrap().to_string()),
             ..Default::default()
         }
     }
@@ -957,7 +954,7 @@ mod tests {
         let (base, inputs, outputs, tail, witness, prune) = match at {
             4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
             5..=7 => (4, vec![first], vec![compacted], None, None, None),
-            8 => return crate::pages::Taint::erased(Pos(at), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0),
+            8 => return crate::pages::Taint::erased(Pos(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
             9 => (4, vec![second], vec![merged], None, None, None),
             10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
             11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
@@ -1032,7 +1029,7 @@ mod tests {
         let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(0)))
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let erase = |at| {
-            crate::pages::Taint::erased(at, rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0)
+            crate::pages::Taint::erased(at, rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0)
         };
         let erased = catalog.step(Pos(5), &erase(Pos(5))).unwrap();
         let digest = erased.top_digest().unwrap();
@@ -1056,7 +1053,7 @@ mod tests {
         let cached = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), cache).await.unwrap();
         assert_eq!(cached.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
 
-        let event = crate::pages::Taint::erased(Pos(3), rtdb_types::Timestamp(0), vec![(table(), rtdb_types::Iid([0; 16]), 0)]).0.remove(0);
+        let event = crate::pages::Taint::erased(Pos(3), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
         for before in [resident, cached] {
             let erased = before.step(Pos(3), &event).unwrap();
             assert_eq!(before.tries(&table()).await.unwrap().tainted().collect::<Vec<_>>(), [false]);
@@ -1371,7 +1368,7 @@ mod tests {
     /// them all at position 1.
     fn revoking(catalog: BoundedCatalog, groups: &[CustodyGroup], from: u64) -> BoundedCatalog {
         use crate::meta::FoldMetaEffect;
-        let cut = |position, time| rtdb_types::applied_cut::Cut { basis: rtdb_types::rtdb_v1::Basis::new([1; 16], position), system_time: rtdb_types::Timestamp(time) };
+        let cut = |position, time| rtdb_types::applied_cut::Cut { basis: rtdb_value::position::WireBasis::new([1; 16], position), system_time: rtdb_value::timestamp::Timestamp(time) };
         let mut meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap();
         for group in groups { meta = meta.apply(FoldMetaEffect::CreateCustodyGroup { group: *group }).unwrap(); }
         let mut catalog = catalog;
@@ -1760,7 +1757,7 @@ mod tests {
     }
 
     fn sketched(row_count: i64, hashes: &[i32]) -> TableMeta {
-        let utf8 = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
+        let utf8 = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8);
         let mut sketch = rtdb_format::hll::Hll::default();
         for hash in hashes { sketch.insert_hash(*hash); }
         TableMeta {
@@ -1787,7 +1784,7 @@ mod tests {
 
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         assert_eq!(installed.table_catalog().metadata(&table()).cloned(), stats);
-        let utf8 = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Utf8);
+        let utf8 = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8);
         assert_eq!(installed.table_catalog().contributed_type(&table(), "name"), utf8, "the planner's column type survives install");
         assert_eq!(installed.tries(&table()).await.unwrap().files().len(), 1);
         assert_eq!(installed.top_digest().unwrap(), root.digest);
@@ -2088,7 +2085,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_testkit::keys::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
         let key = |version| DefinitionKey { scope: "xt".into(), id: "body".into(), version };
-        let row = DefinitionRow { relation: "search_indexes".into(), iid: rtdb_types::Iid([7; 16]) };
+        let row = DefinitionRow { relation: "search_indexes".into(), iid: rtdb_value::id::Iid([7; 16]) };
         let put = |version, at| DefinitionEvent::Put { key: key(version), row: row.clone(), at: Timestamp(at), onward: true };
         let staged = registry().with_definition_events(&[put(1, 10)]).unwrap().with_definition_events(&[put(2, 20)]).unwrap();
         let first = staged.definition_ordinal(&key(1)).unwrap();

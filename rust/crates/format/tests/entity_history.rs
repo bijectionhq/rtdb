@@ -6,7 +6,7 @@ use rtdb_format::{
     data::{EventBatch, StoredEvent, StoredOperation, build_event_batch_with_recency, copy_encoded_batch_with_recency},
     entity_history::{HistoryRoot, HistoryWriter, ranges},
 };
-use rtdb_types::{kernel::Pos, EventOrigin, Iid, Interval, Timestamp};
+use rtdb_value::{position::Pos, time::{EventOrigin, Interval}, id::Iid, timestamp::Timestamp};
 
 #[test]
 fn history_ranges_keep_mixed_event_identities_and_reject_unbound_bytes() {

@@ -5,7 +5,7 @@ use rtdb_plan::{
     NamedExpr, QualifiedTable, Relation, RelationNode, Schema, TableStatistics, UnaryOp,
     decorrelate, prepare_with_statistics,
 };
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
     rtdb_plan::prepare(relation, true)
@@ -366,7 +366,7 @@ fn relations_without_estimates_keep_the_written_order() {
     let [a, b, c] = [0, 1, 2].map(|id| integer(id, &format!("c{id}")));
     let scan = |field: &Field| {
         use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
-        let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
+        let table = TableBinding::new(QualifiedTable { database: "xtdb".into(), table: rtdb_value::id::TableRef::new("public", "docs") }, None, [(field.name.clone(), field.data_type.clone())].into_iter().collect());
         Arc::new(Relation::scan(Scan { table, columns: vec![field.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
             clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), }).unwrap())
     };
@@ -381,6 +381,6 @@ fn an_error_building_a_rewrite_fails_the_plan_rather_than_keeping_the_apply() {
     let relation = scalar(aggregate(customer_orders(), vec![counted(count, AggregateFunction::CountStar, None, None)]), by_customer());
     let last = values(vec![integer(u32::MAX - 1, "last")], &[&[Some(0)]]);
     let mut ids = Ids::after(&last).unwrap();
-    let error = rtdb_types::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted");
+    let error = rtdb_value::error::Anomaly::incorrect("xtdb/query-too-large", "Column identifier space is exhausted");
     assert_eq!(decorrelate(relation, &mut ids).unwrap_err(), error);
 }

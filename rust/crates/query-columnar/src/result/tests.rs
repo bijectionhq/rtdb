@@ -2,7 +2,7 @@ use crate::gather::{GatherCustody, gather_rows};
 use super::*;
 use arrow_array::Array;
 use rtdb_columnar::copy_array;
-use rtdb_types::{ListKind, ScalarType, Value};
+use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
 
 #[test]
 fn result_arrays_keep_their_projected_source_grants() -> Result<()> {
@@ -59,7 +59,7 @@ fn result_arrays_keep_their_projected_source_grants() -> Result<()> {
 fn query_output_relayouts_nested_union_children_without_copying_values() {
     use arrow_array::{Array, Int64Array, StructArray, UnionArray};
     use arrow_schema::DataType;
-    use rtdb_types::{ScalarType, StructFields};
+    use rtdb_value::{logical::ScalarType, ordered::StructFields};
 
     let memory = MemoryBudget::new(1 << 22);
     let integer = LogicalType::Scalar(ScalarType::I64);
@@ -253,7 +253,7 @@ fn result_conformance_compacts_sparse_sources_before_widening_to_a_union() -> Re
 #[test]
 fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() -> Result<()> {
     use crate::ColumnBatch;
-    use rtdb_types::DecimalValue;
+    use rtdb_value::decimal_text::DecimalValue;
 
     let memory = MemoryBudget::new(1 << 20);
     let value = Value::Decimal(DecimalValue::new(123i128.to_be_bytes().to_vec(), 5, 2, 128)?);
@@ -281,7 +281,7 @@ fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() 
 #[test]
 fn query_output_gathers_only_selected_float_union_components_into_plain_lists() {
     use arrow_array::{Array, FixedSizeListArray, Float32Array, ListArray};
-    use rtdb_types::{ListKind, ScalarType, Value};
+    use rtdb_value::{logical::{ListKind, ScalarType}, value::Value};
 
     for fixed in [false, true] {
         let memory = MemoryBudget::new(1 << 22);
@@ -325,7 +325,7 @@ fn query_output_gathers_only_selected_float_union_components_into_plain_lists() 
 #[test]
 fn mixed_result_union_gathers_vectors_and_keeps_declared_scalar_legs() {
     use arrow_array::{Array, UnionArray};
-    use rtdb_types::{ScalarType, Value};
+    use rtdb_value::{logical::ScalarType, value::Value};
 
     let memory = MemoryBudget::new(1 << 20);
     let float = LogicalType::Scalar(ScalarType::F32);
@@ -362,7 +362,7 @@ fn document_result_gathers_vectors_beside_a_selected_keyword_alias() {
     let list = LogicalType::list(LogicalType::from_legs([float.clone(), LogicalType::Scalar(ScalarType::F64)]));
     let target = LogicalType::from_legs([keyword.clone(), LogicalType::list(float)]);
     let vector = Value::list(vec![Value::F32(-0.0), Value::F32(f32::from_bits(0x7fc0_1234))]);
-    let rows = [vector, Value::Keyword(rtdb_types::Keyword::from_name("doc/tag"))];
+    let rows = [vector, Value::Keyword(rtdb_value::id::Keyword::from_name("doc/tag"))];
     let fields = UnionFields::try_new([0, 1, 2], [
         to_field("list", &list).unwrap(),
         arrow_schema::Field::new("keyword", DataType::Utf8, false),
@@ -409,7 +409,7 @@ fn result_conformance_expands_only_selected_run_end_float_components() {
 
     let memory = MemoryBudget::new(1 << 20);
     let float = LogicalType::Scalar(ScalarType::F32);
-    let run_type = LogicalType::RunEndEncoded { width: rtdb_types::RunEndWidth::I16, value: Box::new(float.clone().maybe()) };
+    let run_type = LogicalType::RunEndEncoded { width: rtdb_value::logical::RunEndWidth::I16, value: Box::new(float.clone().maybe()) };
     let runs = [Value::F32(-0.0), Value::F32(-0.0), Value::Null, Value::F32(f32::from_bits(0x7fc0_9552))];
     let elements = copy_array(&run_type, &runs).unwrap();
     assert_eq!(elements.as_any().downcast_ref::<RunArray<Int16Type>>().unwrap().values().len(), 3);
@@ -477,7 +477,7 @@ fn incompatible_result_component_width_keeps_the_column_type_error() {
 #[test]
 fn result_expands_a_run_end_record_child_and_keeps_sibling_backing_charged() {
     use arrow_array::{Int64Array, StructArray};
-    use rtdb_types::{RunEndWidth, StructFields};
+    use rtdb_value::{logical::RunEndWidth, ordered::StructFields};
 
     let memory = MemoryBudget::new(1 << 20);
     let int = LogicalType::Scalar(ScalarType::I64);

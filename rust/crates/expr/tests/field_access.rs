@@ -1,9 +1,9 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate,evaluate_async,scalar_call};
-use rtdb_format::transit::{TransitValue as T,decode_msgpack,encode_json,encode_msgpack};
+use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_json, rtdb_format::transit::encode_msgpack};
 use rtdb_plan::{BinaryOp as B,Expr,Schema,field_type};
-use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn field(expr: Expr,name: &str) -> Expr { Expr::Field { data_type: field_type(&expr.data_type(),name),expr: Box::new(expr),name: name.into() } }
 fn selected(value: V,name: &str) -> V {

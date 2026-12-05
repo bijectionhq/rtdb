@@ -12,7 +12,7 @@ pub mod token_keys;
 pub mod tokens;
 
 use rtdb_types::custody_release::erased_under_view;
-use rtdb_types::{Anomaly, Result, kernel::DatabaseId};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::kernel::DatabaseId};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;

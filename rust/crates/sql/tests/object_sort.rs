@@ -6,7 +6,7 @@ use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,Que
 use rtdb_sql::{PrepareOptions,prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{ObjectSort,Result,Timestamp,Value};
+use {rtdb_types::ObjectSort, rtdb_value::{error::Result, timestamp::Timestamp, value::Value}};
 use tokio_util::sync::CancellationToken;
 
 async fn query(sql: &str,object_sort: ObjectSort) -> Vec<Vec<Value>> {

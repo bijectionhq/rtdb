@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::wire::{Connection, protocol};
 

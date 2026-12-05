@@ -11,7 +11,7 @@ use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::{SqlArguments, TxOp}};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudget, PgType, Result, Value};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, logical::LogicalType, pg::PgType, value::Value}, rtdb_types::MemoryBudget};
 
 /// The search path and parameter types a protocol binds for a request.
 #[derive(Clone, Default)]
@@ -427,7 +427,7 @@ impl PreparedSql {
             let (field, array, shared): (_, ArrayRef, _) = match rtdb_expr::cast_bound_float_list(cell, &target, &allocation, backing)? {
                 Some((element, child, shared)) => {
                     let length = i32::try_from(child.len()).map_err(|_| {
-                        Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+                        Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
                     })?;
                     allocation.reserve(field.name().len().checked_add(1024).ok_or_else(size_error)?)?;
                     let field = rtdb_columnar::to_field(field.name(), &LogicalType::list(element))?;
@@ -801,7 +801,7 @@ fn cast_arrow_integer(
 ) -> Result<Option<(arrow_schema::Field, arrow_array::ArrayRef)>> {
     use arrow_array::{ArrayRef, Int8Array, Int16Array, Int32Array, Int64Array};
     use arrow_schema::{DataType, Field};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     fn required(ty: &LogicalType) -> &LogicalType {
         match ty { LogicalType::Maybe(inner) => inner, ty => ty }
@@ -832,7 +832,7 @@ fn cast_arrow_timestamp(
     use arrow_array::{ArrayRef, TimestampSecondArray, TimestampMillisecondArray, TimestampMicrosecondArray, TimestampNanosecondArray,
         cast::AsArray, types::{Date32Type, Date64Type}};
     use arrow_schema::DataType;
-    use rtdb_types::{ScalarType, TimeUnit};
+    use rtdb_value::logical::{ScalarType, TimeUnit};
 
     fn required(ty: &LogicalType) -> &LogicalType {
         match ty { LogicalType::Maybe(inner) => inner, ty => ty }
@@ -848,7 +848,7 @@ fn cast_arrow_timestamp(
     let raw = match cell.field.data_type() {
         DataType::Date32 => Some(i64::from(cell.array.as_primitive::<Date32Type>().value(cell.row))),
         DataType::Date64 => Some(cell.array.as_primitive::<Date64Type>().value(cell.row)
-            .div_euclid(rtdb_types::MILLIS_PER_DAY)),
+            .div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
         _ => None,
     };
     let raw = if let Some(days) = raw {
@@ -869,7 +869,7 @@ fn cast_arrow_timestamp(
 
 fn parameter_error(message: &str) -> Anomaly { Anomaly::incorrect("xtdb/parameter-count-mismatch", message) }
 fn kind_error() -> Anomaly { Anomaly::incorrect("rtdb.node/statement-kind", "Prepared statement has the wrong execution kind") }
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.node/preparation-size", "Prepared statement retained size exceeds usize").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 fn retained_bytes(source: &String, options: &PrepareOptions, parameters: &Vec<LogicalType>, notices: &Vec<SqlNotice>, result: &PreparedResult) -> Result<usize> {
     let mut bytes = 1024usize.checked_add(source.capacity()).and_then(|bytes| bytes.checked_add(options.default_timezone.capacity())).ok_or_else(size_error)?;
     for path in &options.search_path { bytes = bytes.checked_add(path.capacity()).and_then(|n| n.checked_add(64)).ok_or_else(size_error)?; }
@@ -894,7 +894,7 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source))].into_iter().collect(), false).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let statement_budget = MemoryBudget::new(1 << 20);
-    let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
     let original = {
         let cached = prepared.data.plan.lock();
@@ -921,11 +921,11 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source))].into_iter().collect(), false).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
+    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
     let (unsigned, signed, text) = (LogicalType::Scalar(ScalarType::U32), LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
     let options = PrepareOptions { parameter_types: [(1, unsigned.clone())].into_iter().collect(), ..Default::default() };
     let prepared = PreparedSql::prepare("SELECT $1 AS a, $2 AS b, $3 AS c", &context, options, ResultSignaturePolicy::Dynamic).unwrap();
@@ -970,7 +970,7 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     let cancellation = tokio_util::sync::CancellationToken::new();
     let session = || {
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source))].into_iter().collect(), false).unwrap();
-        QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
+        QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
     };
     let sql = "SELECT 1 AS one";
     let (first, second) = (session(), session());
@@ -992,7 +992,7 @@ mod shared_plan_tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId};
+    use rtdb_value::{time::Interval, ordered::StructFields, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}};
     use std::collections::BTreeMap;
 
     fn put(state: &PartitionState, tx: i64, schema: &str, value: Value, memory: &Arc<MemoryBudget>) {
@@ -1255,8 +1255,8 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let typed = |ty| PrepareOptions { parameter_types: BTreeMap::from([(0, ty)]), ..Default::default() };
         let sql = "SELECT $1 AS x";
-        let int = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_types::ScalarType::I32)), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
-        let text = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_types::ScalarType::Utf8)), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
+        let int = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_value::logical::ScalarType::I32)), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
+        let text = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_value::logical::ScalarType::Utf8)), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
         assert_ne!(int.prepared_schema().unwrap().fields()[0].data_type, text.prepared_schema().unwrap().fields()[0].data_type);
     }
 
@@ -1467,14 +1467,14 @@ mod argument_cast_tests {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{ListKind, ScalarType, Timestamp};
+    use rtdb_value::{logical::{ListKind, ScalarType}, timestamp::Timestamp};
     use tokio_util::sync::CancellationToken;
 
     #[test]
     fn prepared_timestamp_cells_match_the_scalar_cast_for_zone_changes_and_negative_fractions() {
         use arrow_array::{TimestampNanosecondArray, types::TimestampMicrosecondType};
         use rtdb_columnar::ArrowCell;
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
         let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();
@@ -1514,7 +1514,7 @@ mod argument_cast_tests {
     fn prepared_date_cells_match_scalar_timestamp_casts_at_local_midnight_and_overflow() {
         use arrow_array::{ArrayRef, Date32Array, Date64Array};
         use rtdb_columnar::ArrowCell;
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
 
         let memory = MemoryBudget::new(1 << 20);
         let allocation = rtdb_expr::EvaluationScope::new(&memory).unwrap();

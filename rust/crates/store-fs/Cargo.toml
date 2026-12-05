@@ -10,6 +10,7 @@ publish.workspace = true
 checkpoint-bench = []
 
 [dependencies]
+rtdb-value.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 fs2.workspace = true

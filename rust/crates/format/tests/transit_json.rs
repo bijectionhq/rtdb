@@ -1,4 +1,4 @@
-use rtdb_format::transit::{TransitValue as V, decode_json};
+use {rtdb_value::transit_value::TransitValue as V, rtdb_format::transit::decode_json};
 
 #[test]
 fn array_maps_cache_keys_before_values_and_keep_wire_order() {
@@ -38,7 +38,7 @@ fn wire_json_rejects_unmatched_keys_invalid_references_and_trailing_values() {
 fn jvm_arrow_leaves_stream_the_existing_transit_json_bytes() {
     use rtdb_columnar::{ArrowCell, copy_array, to_field};
     use rtdb_format::transit::{encode_json, encode_msgpack, value_to_transit, write_arrow_json};
-    use rtdb_types::{DecimalValue, Keyword, TimeUnit, Value};
+    use rtdb_value::{decimal_text::DecimalValue, id::Keyword, logical::TimeUnit, value::Value};
 
     let embedded_transit = V::Map(vec![(V::Keyword("map-key".into()), V::Bytes(vec![0xFE, 0x81]))]);
     let controls: String = (0_u8..32).map(char::from).collect();
@@ -89,7 +89,7 @@ fn arrow_transit_rejects_invalid_uri_before_writing_its_tag() {
     use arrow_schema::{DataType, Field};
     use rtdb_columnar::{ArrowCell, to_field};
     use rtdb_format::transit::write_arrow_json;
-    use rtdb_types::{LogicalType, ScalarType, UriParts};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, uri::UriParts};
 
     let invalid = "https://example.com/%zz";
     let field = to_field("uri", &LogicalType::Scalar(ScalarType::Uri)).unwrap();

@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext,evaluate};
 use rtdb_plan::{BinaryOp,Expr,Schema};
-use rtdb_types::Value as V;
+use rtdb_value::value::Value as V;
 
 fn int(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn divide() -> Expr { Expr::binary(BinaryOp::Divide,int(1),int(0)) }
@@ -9,7 +9,7 @@ fn nth(input: Expr,index: Expr,call: bool) -> Expr {
     if call { Expr::Call { name: "nth".into(),args: vec![input,index],return_type: data_type } }
     else { Expr::Subscript { expr: Box::new(input),index: Box::new(index),data_type } }
 }
-fn run(expression: &Expr) -> rtdb_types::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expression: &Expr) -> rtdb_value::error::Result<V> { evaluate(expression,&Schema::default(),&[],&EvalContext::default()) }
 
 #[test]
 fn nth_constant_null_dispatch_does_not_consume_monomorphic_payloads() {
@@ -37,8 +37,8 @@ fn nth_rejects_noninteger_indexes_before_discarding_scalar_payloads() {
     for call in [false,true] {
         let input = divide();
         let index = Expr::Literal(V::F64(0.0));
-        let expression = if call { Expr::Call { name: "nth".into(),args: vec![input,index],return_type: rtdb_types::LogicalType::Null } }
-            else { Expr::Subscript { expr: Box::new(input),index: Box::new(index),data_type: rtdb_types::LogicalType::Null } };
+        let expression = if call { Expr::Call { name: "nth".into(),args: vec![input,index],return_type: rtdb_value::logical::LogicalType::Null } }
+            else { Expr::Subscript { expr: Box::new(input),index: Box::new(index),data_type: rtdb_value::logical::LogicalType::Null } };
         assert_eq!(run(&expression).unwrap_err().code,"xtdb.expression/function-type-mismatch");
     }
     assert_eq!(run(&nth(Expr::Literal(V::Set(vec![V::I64(1)])),divide(),true)).unwrap(),V::Null);

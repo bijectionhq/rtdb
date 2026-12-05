@@ -3,19 +3,19 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Relation, RelationNode, Schema, UnaryOp};
-use rtdb_types::{LogicalType as L, Result, ScalarType};
+use rtdb_value::{logical::{LogicalType as L, ScalarType}, error::Result};
 
 use crate::invalid;
 
 #[cfg(test)]
-fn parameter_types(relation: &Relation, values: &[rtdb_types::Value], mode: EmissionMode) -> Vec<L> {
+fn parameter_types(relation: &Relation, values: &[rtdb_value::value::Value], mode: EmissionMode) -> Vec<L> {
     declared_value_types(&declared_parameter_types(relation, values.len(), mode), values)
 }
 
 /// Each value's type: the plan's `declared` parameter type, unless the value is a null that type cannot hold.
-pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_types::Value]) -> Vec<L> {
+pub fn declared_value_types(declared: &[Option<L>], values: &[rtdb_value::value::Value]) -> Vec<L> {
     declared.iter().zip(values).map(|(declared, value)| {
-        declared.as_ref().filter(|ty| !matches!(value, rtdb_types::Value::Null) || ty.nullable()).cloned().unwrap_or_else(|| value.logical_type())
+        declared.as_ref().filter(|ty| !matches!(value, rtdb_value::value::Value::Null) || ty.nullable()).cloned().unwrap_or_else(|| value.logical_type())
     }).collect()
 }
 
@@ -149,7 +149,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         let runtime = relation_types(input, emitter)?;
         let schema = runtime.schema().clone();
         children.push(runtime);
-        Ok::<_, rtdb_types::Anomaly>(schema)
+        Ok::<_, rtdb_value::error::Anomaly>(schema)
     };
     let schema = match physical.operator() {
         Op::ArrowLiteralPages { .. } => physical.schema().clone(),
@@ -248,7 +248,7 @@ fn relation_types_at(physical: &Arc<PhysicalNode>, emitter: &Emitter<'_>) -> Res
         }
         Op::List { expr, element, .. } | Op::ColumnTable { expr, element } => {
             let types = type_of(expr, &Schema::default())?.legs().into_iter().map(|ty| match ty.unencoded() {
-                L::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::Set | rtdb_types::ListKind::FixedSizeList(_), element } => *element,
+                L::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => *element,
                 _ => L::Null,
             }).collect::<Vec<_>>();
             Schema::new(vec![field_type(element, L::join_all(&types))])?
@@ -413,7 +413,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
 mod parameter_tests {
     use super::*;
     use rtdb_plan::ApplyKind;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     fn field(id: u32, ty: L) -> Field { Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
     fn parameter(id: u32, ty: L) -> Arc<Relation> {

@@ -8,7 +8,7 @@ use rtdb_log::segment_log::{FindTxError, ScanError, segment_log_error};
 use rtdb_fold_persisted::meta::erase_inflight::EraseInflight;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use rtdb_tx::log_entry::RecordLog;
@@ -95,7 +95,7 @@ mod tests {
         }
         let read = committed_attempt(Err(FindTxError::Scan(ScanError::Read(SegmentLogError::Unavailable))));
         assert_eq!(read.unwrap_err().code, "rtdb/log-unavailable");
-        let predicate = rtdb_types::Anomaly::fault("test/predicate", "A malformed transaction");
+        let predicate = rtdb_value::error::Anomaly::fault("test/predicate", "A malformed transaction");
         assert_eq!(committed_attempt(Err(FindTxError::Predicate(predicate))).unwrap_err().code, "test/predicate");
     }
 }

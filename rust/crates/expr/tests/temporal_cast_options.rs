@@ -1,6 +1,6 @@
 use rtdb_expr::cast_target;
 use rtdb_plan::{CastTarget, CastTimezone, IntervalField as F, IntervalQualifier, TemporalCast, TemporalKind};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit as U, Value as V};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit as U}, value::Value as V};
 
 fn temporal(kind: TemporalKind, unit: U, precision: Option<i64>) -> CastTarget { CastTarget::Temporal(TemporalCast { kind, unit, precision }) }
 fn interval(start: F, end: Option<F>, precision: i64) -> CastTarget { CastTarget::Interval(IntervalQualifier { start, end, leading_precision: Some(2), fractional_precision: Some(precision) }) }
@@ -35,7 +35,7 @@ fn time_to_timestamp_uses_query_date_in_session_zone_and_ignores_precision() {
     use rtdb_plan::{Expr,Schema};
     let source = V::Time { value: 12_345_678_901, unit: U::Microsecond, bit_width: 64 };
     let expression = Expr::Cast { expr: Box::new(Expr::Literal(source)), target: temporal(TemporalKind::TimestampZone(CastTimezone::Explicit("Europe/Paris".into())), U::Microsecond, Some(0)) };
-    let context = EvalContext { current_time: rtdb_types::Timestamp(0).into(), timezone: "America/New_York", ..Default::default() };
+    let context = EvalContext { current_time: rtdb_value::timestamp::Timestamp(0).into(), timezone: "America/New_York", ..Default::default() };
     assert_eq!(evaluate(&expression,&Schema::default(),&[],&context).unwrap(),V::Timestamp { value: -56_054_321_099, unit: U::Microsecond, timezone: Some("Europe/Paris".into()) });
 }
 
@@ -61,7 +61,7 @@ fn timestamp_text_casts_check_epoch_seconds_before_adding_fractional_units() {
 fn time_to_timestamp_checks_the_query_dates_midnight_before_adding_the_time() {
     use rtdb_expr::{EvalContext, evaluate};
     use rtdb_plan::{Expr, Schema};
-    use rtdb_types::Instant;
+    use rtdb_value::instant_text::Instant;
 
     for (kind, timezone, offset, time) in [
         (TemporalKind::TimestampLocal, "UTC", 0, 13 * 60),

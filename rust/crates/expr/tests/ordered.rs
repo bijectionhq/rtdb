@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::cmp::Ordering;
 use rtdb_expr::{compare, ordered_compare_in_timezone, validate_order_type};
-use rtdb_types::{DecimalValue, IntervalUnit, LogicalType as T, ScalarType as S, Value as V};
+use rtdb_value::{decimal_text::DecimalValue, logical::{IntervalUnit, LogicalType as T, ScalarType as S}, value::Value as V};
 
 fn decimal(value: i128) -> V { V::Decimal(DecimalValue::new(value.to_be_bytes().to_vec(), 20, 0, 128).unwrap()) }
 

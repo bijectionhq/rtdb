@@ -5,7 +5,7 @@ use rtdb_session::serving::Attachment;
 use rtdb_session::ServingScope;
 use rtdb_auth::Verb;
 use rtdb_types::scoped_hold::{HoldRequest, PublicationRow, ScopedHold, ScopedHoldCommand};
-use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
 use serde::Deserialize;
 use tonic::Status;
 

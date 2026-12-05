@@ -470,7 +470,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
         let mut first = files[0];
         first.write_all(b"partial").unwrap();
         if index == 1 {
-            return Err(rtdb_types::Anomaly::fault("test/staging", "writer stopped"));
+            return Err(rtdb_value::error::Anomaly::fault("test/staging", "writer stopped"));
         }
         Ok(Some(()))
     }).await.unwrap_err();

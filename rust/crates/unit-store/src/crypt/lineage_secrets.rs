@@ -11,7 +11,7 @@ use rtdb_types::store::Error as StorageError;
 use crate::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
-use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result, lru::Lru};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{LineageSecret, LineageSecrets, lru::Lru}};
 use uuid::Uuid;
 
 
@@ -222,7 +222,7 @@ impl LineageSecret for DatabaseSecret {
 mod tests {
     use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms};
     use crate::memory_store::MemoryStore;
-    use rtdb_types::{EntityId, LineageKeys, TableRef};
+    use {rtdb_value::id::{EntityId, TableRef}, rtdb_types::LineageKeys};
 
     use super::*;
 
@@ -241,7 +241,7 @@ mod tests {
         secrets.of(database.into_bytes()).lineage_secret().await
     }
 
-    async fn iid(secrets: &KeyHomeLineageSecrets, database: Uuid) -> rtdb_types::Iid {
+    async fn iid(secrets: &KeyHomeLineageSecrets, database: Uuid) -> rtdb_value::id::Iid {
         LineageKeys::of(&*secrets.of(database.into_bytes())).await.unwrap().table(&TableRef::new("public", "docs")).of(&EntityId::Integer(1))
     }
 

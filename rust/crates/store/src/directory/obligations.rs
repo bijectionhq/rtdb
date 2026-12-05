@@ -2,7 +2,7 @@
 
 use std::{future::Future, pin::Pin};
 
-use rtdb_types::{Result, Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// A time by which the database's pool must act for it, and why.

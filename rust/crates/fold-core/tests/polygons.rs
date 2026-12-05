@@ -1,7 +1,7 @@
 use std::{cell::Cell, sync::Arc};
 
 use rtdb_fold_core::temporal::{AdmittedPolygonCalculator, Ceiling, HistoryResolver, Polygon, PolygonCalculator, ResolvedRow};
-use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
+use {rtdb_value::{error::Anomaly, time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
 
 fn times(values: &[i64]) -> Vec<Timestamp> { values.iter().copied().map(Timestamp).collect() }
 fn interval(lower: i64, upper: i64) -> Interval { Interval::from_micros(lower, upper).unwrap() }
@@ -286,7 +286,7 @@ fn ceiling_growth_reserves_both_buffers_before_visiting_and_can_retry() {
     }).unwrap().unwrap();
     assert_eq!(budget.used_bytes(), 0, "an entity's first event defers its ceiling to the entity's next event");
     let pressure = root.reserve(1).unwrap();
-    let denied = calculator.visit(&put, |_| -> rtdb_types::Result<()> { panic!("refused ceiling growth reached the visitor") }).unwrap_err();
+    let denied = calculator.visit(&put, |_| -> rtdb_value::error::Result<()> { panic!("refused ceiling growth reached the visitor") }).unwrap_err();
     assert_eq!(denied.code, "rtdb/memory-budget-exceeded");
     let retained = previous + 1;
     let expected = format!("Cannot reserve {replacement} bytes from budget {limit} with {retained} retained");
@@ -355,7 +355,7 @@ fn a_refused_ceiling_leaves_the_event_unconsumed() {
     calculator.visit(&event(1, 200, 10, 20, EventOp::Put), |_| Ok(())).unwrap();
     let pressure = root.reserve(ceiling).unwrap();
     let second = event(1, 199, 10, 20, EventOp::Put);
-    let refused = calculator.visit(&second, |_| -> rtdb_types::Result<()> { panic!("a refused event reached the visitor") }).unwrap_err();
+    let refused = calculator.visit(&second, |_| -> rtdb_value::error::Result<()> { panic!("a refused event reached the visitor") }).unwrap_err();
     assert_eq!(refused.code, "rtdb/memory-budget-exceeded");
     drop(pressure);
     calculator.visit(&second, |view| {

@@ -4,11 +4,11 @@ use arrow_array::{Array, FixedSizeListArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_types::MemoryBudget;
 use crate::{Column, ColumnBatch, SelectedColumn, SelectedRows, gather_cells};
-use rtdb_types::{ListKind, LogicalType, Value};
+use rtdb_value::{logical::{ListKind, LogicalType}, value::Value};
 
 #[test]
 fn fragment_frames_keep_source_layouts_and_selection_order() {
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
 
     let memory = MemoryBudget::new(1 << 22);
     let first = Value::Struct(StructFields::from([("a".into(), Value::U64(u64::MAX))]));
@@ -71,7 +71,7 @@ fn fragment_frames_keep_source_layouts_and_selection_order() {
 #[test]
 fn a_fragment_splits_repeated_positions_at_the_run_end_width() {
     use arrow_array::{RunArray, types::Int16Type};
-    use rtdb_types::{RunEndWidth, ScalarType};
+    use rtdb_value::logical::{RunEndWidth, ScalarType};
 
     let memory = MemoryBudget::new(1 << 28);
     let ty = LogicalType::RunEndEncoded { width: RunEndWidth::I16, value: Box::new(LogicalType::Scalar(ScalarType::I64)) };
@@ -101,7 +101,7 @@ fn a_fragment_splits_repeated_positions_at_the_run_end_width() {
 
 #[test]
 fn fragment_refiltering_retains_the_decoded_arrow_array() {
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     let memory = MemoryBudget::new(128 * 1024);
     let width = 1 << 20;

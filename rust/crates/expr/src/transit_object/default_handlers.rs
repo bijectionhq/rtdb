@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use base64::{Engine,alphabet,engine::{GeneralPurpose,GeneralPurposeConfig,DecodePaddingMode}};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{Object,invalid};
 
 pub(super) fn binary(text: &str) -> Result<Object> {

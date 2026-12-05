@@ -4,7 +4,7 @@ use rtdb_query_operators::EmittedRelation;
 use std::collections::VecDeque;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::Field;
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 use crate::cursor::fixtures::{TestExecution, TestOptions};
 
 impl WindowPlan for EmittedRelation {
@@ -262,7 +262,7 @@ async fn later_window_column_overflow_discards_completed_prior_column_and_sorted
 
 #[tokio::test]
 async fn partition_hash_precedes_cross_unit_timestamp_equality() {
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
 
     let execution = execution(1);
     let first = Value::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
@@ -351,7 +351,7 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
 #[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
     use rtdb_plan::{Expr, Relation, RelationNode};
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
 
     let execution = execution(2);
     let baseline = execution.context.memory.used_bytes();

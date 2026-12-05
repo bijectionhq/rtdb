@@ -1,6 +1,6 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{kernel::Pos, EntityId, Iid, Interval, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
+use rtdb_value::{position::{Pos, TransactionKey, TxId}, id::{EntityId, Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType, TimeUnit}, error::Result, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -87,7 +87,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
 #[tokio::test]
 async fn a_delegated_scan_preserves_definite_refusals() {
     use rtdb_query_scan::{FragmentDepth, ScanFragment, ScanFragmenter};
-    use rtdb_types::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
 
     enum Answer { Declined, Unavailable, Refused(&'static str), Faulted, Corrupt }
     struct Peer(Answer);
@@ -163,7 +163,7 @@ async fn a_cold_fragment_sends_selected_fixed_lists_as_arrow() {
         prefix: TriePrefix::new(Vec::new()).unwrap(),
         basis,
         origin: None,
-        bounds: rtdb_types::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
+        bounds: rtdb_value::time::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
         timezone: "UTC".into(),
     };
 
@@ -229,7 +229,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
         for (system, id, payload) in [(100, 1, "original"), (200, 2, "replacement")] {
             let fragment = ScanFragment {
                 scan: source.clone(), prefix: TriePrefix::new(Vec::new()).unwrap(), basis, origin: None,
-                bounds: rtdb_types::TemporalBounds {
+                bounds: rtdb_value::time::TemporalBounds {
                     valid_time: Interval::from_micros(50, 51).unwrap(), system_time: Interval::from_micros(system, system + 1).unwrap(),
                 },
                 timezone: "UTC".into(),
@@ -271,7 +271,7 @@ async fn a_delegated_predicate_preserves_short_circuit_and_reached_errors() {
     let predicate = |op| Expr::binary(BinaryOp::And, Expr::binary(op, value.clone(), zero.clone()), check.clone());
     let mut fragment = ScanFragment {
         scan: source.clone(), prefix: TriePrefix::new(Vec::new()).unwrap(), basis, origin: None,
-        bounds: rtdb_types::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
+        bounds: rtdb_value::time::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
         timezone: "UTC".into(),
     };
     fragment.scan.predicates = vec![predicate(BinaryOp::NotEq)];
@@ -429,7 +429,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
         prefix: TriePrefix::new(Vec::new()).unwrap(),
         basis,
         origin: None,
-        bounds: rtdb_types::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
+        bounds: rtdb_value::time::TemporalBounds { valid_time: Interval::ALL, system_time: Interval::from_micros(10, 11).unwrap() },
         timezone: "UTC".into(),
     };
     let lifetime = Arc::downgrade(&context);
@@ -455,7 +455,7 @@ async fn live_unsigned_cells_open_signed_while_native_metadata_rejects_unsigned_
     let store = Arc::new(MemoryStore::default());
     let live = state.value().snapshot();
     let error = rtdb_format::columns::type_to_proto(&physical).unwrap_err();
-    assert_eq!(error.category, rtdb_types::AnomalyCategory::Unsupported);
+    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unsupported);
     assert_eq!(error.code, "xtdb/col-meta-unsigned-int");
     assert_eq!(error.message.as_deref(), Some("unsigned ints"));
     {
@@ -1295,7 +1295,7 @@ async fn is_not_null_prunes_a_known_zero_root_through_direct_columns_and_identit
 #[tokio::test]
 async fn is_not_null_keeps_zero_count_pages_that_correct_delete_or_erase_matching_history() {
     use rtdb_plan::UnaryOp;
-    use rtdb_types::EventOp;
+    use rtdb_value::time::EventOp;
 
     for operation in [EventOp::Put, EventOp::Delete, EventOp::Erase] {
         let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{ColumnId, Expr, Field, QualifiedTable, Scan, Schema};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::label_scope::LabelFilter};
 use rtdb_plan::ScanCounts;

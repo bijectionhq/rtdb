@@ -9,7 +9,7 @@ use rtdb_simulation::{
     plan::{FaultClasses, PlanTargets, TargetError, component_seed},
     replay::{Failure, reduce_failure},
 };
-use rtdb_types::Timestamp;
+use rtdb_value::timestamp::Timestamp;
 use tokio::time::Instant;
 
 #[path = "cell/tape.rs"]

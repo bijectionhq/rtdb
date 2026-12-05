@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use apache_avro::Schema;
 use serde_json::Value as Json;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{Avro, AvroMap, MapKey, AvroDatumPlan, AvroDatum, ConversionContext, error, resolve};
 #[cfg(test)] #[path = "migration_tests.rs"] mod tests;
 
@@ -202,7 +202,7 @@ fn integer(value: &Json, narrow: bool) -> Result<i64> {
 }
 fn floating(value: f64, single: Option<f32>) -> Result<Json> {
     if !value.is_finite() { return Ok(Json::String(if value.is_nan() { "NaN" } else if value.is_sign_negative() { "-Infinity" } else { "Infinity" }.into())); }
-    let text = match single { Some(value) => rtdb_types::java_f32_text(value), None => rtdb_types::java_f64_text(value) };
+    let text = match single { Some(value) => rtdb_value::float_text::java_f32_text(value), None => rtdb_value::float_text::java_f64_text(value) };
     serde_json::from_str(&text).map_err(|cause| error("avro-json", cause))
 }
 fn json_bound(value: &Json, depth: usize) -> Result<usize> {
@@ -223,5 +223,5 @@ fn physical(schema: &Schema) -> &Schema { match schema { Schema::Decimal(decimal
 fn byte_text(bytes: Vec<u8>) -> String { bytes.into_iter().map(char::from).collect() }
 fn latin1(text: &str) -> Vec<u8> { text.chars().map(|character| u8::try_from(u32::from(character)).unwrap_or(b'?')).collect() }
 fn nesting(depth: usize) -> Result<()> { if depth > 128 { Err(error("avro-json", "Avro JSON datum nesting limit exceeded")) } else { Ok(()) } }
-pub(super) fn invalid() -> rtdb_types::Anomaly { error("avro-json", "JSON datum does not match its Avro schema") }
-fn overflow() -> rtdb_types::Anomaly { super::resolution::overflow() }
+pub(super) fn invalid() -> rtdb_value::error::Anomaly { error("avro-json", "JSON datum does not match its Avro schema") }
+fn overflow() -> rtdb_value::error::Anomaly { super::resolution::overflow() }

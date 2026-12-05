@@ -214,7 +214,7 @@ impl IntelliJCredential {
 }
 
 fn parse_token(bytes: &[u8], adfs: bool, received_at: OffsetDateTime) -> azure_core::Result<Session> {
-    let text = rtdb_types::decode_java_utf8(bytes);
+    let text = rtdb_value::utf8::decode_java_utf8(bytes);
     let mut reader = json::Reader::new(&text);
     if reader.next()? != json::Token::Object { return Err(invalid("IntelliJ credential token response requires an object")); }
     let mut response = BTreeMap::new();
@@ -248,7 +248,7 @@ fn decode_identity(value: &str) -> azure_core::Result<String> {
     let engine = base64::engine::general_purpose::GeneralPurpose::new(&base64::alphabet::URL_SAFE,
         base64::engine::general_purpose::GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true).with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent));
     let bytes = engine.decode(value).map_err(|_| invalid("Azure token identity has invalid Base64 encoding"))?;
-    Ok(rtdb_types::decode_java_utf8(&bytes))
+    Ok(rtdb_value::utf8::decode_java_utf8(&bytes))
 }
 
 fn token_account(id_token: Option<&str>, client_info: Option<&str>, adfs: bool) -> azure_core::Result<Option<AccountId>> {
@@ -301,7 +301,7 @@ fn token_seconds(value: Option<&str>) -> azure_core::Result<i64> {
     let limit = if negative { i64::MIN } else { -i64::MAX };
     let mut result = 0i64;
     for digit in digits.chars() {
-        let digit = rtdb_types::decimal_digit(digit).ok_or_else(|| invalid("IntelliJ credential returned an invalid token duration"))?;
+        let digit = rtdb_value::decimal_text::decimal_digit(digit).ok_or_else(|| invalid("IntelliJ credential returned an invalid token duration"))?;
         result = result.checked_mul(10).and_then(|value| value.checked_sub(i64::from(digit))).filter(|value| *value >= limit)
             .ok_or_else(|| invalid("IntelliJ credential returned an invalid token duration"))?;
     }

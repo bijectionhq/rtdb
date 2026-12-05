@@ -1,7 +1,7 @@
 use std::{borrow::Cow, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tx::external_source::SourceWrite;
-use rtdb_types::{ListValue, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{list_value::ListValue, error::Result, ordered::StructFields, id::TableRef, timestamp::Timestamp, value::Value};
 use super::{ConnectSchema, SchemaKind, SinkRecord, error};
 
 const DOCUMENT_NODE_BYTES: usize = 4096;
@@ -61,12 +61,12 @@ fn convert_document(value: Value) -> Result<Value> {
             Value::Struct(fields)
         }
         Value::List(values) if retains_array(&values, None) => Value::List(values),
-        Value::List(values) => Value::List(rtdb_types::ListValue::try_from_cells(values.into_values().into_iter().map(convert_document))?),
-        Value::Timestamp { value, unit: rtdb_types::TimeUnit::Millisecond, timezone } => Value::Timestamp {
-            value: value.checked_mul(1000).ok_or_else(|| error("conversion-error", "Timestamp exceeds the document writer's microsecond range"))?, unit: rtdb_types::TimeUnit::Microsecond, timezone,
+        Value::List(values) => Value::List(rtdb_value::list_value::ListValue::try_from_cells(values.into_values().into_iter().map(convert_document))?),
+        Value::Timestamp { value, unit: rtdb_value::logical::TimeUnit::Millisecond, timezone } => Value::Timestamp {
+            value: value.checked_mul(1000).ok_or_else(|| error("conversion-error", "Timestamp exceeds the document writer's microsecond range"))?, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone,
         },
-        Value::Time { value, unit: rtdb_types::TimeUnit::Millisecond, .. } => Value::Time {
-            value: value.checked_mul(1_000_000).ok_or_else(|| error("conversion-error", "Time exceeds the document writer's nanosecond range"))?, unit: rtdb_types::TimeUnit::Nanosecond, bit_width: 64,
+        Value::Time { value, unit: rtdb_value::logical::TimeUnit::Millisecond, .. } => Value::Time {
+            value: value.checked_mul(1_000_000).ok_or_else(|| error("conversion-error", "Time exceeds the document writer's nanosecond range"))?, unit: rtdb_value::logical::TimeUnit::Nanosecond, bit_width: 64,
         },
         value => value,
     })
@@ -86,7 +86,7 @@ fn retains_array(values: &ListValue, element: Option<(&ConnectSchema, usize)>) -
         && element.is_none_or(|(element, depth)| depth < MAX_DOCUMENT_DEPTH && logical_date_name(element).is_none())
 }
 
-fn document_overflow() -> rtdb_types::Anomaly {
+fn document_overflow() -> rtdb_value::error::Anomaly {
     error("allocation-overflow", "Document allocation overflow")
 }
 
@@ -147,8 +147,8 @@ impl DocumentConversion<'_> {
         if let Some(name) = schema.and_then(logical_date_name) {
             let millis = super::data::date_millis(&value).ok_or_else(|| error("conversion-error", "Logical date value is not a java.util.Date representation"))?;
             return Ok(match name {
-                "org.apache.kafka.connect.data.Date" => Value::calendar_date(rtdb_types::CivilDate::from_epoch_day(millis.div_euclid(86_400_000))?, rtdb_types::DateUnit::Day),
-                "org.apache.kafka.connect.data.Time" => Value::Time { value: millis.rem_euclid(86_400_000) * 1_000_000, unit: rtdb_types::TimeUnit::Nanosecond, bit_width: 64 },
+                "org.apache.kafka.connect.data.Date" => Value::calendar_date(rtdb_value::calendar::CivilDate::from_epoch_day(millis.div_euclid(86_400_000))?, rtdb_value::calendar::DateUnit::Day),
+                "org.apache.kafka.connect.data.Time" => Value::Time { value: millis.rem_euclid(86_400_000) * 1_000_000, unit: rtdb_value::logical::TimeUnit::Nanosecond, bit_width: 64 },
                 _ => return convert_document(super::data::date_value(millis)),
             });
         }
@@ -288,11 +288,11 @@ mod tests {
         let indexer = DocsIndexer::new(TableRef::parse("events").unwrap());
         let value = Value::Struct(StructFields::from([("_id".into(), Value::I64(99)), ("name".into(), Value::Utf8("a".into()))]));
         assert_eq!(indexer.index(&mut at(record(ConnectData::schemaless(Value::I64(8)), value), 7)).unwrap(), vec![SourceWrite::Put {
-            table: TableRef::parse("events").unwrap(), id: rtdb_types::EntityId::Integer(8),
+            table: TableRef::parse("events").unwrap(), id: rtdb_value::id::EntityId::Integer(8),
             doc: StructFields::from([("name".into(), Value::Utf8("a".into()))]), valid_from: Timestamp(7_000), valid_to: None,
         }]);
         assert_eq!(indexer.index(&mut at(record(ConnectData::schemaless(Value::I64(8)), Value::Null), 9)).unwrap(), vec![SourceWrite::Delete {
-            table: TableRef::parse("events").unwrap(), id: rtdb_types::EntityId::Integer(8), valid_from: Timestamp(9_000), valid_to: None,
+            table: TableRef::parse("events").unwrap(), id: rtdb_value::id::EntityId::Integer(8), valid_from: Timestamp(9_000), valid_to: None,
         }]);
     }
     #[test]
@@ -309,11 +309,11 @@ mod tests {
     fn logical_dates_are_projected_by_schema_only_at_document_admission() {
         let raw = super::super::data::date_value(-1);
         assert_eq!(convert_with_schema(raw.clone(),Some(&logical("Date"))).unwrap(),Value::DateDay(-1));
-        assert_eq!(convert_with_schema(raw.clone(),Some(&logical("Time"))).unwrap(),Value::Time { value: 86_399_999_000_000,unit: rtdb_types::TimeUnit::Nanosecond,bit_width: 64 });
-        assert_eq!(convert_with_schema(raw.clone(),Some(&logical("Timestamp"))).unwrap(),Value::Timestamp { value: -1000,unit: rtdb_types::TimeUnit::Microsecond,timezone: Some("UTC".into()) });
-        assert_eq!(convert_with_schema(raw,None).unwrap(),Value::Timestamp { value: -1000,unit: rtdb_types::TimeUnit::Microsecond,timezone: Some("UTC".into()) });
+        assert_eq!(convert_with_schema(raw.clone(),Some(&logical("Time"))).unwrap(),Value::Time { value: 86_399_999_000_000,unit: rtdb_value::logical::TimeUnit::Nanosecond,bit_width: 64 });
+        assert_eq!(convert_with_schema(raw.clone(),Some(&logical("Timestamp"))).unwrap(),Value::Timestamp { value: -1000,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some("UTC".into()) });
+        assert_eq!(convert_with_schema(raw,None).unwrap(),Value::Timestamp { value: -1000,unit: rtdb_value::logical::TimeUnit::Microsecond,timezone: Some("UTC".into()) });
         let end = super::super::data::date_value(86_400_000);
-        assert_eq!(convert_with_schema(end,Some(&logical("Time"))).unwrap(),Value::Time { value: 0,unit: rtdb_types::TimeUnit::Nanosecond,bit_width: 64 });
+        assert_eq!(convert_with_schema(end,Some(&logical("Time"))).unwrap(),Value::Time { value: 0,unit: rtdb_value::logical::TimeUnit::Nanosecond,bit_width: 64 });
     }
     #[test]
     fn logical_date_document_conversion_preserves_full_days_before_the_object_writer() {

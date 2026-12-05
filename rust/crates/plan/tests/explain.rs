@@ -1,5 +1,5 @@
 use rtdb_plan::explain_analyze_schema;
-use rtdb_types::{LogicalType, ScalarType, TimeUnit};
+use rtdb_value::logical::{LogicalType, ScalarType, TimeUnit};
 
 #[test]
 fn explain_analyze_fields_preserve_duration_and_nested_attribute_types() {

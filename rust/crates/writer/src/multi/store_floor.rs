@@ -7,7 +7,7 @@ use rtdb_fold_persisted::meta::store_rows::store_table;
 use rtdb_fold_persisted::table_catalog::Admission;
 use rtdb_types::store::writer::StoreWriterClaim;
 use rtdb_fold_persisted::persisted::{ReadKey, prefetch};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::WireBasis as Basis};
 
 use super::store_hold::StoreRetention;
 use super::{WriterEpoch, Lsn, segment_log_error, next};

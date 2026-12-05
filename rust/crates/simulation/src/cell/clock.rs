@@ -1,8 +1,8 @@
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use rtdb_types::Instant as QueryInstant;
-use rtdb_types::Timestamp;
+use rtdb_value::instant_text::Instant as QueryInstant;
+use rtdb_value::timestamp::Timestamp;
 use tokio::time::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

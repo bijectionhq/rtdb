@@ -23,10 +23,10 @@ pub use placed_write::{PlacedBatchRead, PlacedWrite, PlacedWriteHost, open_place
 pub use write_retry::{FirstAttempt, ResolveAttempt, ResolvedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
 pub use connection_host::NativeSessionHost;
 
-use rtdb_types::Instant;
+use rtdb_value::instant_text::Instant;
 use rtdb_types::transaction_api::submission::UserMetadata;
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_types::{Timestamp, TxId};
+use rtdb_value::{timestamp::Timestamp, position::TxId};
 
 #[derive(Clone, Debug, Default)]
 pub enum OptionUpdate<T> { #[default] Unchanged, Clear, Set(T) }

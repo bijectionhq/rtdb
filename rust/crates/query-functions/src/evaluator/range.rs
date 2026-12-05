@@ -5,7 +5,7 @@ use arrow_buffer::BooleanBufferBuilder;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::Parameters;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
-use rtdb_types::{LogicalType, Result, Value};
+use rtdb_value::{logical::LogicalType, error::Result, value::Value};
 
 use {rtdb_query_columnar::ColumnBatch, super::size_error};
 use rtdb_query_columnar::PredicateSelection;

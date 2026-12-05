@@ -4,7 +4,7 @@ use rtdb_ordered_index::{
     CacheSynchronization, DecodeScheduler, DecodeWork, ExclusiveState, ExclusiveValue,
     MemoLoad, MemoSlot, MemoValue, OrderedIndexRuntime,
 };
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use tokio::{runtime::{Handle, RuntimeFlavor}, sync::OnceCell};
 use tokio_util::task::AbortOnDropHandle;
 

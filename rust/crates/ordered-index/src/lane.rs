@@ -9,7 +9,7 @@ use rtdb_unit_store::artefact_io::ArtefactStager;
 use rtdb_fold_persisted::{PartitionValue, artefact::ArtefactDatabase};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
-use rtdb_types::{Result, StorageEpoch, StorageVersion, Timestamp};
+use {rtdb_value::{error::Result, timestamp::Timestamp}, rtdb_types::{StorageEpoch, StorageVersion}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;

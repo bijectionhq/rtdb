@@ -11,14 +11,15 @@ description = "Deterministic inputs and effect delivery for RTDB cell tests"
 path = "src/cell.rs"
 
 [dependencies]
+rtdb-value.workspace = true
 bytes.workspace = true
-rtdb-types = { path = "../types", default-features = false }
 serde_json.workspace = true
 logkeeper = { workspace = true, features = ["stream"] }
 logkeeper-contract.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [dev-dependencies]
+rtdb-types = { path = "../types", default-features = false }
 logkeeper-keeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true

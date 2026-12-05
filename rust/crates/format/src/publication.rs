@@ -1,6 +1,6 @@
 use prost::Message;
 use crate::trie::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Iid, Result, Timestamp, kernel::{self, Digest, DatabaseId, ObjectRef, Pos}};
+use {rtdb_value::{error::{Anomaly, Result}, id::Iid, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{self, Digest, DatabaseId, ObjectRef}};
 use sha2::{Digest as _, Sha256};
 
 use crate::log::proto::{self, publication};
@@ -590,10 +590,10 @@ mod tests {
     }
 
     fn outputs() -> Vec<publication::File> {
-        let recency = rtdb_types::CivilDate::from_epoch_day(19_000).unwrap();
+        let recency = rtdb_value::calendar::CivilDate::from_epoch_day(19_000).unwrap();
         vec![
-            descriptor(7, TrieKey::new(1, None, vec![], rtdb_types::kernel::Pos(4)).unwrap()),
-            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_types::kernel::Pos(4)).unwrap()),
+            descriptor(7, TrieKey::new(1, None, vec![], rtdb_value::position::Pos(4)).unwrap()),
+            descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_value::position::Pos(4)).unwrap()),
         ]
     }
 
@@ -813,7 +813,7 @@ mod tests {
         assert_eq!(decoded.derivations()[0].trie(), name(7));
         assert_eq!(decoded.derivations()[0].artefacts()[0].0, name(40));
 
-        let mut with_file = descriptor(7, TrieKey::l0(rtdb_types::kernel::Pos(1)).unwrap());
+        let mut with_file = descriptor(7, TrieKey::l0(rtdb_value::position::Pos(1)).unwrap());
         with_file.artefacts.push(derived_file(40));
         assert_eq!(with_file.object_names().collect::<Vec<_>>(), vec![name(7), name(107), name(40)]);
     }

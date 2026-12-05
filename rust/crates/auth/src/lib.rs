@@ -19,7 +19,7 @@ use async_trait::async_trait;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
@@ -226,7 +226,7 @@ impl Authenticator {
     /// Trusted embedded callers may construct a principal regardless of network authentication rules.
     pub fn authenticate_trusted(&self, user: &str) -> Result<Arc<Principal>> { self.principal(Some(user)) }
 
-    pub fn authenticate_capability_chain(&self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_types::Timestamp) -> Result<Arc<Principal>> {
+    pub fn authenticate_capability_chain(&self, raw: &[u8], certificate: Option<[u8; 32]>, now: rtdb_value::timestamp::Timestamp) -> Result<Arc<Principal>> {
         let grant = VerifiedWorkloadGrant::from_capability_chain(raw, certificate, now)?;
         let user = grant.client_certificate().map(|cert| format!("mtls:sha256:{}", URL_SAFE_NO_PAD.encode(cert)));
         let scope = Scope::Workload(grant);

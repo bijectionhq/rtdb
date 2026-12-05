@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use apache_avro::Schema;
-use rtdb_types::{Anomaly, DecimalValue, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, value::Value};
 use super::{ConnectData, ConnectSchema, ConversionContext, SchemaKind, error};
 mod metadata;
 mod graph;
@@ -494,7 +494,7 @@ fn convert(schema: &Schema, value: Avro, names: &BTreeMap<String, Schema>, union
         Avro::Array(values) => {
             let Schema::Array(array) = schema else { return Err(error("avro-decode", "Array value lacks its schema")); };
             let element = match &connect.kind { SchemaKind::Array(element) => element.as_ref(), SchemaKind::Map(_, _) => connect.as_ref(), _ => return Err(error("avro-decode", "Array Connect schema is absent")) };
-            Value::List(rtdb_types::ListValue::try_from_cells(values.into_iter().map(|value| convert(&array.items, value, names, unions, element, depth + 1)))?)
+            Value::List(rtdb_value::list_value::ListValue::try_from_cells(values.into_iter().map(|value| convert(&array.items, value, names, unions, element, depth + 1)))?)
         }
         Avro::Map(values) => {
             let Schema::Map(map) = schema else { return Err(error("avro-decode", "Map value lacks its schema")); };
@@ -553,7 +553,7 @@ fn decimal_value_with_scale(bytes: Vec<u8>, scale: Option<&str>) -> Result<Value
     let invalid = || error("avro-decode", "Decimal scale is not a signed 32-bit integer");
     if digits.is_empty() { return Err(invalid()); }
     let magnitude = digits.chars().try_fold(0i64, |value, digit| {
-        let digit = rtdb_types::decimal_digit(digit).filter(|_| digit.len_utf16() == 1).ok_or_else(invalid)?;
+        let digit = rtdb_value::decimal_text::decimal_digit(digit).filter(|_| digit.len_utf16() == 1).ok_or_else(invalid)?;
         value.checked_mul(10).and_then(|value| value.checked_add(i64::from(digit))).filter(|value| *value <= i64::from(i32::MAX) + i64::from(negative)).ok_or_else(invalid)
     })?;
     decimal_value_at_scale(bytes, if negative { -magnitude } else { magnitude } as i32)

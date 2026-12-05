@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, ffi::{CStr, c_void}, fs::File, io::{self, Read}, sync::Arc};
 use rdkafka::config::{SslContextConfigurer, SslMaterial, SslMaterialKind, SslMaterialLease, SslMaterialSource};
 use rtdb_types::MemoryReservation;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
 use crate::tls::NativeTls;
 
@@ -152,7 +152,7 @@ fn snapshot(path: &str, reserve: &mut impl FnMut(usize) -> Result<Arc<MemoryRese
 
 fn unavailable(error: io::Error) -> Contents { Contents::Unavailable(error.raw_os_error().unwrap_or(libc::EIO)) }
 fn overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb/memory-budget-exceeded", "Native TLS snapshot exceeds its representable allocation bound").with_kind(rtdb_types::AnomalyKind::ResourceExhausted)
+    Anomaly::incorrect("rtdb/memory-budget-exceeded", "Native TLS snapshot exceeds its representable allocation bound").with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted)
 }
 
 #[cfg(test)]

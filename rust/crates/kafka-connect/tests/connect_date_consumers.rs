@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConnectConfig, ConnectData, ConnectField, ConnectSchema, ConversionContext, Converter, ConverterFactory, DateEnvironment, DateEnvironmentInput, PluginRegistry, PluginSpec, SchemaKind, SinkRecord, TransformChain};
-use rtdb_types::{TimeUnit, Value};
+use rtdb_value::{logical::TimeUnit, value::Value};
 
 fn chain(class: &str, options: &[(&str, &str)], memory: &Arc<MemoryBudget>) -> TransformChain {
     let mut properties = BTreeMap::from([
@@ -322,11 +322,11 @@ async fn json_signed_zero_defaults_produce_distinct_cast_schema_defaults() {
 struct NanDefaultsFactory;
 struct NanDefaultsConverter;
 impl ConverterFactory for NanDefaultsFactory {
-    fn open(&self, _: &BTreeMap<String, String>, _: bool) -> rtdb_types::Result<Box<dyn Converter>> { Ok(Box::new(NanDefaultsConverter)) }
+    fn open(&self, _: &BTreeMap<String, String>, _: bool) -> rtdb_value::error::Result<Box<dyn Converter>> { Ok(Box::new(NanDefaultsConverter)) }
 }
 #[async_trait::async_trait]
 impl Converter for NanDefaultsConverter {
-    async fn decode(&mut self, _: &str, bytes: Option<&[u8]>, context: &mut ConversionContext) -> rtdb_types::Result<ConnectData> {
+    async fn decode(&mut self, _: &str, bytes: Option<&[u8]>, context: &mut ConversionContext) -> rtdb_value::error::Result<ConnectData> {
         context.reserve(128 << 10)?;
         let first = bytes == Some(&[0][..]);
         let single = Value::F32(f32::from_bits(if first { 0x7fc0_0001 } else { 0xffc0_0002 }));

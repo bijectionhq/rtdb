@@ -12,7 +12,7 @@ pub const ACTIONS: [&str; 3] = [REGISTER, REMOVE, WIDEN];
 
 #[async_trait::async_trait]
 pub trait GrantRootAdmin: Send + Sync + 'static {
-    async fn edit(&self, pool: &str, version: u64, edit: RootEdit) -> rtdb_types::Result<()>;
+    async fn edit(&self, pool: &str, version: u64, edit: RootEdit) -> rtdb_value::error::Result<()>;
 }
 
 pub async fn dispatch(backend: &dyn GrantRootAdmin, action: &str, body: Bytes) -> Result<Vec<u8>, Status> {

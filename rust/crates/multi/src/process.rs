@@ -24,7 +24,7 @@ use rtdb_fold_persisted::meta::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflig
 use rtdb_store_fs::LocalStore;
 use rtdb_writer::{DomainOptions, DomainStorage, domain::PlacedDomainInputs};
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, AnomalyCategory, LineageSecrets, Result, Timestamp};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp}, rtdb_types::LineageSecrets};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinSet;

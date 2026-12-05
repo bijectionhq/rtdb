@@ -18,7 +18,7 @@ use rtdb_unit_store::{IoRegion, ObjectStore};
 use rtdb_unit_store::remote::{CellPublication, CellWrites, PublicationMode, RemoteStore};
 use versioning::S3Versioning;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
+use rtdb_value::{error::{Anomaly, Result}, position::S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -503,7 +503,7 @@ mod tests {
         });
         let result = async {
             let observed = store.retirement_version(&file).await.unwrap().unwrap();
-            assert_eq!(observed, rtdb_types::PhysicalObjectVersion {
+            assert_eq!(observed, rtdb_value::position::PhysicalObjectVersion {
                 namespace: S3ObjectNamespace {
                     bucket: "cell".into(),
                     endpoint: Some(format!("{endpoint}/")),

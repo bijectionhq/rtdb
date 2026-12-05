@@ -1,6 +1,6 @@
 pub mod iid_path;
 
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::{BTreeMap, HashSet}, io::{Cursor, Read, Seek, SeekFrom, Write}, sync::Arc};
 
 use arrow_array::{
@@ -15,7 +15,7 @@ use arrow_data::{
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, StatsSeed, TimeUnit, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, StatsSeed}, time::Interval, logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
 
 use crate::{
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
@@ -100,7 +100,7 @@ impl LeafColumns {
             LeafSource::Stored { field, columns, offset, .. } => {
                 let cell = ArrowCell { field, array: columns.as_ref(), row: *offset };
                 if let Some((field, records, rows)) = cell.sequence_range()
-                    && cell.sequence_kind() == Some(rtdb_types::ListKind::List)
+                    && cell.sequence_kind() == Some(rtdb_value::logical::ListKind::List)
                     && records.data_type() == field.data_type()
                     && typed_statistics_layout(field) {
                     return Ok(LeafStatistics(StatisticsSource::Arrow { field: Some(field), records, rows }));
@@ -428,7 +428,7 @@ impl MetadataBuilder {
     ) -> Result<(usize, Arc<MemoryReservation>, Option<crate::trie::Summary>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
         let summary = crate::data::EventBatch::new(batch.clone())?.summary(|header| {
-            u64::try_from(header.position?.transaction.0).ok().map(rtdb_types::kernel::Pos)
+            u64::try_from(header.position?.transaction.0).ok().map(rtdb_value::position::Pos)
         })?;
         let (index, reservation) = self.write_charged_leaf(batch, reservation)?;
         Ok((index, reservation, summary))
@@ -944,7 +944,7 @@ fn metadata_schema(columns: Field, recency_branches: bool) -> SchemaRef {
 fn read_branch(cell: ArrowCell<'_>, parent: usize) -> Option<Result<MetadataNode>> {
     let kind = cell.field.name().as_str();
     let (item, array, rows) = cell.sequence_range()?;
-    if cell.sequence_kind() != Some(rtdb_types::ListKind::List) { return None; }
+    if cell.sequence_kind() != Some(rtdb_value::logical::ListKind::List) { return None; }
     match kind {
         "branch-iid" => {
             let children = array.as_any().downcast_ref::<Int32Array>()?;
@@ -988,7 +988,7 @@ fn column_stat_field(name: &str, ty: &LogicalType) -> Result<Field> {
         "numbers" | "date-times" | "times-of-day" | "durations" => {
             // As the reference's vectors do, a bound is nullable only once some page lacked it.
             let bounds = match ty { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
-            let nullable = |bound: &str| match bounds { LogicalType::Struct(children) => children.get(bound).is_none_or(|ty| *ty != LogicalType::Scalar(rtdb_types::ScalarType::F64)), _ => true };
+            let nullable = |bound: &str| match bounds { LogicalType::Struct(children) => children.get(bound).is_none_or(|ty| *ty != LogicalType::Scalar(rtdb_value::logical::ScalarType::F64)), _ => true };
             DataType::Struct(vec![Field::new("min", DataType::Float64, nullable("min")), Field::new("max", DataType::Float64, nullable("max"))].into())
         }
         "bytes" => DataType::Struct(vec![
@@ -1302,7 +1302,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 mod metadata_wave_tests {
     use super::*;
     use crate::data::{StoredEvent, StoredOperation};
-    use rtdb_types::Iid;
+    use rtdb_value::id::Iid;
 
     #[test]
     fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {
@@ -1323,7 +1323,7 @@ mod metadata_wave_tests {
 
     #[test]
     fn metadata_page_summary_preserves_the_exact_position_range_or_leaves_it_unknown() {
-        use rtdb_types::{EventPosition, TxId, kernel::Pos};
+        use rtdb_value::{time::EventPosition, position::{TxId, Pos}};
 
         let event = |iid, transaction: Option<i64>, operation| StoredEvent {
             position: transaction.map(|transaction| EventPosition { transaction: TxId(transaction), ordinal: 0 }),
@@ -1523,7 +1523,7 @@ mod metadata_wave_tests {
 
     #[test]
     fn metadata_cached_extended_statistics_borrow_active_bloom_bytes() {
-        use rtdb_types::{RunEndWidth, ScalarType};
+        use rtdb_value::logical::{RunEndWidth, ScalarType};
 
         let count_type = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(LogicalType::Scalar(ScalarType::I64)) };
         let bitmap = crate::bloom::BloomFilter::default().to_bytes().unwrap();

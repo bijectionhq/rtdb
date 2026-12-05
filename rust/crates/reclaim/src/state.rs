@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rtdb_types::kernel::{Cut, Pos};
+use {rtdb_types::kernel::Cut, rtdb_value::position::Pos};
 
 use crate::{
     Digest, DisposalImage, EdgeSet, Epoch, DatabaseId, Name, Owner, Position, Reason, Refusal,

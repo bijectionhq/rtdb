@@ -1,4 +1,4 @@
-use rtdb_types::{TableRef, Timestamp};
+use rtdb_value::{id::TableRef, timestamp::Timestamp};
 
 use super::{CatalogTrie, TrieCatalog, TrieState};
 

@@ -2,7 +2,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_observe::{TraceSpan, TraceValue};
-use rtdb_types::{ListKind, LogicalType, MemoryBudget, Result, ScalarType, Value};
+use {rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::MemoryBudget};
 use crate::{context::Execution, invalid};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_columnar::poll_nested_batch};
 use rtdb_query_columnar::keys::BatchKeyIndex;
@@ -206,7 +206,7 @@ impl BatchMembership {
                 _ => marks.append_value(false),
             }
         }
-        let logical = LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe();
+        let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &logical)?);
         batch.append_column(Column::Arrow { array: Arc::new(marks.finish()), field, logical: Some(logical) }, reservation, memory)?;
         Ok(batch)
@@ -266,7 +266,7 @@ fn membership_hash(batch: &ColumnBatch, row: usize, key: usize, context: &crate:
     rtdb_query_columnar::keys::Key::for_columns(batch, row, false, &[key], context)?.vector_hash()
 }
 
-fn mark_size() -> rtdb_types::Anomaly {
+fn mark_size() -> rtdb_value::error::Anomaly {
     invalid("mark-size", "Membership state exceeds addressable memory")
 }
 
@@ -504,7 +504,7 @@ impl SharedBatchMark {
             marks.append_option(mark);
         }
         drop(first_page);
-        let ty = LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe();
+        let ty = LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool).maybe();
         let field = Arc::new(rtdb_columnar::to_field("mark", &ty)?);
         batch.append_column(Column::Arrow { array: Arc::new(marks.finish()), field, logical: Some(ty) }, reservation, memory)?;
         Ok(batch)
@@ -558,7 +558,7 @@ mod facts_tests {
     use rtdb_types::MemoryBudget;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_unit_store::cache::BufferPool;
-    use rtdb_types::{LogicalType, TimeUnit, Timestamp, Value};
+    use rtdb_value::{logical::{LogicalType, TimeUnit}, timestamp::Timestamp, value::Value};
     use tokio_util::sync::CancellationToken;
 
     use super::{Column, ColumnBatch, membership_hash};
@@ -597,7 +597,7 @@ mod facts_tests {
     async fn mark_compares_funded_text_and_binary_cells_below_the_decode_budget() {
         use arrow_array::{ArrayRef, BinaryArray, StringArray};
         use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
-        use rtdb_types::ScalarType;
+        use rtdb_value::logical::ScalarType;
         use rtdb_query_functions::parameters::BoundParameters;
         use crate::context::Execution;
         use rtdb_query_operators::expressions::BatchRow;
@@ -673,7 +673,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert!(column.bound(0).unwrap() > context.memory.limit_bytes());
         let charge = MemoryBudget::new(1 << 20).reserve(column.retained_bytes().unwrap() + 512).unwrap();
         let batch = ColumnBatch::settled(vec![column], 1, charge).unwrap();
-        let value = Value::List(rtdb_types::ListValue::from_f32(values));
+        let value = Value::List(rtdb_value::list_value::ListValue::from_f32(values));
 
         assert_eq!(membership_hash(&batch, 0, 0, &context).unwrap(), hash_values([&value]).unwrap());
         let seed = rtdb_testkit::keys::stats_seed();

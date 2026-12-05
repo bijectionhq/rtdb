@@ -1,5 +1,5 @@
 use super::{JsonDecimal, JsonNumber, JsonObject, JsonValue, NumberMode, error};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use serde_json::value::RawValue;
 use std::collections::BTreeMap;
 
@@ -8,7 +8,7 @@ enum Rejected {
     Key,
 }
 
-pub(super) fn parse(bytes: &[u8], mode: NumberMode) -> Result<rtdb_types::Result<JsonValue>, ()> {
+pub(super) fn parse(bytes: &[u8], mode: NumberMode) -> Result<rtdb_value::error::Result<JsonValue>, ()> {
     let mut parser = Parser { rest: bytes, mode };
     let value = parser.value(0)?;
     parser.skip_whitespace();
@@ -129,7 +129,7 @@ impl Parser<'_> {
         }
     }
 
-    fn string(&mut self) -> Result<rtdb_types::Result<String>, ()> {
+    fn string(&mut self) -> Result<rtdb_value::error::Result<String>, ()> {
         if self.rest.first() != Some(&b'"') {
             return Err(());
         }

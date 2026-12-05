@@ -1,6 +1,6 @@
 use prost::Message;
 use crate::trie::{PersistedNode, PersistedTrie};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::generated::xtdb::trie::proto as pb;
 

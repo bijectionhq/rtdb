@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use rtdb_plan::{Catalog,QualifiedTable,TableBinding};
 use rtdb_sql::{PrepareOptions,prepare};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 struct Empty;
 impl Catalog for Empty {
@@ -50,7 +50,7 @@ fn invalid_unqualified_interval_literals_retain_planning_errors_before_execution
     ] {
         for source in [format!("SELECT INTERVAL '{text}'"),format!("SELECT CASE WHEN FALSE THEN INTERVAL '{text}' ELSE NULL END"),format!("SETTING SNAPSHOT_TIME=INTERVAL '{text}' SELECT 1")] {
             let error = prepare(&source,&Empty,&PrepareOptions::default()).unwrap_err();
-            assert_eq!(error.category,rtdb_types::AnomalyCategory::Incorrect,"{source}");
+            assert_eq!(error.category,rtdb_value::error::AnomalyCategory::Incorrect,"{source}");
             assert_eq!(error.code,"xtdb/sql-error","{source}");
             assert_eq!(error.message.as_deref(),Some(format!("Errors planning SQL statement:\n  - Cannot parse interval: {text} - failed with message {}",message.unwrap_or("null")).as_str()),"{source}");
             assert_eq!(serde_json::to_value(&error.context).unwrap(),serde_json::json!({"errors":[{"i-str":text,"msg":message}]}),"{source}");

@@ -5,7 +5,7 @@ use bytes::Bytes;
 use geometry::{GeometryWork, predicates::prepared::{Preparation, PreparedGeometry}};
 use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
-use rtdb_types::{AnomalyCategory, AnomalyKind, Result, Value};
+use rtdb_value::{error::{AnomalyCategory, AnomalyKind, Result}, value::Value};
 
 use crate::{definition, kernel, postings};
 

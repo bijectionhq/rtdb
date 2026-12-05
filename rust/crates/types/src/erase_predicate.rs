@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Anomaly, EntityId, INVALID_TYPED_RANGE, Result, TypedRange};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, INVALID_TYPED_RANGE, TypedRange}};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErasePredicate {
@@ -63,7 +63,7 @@ mod tests {
         for (id, named) in [
             (string("s"), true), (string("sz"), true), (string("t"), false), (string("a"), false),
             (EntityId::Binary(b"sa".to_vec()), true), (EntityId::Binary(b"u".to_vec()), false),
-            (EntityId::Keyword(crate::Keyword::from_name("sa")), false), (EntityId::Integer(1), false),
+            (EntityId::Keyword(rtdb_value::id::Keyword::from_name("sa")), false), (EntityId::Integer(1), false),
         ] {
             assert_eq!(predicate.matches(&id), named, "{id:?}");
             assert_eq!(predicate.matches_handle(&id.handle_bytes()), named, "{id:?} by its handle");

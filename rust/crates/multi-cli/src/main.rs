@@ -24,7 +24,7 @@ use rtdb_host::worker::{WorkerSettings, run_worker};
 use rtdb_cell::zone_peers;
 use rtdb_host::config::{DiskCacheSettings, NodeConfiguration};
 use rtdb_unit_store::disk_cache::DiskCache;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
 const LOCAL_PROCESS_PROTOCOL: u32 = 1;

@@ -4,7 +4,7 @@ use arrow_array::{Array, cast::AsArray};
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Expr, Scan};
-use rtdb_types::{EntityId, Iid, TableIids, Value};
+use {rtdb_value::{id::{EntityId, Iid}, value::Value}, rtdb_types::TableIids};
 
 /// A scan's borrowed parameter cells for narrowing an identity lookup.
 pub trait IdentityParameters {
@@ -85,7 +85,7 @@ fn uuid_constant(expr: &Expr, parameters: &(impl IdentityParameters + ?Sized)) -
     fn constant<'v>(expr: &'v Expr, parameters: &'v (impl IdentityParameters + ?Sized)) -> Option<&'v Value> {
         match expr { Expr::Literal(value) => Some(value), Expr::Parameter { index, .. } => parameters.known(*index), _ => None }
     }
-    let uuid = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Uuid);
+    let uuid = rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::Uuid);
     let (operand, cast) = match expr {
         Expr::Cast { expr, target: rtdb_plan::CastTarget::Fixed(target) } if *target == uuid => (expr.as_ref(), true),
         _ => (expr, false),
@@ -130,7 +130,7 @@ fn arrow_parameter_id(cell: ArrowCell<'_>) -> Option<EntityId> {
     match (cell.field.data_type(), extension) {
         (DataType::FixedSizeBinary(16), Some("uuid")) => Some(EntityId::Uuid(cell.array.as_fixed_size_binary().value(cell.row).try_into().ok()?)),
         (DataType::Utf8, None) => Some(EntityId::String(cell.array.as_string::<i32>().value(cell.row).to_owned())),
-        (DataType::Utf8, Some("xt/clj-keyword")) => Some(EntityId::Keyword(rtdb_types::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)))),
+        (DataType::Utf8, Some("xt/clj-keyword")) => Some(EntityId::Keyword(rtdb_value::id::Keyword::from_name(cell.array.as_string::<i32>().value(cell.row)))),
         _ => cell.signed_integer().map(EntityId::Integer),
     }
 }
@@ -145,7 +145,7 @@ mod tests {
         fn arrow_cell(&self, _: usize) -> Option<ArrowCell<'_>> { None }
     }
     use rtdb_plan::{ColumnId, Field, QualifiedTable, TemporalFilter};
-    use rtdb_types::{LogicalType, ScalarType, TableRef};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, id::TableRef};
 
     #[test]
     fn an_id_equality_or_disjunction_narrows_the_scan_only_when_every_value_names_known_iids() {
@@ -185,8 +185,8 @@ mod tests {
                 clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: vec![Expr::binary(rtdb_plan::BinaryOp::Eq, id.expression(), value)],
                 nullness: Default::default(), }
         };
-        let solo = iids.of(&EntityId::Keyword(rtdb_types::Keyword::from_name("solo")));
-        let keyword = scan(ScalarType::Keyword, Expr::Literal(Value::Keyword(rtdb_types::Keyword::from_name("solo"))));
+        let solo = iids.of(&EntityId::Keyword(rtdb_value::id::Keyword::from_name("solo")));
+        let keyword = scan(ScalarType::Keyword, Expr::Literal(Value::Keyword(rtdb_value::id::Keyword::from_name("solo"))));
         assert_eq!(id_selection(&keyword, &[] as &[Value], &iids), Some([solo].into()));
 
         let field = arrow_schema::Field::new("?_0", DataType::Utf8, false)

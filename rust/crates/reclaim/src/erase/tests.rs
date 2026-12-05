@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_types::{Iid, TableRef};
-use rtdb_types::kernel::{Edge, ErasureProfile, Op, Pos, Receipt, Settled};
+use rtdb_value::id::{Iid, TableRef};
+use {rtdb_types::kernel::{Edge, ErasureProfile, Op, Receipt, Settled}, rtdb_value::position::Pos};
 use super::inherited_bound;
 use super::state::{Erase, EraseRestoreError, ErasureIdentity, ErasureState, Scope, key_name};
 use super::arm::{Arm, ArmAttempt, ArmPolicy, ArmRefusal, ArmSample, CommittedErase, LedgerArm, LedgerArmRefusal, admit_erase_recorded, arm, arm_in_ledger, committed_batch_erase, confirm_arm};
@@ -38,7 +38,7 @@ fn erase_readback_unions_resolved_entities_at_one_bound() {
     let books = TableRef::new("public", "books");
     let at = Pos(9);
     let mut batch = Batch::<()> {
-        t: rtdb_types::Timestamp(10),
+        t: rtdb_value::timestamp::Timestamp(10),
         ops: vec![
             Op::Erase {
                 scope: EraseScope {
@@ -1159,7 +1159,7 @@ fn placed_arm_accepts_only_the_pending_receipts_record() {
 #[test]
 fn placed_receipt_keeps_pending_until_its_own_record_is_armed() {
     use super::receipt::settle_pending;
-    use rtdb_types::{Timestamp, rtdb_v1::Basis, transaction_api::settlement::{EraseBy, Erasure}};
+    use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::transaction_api::settlement::{EraseBy, Erasure}};
 
     let basis = Basis::new([1; 16], 9);
     assert_eq!(settle_pending(Some(Erasure::Pending), basis, Some(basis), |_| unreachable!()), Some(Erasure::Pending));

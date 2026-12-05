@@ -1,5 +1,5 @@
-use rtdb_types::Result;
-use rtdb_types::ZoneId;
+use rtdb_value::error::Result;
+use rtdb_value::zone::ZoneId;
 
 pub(crate) type Zone = ZoneId;
 pub(crate) fn zone(timezone: &str) -> Result<Zone> { ZoneId::parse(timezone) }

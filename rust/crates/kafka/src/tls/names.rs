@@ -3,7 +3,7 @@ use foreign_types::ForeignTypeRef;
 use openssl::{ssl::SslRef, stack::StackRef, x509::{X509Name, X509NameRef, X509Ref}};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tls::DistinguishedName;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{TlsConfigError, TlsConfigResult, invalid};
 
 pub(super) fn decode(name: &X509NameRef, budget: &Arc<MemoryBudget>) -> Result<DistinguishedName> {

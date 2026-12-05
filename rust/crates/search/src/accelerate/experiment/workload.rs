@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_query::ScanRequest;
-use rtdb_types::{Iid, Result};
+use rtdb_value::{id::Iid, error::Result};
 use serde_json::{Value as Json, json};
 
 use super::super::{Narrowing, NarrowingWork, SearchAccelerator};

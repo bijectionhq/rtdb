@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{CellReadCheck, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder};
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, timestamp::Timestamp, value::Value};
 
 use crate::{
     BatchWork, PackedFloatColumn, PredicateSelection, ProbeRuns, ProbeRunSpans, apply,
@@ -813,7 +813,7 @@ impl ColumnBatch {
             let shares_storage = match column {
                 Column::Arrow { .. } | Column::Selected(_) => true,
                 Column::Values(values) => values.iter().try_fold(false, |shared, value| {
-                    Ok::<_, rtdb_types::Anomaly>(shared || Self::cloned_value_backing(value)? != 0)
+                    Ok::<_, rtdb_value::error::Anomaly>(shared || Self::cloned_value_backing(value)? != 0)
                 })?,
             };
             let owner = if shares_storage { self.column_reservation(position) } else { &reservation };
@@ -832,7 +832,7 @@ impl ColumnBatch {
 
         match value {
             Value::List(list) | Value::FixedSizeList(list) => match list.view() {
-                rtdb_types::ListView::Values(values) => sum(values.iter()),
+                rtdb_value::list_value::ListView::Values(values) => sum(values.iter()),
                 _ => list.retained_payload_bytes(),
             },
             Value::Set(values) => sum(values.iter()),
@@ -1024,7 +1024,7 @@ fn admit_cell_read<'a>(field: &'a ArrowField, array: &dyn Array, logical: Option
         }
     };
     if logical == &LogicalType::Nothing {
-        return Err(rtdb_types::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
+        return Err(rtdb_value::error::Anomaly::fault("xtdb/zero-leg-read", "The bottom type has no values to read"));
     }
     CellReadCheck::admit(field, array, logical, row, memory)
 }
@@ -1107,7 +1107,7 @@ pub fn ordinal_column_by(len: usize, name: &str, context: &dyn BatchWork, mut or
     }
     let array = Arc::new(arrow_array::Int64Array::from(values));
     let field = Arc::new(ArrowField::new(name, DataType::Int64, false));
-    let logical = Some(LogicalType::Scalar(rtdb_types::ScalarType::I64));
+    let logical = Some(LogicalType::Scalar(rtdb_value::logical::ScalarType::I64));
     Ok((Column::Arrow { array, field, logical }, reservation))
 }
 
@@ -1356,7 +1356,7 @@ pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Res
 /// A temporal column as microsecond UTC timestamps; an upper bound at the end of time reads as null.
 pub fn times(name: &str, times: impl Iterator<Item = Timestamp>, upper: bool) -> Column {
     let array = arrow_array::TimestampMicrosecondArray::from_iter(times.map(|time| (!(upper && time == Timestamp::MAX)).then_some(time.0))).with_timezone("UTC");
-    let logical = LogicalType::Scalar(rtdb_types::ScalarType::Timestamp { unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    let logical = LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
     Column::Arrow { array: Arc::new(array), field: Arc::new(ArrowField::new(name, DataType::Timestamp(arrow_schema::TimeUnit::Microsecond, Some("UTC".into())), upper)),
         logical: Some(if upper { logical.maybe() } else { logical }) }
 }
@@ -1497,7 +1497,7 @@ pub fn fragment_column(array: ArrayRef, field: Arc<ArrowField>, logical: Option<
 
 /// The scalar a column's cells read as, where its logical type is one scalar, nullable or not: a nullable column's
 /// cells read as its scalar's or as null, so the kernels treat the two alike.
-pub fn plain_scalar(logical: &LogicalType) -> Option<&rtdb_types::ScalarType> {
+pub fn plain_scalar(logical: &LogicalType) -> Option<&rtdb_value::logical::ScalarType> {
     match logical {
         LogicalType::Scalar(scalar) => Some(scalar),
         LogicalType::Maybe(inner) => match inner.as_ref() { LogicalType::Scalar(scalar) => Some(scalar), _ => None },
@@ -1506,8 +1506,8 @@ pub fn plain_scalar(logical: &LogicalType) -> Option<&rtdb_types::ScalarType> {
 }
 
 /// Scalars whose cells survive a copy through their own Arrow layout unchanged, with no admission or validation on the way.
-pub fn copyable(scalar: &rtdb_types::ScalarType) -> bool {
-    use rtdb_types::ScalarType as S;
+pub fn copyable(scalar: &rtdb_value::logical::ScalarType) -> bool {
+    use rtdb_value::logical::ScalarType as S;
     matches!(scalar, S::Bool | S::I8 | S::I16 | S::I32 | S::I64 | S::F32 | S::F64 | S::Utf8 | S::Binary | S::Uuid | S::U8 | S::U16 | S::U32 | S::U64 | S::FixedSizeBinary(_) | S::Timestamp { .. })
 }
 
@@ -1818,7 +1818,7 @@ fn exact_nested_result_leg(logical: &LogicalType, source: &ArrowField, target: &
 fn plain_result_children(logical: &LogicalType) -> bool {
     match logical {
         LogicalType::Scalar(scalar) => copyable(scalar) && !matches!(scalar,
-            rtdb_types::ScalarType::U8 | rtdb_types::ScalarType::U16 | rtdb_types::ScalarType::U32 | rtdb_types::ScalarType::U64),
+            rtdb_value::logical::ScalarType::U8 | rtdb_value::logical::ScalarType::U16 | rtdb_value::logical::ScalarType::U32 | rtdb_value::logical::ScalarType::U64),
         LogicalType::Null => true,
         LogicalType::Maybe(inner) => plain_result_children(inner),
         LogicalType::Struct(fields) => fields.values().all(plain_result_children),
@@ -1871,12 +1871,12 @@ fn stable_values(logical: &LogicalType) -> bool {
     match logical {
         LogicalType::Null | LogicalType::Nothing => true,
         LogicalType::Scalar(scalar) => copyable(scalar) || matches!(scalar,
-            rtdb_types::ScalarType::F16 | rtdb_types::ScalarType::DateDay | rtdb_types::ScalarType::DateMilli
-            | rtdb_types::ScalarType::Decimal { .. } | rtdb_types::ScalarType::Time { .. }
-            | rtdb_types::ScalarType::Duration(_) | rtdb_types::ScalarType::Interval(_)
-            | rtdb_types::ScalarType::IntervalMonthDayMicro | rtdb_types::ScalarType::Keyword
-            | rtdb_types::ScalarType::Transit | rtdb_types::ScalarType::Oid
-            | rtdb_types::ScalarType::RegClass | rtdb_types::ScalarType::RegProc),
+            rtdb_value::logical::ScalarType::F16 | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli
+            | rtdb_value::logical::ScalarType::Decimal { .. } | rtdb_value::logical::ScalarType::Time { .. }
+            | rtdb_value::logical::ScalarType::Duration(_) | rtdb_value::logical::ScalarType::Interval(_)
+            | rtdb_value::logical::ScalarType::IntervalMonthDayMicro | rtdb_value::logical::ScalarType::Keyword
+            | rtdb_value::logical::ScalarType::Transit | rtdb_value::logical::ScalarType::Oid
+            | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
         LogicalType::Maybe(ty) => stable_values(ty),
         LogicalType::Struct(fields) => fields.values().all(stable_values),
         LogicalType::List { kind: ListKind::List | ListKind::FixedSizeList(_) | ListKind::Set | ListKind::Map { .. }, element } => {
@@ -1894,18 +1894,18 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
         (LogicalType::Null | LogicalType::Nothing, LogicalType::Null | LogicalType::Nothing)
             if array.data_type() == &DataType::Null && field.data_type() == &DataType::Null => Some(Arc::clone(array)),
         (LogicalType::Scalar(scalar), LogicalType::Scalar(expected)) => {
-            let kept = copyable(&scalar) || scalar == rtdb_types::ScalarType::DateDay;
+            let kept = copyable(&scalar) || scalar == rtdb_value::logical::ScalarType::DateDay;
             (scalar == expected && kept && array.data_type() == field.data_type()).then(|| Arc::clone(array))
         }
         (LogicalType::Union(legs), LogicalType::Union(expected)) => {
             let kept = legs.iter().all(|leg| match leg {
                 LogicalType::Scalar(scalar) => copyable(scalar) || matches!(scalar,
-            rtdb_types::ScalarType::F16 | rtdb_types::ScalarType::DateDay | rtdb_types::ScalarType::DateMilli
-            | rtdb_types::ScalarType::Decimal { .. } | rtdb_types::ScalarType::Time { .. }
-            | rtdb_types::ScalarType::Duration(_) | rtdb_types::ScalarType::Interval(_)
-            | rtdb_types::ScalarType::IntervalMonthDayMicro | rtdb_types::ScalarType::Keyword
-            | rtdb_types::ScalarType::Transit | rtdb_types::ScalarType::Oid
-            | rtdb_types::ScalarType::RegClass | rtdb_types::ScalarType::RegProc),
+            rtdb_value::logical::ScalarType::F16 | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli
+            | rtdb_value::logical::ScalarType::Decimal { .. } | rtdb_value::logical::ScalarType::Time { .. }
+            | rtdb_value::logical::ScalarType::Duration(_) | rtdb_value::logical::ScalarType::Interval(_)
+            | rtdb_value::logical::ScalarType::IntervalMonthDayMicro | rtdb_value::logical::ScalarType::Keyword
+            | rtdb_value::logical::ScalarType::Transit | rtdb_value::logical::ScalarType::Oid
+            | rtdb_value::logical::ScalarType::RegClass | rtdb_value::logical::ScalarType::RegProc),
                 LogicalType::Null => true,
                 _ => stable_values(leg) && rtdb_columnar::execution_type(leg) == *leg,
             });
@@ -2058,7 +2058,7 @@ impl Column {
                 let (copied, shared) = values.iter().try_fold((0usize, false), |(bytes, shared), value| {
                     let backing = ColumnBatch::cloned_value_backing(value)?;
                     let copied = value.retained_bytes()?.checked_sub(backing).ok_or_else(size_error)?;
-                    Ok::<_, rtdb_types::Anomaly>((bytes.checked_add(copied).ok_or_else(size_error)?, shared || backing != 0))
+                    Ok::<_, rtdb_value::error::Anomaly>((bytes.checked_add(copied).ok_or_else(size_error)?, shared || backing != 0))
                 })?;
                 if shared { memory.reserve_with_backing(copied, std::iter::once(Arc::clone(owner)))? }
                 else { memory.reserve(copied)? }
@@ -2118,7 +2118,7 @@ pub fn scalar_result(values: &[Value], memory: &Arc<MemoryBudget>) -> Result<Opt
     let Some(ty) = scalar_result_type(values.iter()) else { return Ok(None); };
     match pack_scalar_values(values, ty, memory) {
         Ok(column) => Ok(Some(column)),
-        Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
+        Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => Ok(None),
         Err(error) => Err(error),
     }
 }

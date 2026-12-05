@@ -39,7 +39,7 @@ use rtdb_unit_store::ObjectStore;
 use rtdb_types::store::Error as StorageError;
 use rtdb_unit_store::sealing::Passthrough;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_types::kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
@@ -128,7 +128,7 @@ impl SuccessorRooted {
     /// Refuses [`LOSS_SUCCESSOR_UNROOTED`] while `lost`'s successor has no registered root.
     async fn read(store: &dyn ObjectStore, lost: rtdb_types::lost_end::LostEnd) -> Result<Self> {
         if !has_registered_root(store, lost.successor()).await? {
-            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, LOSS_SUCCESSOR_UNROOTED, format!(
+            return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, LOSS_SUCCESSOR_UNROOTED, format!(
                 "{} keeps its roots until its successor {} registers one of its own", lost.db(), lost.successor())));
         }
         Ok(Self { lost: lost.db() })
@@ -293,7 +293,7 @@ impl<'a> Reclamation<'a> {
                 database, origin: due.destroy.origin, group: due.destroy.group, deadline: due.deadline,
             }.raise();
         }
-        Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, super::erasure::DISPOSAL_AWAITS_DESTROY, format!(
+        Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Busy, super::erasure::DISPOSAL_AWAITS_DESTROY, format!(
             "{database} is not disposed while its fork family owes {} custody key destroys, the first due by {}", owed.len(), due.deadline.0)))
     }
 
@@ -583,7 +583,7 @@ impl Reclamation<'_> {
             if candidate.position > floor.position {
                 let archive = rtdb_unit_store::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
                 if archive.cut(candidate.position).await?.is_none() {
-                    return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+                    return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
                         "The parked floor's Exact seal is unavailable"));
                 }
                 let raised = log.raise_restorable_floor(observed, candidate).await.map_err(rtdb_log::write_error)?;

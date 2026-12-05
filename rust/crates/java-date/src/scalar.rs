@@ -1,6 +1,6 @@
 use crate::jvm_number::Number;
-use rtdb_types::{Anomaly, NumericCell, Result, ScalarType, Timestamp, Value};
-use rtdb_types::numeric::{floating_cell, floating_value, integer, integer_value, number};
+use rtdb_value::{error::{Anomaly, Result}, numeric_list::NumericCell, logical::ScalarType, timestamp::Timestamp, value::Value};
+use rtdb_value::numeric::{floating_cell, floating_value, integer, integer_value, number};
 
 pub fn parse_timestamp(text: &str, timezone: &str) -> Result<Timestamp> {
     if text == "infinity" { return Ok(Timestamp::MAX); }
@@ -61,7 +61,7 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
                 },
                 Value::Bool(value) => i128::from(*value),
                 Value::Decimal(value) => {
-                    let number = rtdb_types::decimal_bytes_to_f64(&value.unscaled, value.scale);
+                    let number = rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale);
                     decimal_integer(number)?
                 }
                 value => if let Some(value) = integer(value) { value } else {
@@ -82,5 +82,5 @@ pub fn cast_number(value: &Value, target: &ScalarType) -> Result<Value> {
 fn overflow() -> Anomaly { Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error") }
 fn number_format(message: String) -> Anomaly { Anomaly::incorrect("xtdb.expression/number-format-error", message) }
 fn inapplicable(name: &str, values: &[&Value]) -> Anomaly {
-    rtdb_types::function_type_mismatch(name, &values.iter().map(|value| value.logical_type()).collect::<Vec<_>>())
+    rtdb_value::type_edn::function_type_mismatch(name, &values.iter().map(|value| value.logical_type()).collect::<Vec<_>>())
 }

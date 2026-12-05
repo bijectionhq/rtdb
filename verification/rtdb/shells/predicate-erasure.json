@@ -119,7 +119,7 @@
     },
     {
       "paths": [
-        "rust/crates/types/src/id.rs"
+        "rust/crates/value/src/id.rs"
       ],
       "require": {
         "typed endpoints must have the same variant": "if\\s+end\\.is_some_and\\(\\|end\\|\\s+std::mem::discriminant\\(start\\)\\s+!=\\s+std::mem::discriminant\\(end\\)\\)\\s+\\{"

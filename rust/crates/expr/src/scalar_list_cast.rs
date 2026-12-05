@@ -12,22 +12,8 @@ use arrow_array::{
 };
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{CastTarget, TemporalCast};
-use rtdb_types::{
-    CivilDate,
-    Instant,
-};
-use rtdb_types::{
-    ListBuilder,
-    ListValue,
-    ListView,
-    LogicalType,
-    NumericCell,
-    Result,
-    ScalarList,
-    ScalarType,
-    TimeUnit,
-    Value,
-};
+use rtdb_value::{calendar::CivilDate, instant_text::Instant};
+use rtdb_value::{list_value::{ListBuilder, ListValue, ListView}, logical::{LogicalType, ScalarType, TimeUnit}, numeric_list::NumericCell, error::Result, scalar_list::ScalarList, value::Value};
 
 use crate::{cast, list_cast, numeric::overflow};
 
@@ -221,7 +207,7 @@ fn number_text(value: NumericCell) -> String {
         NumericCell::F32(value) => crate::string::float_text(f64::from(value), Some(value)),
         NumericCell::F64(value) => crate::string::float_text(value, None),
         NumericCell::Decimal(bytes, params) => {
-            rtdb_types::decimal_parts_text(&num_bigint::BigInt::from_signed_bytes_be(&bytes), params.scale)
+            rtdb_value::decimal_text::decimal_parts_text(&num_bigint::BigInt::from_signed_bytes_be(&bytes), params.scale)
         }
         value => value.integer().unwrap().to_string(),
     }
@@ -331,7 +317,7 @@ impl<'a> Cells<'a> {
                 let Ok(cell) = (ArrowCell { field, array: *array, row }).physical() else { return Cell::Unsupported; };
                 if !matches!(cell.is_undefined(), Ok(false)) { return Cell::Unsupported; }
                 if matches!(cell.is_null(), Ok(true)) { return Cell::Null; }
-                if let Some(span) = rtdb_types::NumericSpan::new(cell.field, cell.array, cell.row..cell.row + 1) {
+                if let Some(span) = rtdb_value::numeric_list::NumericSpan::new(cell.field, cell.array, cell.row..cell.row + 1) {
                     return Cell::Number(span.get(0).expect("selected cell").signed());
                 }
                 match cell.logical_type() {
@@ -439,7 +425,7 @@ fn cast_temporal(
     let date_raw = |days| -> Result<Option<i64>> {
         let days = CivilDate::from_epoch_day(days)?.epoch_day();
         Ok(if *target == S::DateDay { i32::try_from(days).ok().map(i64::from) }
-            else { days.checked_mul(rtdb_types::MILLIS_PER_DAY) })
+            else { days.checked_mul(rtdb_value::calendar::MILLIS_PER_DAY) })
     };
     let raw = match (value, source, target) {
         (TemporalValue::Text(text), _, _) if temporal.is_some() => {
@@ -463,7 +449,7 @@ fn cast_temporal(
         (TemporalValue::Seconds(value), _, S::Duration(unit)) => cast::duration_seconds(value, *unit)?,
         (TemporalValue::Raw(value), _, _) if source == target => value,
         (TemporalValue::Raw(value), S::DateDay | S::DateMilli, _) => {
-            let days = if *source == S::DateDay { value } else { value.div_euclid(rtdb_types::MILLIS_PER_DAY) };
+            let days = if *source == S::DateDay { value } else { value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) };
             match target {
                 S::Timestamp { unit, timezone: target_zone } => cast::date_to_timestamp(days, *unit, target_zone.is_some(), timezone)?,
                 _ => return date_raw(days),
@@ -556,7 +542,7 @@ where
 mod tests {
     use super::*;
     use arrow_schema::{DataType, Field, TimeUnit as ArrowUnit};
-    use rtdb_types::Anomaly;
+    use rtdb_value::error::Anomaly;
 
     #[test]
     fn boolean_list_cast_keeps_nulls_and_matches_the_first_scalar_error() {

@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext, evaluate, evaluate_async, scalar_call};
 use rtdb_plan::{BinaryOp as B, CastTarget, Expr, Schema};
-use rtdb_types::{LogicalType as L, ScalarType as S, TimeUnit as U, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S, TimeUnit as U}, value::Value as V};
 
 fn call(name: &str,args: Vec<Expr>) -> Expr {
     Expr::Call { name: name.into(),return_type: rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap(),args }

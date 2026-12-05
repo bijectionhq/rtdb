@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
@@ -9,7 +9,7 @@ use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{LogicalType, Result, Timestamp, Value as V};
+use rtdb_value::{logical::LogicalType, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -309,10 +309,10 @@ async fn regexp_replace_literals_and_unsupported_start_are_admitted_before_rows(
 #[tokio::test]
 async fn regexp_replace_reports_source_exception_category_only_after_a_match() {
     for (replacement, category, code, message) in [
-        ("$", rtdb_types::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "Illegal group reference: group index is missing"),
-        ("${1}", rtdb_types::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "capturing group name {1} starts with digit character"),
-        ("$x$9", rtdb_types::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "Illegal group reference"),
-        ("$9$", rtdb_types::AnomalyCategory::Fault, "xtdb.error/unknown", "No group 9"),
+        ("$", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "Illegal group reference: group index is missing"),
+        ("${1}", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "capturing group name {1} starts with digit character"),
+        ("$x$9", rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.expression/illegal-argument-exception", "Illegal group reference"),
+        ("$9$", rtdb_value::error::AnomalyCategory::Fault, "xtdb.error/unknown", "No group 9"),
     ] {
         let error = query(&format!("SELECT REGEXP_REPLACE('xx','x','{replacement}')")).await.unwrap_err();
         assert_eq!(error.category, category);
@@ -325,9 +325,9 @@ async fn regexp_replace_reports_source_exception_category_only_after_a_match() {
 
 #[tokio::test]
 async fn regclass_and_regproc_text_casts_resolve_captured_catalog_and_search_path() {
-    let oid = rtdb_types::pg_table_oid(None, &rtdb_types::TableRef::new("pg_catalog", "pg_class"));
+    let oid = rtdb_value::pg::pg_table_oid(None, &rtdb_value::id::TableRef::new("pg_catalog", "pg_class"));
     assert_eq!(query("SELECT CAST('pg_class' AS REGCLASS),CAST(CAST('pg_catalog.pg_class' AS REGCLASS) AS TEXT) AS test_output_2,STR(CAST('pg_class' AS REGCLASS))").await.unwrap(), [vec![V::RegClass(oid), text("pg_class"), text("pg_class")]]);
-    assert_eq!(query("SELECT CAST(CAST(42 AS REGCLASS) AS TEXT),CAST(CAST('pg_catalog.array_in' AS REGPROC) AS TEXT) AS test_output_2,CAST(CAST('array_in' AS REGPROC) AS INTEGER) AS test_output_3").await.unwrap(), [vec![text("42"), text("array_in"), V::I32(rtdb_types::pg_name_oid("array_in"))]]);
+    assert_eq!(query("SELECT CAST(CAST(42 AS REGCLASS) AS TEXT),CAST(CAST('pg_catalog.array_in' AS REGPROC) AS TEXT) AS test_output_2,CAST(CAST('array_in' AS REGPROC) AS INTEGER) AS test_output_3").await.unwrap(), [vec![text("42"), text("array_in"), V::I32(rtdb_value::pg::pg_name_oid("array_in"))]]);
     assert_eq!(query("SELECT CAST('does_not_exist' AS REGCLASS)").await.unwrap_err().code, "xtdb.expression.pg/unknown-relation");
     assert_eq!(query("SELECT CAST('does_not_exist' AS REGPROC)").await.unwrap_err().code, "xtdb.expression.pg/unknown-proc");
 }

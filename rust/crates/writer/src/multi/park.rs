@@ -6,7 +6,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, RootRef, publication::put_col
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::Pos};
 
 use super::{
     WriterEpoch,

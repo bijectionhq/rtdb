@@ -2,7 +2,7 @@
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
 use rtdb_types::applied_cut::RestoreMark;
-use rtdb_types::{Timestamp, kernel::{ForkEdge as KernelEdge, LineageId, Pos}};
+use {rtdb_value::{timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{ForkEdge as KernelEdge, LineageId}};
 
 use super::{Ancestor, ForkCap, ForkEdge, Map, Restore};
 

@@ -440,7 +440,7 @@ impl TransactState {
 }
 
 impl TransactState {
-    fn taint(&mut self, taints: Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
+    fn taint(&mut self, taints: Vec<(rtdb_value::position::Pos, CatalogEvent)>, owed: Option<OwedNotice>) -> Result<()> {
         for (at, event) in taints {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
             if let CatalogEvent::Erase(taint) = &event
@@ -466,8 +466,8 @@ impl TransactState {
 /// erase events name the subjects with the ordinals the fold orders them by.
 fn taints(
     after: &FoldMeta, effects: &[Effect], write: &StagedWrite, position: u64,
-) -> Result<(Vec<(rtdb_types::kernel::Pos, CatalogEvent)>, Option<OwedNotice>)> {
-    let at = rtdb_types::kernel::Pos(position);
+) -> Result<(Vec<(rtdb_value::position::Pos, CatalogEvent)>, Option<OwedNotice>)> {
+    let at = rtdb_value::position::Pos(position);
     let erased = write.erases()?;
     let scoped = effects.iter().filter_map(|effect| match effect {
         Effect::EraseScope { table } => Some(table.clone()),

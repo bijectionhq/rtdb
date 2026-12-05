@@ -2,7 +2,7 @@ use std::time::Duration;
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,evaluate_async};
 use rtdb_plan::{BinaryOp as B,Expr,Schema,UnaryOp as U};
-use rtdb_types::{Result,TimeUnit,Value as V};
+use rtdb_value::{error::Result, logical::TimeUnit, value::Value as V};
 fn int(n: i64) -> Expr { Expr::Literal(V::I64(n)) }
 fn null() -> Expr { Expr::Literal(V::Null) }
 fn divide() -> Expr { Expr::binary(B::Divide,int(1),int(0)) }

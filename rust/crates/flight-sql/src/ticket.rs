@@ -5,8 +5,8 @@ use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use rtdb_types::MemoryBudget;
 use rtdb_session::connection::QueryBasis;
-use rtdb_types::{Anomaly, TimeBasis, Timestamp};
-use rtdb_types::Instant;
+use rtdb_value::{error::Anomaly, position::TimeBasis, timestamp::Timestamp};
+use rtdb_value::instant_text::Instant;
 use serde::{Deserialize, Deserializer, Serialize, Serializer,
     de::{MapAccess, SeqAccess, Visitor, value::{MapAccessDeserializer, SeqAccessDeserializer}}, ser::SerializeMap};
 use serde_json::{Map, Value};
@@ -200,7 +200,7 @@ impl Ticket {
                 }.map(Bytes::from);
                 let Some(Value::Object(mut basis)) = object.remove("basis") else { return Err(invalid_ticket()); };
                 let current_time = Instant::parse_iso(&take_string(&mut basis, "currentTime")?).map_err(|_| invalid_ticket())?;
-                let timezone = rtdb_types::ZoneId::parse(&take_string(&mut basis, "defaultTz")?).map_err(|_| invalid_ticket())?.to_string();
+                let timezone = rtdb_value::zone::ZoneId::parse(&take_string(&mut basis, "defaultTz")?).map_err(|_| invalid_ticket())?.to_string();
                 let snapshot_token = take_string(&mut basis, "snapshotToken")?;
                 let snapshot_time = match basis.remove("snapshotTime") {
                     Some(Value::Null) => None,
@@ -414,7 +414,7 @@ fn micros(text: &str) -> Result<Timestamp, Status> {
 }
 
 pub(crate) fn timestamp(time: Timestamp) -> Result<String, Status> {
-    rtdb_types::Instant::from(time).to_iso_string().map_err(status)
+    rtdb_value::instant_text::Instant::from(time).to_iso_string().map_err(status)
 }
 
 #[cfg(test)]

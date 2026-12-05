@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 pub trait Leased: Send + Sync {
     fn close(&self);
@@ -22,7 +22,7 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         Self { entries: Mutex::new(BTreeMap::new()), live: Default::default(), clock, runtime_clock, memory }
     }
     pub fn insert(&self, key: K, value: Arc<V>, idle: Duration, first: Duration, acquired: bool, key_bytes: usize) -> Result<()> {
-        let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::incorrect("rtdb.flight-sql/lease-size", "Lease identity exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?)?;
+        let reservation = self.memory.reserve(key_bytes.checked_add(256).ok_or_else(|| Anomaly::incorrect("rtdb.flight-sql/lease-size", "Lease identity exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?)?;
         let mut entries = self.entries.lock().expect("lease lock");
         if entries.contains_key(&key) { return Err(Anomaly::fault("rtdb.flight-sql/duplicate-handle", "Generated Flight handle already exists")); }
         entries.insert(key, Entry::Live(Live { value, since: (self.clock)(), limit: first, idle, users: usize::from(acquired), _reservation: reservation }));

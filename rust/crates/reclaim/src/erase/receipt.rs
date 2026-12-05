@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use rtdb_types::kernel::{ErasureProfile, Op, Pos, Receipt};
+use {rtdb_types::kernel::{ErasureProfile, Op, Receipt}, rtdb_value::position::Pos};
 use super::receipt_is_after_rotation;
 use super::state::{ErasureState, key_name};
 use super::arm::CommittedErase;
@@ -232,9 +232,7 @@ pub fn erasure_progress(
     })
 }
 
-use rtdb_types::{
-    Timestamp, rtdb_v1::Basis, transaction_api::settlement::{EraseBy, Erasure},
-};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::transaction_api::settlement::{EraseBy, Erasure}};
 
 pub fn settle_pending(
     erasure: Option<Erasure>,

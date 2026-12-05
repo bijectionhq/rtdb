@@ -21,5 +21,5 @@ pub struct ArtefactDatabase {
     pub storage: Arc<rtdb_unit_store::cache::BufferPool>,
     pub memory: Arc<rtdb_types::MemoryBudget>,
     pub history: Option<Arc<dyn crate::table_history::TableHistorySource>>,
-    pub clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync>,
+    pub clock: Arc<dyn Fn() -> rtdb_value::timestamp::Timestamp + Send + Sync>,
 }

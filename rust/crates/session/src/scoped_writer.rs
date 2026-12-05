@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{MemoryReservation, Result, scoped_hold::ScopedHoldCommand};
+use {rtdb_types::{MemoryReservation, scoped_hold::ScopedHoldCommand}, rtdb_value::error::Result};
 use rtdb_cell::database_handle::transaction::{OrderedTransaction, native_receipt, native_status};
 use rtdb_types::transaction_api::{NativeReceipt, NativeTxStatus, request};
 use tokio_util::sync::CancellationToken;

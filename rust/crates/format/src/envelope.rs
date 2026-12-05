@@ -1,6 +1,6 @@
 use prost::{bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
-use rtdb_types::{Anomaly, PhysicalObjectVersion, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use {rtdb_value::{error::{Anomaly, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}, timestamp::Timestamp}, rtdb_types::{SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence}};
 use crate::PlacedAttempt;
 
 use crate::stage_binding::{InvalidStageBinding, stage_coordinates};
@@ -206,7 +206,7 @@ pub struct AcceptanceStageWitness {
     pub clock_upper: Timestamp,
     pub cutoff: Timestamp,
     /// The sealed original-log cutoff and receiver clock certificate, for a physically bounded acceptance.
-    pub db_log: Option<rtdb_types::TimedLogCutoff>,
+    pub db_log: Option<rtdb_value::time::TimedLogCutoff>,
 }
 
 impl crate::log::proto::ResolvedTx {
@@ -267,7 +267,7 @@ impl crate::log::proto::ResolvedTx {
                 let certificate = certificate
                     .try_into()
                     .map_err(|_| invalid("Invalid clock certificate digest length"))?;
-                rtdb_types::TimedLogCutoff::new(Timestamp(before), certificate)
+                rtdb_value::time::TimedLogCutoff::new(Timestamp(before), certificate)
             })
             .transpose()?;
         Ok(Some(AcceptanceStageWitness {

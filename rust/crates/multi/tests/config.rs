@@ -3,7 +3,7 @@ use rtdb_auth::{AuthConfig, Method};
 use chrono::TimeDelta;
 use rtdb_host::config::{KeyVaultSettings, NodeConfiguration, RemoteConfig, host_timezone_from, parse_duration, parse_signed_duration};
 
-fn decode(yaml: &str) -> rtdb_types::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
+fn decode(yaml: &str) -> rtdb_value::error::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
 
 const MANAGED_WORKLOAD_OIDC: &str = r#"
 authn: !ManagedWorkloadOidc
@@ -59,7 +59,7 @@ fn managed_workload_oidc_has_disjoint_issuer_enrollments_and_one_authority_point
     assert_eq!(auth.assignment().issuer_url().as_str(), "https://assignment.example.invalid/");
     assert_eq!(auth.assignment().grants().client_id_prefix(), "assignment-");
     let point = rtdb_types::transaction_api::workload::Point::new(
-        "public.bj_installation", "authority".into(), rtdb_types::Timestamp(0),
+        "public.bj_installation", "authority".into(), rtdb_value::timestamp::Timestamp(0),
     ).unwrap();
     assert_eq!(auth.assignment().grants().assignment(), Some(&point));
 
@@ -391,7 +391,7 @@ fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
         DOMAIN_STORAGE.replace("replicaBucket: keys-replica", "replicaBucket: objects"),
     ] {
         let error = decode(&shared).unwrap_err();
-        assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect, "{shared}");
+        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect, "{shared}");
     }
 }
 
@@ -399,7 +399,7 @@ fn a_key_home_bucket_that_is_the_data_bucket_is_refused() {
 #[test]
 fn a_collection_grace_is_no_longer_accepted() {
     let error = decode(&DOMAIN_STORAGE.replace("  collectionInterval: PT5M\n", "  collectionInterval: PT5M\n  collectionGrace: PT30M\n")).unwrap_err();
-    assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
 }
 
 #[cfg(feature = "multi")]
@@ -412,7 +412,7 @@ fn a_domain_storage_section_refuses_unknown_and_missing_keys() {
         DOMAIN_STORAGE.replace("  bucket: objects\n", ""),
         DOMAIN_STORAGE.replace("domain: pool-a", "domain: Pool_A"),
     ] {
-        assert_eq!(decode(&invalid).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect, "{invalid}");
+        assert_eq!(decode(&invalid).unwrap_err().category, rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
     }
     assert!(decode("log: binding.json").is_err());
 }
@@ -431,7 +431,7 @@ fn a_kms_key_arn_without_a_parseable_region_is_refused() {
             let field = key.split_once(':').unwrap().0;
             let invalid = DOMAIN_STORAGE.replace(&format!("{key}:000000000000:key/mrk-0"), &format!("{field}: {arn}"));
             assert_ne!(invalid, DOMAIN_STORAGE);
-            assert_eq!(decode(&invalid).unwrap_err().category, rtdb_types::AnomalyCategory::Incorrect, "{invalid}");
+            assert_eq!(decode(&invalid).unwrap_err().category, rtdb_value::error::AnomalyCategory::Incorrect, "{invalid}");
         }
     }
 }
@@ -562,7 +562,7 @@ fn compactor_config_reads_scheduling_without_a_layout_environment_setting() {
 
 #[test]
 fn compactor_config_refuses_automatic_in_yaml() {
-    let decoders: &[fn(&str) -> rtdb_types::Result<NodeConfiguration>] = &[
+    let decoders: &[fn(&str) -> rtdb_value::error::Result<NodeConfiguration>] = &[
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
         #[cfg(feature = "multi")]
@@ -642,7 +642,7 @@ fn assignment_coordinates_come_from_operator_configuration() {
     let grants = config.workload_grants.unwrap();
     let point = grants.assignment().unwrap();
     assert_eq!(point.table.to_string(), "public.bj_installation");
-    assert_eq!(point.valid_at, rtdb_types::Timestamp(0));
+    assert_eq!(point.valid_at, rtdb_value::timestamp::Timestamp(0));
     assert!(decode(&format!("{}\n    assignment: {{relation: public.bj_installation, rowId: authority, validAtMicros: 0}}",
         oidc.replace("CLIENT_CREDENTIALS", "TRUST"))).is_err());
     assert!(decode(&format!("{oidc}\n    assignment: {{relation: bj_installation, rowId: authority, validAtMicros: 0}}")).is_err());

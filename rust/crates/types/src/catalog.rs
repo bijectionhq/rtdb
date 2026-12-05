@@ -1,4 +1,4 @@
-use crate::{Anomaly, Result, TableRef, object_keys::TableSlug};
+use {rtdb_value::{error::{Anomaly, Result}, id::TableRef}, crate::object_keys::TableSlug};
 
 pub const FIRST_TABLE_OID: u32 = 16_384;
 

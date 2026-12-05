@@ -5,7 +5,7 @@ use rtdb_types::store::{ObjectKey, Result};
 /// may be submitted. The identity is retained until completion or abort.
 #[async_trait]
 pub trait PublicationLog: Send + Sync {
-    async fn allocate_unit(&self, _key: &ObjectKey, _logical: &ObjectKey, _unit: rtdb_types::ServingPublication) -> Result<()> {
+    async fn allocate_unit(&self, _key: &ObjectKey, _logical: &ObjectKey, _unit: rtdb_value::position::ServingPublication) -> Result<()> {
         Ok(())
     }
     async fn unit_attempt(&self, _key: &ObjectKey, _body: &[u8]) -> Result<Option<uuid::Uuid>> {

@@ -25,9 +25,9 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
-use rtdb_types::{Anomaly, Result, TableRef};
-use rtdb_types::Instant;
-use rtdb_types::AnomalyKind;
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::instant_text::Instant;
+use rtdb_value::error::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -165,7 +165,7 @@ fn definition_text_error() -> Anomaly {
 }
 
 fn definition_allocation_overflow() -> Anomaly {
-    Anomaly::incorrect("rtdb/allocation-overflow", "Ordered index definitions exceed addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+    Anomaly::incorrect("rtdb/allocation-overflow", "Ordered index definitions exceed addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }
 
 type DefinitionEntry = Arc<Memo<DefinitionSet>>;
@@ -296,7 +296,7 @@ fn format_error(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::{LogicalType, Value};
+    use rtdb_value::{logical::LogicalType, value::Value};
 
     fn definition_batch() -> Result<RecordBatch> {
         let cells = [
@@ -352,11 +352,11 @@ mod tests {
             definitions.push_row(&batch, 0)?;
             Ok(definitions)
         };
-        let caller = cache.get_or_load("database", rtdb_types::Timestamp(0).into(), &memory, &cancellation, load())
+        let caller = cache.get_or_load("database", rtdb_value::timestamp::Timestamp(0).into(), &memory, &cancellation, load())
             .await?.unwrap();
         let charged = memory.used_bytes();
         for micros in 1..=4 {
-            let now = rtdb_types::Timestamp(micros).into();
+            let now = rtdb_value::timestamp::Timestamp(micros).into();
             assert!(cache.get_or_load("database", now, &memory, &cancellation, load()).await?.is_some());
         }
         assert_eq!(memory.used_bytes(), 5 * charged);
@@ -376,7 +376,7 @@ mod tests {
         let caches = crate::effects::test::RUNTIME.caches;
         let cache = DefinitionCache::new(caches);
         let cancellation = CancellationToken::new();
-        let now = rtdb_types::Timestamp(0).into();
+        let now = rtdb_value::timestamp::Timestamp(0).into();
         let load = || async {
             let mut definitions = DefinitionSet::new(&memory)?;
             definitions.push_row(&batch, 0)?;
@@ -397,7 +397,7 @@ mod tests {
         let caches = crate::effects::test::RUNTIME.caches;
         let cache = DefinitionCache::new(caches);
         let cancellation = CancellationToken::new();
-        let now = rtdb_types::Timestamp(0).into();
+        let now = rtdb_value::timestamp::Timestamp(0).into();
         let first = cache.get_or_load("database", now, &memory, &cancellation, async {
             tokio::task::yield_now().await;
             DefinitionSet::new(&memory)

@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType}};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,7 +119,7 @@ impl CastTarget {
                 Self::Interval(target) => target.result_type(&source),
                 Self::IntervalDefault | Self::IntervalEmptyOptions => match source {
                     LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro) => source,
-                    LogicalType::Scalar(ScalarType::Duration(rtdb_types::TimeUnit::Nanosecond)) => LogicalType::Scalar(ScalarType::Interval(rtdb_types::IntervalUnit::MonthDayNano)),
+                    LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Nanosecond)) => LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano)),
                     _ => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
                 },
                 Self::List(element) => {

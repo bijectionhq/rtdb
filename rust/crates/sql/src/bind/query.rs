@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_plan::*;
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
 use sqlparser::ast;
 
 use crate::column_bindings::HiddenColumn;
@@ -718,7 +718,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     let cte_name = names[0].normalized();
                     if let Some(cte) = self.queries.ctes.get(&cte_name).cloned() {
                         if self.queries.temporal.consume_cte_periods(name)? {
-                            use rtdb_types::transit_value::{TransitValue, to_json_value};
+                            use rtdb_value::transit_value::{TransitValue, to_json_value};
                             let diagnostic = PlanningDiagnostic::new(format!("Period specifications not allowed on CTE reference: {cte_name}"))
                                 .with_detail("table-name", to_json_value(&TransitValue::Symbol(cte_name.clone()))?);
                             self.expressions.report.push(diagnostic);
@@ -736,7 +736,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 let qualifier = alias.as_ref().map(|alias| identifier(&alias.name).normalized()).unwrap_or_else(|| binding.name.table.table.clone());
                 let mut visible = alias.as_ref().filter(|alias| !alias.columns.is_empty()).map(|alias| alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>())
                     .unwrap_or_else(|| binding.columns.keys().cloned().collect());
-                let archive_column = |name: &str| matches!(name, rtdb_types::ARCHIVE_TX_FROM | rtdb_types::ARCHIVE_TX_TO);
+                let archive_column = |name: &str| matches!(name, rtdb_value::time::ARCHIVE_TX_FROM | rtdb_value::time::ARCHIVE_TX_TO);
                 let written_basis = rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
                 let mut seen = BTreeSet::new();
                 visible.retain(|name| !archive_column(name) && name.as_str() != written_basis && seen.insert(name.clone()));
@@ -1017,7 +1017,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         let elements = expr.data_type().legs().into_iter().map(|ty| match ty.unencoded() {
             LogicalType::Nothing | LogicalType::Null => Ok(LogicalType::Null),
-            LogicalType::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::Set | rtdb_types::ListKind::FixedSizeList(_), element } => Ok(*element),
+            LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => Ok(*element),
             _ => Ok(LogicalType::Null),
         }).collect::<Result<Vec<_>>>()?;
         let alias_name = identifier(&alias.name).normalized();

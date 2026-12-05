@@ -1,5 +1,5 @@
 use rtdb_tx::funding_unsupported;
-use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::TimedLogCutoff, timestamp::Timestamp};
 
 /// Admits timed Store appends for one database id. The time check is the database id's writer's, on the
 /// interval the keepers witnessed at its appends, so this asks no keeper and reads no clock.

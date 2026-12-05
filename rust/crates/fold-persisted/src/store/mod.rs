@@ -17,7 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeBounds}};
 
 use ::store::{derive, persistence::derive_work};
 use rtdb_format::data::StoredEvent;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LineageKeys, Interval, Result, StructFields, TableIids, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::{LineageKeys, TableIids}};
 
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::store::append::{StoreBound, StoreWrite};
@@ -799,7 +799,7 @@ impl<'a> StoreView<'a> {
 mod tests {
     use rtdb_format::data::StoredOperation;
     use crate::meta::store_rows::store_key_iid;
-    use rtdb_types::{EventPosition, TxId};
+    use rtdb_value::{time::EventPosition, position::TxId};
 
     use super::*;
 

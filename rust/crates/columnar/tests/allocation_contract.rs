@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_columnar::{OwnedBatch, build_array, estimate_builder_bytes, to_field};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{ListKind, LogicalType, RunEndWidth, ScalarType, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use std::sync::Arc;
@@ -176,7 +176,7 @@ fn wide_sparse_nested_documents_estimate_their_builders_once_per_type_node() {
 #[test]
 fn a_cell_estimate_charges_the_column_schema_once_not_per_nested_value() {
     use rtdb_columnar::{build_array, estimate_read_cell_bytes, estimate_read_value_bytes, to_field};
-    use rtdb_types::{LogicalType, Value};
+    use rtdb_value::{logical::LogicalType, value::Value};
     let elements = (0..200).map(|i| if i % 2 == 0 { Value::I64(i) } else { Value::Utf8(format!("v{i}")) }).collect::<Vec<_>>();
     let values = vec![Value::list(elements)];
     let logical = LogicalType::join_all(values.iter().map(Value::logical_type).collect::<Vec<_>>().iter());
@@ -191,7 +191,7 @@ fn a_cell_estimate_charges_the_column_schema_once_not_per_nested_value() {
 #[test]
 fn a_builder_estimate_grows_linearly_with_value_nesting() {
     use rtdb_columnar::estimate_builder_bytes;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
     let nested = |depth: usize| (0..depth).fold(Value::I64(1), |inner, _| Value::list(vec![inner]));
     let estimate = |depth: usize| { let value = nested(depth); estimate_builder_bytes(&value.logical_type(), &[value]).unwrap() };
     let (shallow, deep) = (estimate(8), estimate(16));
@@ -327,7 +327,7 @@ fn indexed_run_end_selection_rejects_output_wider_than_run_ends() {
     use arrow_array::{Array, Int16Array, Int64Array, RunArray, types::Int16Type};
     use arrow_schema::Field;
     use rtdb_columnar::Selection;
-    use rtdb_types::AnomalyKind;
+    use rtdb_value::error::AnomalyKind;
 
     let run = RunArray::<Int16Type>::try_new(&Int16Array::from(vec![1]), &Int64Array::from(vec![42])).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("value", run.data_type().clone(), false)]));

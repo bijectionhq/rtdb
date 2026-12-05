@@ -1,6 +1,6 @@
 use std::ops::Bound;
 
-use crate::{Anomaly, Result, applied_cut::Cut, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis}, crate::applied_cut::Cut};
 
 mod range;
 

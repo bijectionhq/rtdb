@@ -5,7 +5,7 @@
 
 use std::future::Future;
 
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, AnomalyKind, Result};
 
 /// How many times one read restarts before it refuses.
 pub const READ_RESTARTS: u32 = 3;

@@ -1,6 +1,6 @@
 use prost::{Message, Oneof};
 use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
-use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, Result}, position::WireBasis as Basis};
 use uuid::Uuid;
 
 use super::{ObjectKind, invalid, require_kind};

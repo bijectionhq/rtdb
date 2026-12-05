@@ -1,9 +1,9 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_plan::*;
 use rtdb_sql::{PrepareOptions, parse, prepare};
-use rtdb_types::{LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, id::TableRef, value::Value};
 
 struct Fixture;
 
@@ -15,8 +15,8 @@ fn period_diagnostics_use_the_cte_name_even_when_referenced_through_an_alias() {
             let error = prepare(&sql, &Fixture, &PrepareOptions::default()).unwrap_err();
             assert_eq!(error.code, "xtdb/sql-error", "{sql}");
             assert_eq!(error.message.as_deref(), Some("Errors planning SQL statement:\n  - Period specifications not allowed on CTE reference: q"), "{sql}");
-            assert_eq!(error.context["errors"][0]["table-name"], rtdb_types::transit_value::to_json_value(
-                &rtdb_types::transit_value::TransitValue::Symbol("q".into())
+            assert_eq!(error.context["errors"][0]["table-name"], rtdb_value::transit_value::to_json_value(
+                &rtdb_value::transit_value::TransitValue::Symbol("q".into())
             ).unwrap(), "{sql}");
         }
     }
@@ -231,7 +231,7 @@ fn typed_declarations_bind_native_columns_and_allow_untyped_neighbors() {
     let Statement::Dml(rtdb_plan::Dml::CreateTable { columns, .. }) = statement else {
         panic!("Expected a table declaration");
     };
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
     assert_eq!(columns, vec![
         ("_id".into(), LogicalType::Scalar(ScalarType::Utf8).maybe()),
         ("ExactName".into(), LogicalType::Scalar(ScalarType::I64).maybe()),
@@ -411,8 +411,8 @@ fn promoting_sum_and_minmax_use_the_argument_computation_type() {
     let integer = LogicalType::Scalar(ScalarType::I32);
     let mixed = LogicalType::join_all([&integer, &LogicalType::Scalar(ScalarType::F64)]);
     let duration = LogicalType::join_all([
-        &LogicalType::Scalar(ScalarType::Duration(rtdb_types::TimeUnit::Second)),
-        &LogicalType::Scalar(ScalarType::Duration(rtdb_types::TimeUnit::Nanosecond)),
+        &LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Second)),
+        &LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Nanosecond)),
     ]);
     for (sql, argument, expected) in [
         ("SELECT sum($1) FROM docs", integer.clone(), integer.clone().maybe()),
@@ -420,7 +420,7 @@ fn promoting_sum_and_minmax_use_the_argument_computation_type() {
         ("SELECT min($1) FROM docs", mixed.clone(), LogicalType::Scalar(ScalarType::F64).maybe()),
         ("SELECT max($1) FROM docs", mixed, LogicalType::Scalar(ScalarType::F64).maybe()),
         ("SELECT avg($1) FROM docs", integer, LogicalType::Scalar(ScalarType::F64).maybe()),
-        ("SELECT avg($1) FROM docs", duration, LogicalType::Scalar(ScalarType::Duration(rtdb_types::TimeUnit::Nanosecond)).maybe()),
+        ("SELECT avg($1) FROM docs", duration, LogicalType::Scalar(ScalarType::Duration(rtdb_value::logical::TimeUnit::Nanosecond)).maybe()),
     ] {
         let options = PrepareOptions { parameter_types: BTreeMap::from([(0, argument)]), ..Default::default() };
         let Statement::Query(query) = prepare(sql, &Fixture, &options).unwrap().statement else { panic!("Expected query") };

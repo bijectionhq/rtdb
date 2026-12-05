@@ -14,7 +14,7 @@ use rtdb_tx::{TxOp};
 use rtdb_fold_persisted::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Receipt, Row, ValidTime};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{id::{EntityId, TableRef}, time::Interval, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -147,7 +147,7 @@ async fn search_index_definitions_are_documents_as_of_their_transaction() {
     assert_eq!(rows(session.query_sql("SELECT version FROM xt.search_indexes", vec![]).await.unwrap()).await, version);
     assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_text").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     assert!(rows(session.query_sql(definitions, vec![]).await.unwrap()).await.is_empty());
-    let created_at = Value::Timestamp { value: created.tx_key().system_time.0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let created_at = Value::Timestamp { value: created.tx_key().system_time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     let before_drop = "SELECT _id FROM xt.search_indexes FOR SYSTEM_TIME AS OF ?";
     assert_eq!(rows(session.query_sql(before_drop, vec![created_at]).await.unwrap()).await, [vec![Value::Utf8("docs_text".into())]]);
     assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_now ON docs (body) WITH (history = false)").into()], AutonomousTxOptions::default()).await.unwrap().committed());
@@ -466,8 +466,8 @@ async fn plain_match_scans_historical_pages_with_independent_recency_order() {
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
 
     let mut entities: Vec<i64> = (0..24).collect();
-    let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs"));
-    entities.sort_by_key(|id| iids.of(&rtdb_types::EntityId::Integer(*id)));
+    let iids = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs"));
+    entities.sort_by_key(|id| iids.of(&rtdb_value::id::EntityId::Integer(*id)));
     let operations = entities.iter().enumerate().map(|(offset, id)| {
         let end = instant(1970, 1, 5, if offset % 2 == 1 { 1 } else { 12 });
         put("docs", vec![doc(*id, [("body", text("invoice"))])], valid(instant(1970, 1, 1, 0), Some(end)))
@@ -1337,7 +1337,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
 #[tokio::test]
 async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and_source_tries() {
     use rtdb_types::store::ObjectKey;
-    use rtdb_types::kernel::Pos;
+    use rtdb_value::position::Pos;
 
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);

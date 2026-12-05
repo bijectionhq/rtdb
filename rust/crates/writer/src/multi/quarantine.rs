@@ -1,7 +1,7 @@
 use logkeeper_contract::BatchSeal;
 use rtdb_store::directory::{Cell, Db, registers::quarantine::{QuarantineBound, QuarantineRecord, QuarantineStatus, quarantined}};
 use rtdb_log::DatabaseLog;
-use rtdb_types::{Result, WRITER_QUARANTINED};
+use rtdb_value::error::{Result, WRITER_QUARANTINED};
 
 use super::{MultiDatabase, seat::Health};
 

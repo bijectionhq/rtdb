@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
-use rtdb_types::OverloadCause;
+use rtdb_value::error::OverloadCause;
 
 /// Configured bounds on a database's writer memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,7 +5,7 @@ use arrow_schema::Field;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, primitive_numeric, stable_read_layout};
-use rtdb_types::{Anomaly, AnomalyKind, ListBuilder, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, AnomalyKind, Result}, list_value::ListBuilder, logical::LogicalType, value::Value};
 
 use super::{BatchRow, size_error};
 use crate::expression_execution::ExpressionExecution;
@@ -18,7 +18,7 @@ fn numeric_item(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> bool {
         Expr::Column { id, .. } => schema.position(*id).is_some_and(|position| {
             let admitted = |field, logical: Option<&LogicalType>| logical.is_some_and(|ty|
                 primitive_numeric(ty) && stable_read_layout(ty, field))
-                && rtdb_types::ListValue::supports_numeric_arrow(field);
+                && rtdb_value::list_value::ListValue::supports_numeric_arrow(field);
             primitive_numeric(&schema.fields()[position].data_type) && match &batch.columns[position] {
                 Column::Arrow { field, logical, .. } => admitted(field, logical.as_ref()),
                 Column::Selected(selected) => selected.sources.iter().flatten()

@@ -7,7 +7,7 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_plan::CatalogUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::{HostClock, MemoryBudget, Result};
+use {rtdb_types::{HostClock, MemoryBudget}, rtdb_value::error::Result};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SearchFileFormat {

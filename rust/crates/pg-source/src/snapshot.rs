@@ -1,6 +1,6 @@
 use std::{collections::{BTreeSet, VecDeque}, sync::Arc};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::TableRef, timestamp::Timestamp};
 use crate::{decoder::DecodedTransaction, Lsn, Remote, SourceConfig, config::{identifier, literal}, decoder::snapshot_rows, vector_types::VectorTypes, wire::{Connection, QueryResult, SnapshotFetch, protocol}};
 
 /// Drops the replication slot `config` names, if upstream holds it: a binding that reads from upstream's start

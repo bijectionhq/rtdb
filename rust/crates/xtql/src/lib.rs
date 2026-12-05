@@ -10,7 +10,7 @@ pub use ast::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, T
 pub use bind::{CompileOptions, compile, compile_in, compile_query, compile_query_in, compile_ra_in};
 pub use edn::{Edn, EdnKind, read};
 
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 
 #[derive(Clone, Copy)]
 pub(crate) enum FormAllocation<'a> { Tracked(&'a std::sync::Arc<rtdb_types::MemoryBudget>), Untracked }
@@ -18,7 +18,7 @@ impl<'a> FormAllocation<'a> {
     pub(crate) fn builder(self) -> rtdb_plan::RegexFormBuilder<'a> {
         match self { Self::Tracked(memory) => rtdb_plan::RegexFormBuilder::new_in(memory), Self::Untracked => rtdb_plan::RegexFormBuilder::new_untracked() }
     }
-    pub(crate) fn copy(self, recipe: &rtdb_plan::RegexReplacement) -> rtdb_types::Result<rtdb_plan::RegexReplacement> {
+    pub(crate) fn copy(self, recipe: &rtdb_plan::RegexReplacement) -> rtdb_value::error::Result<rtdb_plan::RegexReplacement> {
         match self { Self::Tracked(memory) => recipe.copy_in(memory), Self::Untracked => recipe.copy_untracked() }
     }
 }

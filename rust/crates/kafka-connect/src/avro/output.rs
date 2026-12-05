@@ -196,4 +196,4 @@ fn selected<'a>(tape: &wire::Tape, mut schema: &'a Schema, mut id: usize, names:
     }
 }
 
-fn invalid() -> rtdb_types::Anomaly { error("avro-decode", "Resolved reader datum does not match its writer Connect schema") }
+fn invalid() -> rtdb_value::error::Anomaly { error("avro-decode", "Resolved reader datum does not match its writer Connect schema") }

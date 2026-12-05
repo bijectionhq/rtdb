@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use zeroize::Zeroizing;
 
 use super::{

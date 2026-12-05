@@ -1,5 +1,5 @@
 use std::fmt;
-use rtdb_types::{AllocationScope, Anomaly};
+use {rtdb_types::AllocationScope, rtdb_value::error::Anomaly};
 use super::{Kind, Lexer, Lexeme, RecognitionError, ScanError, size_error};
 
 #[cfg(test)]
@@ -48,7 +48,7 @@ pub(crate) struct TokenStream<'sql, 'scope> {
 }
 
 impl<'sql, 'scope> TokenStream<'sql, 'scope> {
-    pub(crate) fn new(source: &'sql str, allocation: &'scope AllocationScope) -> rtdb_types::Result<Self> {
+    pub(crate) fn new(source: &'sql str, allocation: &'scope AllocationScope) -> rtdb_value::error::Result<Self> {
         allocation.reserve(capacity_bytes(INITIAL_CAPACITY)?)?;
         Ok(Self {
             lexer: Lexer::new(source, allocation),
@@ -163,7 +163,7 @@ impl<'sql, 'scope> TokenStream<'sql, 'scope> {
         Ok(true)
     }
 
-    fn grow(&mut self) -> rtdb_types::Result<()> {
+    fn grow(&mut self) -> rtdb_value::error::Result<()> {
         if self.tokens.len() < self.tokens.capacity() { return Ok(()); }
         let capacity = self.tokens.capacity().checked_mul(2).ok_or_else(size_error)?;
         self.allocation.reserve(capacity_bytes(capacity)?)?;
@@ -202,6 +202,6 @@ impl fmt::Debug for TokenText<'_> {
 impl Drop for TokenStream<'_, '_> { fn drop(&mut self) {} }
 impl Drop for TokenText<'_> { fn drop(&mut self) {} }
 
-fn capacity_bytes(capacity: usize) -> rtdb_types::Result<usize> {
+fn capacity_bytes(capacity: usize) -> rtdb_value::error::Result<usize> {
     capacity.checked_mul(std::mem::size_of::<Lexeme<'_>>()).ok_or_else(size_error)
 }

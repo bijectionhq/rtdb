@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeMap;
 use prost_types::Any;
 use rtdb_kafka_connect::{ConnectConfig, ConnectData, PluginRegistry, SinkRecord, SourceConfig, SOURCE_TYPE};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 fn environment() -> std::sync::Arc<rtdb_kafka_connect::DateEnvironment> {
     use rtdb_kafka_connect::{DateEnvironment,DateEnvironmentInput};
@@ -92,8 +92,8 @@ fn an_explicit_transform_factory_is_selected_before_stock_class_lookup() {
 
     struct Factory;
     impl TransformFactory for Factory {
-        fn open(&self, _: &BTreeMap<String, String>) -> rtdb_types::Result<Box<dyn Transform>> {
-            Err(rtdb_types::Anomaly::incorrect("test/factory-option-error", "Factory requires options"))
+        fn open(&self, _: &BTreeMap<String, String>) -> rtdb_value::error::Result<Box<dyn Transform>> {
+            Err(rtdb_value::error::Anomaly::incorrect("test/factory-option-error", "Factory requires options"))
         }
     }
 
@@ -133,7 +133,7 @@ async fn json_converter_struct_defaults_logical_types_and_tombstones() {
     let value = converter.decode("topic", Some(br#"{"schema":{"type":"struct","fields":[{"field":"id","type":"int32"},{"field":"name","type":"string","default":"unknown"},{"field":"when","type":"int64","name":"org.apache.kafka.connect.data.Timestamp"}]},"payload":{"id":7,"when":1234}}"#), &mut context).await.unwrap();
     let Value::Struct(fields) = value.value else { panic!("expected Struct") };
     assert_eq!(fields["id"], Value::I32(7)); assert_eq!(fields["name"], Value::Utf8("unknown".into()));
-    assert_eq!(fields["when"], Value::Timestamp { value: 1234, unit: rtdb_types::TimeUnit::Millisecond, timezone: Some("UTC".into()) });
+    assert_eq!(fields["when"], Value::Timestamp { value: 1234, unit: rtdb_value::logical::TimeUnit::Millisecond, timezone: Some("UTC".into()) });
     assert_eq!(converter.decode("topic", None, &mut context).await.unwrap(), ConnectData::null());
     assert!(converter.decode("topic", Some(b"not json"), &mut context).await.is_err());
 }

@@ -6,7 +6,7 @@ use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, Roo
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
-use rtdb_types::{Result, feed_key::FeedInterval, writer_seal::VerifiedSeal};
+use {rtdb_value::error::Result, rtdb_types::{feed_key::FeedInterval, writer_seal::VerifiedSeal}};
 
 #[async_trait::async_trait]
 pub trait KeeperWatch: Send + Sync {
@@ -145,7 +145,7 @@ impl PoolWatchLog {
     }
 
     pub fn restore_seal(&self, address: &DbRef, observed: &HeadObservation, detail: &[u8]) -> Result<rtdb_types::writer_seal::WriterSeal> {
-        let invalid = || rtdb_types::Anomaly::fault("rtdb/restore-evidence", "A restore feed entry lacks its parked cut");
+        let invalid = || rtdb_value::error::Anomaly::fault("rtdb/restore-evidence", "A restore feed entry lacks its parked cut");
         let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &observed.head.value else { return Err(invalid()) };
         let frame = observed.cut.frame_digest.ok_or_else(invalid)?;
         rtdb_writer::RecordedRestore::from_feed(detail, address, observed.writer_epoch, *through, *chain, frame)

@@ -5,7 +5,7 @@ use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
 use rtdb_types::catalog::combine_hll_registers;
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, StatsSeed};
+use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
 
@@ -208,7 +208,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 #[test]
 fn union_and_run_end_nulls_do_not_add_hll_registers() {
-    use rtdb_types::{LogicalType, RunEndWidth, Value};
+    use rtdb_value::{logical::{LogicalType, RunEndWidth}, value::Value};
 
     let values = [Value::Null, Value::Utf8("hello".into()), Value::Utf8("hello".into()), Value::I64(7), Value::Null];
     let ty = LogicalType::join_all(values.iter().map(Value::logical_type).collect::<Vec<_>>().iter());
@@ -231,7 +231,7 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
     use std::sync::Arc;
     use arrow_array::{ArrayRef, Int64Array, NullArray};
     use arrow_schema::{Schema, UnionFields};
-    use rtdb_types::{MemoryBudget, Value};
+    use {rtdb_types::MemoryBudget, rtdb_value::value::Value};
 
     let batch = |fields: Vec<Field>, columns: Vec<ArrayRef>| {
         let document = rtdb_columnar::build_struct_array(fields.into(), &columns, 2, None).unwrap();
@@ -276,14 +276,14 @@ fn event_chunks_keep_last_named_child_and_fold_only_selected_puts() {
 
 #[test]
 fn two_lineages_sketch_the_same_values_into_different_registers() {
-    use rtdb_types::{LogicalType, ScalarType, Value};
+    use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
     let ty = LogicalType::Scalar(ScalarType::Utf8);
     let values: Vec<_> = (0..256).map(|index| Value::Utf8(format!("name-{index}"))).collect();
     let field = rtdb_columnar::to_field("v", &ty).unwrap();
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
-    let one = from_column(&field, array.as_ref(), StatsSeed::derive(&[1; 32]).unwrap()).unwrap();
-    let two = from_column(&field, array.as_ref(), StatsSeed::derive(&[2; 32]).unwrap()).unwrap();
+    let one = from_column(&field, array.as_ref(), StatsSeed::from_subkey([1; 32])).unwrap();
+    let two = from_column(&field, array.as_ref(), StatsSeed::from_subkey([2; 32])).unwrap();
     assert_ne!(one, two);
-    assert_eq!(one, from_column(&field, array.as_ref(), StatsSeed::derive(&[1; 32]).unwrap()).unwrap());
+    assert_eq!(one, from_column(&field, array.as_ref(), StatsSeed::from_subkey([1; 32])).unwrap());
 }

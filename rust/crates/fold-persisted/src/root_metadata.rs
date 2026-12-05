@@ -1,4 +1,4 @@
-use rtdb_types::kernel::Pos;
+use rtdb_value::position::Pos;
 use serde::{de::DeserializeOwned, Serialize};
 
 /// The fold's root image and its names, which the catalog stores on the schema page.

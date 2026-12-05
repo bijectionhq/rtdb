@@ -26,8 +26,8 @@ use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::{ObjectStore, ReadReservation};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::artefact_io::{ArtefactStager, staged_reader_sha256};
-use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
-use rtdb_types::AnomalyKind;
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, time::EventHeader, id::{Iid, TableRef}, position::PhysicalObjectVersion, timestamp::Timestamp}, rtdb_types::kernel::ObjectName};
+use rtdb_value::error::AnomalyKind;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -600,7 +600,7 @@ fn project_source(
         if !source.includes(header)? { return Ok(false); }
         rows = rows.checked_add(1).ok_or_else(incomplete_source)?;
         Ok(cuts.is_none_or(|cuts| cuts.retains(header, address))
-            && (header.op == rtdb_types::EventOp::Erase
+            && (header.op == rtdb_value::time::EventOp::Erase
                 || masks.is_none_or(|masks| !masks.lineage_erasures().hides(&definition.table, header.iid, header.system_from, header.ordinal(), header.valid_time))))
     })?;
     Ok(rows)
@@ -758,7 +758,7 @@ async fn tail_changes(
         for segment in snapshot.segments(&definition.table).iter().rev() {
             for (batch, skip) in segment.batches_from(0) {
                 changes.add_batch(batch.view(), skip, &definition.columns, &tree.memory, cancellation,
-                    |header, _| Ok(header.op == rtdb_types::EventOp::Erase
+                    |header, _| Ok(header.op == rtdb_value::time::EventOp::Erase
                         || !snapshot.lineage_erasures().hides(&definition.table, header.iid, header.system_from, header.ordinal(), header.valid_time)))?;
             }
         }
@@ -894,7 +894,7 @@ struct SourceFile {
 
 impl SourceFile {
     fn includes(&self, header: EventHeader) -> Result<bool> {
-        if header.op != rtdb_types::EventOp::Erase && self.fork_cap.is_some_and(|cap| header.system_from > cap) {
+        if header.op != rtdb_value::time::EventOp::Erase && self.fork_cap.is_some_and(|cap| header.system_from > cap) {
             return Ok(false);
         }
         match self.after {
@@ -937,11 +937,11 @@ mod tests {
     use rtdb_store::{ObjectRead, ObservedRead};
     use rtdb_unit_store::ReservedReads;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::Interval;
+    use rtdb_value::time::Interval;
 
     #[test]
     fn a_rebuild_over_more_live_data_than_its_budget_is_refused_and_counted() -> Result<()> {
-        let trie = |through: u64, size: i64| CatalogTrie::notification(TrieKey::l0(rtdb_types::kernel::Pos(through)).unwrap(), size, None);
+        let trie = |through: u64, size: i64| CatalogTrie::notification(TrieKey::l0(rtdb_value::position::Pos(through)).unwrap(), size, None);
         let (small, large) = (trie(1, 100)?, trie(2, 1 << 20)?);
         let memory = MemoryBudget::new(1 << 12);
         assert_eq!(admit_rebuild(&[&small], &memory), Ok(()));
@@ -1004,7 +1004,7 @@ mod tests {
     #[tokio::test]
     async fn replay_projects_keys_and_keeps_the_original_event_headers() -> Result<()> {
         use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
-        use rtdb_types::{LogicalType, ScalarType, StructFields, Value};
+        use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
 
         let memory = MemoryBudget::new(32 << 20);
         let storage = BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock);
@@ -1136,7 +1136,7 @@ mod tests {
 
     fn replay_version(key: &ObjectKey, version: &str) -> PhysicalObjectVersion {
         PhysicalObjectVersion {
-            namespace: rtdb_types::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
+            namespace: rtdb_value::position::S3ObjectNamespace { bucket: "test".into(), endpoint: None, region: None },
             key: key.to_string(), version: version.into(),
         }
     }
@@ -1145,7 +1145,7 @@ mod tests {
     async fn declined_retention_replays_exact_page_ranges_with_the_same_erasure_cut() -> Result<()> {
         use crate::{key::AtomRef, tree::{Address, IndexRevision, Link}};
         use rtdb_format::ipc::ArrowFile;
-        use rtdb_types::{LogicalType, ScalarType, StructFields, Value};
+        use rtdb_value::{logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value};
         use std::sync::atomic::{AtomicBool, Ordering};
 
         let put = |key| StoredOperation::Put(StructFields::from([

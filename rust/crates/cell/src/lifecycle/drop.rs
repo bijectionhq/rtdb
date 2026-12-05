@@ -6,7 +6,7 @@ use rtdb_identity::Clock as _;
 use crate::registers::due::DueKind;
 use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
 use rtdb_log::{log_error, write_error};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
 use crate::timers::{awake_marker, disposal_marker, fresh_nonce};
@@ -72,7 +72,7 @@ impl CellLifecycle {
             let admission = self.admission(db).await?;
             if let Err(error) = admission.require_drop_scope(&log.db, epoch, writer_epoch) {
                 // A retry can find the Cold head its own drop parked before sealing End.
-                if error.code == rtdb_types::GONE
+                if error.code == rtdb_value::error::GONE
                     || !matches!(&current.value, Head::Cold(..) | Head::End { .. })
                     || !self.registers.shared().drops().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
                 {

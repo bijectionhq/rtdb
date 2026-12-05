@@ -9,7 +9,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, segment_log::Epoch};
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::Pos};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp, position::Pos};
 use uuid::Uuid;
 
 use super::{MultiDatabase, MultiOptions, WriterEpoch};

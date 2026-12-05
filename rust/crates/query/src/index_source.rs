@@ -15,7 +15,7 @@ use rtdb_observe::{CursorPull, storage_trace::{self, QueryStage}};
 
 use crate::point_trace::PointSample;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, Result, object_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{Anomaly, AnomalyKind, Result}, time::EventOp, id::Iid}, rtdb_types::object_keys::{TableSlug, TrieKey}};
 
 struct CachedPage(Arc<ScanPage>);
 

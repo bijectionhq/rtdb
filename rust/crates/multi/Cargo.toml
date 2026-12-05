@@ -26,6 +26,7 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
+rtdb-value.workspace = true
 logkeeper = { workspace = true, optional = true }
 logkeeper-contract = { workspace = true, optional = true }
 logkeeper-net = { workspace = true, optional = true }

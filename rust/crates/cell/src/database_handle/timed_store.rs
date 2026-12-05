@@ -4,7 +4,7 @@ use std::{future::Future, pin::Pin};
 
 use rtdb_tx::transact::Transact;
 use rtdb_types::store::append::AppendReceipt;
-use rtdb_types::{Result, TimedLogCutoff, Timestamp};
+use rtdb_value::{error::Result, time::TimedLogCutoff, timestamp::Timestamp};
 
 /// A proposed timed append and the companion authorization it must record.
 pub struct TimedStoreRequest {

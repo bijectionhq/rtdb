@@ -1,5 +1,5 @@
 use rtdb_plan::{CastTarget, Expr};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::TableRef, value::Value};
 use crate::{EvalContext, EvaluationScope};
 
 /// Visits relation identities from the captured evaluation catalog.
@@ -51,9 +51,9 @@ pub(crate) fn relation_oid(name: &str, context: &EvalContext<'_>) -> Result<i32>
     catalog.relation_oid(schema, table, allocation)?.ok_or_else(|| unknown_relation(name))
 }
 fn unknown_relation(name: &str) -> Anomaly { Anomaly::incorrect("xtdb.expression.pg/unknown-relation", format!("Relation {name} does not exist")) }
-pub(crate) fn proc_text(oid: i32) -> String { if oid == rtdb_types::pg_name_oid("array_in") { "array_in".into() } else { oid.to_string() } }
+pub(crate) fn proc_text(oid: i32) -> String { if oid == rtdb_value::pg::pg_name_oid("array_in") { "array_in".into() } else { oid.to_string() } }
 pub(crate) fn proc_oid(name: &str) -> Result<i32> {
-    if matches!(name, "array_in" | "pg_catalog.array_in") { Ok(rtdb_types::pg_name_oid("array_in")) }
+    if matches!(name, "array_in" | "pg_catalog.array_in") { Ok(rtdb_value::pg::pg_name_oid("array_in")) }
     else { Err(Anomaly::incorrect("xtdb.expression.pg/unknown-proc", format!("Procedure {name} does not exist"))) }
 }
 
@@ -116,7 +116,7 @@ fn cast_from(value: &Value, source: &LogicalType, target: &CastTarget, context: 
             let parsed;
             let values = match value {
                 Value::List(_) | Value::FixedSizeList(_) => value.list_view().unwrap(),
-                Value::Utf8(text) => { parsed = crate::cast::pg_array_text(text)?; rtdb_types::ListView::Values(&parsed) },
+                Value::Utf8(text) => { parsed = crate::cast::pg_array_text(text)?; rtdb_value::list_value::ListView::Values(&parsed) },
                 _ => return crate::cast::cast_target_from(value, source, target, context.timezone),
             };
             if let Some(list) = crate::scalar_list_cast::cast_list(

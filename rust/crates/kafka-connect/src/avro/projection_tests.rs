@@ -82,14 +82,14 @@ fn compare(
 #[cfg(feature = "connect-ingest")]
 fn document_page(data: ConnectData) -> Vec<u8> {
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::{Interval, Timestamp};
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
     let document =
         super::super::docs::convert_with_schema(data.value, data.schema.as_deref()).unwrap();
     let Value::Struct(mut fields) = document else {
         panic!("expected document");
     };
     let id = Value::I64(42);
-    let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_types::TableRef::new("public", "docs")).of(&id.entity_id().unwrap());
+    let iid = rtdb_testkit::keys::lineage_keys().table(&rtdb_value::id::TableRef::new("public", "docs")).of(&id.entity_id().unwrap());
     fields.insert("_id".into(), id);
     let put_schema = fields
         .iter()

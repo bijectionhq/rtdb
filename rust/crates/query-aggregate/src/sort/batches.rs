@@ -7,7 +7,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
 use crate::sort::{legacy_sort, select_prefix, sort_size_error, timsort};
-use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
+use {rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::ObjectSort};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey, ordered_keys::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
@@ -983,7 +983,7 @@ fn decimal_at(cell: ArrowCell<'_>, logical: Option<&LogicalType>) -> Option<f64>
         }
     };
     let width = usize::from(parameters.bit_width / 8);
-    Some(rtdb_types::decimal_bytes_to_f64(&bytes[bytes.len() - width..], scale))
+    Some(rtdb_value::decimal_float::decimal_bytes_to_f64(&bytes[bytes.len() - width..], scale))
 }
 
 fn read_semantic_page(
@@ -1019,7 +1019,7 @@ fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
     use rtdb_query_columnar::Column;
     use arrow_array::Int64Array;
     use arrow_schema::{DataType, Field};
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 20);
     let logical = LogicalType::Scalar(ScalarType::I64).maybe();
@@ -1056,7 +1056,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
     use rtdb_query_columnar::Column;
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field};
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = MemoryBudget::new(1 << 22);
     let unused = "x".repeat(1 << 18);
@@ -1076,7 +1076,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
 fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
     use rtdb_query_columnar::Column;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let memory = &MemoryBudget::new(1 << 24);
     let work = Arc::new(TestWork(Arc::clone(memory)));
@@ -1238,7 +1238,7 @@ fn decimal_arrow_sort_keys_use_the_reached_logical_scale_and_signed_zero() {
 
 #[test]
 fn encoded_decimal_sort_keys_use_the_active_scalar_without_decoding_it() {
-    use rtdb_types::{DecimalValue, RunEndWidth};
+    use rtdb_value::{decimal_text::DecimalValue, logical::RunEndWidth};
 
     let decimal = |coefficient: i128| Value::Decimal(DecimalValue {
         unscaled: coefficient.to_be_bytes().into(), precision: 38, scale: 400, bit_width: 128,
@@ -1270,7 +1270,7 @@ impl rtdb_query_columnar::BatchWork for TestWork {
 #[cfg(test)]
 impl rtdb_query_columnar::keys::KeyWork for TestWork {
     fn timezone(&self) -> &str { "UTC" }
-    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+    fn compare_key_values(&self, left: &rtdb_value::value::Value, right: &rtdb_value::value::Value, scope: &rtdb_types::AllocationScope)
         -> Result<Option<bool>> {
         rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
     }

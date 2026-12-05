@@ -1,5 +1,5 @@
 use crate::BuiltinFunction as B;
-use rtdb_types::{Anomaly, IntervalUnit, LogicalType, Result, ScalarType};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType}};
 
 /// Checks every pair of vector legs, including unpopulated legs.
 /// Null and absent legs admit every type; incompatible nonnull pairs return function-type-mismatch.
@@ -22,7 +22,7 @@ pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Res
 pub fn validate_ordered_predicate_types(left: &LogicalType,right: &LogicalType) -> Result<()> {
     for left in left.legs() { for right in right.legs() {
         if left == LogicalType::Null || right == LogicalType::Null { continue; }
-        if [&left,&right].iter().any(|ty|matches!(ty,LogicalType::Scalar(ScalarType::F16) | LogicalType::List { kind: rtdb_types::ListKind::FixedSizeList(_),.. })) { return Err(mismatch()); }
+        if [&left,&right].iter().any(|ty|matches!(ty,LogicalType::Scalar(ScalarType::F16) | LogicalType::List { kind: rtdb_value::logical::ListKind::FixedSizeList(_),.. })) { return Err(mismatch()); }
         if let (LogicalType::Scalar(left),LogicalType::Scalar(right)) = (&left,&right) {
             if interval(left).is_some() && interval(right).is_some() && !scalar_pair(left,right)? { return Err(mismatch()); }
         }

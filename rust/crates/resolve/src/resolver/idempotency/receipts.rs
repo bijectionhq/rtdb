@@ -1,6 +1,6 @@
 use arrow_array::{Array, RecordBatch};
 use rtdb_columnar::{ColumnReader, read_value};
-use rtdb_types::{Anomaly, Iid, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, StructFields, TableRef, TimeUnit, TxId, Timestamp, TransactionKey, Value};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, position::{TxId, TransactionKey}, timestamp::Timestamp, value::Value}, rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE};
 use sha2::{Digest, Sha256};
 
 use rtdb_format::PlacedAttempt;
@@ -39,9 +39,9 @@ impl TransactionReceipts<'_, '_> {
 /// A fork can give a copied replica frame a new source ID while preserving its stored history row.
 /// A native serving result can advance the physical prefix without writing a transaction row.
 pub(super) async fn installed_receipt_time(
-    context: std::sync::Arc<rtdb_query::QueryContext>, head: rtdb_types::TransactionKey,
+    context: std::sync::Arc<rtdb_query::QueryContext>, head: rtdb_value::position::TransactionKey,
 ) -> Result<Option<Timestamp>> {
-    use rtdb_types::TableRef;
+    use rtdb_value::id::TableRef;
 
     let database = rtdb_plan::Catalog::default_database(&context.catalog);
     let [snapshot] = context.catalog.database(database)?.partitions() else {
@@ -160,8 +160,8 @@ impl TransactionReceipts<'_, '_> {
         Ok(())
     }
 
-    pub(super) async fn historical_guard_original(&self, key: &str, submitted_at: Timestamp) -> Result<Option<rtdb_types::TransactionKey>> {
-        let markers = rtdb_types::TableRef::new("public", "rtdb_idempotency_keys");
+    pub(super) async fn historical_guard_original(&self, key: &str, submitted_at: Timestamp) -> Result<Option<rtdb_value::position::TransactionKey>> {
+        let markers = rtdb_value::id::TableRef::new("public", "rtdb_idempotency_keys");
         if !self.writes.snapshot()?.contains_table(&markers) { return Ok(None); }
         let mut cursor = self.reads.open_query(
             &self.writes, self.decision_time,
@@ -175,7 +175,7 @@ impl TransactionReceipts<'_, '_> {
             let (Value::I64(id), Value::Timestamp { value, unit: TimeUnit::Microsecond, .. }) = (cell(0)?, cell(1)?) else {
                 return Err(Anomaly::fault("rtdb.tx/legacy-guard-original", "The duplicate guard has no matching original transaction key"));
             };
-            return Ok(Some(rtdb_types::TransactionKey { tx_id: TxId(id), system_time: Timestamp(value) }));
+            return Ok(Some(rtdb_value::position::TransactionKey { tx_id: TxId(id), system_time: Timestamp(value) }));
         }
         Ok(None)
     }
@@ -213,7 +213,7 @@ impl TransactionReceipts<'_, '_> {
     }
 
     pub(in crate::resolver) async fn retire_placed_outcomes(&mut self, clock: RetentionClock) -> Result<()> {
-        let outcomes = rtdb_types::TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE);
+        let outcomes = rtdb_value::id::TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE);
         if !clock.collect_at(self.writes.tx_key().tx_id) || !self.writes.buffer.contains_table(&outcomes) {
             return Ok(());
         }
@@ -224,7 +224,7 @@ impl TransactionReceipts<'_, '_> {
         ).await
     }
 
-    async fn retire_receipt_rows(&mut self, table: rtdb_types::TableRef, sql: &str, observed: Timestamp) -> Result<()> {
+    async fn retire_receipt_rows(&mut self, table: rtdb_value::id::TableRef, sql: &str, observed: Timestamp) -> Result<()> {
         let mut cursor = self.reads.open_query(&self.writes, self.decision_time, sql, vec![time_value(observed)]).await?;
         while let Some(page) = cursor.next_batch().await? {
             self.stage_receipt_erasures(&table, page.batch())?;
@@ -383,7 +383,7 @@ fn receipt_erasure_iid(iids: &rtdb_types::TableIids, reader: &ColumnReader<'_>, 
 #[test]
 fn receipt_erasure_iids_match_raw_value_id_semantics() -> Result<()> {
     use rtdb_columnar::{build_array, to_field};
-    use rtdb_types::{Keyword, LogicalType};
+    use rtdb_value::{id::Keyword, logical::LogicalType};
 
     let valid = [
         Value::Utf8("reçu/東京".into()), Value::Keyword(Keyword::from_name(":legacy/receipt")),

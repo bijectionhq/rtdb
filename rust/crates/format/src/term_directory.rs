@@ -3,7 +3,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{cow_page::RootRef, log::proto::{ArtefactRecord, RetiredTermDirectory, SearchRun, TermDirectoryRoot}};
 use rtdb_types::object_keys::TableSlug;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_types::object_keys::TERM_DIRECTORY_PAGE_OWNER;
 

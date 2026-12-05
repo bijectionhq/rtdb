@@ -35,11 +35,11 @@ pub(crate) fn judge_store_clock(
 /// last ordered Store reading, including a reading inherited on takeover.
 #[cfg(not(verus_keep_ghost))]
 pub async fn sample_store_clock(
-    clock: &(dyn Fn() -> rtdb_types::Timestamp + Sync),
+    clock: &(dyn Fn() -> rtdb_value::timestamp::Timestamp + Sync),
     runtime_clock: &dyn rtdb_types::HostClock,
-    floor: Option<rtdb_types::Timestamp>,
+    floor: Option<rtdb_value::timestamp::Timestamp>,
     skew_micros: i64,
-) -> rtdb_types::Timestamp {
+) -> rtdb_value::timestamp::Timestamp {
     use std::time::Duration;
     use tokio::time::sleep;
 
@@ -63,7 +63,7 @@ pub async fn sample_store_clock(
 mod tests {
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     use super::sample_store_clock;
 

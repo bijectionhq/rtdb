@@ -1,6 +1,6 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{path::Path, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -19,8 +19,7 @@ use rtdb_types::store::{Error as StorageError, ObjectKey};
 use rtdb_unit_store::ObjectStore;
 use rtdb_unit_store::ReservedReads;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, TableRef, Timestamp, Value,
-    kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, time::Interval, logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName, ObjectRef, Publication}};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;

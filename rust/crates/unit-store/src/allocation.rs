@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_types::store::Error;
 
 use rtdb_types::object_keys::PhysicalObjectName;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 /// Issues allocation names from a single producer database id.

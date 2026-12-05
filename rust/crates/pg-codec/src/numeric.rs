@@ -5,7 +5,7 @@ use arrow_buffer::i256;
 use arrow_schema::Field;
 use num_bigint::{BigInt, Sign};
 use num_traits::ToPrimitive;
-use rtdb_types::{DecimalValue, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{decimal_text::DecimalValue, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::invalid;
 
@@ -20,7 +20,7 @@ enum Coefficient {
 }
 
 pub(crate) fn parse(text: &str) -> Result<Numeric> {
-    let decimal = rtdb_types::parse_decimal(text).map_err(invalid)?;
+    let decimal = rtdb_value::decimal_text::parse_decimal(text).map_err(invalid)?;
     let (coefficient, scale) = decimal.into_bigint_and_scale();
     Numeric::new(coefficient, i32::try_from(scale).map_err(invalid)?)
 }

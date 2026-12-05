@@ -1,11 +1,11 @@
 use super::*;
 use rtdb_query_aggregate::sort::{BatchSort, sort_ordinals};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 use std::collections::BTreeMap;
 use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Anomaly,ObjectSort,Timestamp};
+use {rtdb_value::{error::Anomaly, timestamp::Timestamp}, rtdb_types::ObjectSort};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
 
@@ -65,7 +65,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
     use std::collections::VecDeque;
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     use rtdb_query_functions::parameters::BoundParameters;
     use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
@@ -90,7 +90,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
         options.batch_rows = 3;
         let context = &execution.context;
         let baseline = context.memory.used_bytes();
-        let decimal = |unscaled: i128| Value::Decimal(rtdb_types::DecimalValue {
+        let decimal = |unscaled: i128| Value::Decimal(rtdb_value::decimal_text::DecimalValue {
             unscaled: unscaled.to_be_bytes().to_vec(), precision: 38, scale: 1, bit_width: 128,
         });
         let ty = decimal(0).logical_type().maybe();
@@ -150,7 +150,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
 async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     use std::collections::VecDeque;
     use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, rtdb_query_operators::expression_execution::OuterRows, rtdb_query_functions::parameters::BoundParameters};
 
@@ -212,11 +212,11 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
 mod limited {
     use super::*;
 use rtdb_query_aggregate::sort::{BatchSort, sort_ordinals};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
     use std::collections::VecDeque;
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
     use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch}, rtdb_query_operators::expression_execution::OuterRows, rtdb_query_functions::parameters::BoundParameters};
 
     struct Batches(VecDeque<ColumnBatch>);
@@ -287,7 +287,7 @@ use rtdb_types::Value;
 
     #[tokio::test]
     async fn mixed_timestamp_sort_preserves_checked_units_and_stable_peers_through_spill() {
-        use rtdb_types::TimeUnit;
+        use rtdb_value::logical::TimeUnit;
 
         let timestamp = |value, unit, zoned| Value::Timestamp {
             value,
@@ -440,7 +440,7 @@ use rtdb_types::Value;
 
     /// Nullable keys with many duplicates, through the Arrow comparator (integers) and the scalar one (decimals).
     fn key_cases(rows: i64) -> Vec<(Field, Arc<[Value]>)> {
-        let decimal = |value: i64| Value::Decimal(rtdb_types::DecimalValue::new(i128::from(value).to_be_bytes().to_vec(), 32, 1, 128).unwrap());
+        let decimal = |value: i64| Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(i128::from(value).to_be_bytes().to_vec(), 32, 1, 128).unwrap());
         let cases: [(LogicalType, fn(i64) -> Value); 2] = [
             (LogicalType::Scalar(ScalarType::I64).maybe(), Value::I64),
             (LogicalType::Scalar(ScalarType::Decimal { precision: 32, scale: 1, bit_width: 128 }).maybe(), decimal),
@@ -512,7 +512,7 @@ use rtdb_types::Value;
 
     #[tokio::test]
     async fn a_limited_sort_still_compares_intervals_with_months() {
-        let key = field(0, "key", LogicalType::Scalar(ScalarType::Interval(rtdb_types::IntervalUnit::MonthDayNano)).maybe());
+        let key = field(0, "key", LogicalType::Scalar(ScalarType::Interval(rtdb_value::logical::IntervalUnit::MonthDayNano)).maybe());
         let mut keys = vec![Value::Null; 1000];
         keys[500] = Value::IntervalMonthDayNano { months: 1, days: 0, nanoseconds: 0 };
         keys[900] = Value::IntervalMonthDayNano { months: 0, days: 2, nanoseconds: 0 };

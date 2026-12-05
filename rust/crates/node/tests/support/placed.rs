@@ -29,7 +29,7 @@ use rtdb_auth::Clock;
 use rtdb_testkit::placed::TestCell;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
-use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_value::{id::{EntityId, TableRef}, error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;

@@ -10,7 +10,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::search::PreparedSearchDelta;
 use rtdb_format::data::PutText;
 use rtdb_fold_persisted::live::StagedWrite;
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchDefinition, accelerate::search_cancelled, lane::LogicalIndex};
@@ -261,7 +261,7 @@ mod tests {
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_fold_persisted::live::TableWrite;
     use rtdb_fold_persisted::live::IndexBatch;
-    use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value};
+    use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 
     #[test]
     fn delta_output_bound_covers_schema_record_and_footer() {

@@ -20,7 +20,7 @@ use rtdb_types::store::Error as StorageError;
 use crate::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
 use crate::ObjectStore;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

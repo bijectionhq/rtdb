@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet}, ptr, sync::Arc};
 use foreign_types::ForeignTypeRef;
 use openssl::{nid::Nid, x509::X509Ref};
 use rtdb_types::MemoryReservation;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use crate::tls::{TlsConfigError, TlsConfigResult};
 use super::invalid;
 
@@ -331,7 +331,7 @@ fn write_length(bytes: &mut Vec<u8>, length: usize) {
     }
 }
 
-fn malformed() -> rtdb_types::Anomaly { invalid("TLS certificate policy extension is malformed") }
+fn malformed() -> rtdb_value::error::Anomaly { invalid("TLS certificate policy extension is malformed") }
 
 #[cfg(test)]
 mod tests;

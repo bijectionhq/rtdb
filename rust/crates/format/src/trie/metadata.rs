@@ -1,9 +1,6 @@
 use std::cmp::Ordering;
 
-use rtdb_types::{
-    EventHeader, EventOp, Iid, Interval, TemporalBounds, Timestamp, Value,
-    kernel::{ObjectRef, Pos},
-};
+use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp, value::Value, position::Pos}, rtdb_types::kernel::ObjectRef};
 
 use super::bloom::Bloom;
 
@@ -317,7 +314,7 @@ fn select_pages_impl<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::Interval;
+    use rtdb_value::time::Interval;
 
     #[test]
     fn selection_checks_content_in_input_order_and_compares_only_initial_matches() {
@@ -403,7 +400,7 @@ mod tests {
     fn header(iid: Iid, valid: (i64, i64), system_from: i64) -> EventHeader {
         EventHeader {
             position: None, iid, system_from: Timestamp(system_from), commit_position: 0,
-            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(), op: rtdb_types::EventOp::Put,
+            valid_time: Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(), op: rtdb_value::time::EventOp::Put,
         }
     }
 

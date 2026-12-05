@@ -1,8 +1,8 @@
 use rtdb_expr::{arithmetic, cast};
 use rtdb_plan::BinaryOp as B;
-use rtdb_types::{LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
-fn error(result: rtdb_types::Result<impl std::fmt::Debug>) -> (String, String) {
+fn error(result: rtdb_value::error::Result<impl std::fmt::Debug>) -> (String, String) {
     let error = result.unwrap_err();
     (error.code, error.message.unwrap_or_default())
 }

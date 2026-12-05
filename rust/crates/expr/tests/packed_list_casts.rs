@@ -4,7 +4,7 @@ use arrow_array::{ArrayRef, Float32Array, Float64Array, NullArray, UnionArray};
 use arrow_schema::{DataType, Field, UnionFields};
 use rtdb_expr::{EvalContext, evaluate};
 use rtdb_plan::{CastTarget, Expr, Schema};
-use rtdb_types::{ListValue, LogicalType as L, ScalarType as S, Value as V};
+use rtdb_value::{list_value::ListValue, logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn bits(value: &V) -> Option<u64> {
     match value {
@@ -76,7 +76,7 @@ fn same_width_float_cast_retains_only_a_proportionate_funded_slice() {
     struct Bound(OwnedBatch);
     impl ParameterLookup for Bound {
         fn width(&self) -> usize { 1 }
-        fn value(&self, _: usize) -> rtdb_types::Result<Option<&V>> { panic!("Arrow list should stay packed") }
+        fn value(&self, _: usize) -> rtdb_value::error::Result<Option<&V>> { panic!("Arrow list should stay packed") }
         fn known_value(&self, _: usize) -> Option<&V> { None }
         fn arrow_cell(&self, _: usize) -> Option<ArrowCell<'_>> {
             ArrowCell::named(self.0.batch(), "xs", 0)
@@ -150,7 +150,7 @@ fn a_nullable_element_target_remaps_union_legs_rather_than_casting_components() 
 
 #[test]
 fn numeric_lists_use_scalar_integer_and_decimal_rounding() {
-    let decimal = V::Decimal(rtdb_types::DecimalValue::new(125_i128.to_be_bytes().to_vec(), 5, 2, 128).unwrap());
+    let decimal = V::Decimal(rtdb_value::decimal_text::DecimalValue::new(125_i128.to_be_bytes().to_vec(), 5, 2, 128).unwrap());
     let source = V::list(vec![V::I64(42), V::F32(-1.25), V::Null, decimal]);
     for ty in [S::I16, S::Decimal { precision: 10, scale: 1, bit_width: 128 }] {
         let element = CastTarget::Fixed(L::Scalar(ty));
@@ -167,7 +167,7 @@ fn numeric_lists_use_scalar_integer_and_decimal_rounding() {
 
 #[test]
 fn packed_text_and_temporal_casts_match_scalar_cells_and_arrow_layout() {
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
     for (source, target) in [
         (V::list(vec![V::F32(-0.0), V::Null, V::F64(f64::INFINITY)]), CastTarget::Fixed(L::Scalar(S::Utf8))),
         (V::list(vec![V::Utf8("1969-12-31 23:59:59.9999999".into()), V::Null, V::Utf8("2000-01-01 04:05:06".into())]),
@@ -182,7 +182,7 @@ fn packed_text_and_temporal_casts_match_scalar_cells_and_arrow_layout() {
         let target = CastTarget::List(Box::new(target));
         let expr = Expr::Cast { expr: Box::new(Expr::Literal(source.clone())), target: target.clone() };
         let output = evaluate(&expr, &Schema::default(), &[], &EvalContext::default()).unwrap();
-        let Some(rtdb_types::ListView::Scalars(_)) = output.list_view() else { panic!("expected packed scalar result"); };
+        let Some(rtdb_value::list_value::ListView::Scalars(_)) = output.list_view() else { panic!("expected packed scalar result"); };
         assert_eq!(output, expected);
         let ty = expected.logical_type().maybe();
         let actual = rtdb_columnar::copy_array(&ty, &[V::Null, output]).unwrap();
@@ -190,17 +190,17 @@ fn packed_text_and_temporal_casts_match_scalar_cells_and_arrow_layout() {
         assert_eq!(actual.to_data(), expected.to_data());
         let direct = rtdb_expr::cast_target(&source, &target, "UTC").unwrap();
         assert_eq!(direct, expected_scalar);
-        assert!(matches!(direct.list_view(), Some(rtdb_types::ListView::Scalars(_))));
+        assert!(matches!(direct.list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
     }
 }
 
 #[test]
 fn date_list_cast_keeps_wide_calendar_values_until_expression_admission() {
-    let date = rtdb_types::CivilDate::from_epoch_day(i64::from(i32::MAX) + 1).unwrap();
+    let date = rtdb_value::calendar::CivilDate::from_epoch_day(i64::from(i32::MAX) + 1).unwrap();
     let input = V::list(vec![V::Utf8(date.to_string())]);
     let target = CastTarget::List(Box::new(CastTarget::Fixed(L::Scalar(S::DateDay))));
     let value = rtdb_expr::cast_target(&input, &target, "UTC").unwrap();
-    assert_eq!(value, V::list(vec![V::calendar_date(date, rtdb_types::DateUnit::Day)]));
+    assert_eq!(value, V::list(vec![V::calendar_date(date, rtdb_value::calendar::DateUnit::Day)]));
     assert!(value.has_calendar_object());
 
     let expr = Expr::Cast { expr: Box::new(Expr::Literal(input)), target };
@@ -233,7 +233,7 @@ async fn list_cursor_emits_packed_cast_pages_before_later_element_errors() {
     let invocation = rtdb_expr::ExpressionInvocation::prepare(&expr, &schema, &context).unwrap();
     let mut pages = invocation.open_list(&[], &context, 2).await.unwrap();
     let first = pages.next_batch().await.unwrap().unwrap();
-    assert!(matches!(first.values().view(), rtdb_types::ListView::Scalars(_)));
+    assert!(matches!(first.values().view(), rtdb_value::list_value::ListView::Scalars(_)));
     assert_eq!(first.values().iter().map(std::borrow::Cow::into_owned).collect::<Vec<_>>(), [V::DateDay(11016), V::Null]);
     let error = pages.next_batch().await.err().expect("later page contains an invalid date");
     assert_eq!(error.code, "xtdb.expression/invalid-temporal-string");
@@ -257,8 +257,8 @@ fn mixed_text_and_numeric_casts_write_one_typed_child() {
 #[test]
 fn time_list_cast_uses_the_query_clock_and_keeps_the_result_in_arrow() {
     use rtdb_plan::{CastTimezone, TemporalCast, TemporalKind};
-    use rtdb_types::Instant;
-    use rtdb_types::TimeUnit;
+    use rtdb_value::instant_text::Instant;
+    use rtdb_value::logical::TimeUnit;
     let input = [
         V::Time { value: 9_000_123, unit: TimeUnit::Millisecond, bit_width: 32 },
         V::Null,
@@ -276,6 +276,6 @@ fn time_list_cast_uses_the_query_clock_and_keeps_the_result_in_arrow() {
     let expected = V::list(input.iter().cloned().map(|value| evaluate(&scalar(value), &schema, &[], &context).unwrap()).collect());
     let list = Expr::Cast { expr: Box::new(Expr::Literal(V::list(input.to_vec()))), target: CastTarget::List(Box::new(target)) };
     let output = evaluate(&list, &schema, &[], &context).unwrap();
-    assert!(matches!(output.list_view(), Some(rtdb_types::ListView::Scalars(_))));
+    assert!(matches!(output.list_view(), Some(rtdb_value::list_value::ListView::Scalars(_))));
     assert_eq!(output, expected);
 }

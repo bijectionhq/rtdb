@@ -1,13 +1,13 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_types::MemoryBudget;
 use rtdb_pg_codec::{Format, SessionEnvironment, decode, encode, encode_value, read_text};
-use rtdb_types::{PgType, TimeUnit, Value};
+use rtdb_value::{pg::PgType, logical::TimeUnit, value::Value};
 
 fn output(ty: PgType, format: Format, value: &Value) -> Vec<u8> { encode_value(ty, format, value, &SessionEnvironment::default()).unwrap() }
 
 #[test]
 fn nullable_error_messages_keep_each_wire_formats_presence_contract() {
-    use rtdb_types::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
     use rtdb_format::transit::{decode_anomaly, decode_json, encode_msgpack};
     for message in [None, Some(String::new()), Some("detail".into())] {
         let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
@@ -41,7 +41,7 @@ fn numeric_base_10000_matches_pinned_numeric_bin_including_negative_zero_sign() 
         assert_eq!(output(PgType::Numeric, Format::Binary, &value), expected, "{text}");
         let decoded = decode(PgType::Numeric, Format::Binary, &expected, &MemoryBudget::new(1 << 20)).unwrap();
         let (Value::Decimal(value), Value::Decimal(decoded)) = (&value, decoded.value()) else { panic!("decimal values") };
-        let decimal = |value: &rtdb_types::DecimalValue| {
+        let decimal = |value: &rtdb_value::decimal_text::DecimalValue| {
             bigdecimal::BigDecimal::new(num_bigint::BigInt::from_signed_bytes_be(&value.unscaled), i64::from(value.scale))
         };
         assert_eq!(decimal(value), decimal(decoded), "{text}");
@@ -113,7 +113,7 @@ fn decimal_text_and_tagged_values_keep_full_scale_without_zero_expansion() {
         assert_eq!(output(PgType::Numeric, Format::Text, &value), text.as_bytes());
         let tagged = serde_json::json!({"@type":"xt:decimal","@value":text}).to_string();
         assert_eq!(read_text(114, &tagged).unwrap(), value);
-        let transit = rtdb_format::transit::TransitValue::Tagged { tag: "f".into(), representation: Box::new(rtdb_format::transit::TransitValue::String(text.into())) };
+        let transit = rtdb_value::transit_value::TransitValue::Tagged { tag: "f".into(), representation: Box::new(rtdb_value::transit_value::TransitValue::String(text.into())) };
         assert_eq!(rtdb_pg_codec::from_transit(transit).unwrap(), value);
     }
     for text in ["1E-2147483648", "1E+2147483649", "1_0"] { assert!(read_text(1700, text).is_err()); }
@@ -148,7 +148,7 @@ fn binary_timestamps_send_the_microsecond_their_text_form_shows() {
 
 #[test]
 fn transit_legacy_dates_accept_epoch_milliseconds_in_json_and_messagepack() {
-    use rtdb_format::transit::{TransitValue as T, decode_json, decode_msgpack, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_json, rtdb_format::transit::decode_msgpack, rtdb_format::transit::encode_msgpack};
     use rtdb_pg_codec::from_transit;
 
     let tagged = |representation| T::Tagged { tag: "m".into(), representation: Box::new(representation) };
@@ -171,8 +171,8 @@ fn millisecond_date_text_uses_the_containing_day_in_each_output_family() {
         for format in [Format::Text, Format::Binary] {
             assert_eq!(output(PgType::Json, format, &value), serde_json::to_vec(expected).unwrap());
             assert_eq!(serde_json::from_slice::<serde_json::Value>(&output(PgType::JsonLd, format, &value)).unwrap(), serde_json::json!({"@type": "xt:date", "@value": expected}));
-            assert_eq!(rtdb_format::transit::decode_json(&output(PgType::Transit, format, &value)).unwrap(), rtdb_format::transit::TransitValue::Tagged {
-                tag: "time/date".into(), representation: Box::new(rtdb_format::transit::TransitValue::String(expected.into())),
+            assert_eq!(rtdb_format::transit::decode_json(&output(PgType::Transit, format, &value)).unwrap(), rtdb_value::transit_value::TransitValue::Tagged {
+                tag: "time/date".into(), representation: Box::new(rtdb_value::transit_value::TransitValue::String(expected.into())),
             });
         }
     }
@@ -209,23 +209,23 @@ fn local_time_date_only_timestamps_and_region_offsets_follow_sql_timestamp_parse
 
 #[test]
 fn protocol_calendar_values_cover_wide_dates_and_future_region_rules() {
-    let day = rtdb_types::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
+    let day = rtdb_value::calendar::CivilDate::from_ymd(280_000,7,1).unwrap().epoch_day();
     let value = read_text(1184,"280000-07-01T00:00[Europe/Paris]").unwrap();
     assert_eq!(value,Value::Timestamp { value: day * 86_400_000_000 - 7_200_000_000,unit: TimeUnit::Microsecond,timezone: Some("Europe/Paris".into()) });
     assert_eq!(output(PgType::TimestampTz,Format::Text,&value),b"+280000-07-01 00:00:00+02:00");
     for days in [i32::MIN,i32::MAX] {
-        let text = rtdb_types::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();
+        let text = rtdb_value::calendar::CivilDate::from_epoch_day(i64::from(days)).unwrap().to_string();
         assert_eq!(output(PgType::Date,Format::Text,&Value::DateDay(days)),text.as_bytes());
         assert_eq!(read_text(1082,&text).unwrap(),Value::DateDay(days));
     }
-    let date = rtdb_types::CivilDate::from_ymd(999_999_999,1,1).unwrap();
+    let date = rtdb_value::calendar::CivilDate::from_ymd(999_999_999,1,1).unwrap();
     let mut value = read_text(1082,&date.to_string()).unwrap();
-    assert_eq!(value,Value::calendar_date(date,rtdb_types::DateUnit::Day));
+    assert_eq!(value,Value::calendar_date(date,rtdb_value::calendar::DateUnit::Day));
     assert!(encode_value(PgType::Date,Format::Text,&value,&SessionEnvironment::default()).is_err());
     let error = rtdb_columnar::admit_execution_value(&mut value).unwrap_err();
-    assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
+    assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Incorrect);
     assert_eq!(error.code, "xtdb/date-out-of-range");
-    assert_eq!(value,Value::calendar_date(date,rtdb_types::DateUnit::Day));
+    assert_eq!(value,Value::calendar_date(date,rtdb_value::calendar::DateUnit::Day));
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn malformed_arrays_and_unbounded_interval_exponents_are_rejected() {
 
 #[test]
 fn transit_preserves_postgres_reference_types_through_nested_values() {
-    use rtdb_format::transit::{TransitValue as T, decode_json, encode_json};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::decode_json, rtdb_format::transit::encode_json};
     let value = Value::list(vec![Value::Oid(-12), Value::RegClass(123), Value::RegProc(i32::MIN)]);
     let bytes = encode_json(&rtdb_pg_codec::to_transit(&value).unwrap()).unwrap();
     assert_eq!(rtdb_pg_codec::from_transit(decode_json(&bytes).unwrap()).unwrap(), value);
@@ -327,7 +327,7 @@ fn jvm_transit_preserves_nested_lists_and_uuid_words() {
 
 #[test]
 fn uuid_columns_use_the_pg_uuid_type_with_hyphenated_lowercase_text_and_raw_binary() {
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
     let bytes = [0x9f, 0x8e, 0x7d, 0x6c, 0x5b, 0x4a, 0x39, 0x28, 0x17, 0x06, 0xf5, 0xe4, 0xd3, 0xc2, 0xb1, 0xa0];
     let ty = PgType::from_logical(&LogicalType::Scalar(ScalarType::Uuid)).unwrap();
     assert_eq!(ty, PgType::Uuid);
@@ -347,7 +347,7 @@ fn uuid_columns_use_the_pg_uuid_type_with_hyphenated_lowercase_text_and_raw_bina
 
 #[test]
 fn fixed_size_binary_columns_are_bytea_with_lowercase_hex_text_and_raw_binary() {
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
     let ty = PgType::from_logical(&LogicalType::Scalar(ScalarType::FixedSizeBinary(4))).unwrap();
     assert_eq!(ty, PgType::Bytes);
     assert_eq!(ty.descriptor().oid, 17);
@@ -374,7 +374,7 @@ fn rendered_structs_omit_their_null_fields_as_the_reference_reads_them() {
 
 #[test]
 fn transit_numeric_tags_narrow_values_with_java_scalar_semantics() {
-    use rtdb_format::transit::TransitValue as T;
+    use rtdb_value::transit_value::TransitValue as T;
 
     let tagged = |tag: &str, value| rtdb_pg_codec::from_transit(T::Tagged {
         tag: tag.into(),
@@ -388,7 +388,7 @@ fn transit_numeric_tags_narrow_values_with_java_scalar_semantics() {
 
 #[test]
 fn transit_range_decodes_local_dates_and_unbounded_endpoints() {
-    use rtdb_format::transit::TransitValue as T;
+    use rtdb_value::transit_value::TransitValue as T;
 
     let value = rtdb_pg_codec::from_transit(T::Tagged {
         tag: "xtdb/tstz-range".into(),

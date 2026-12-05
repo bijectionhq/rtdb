@@ -6,7 +6,7 @@ use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,Que
 use rtdb_sql::{PrepareOptions,prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{ListKind,LogicalType as L,Result,ScalarType as S,Timestamp,Value as V};
+use rtdb_value::{logical::{ListKind, LogicalType as L, ScalarType as S}, error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -30,7 +30,7 @@ async fn query(source: &str,arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
 }
 #[tokio::test]
 async fn emitted_byte_buffer_equality_applies_to_operators_and_nested_values() {
-    let keyword = V::Keyword(rtdb_types::Keyword::from_name("ns/medusa"));
+    let keyword = V::Keyword(rtdb_value::id::Keyword::from_name("ns/medusa"));
     for value in [V::Utf8("ns/medusa".into()), V::Binary(b"ns/medusa".to_vec()), V::FixedSizeBinary(b"ns/medusa".to_vec())] {
         assert_eq!(query("SELECT $1 = $2, $2 = $1, $1 <> $2, $1 IS DISTINCT FROM $2, ARRAY[$1] = ARRAY[$2]", vec![keyword.clone(), value]).await.unwrap(),
             [vec![V::Bool(true), V::Bool(true), V::Bool(false), V::Bool(false), V::Bool(true)]]);
@@ -43,7 +43,7 @@ async fn emitted_byte_buffer_equality_applies_to_operators_and_nested_values() {
 
 #[tokio::test]
 async fn emitted_byte_buffers_keep_their_types_through_hash_join_and_membership() {
-    let keyword = V::Keyword(rtdb_types::Keyword::from_name("abc"));
+    let keyword = V::Keyword(rtdb_value::id::Keyword::from_name("abc"));
     assert_eq!(query("SELECT a.id AS keyword_id, b.id AS string_id FROM (VALUES (KEYWORD 'abc')) a(id) JOIN (VALUES ('abc')) b(id) ON a.id = b.id", vec![]).await.unwrap(),
         [vec![keyword.clone(), V::Utf8("abc".into())]]);
     for source in [

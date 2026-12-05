@@ -38,10 +38,7 @@ use rtdb_fold_persisted::persisted::ReadKey;
 use rtdb_types::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Op, Transact, Window};
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, ErasePredicate, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
-    UNKNOWN_TABLE, rtdb_v1::Basis,
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, UNKNOWN_TABLE}, id::{EntityId, Iid, TableRef}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::ErasePredicate};
 
 use crate::erasure_writer::{EraseSite, MultiDatabase, PREDICATE_READ_BYTES};
 
@@ -396,7 +393,7 @@ impl AdapterErase<'_> {
 /// string id read back as bytes would erase another entity.
 fn entity_id(events: &[rtdb_format::data::StoredEvent]) -> Result<EntityId> {
     events.iter().find_map(|event| match &event.operation {
-        StoredOperation::Put(cells) => cells.get("_id").map(rtdb_types::Value::owned_entity_id),
+        StoredOperation::Put(cells) => cells.get("_id").map(rtdb_value::value::Value::owned_entity_id),
         _ => None,
     }).ok_or_else(|| Anomaly::fault("rtdb/erase-selector", "A range read an entity with no put naming its id"))?
 }

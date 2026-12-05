@@ -9,7 +9,7 @@ use arrow_array::{
 use arrow_buffer::{NullBufferBuilder, OffsetBuffer};
 use arrow_schema::{DataType, Field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{
     column::{fill_integer_nulls, float_array_text_layout, vector_components, vector_width},
@@ -432,6 +432,6 @@ fn append_integers<T: ArrowPrimitiveType>(
     fill_integer_nulls(builder, start, first.filter(|_| has_null));
 }
 
-fn overflow() -> rtdb_types::Anomaly {
+fn overflow() -> rtdb_value::error::Anomaly {
     invalid("PostgreSQL WAL array allocation overflow")
 }

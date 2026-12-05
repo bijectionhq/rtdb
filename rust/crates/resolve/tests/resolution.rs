@@ -1,7 +1,7 @@
 use rtdb_types::transaction_api::TransactionAuthorization;
 
 use rtdb_store::ObjectStore as _;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::sync::Arc;
 
 use rtdb_types::MemoryBudget;
@@ -18,12 +18,12 @@ use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::{SourceGuard, SourceTransaction};
 use rtdb_tx::resolved_tx::ResolvedTx;
 use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
-use rtdb_types::{Anomaly, Interval, Result, SourcePosition, TableRef, Timestamp, Value};
+use {rtdb_value::{error::{Anomaly, Result}, time::Interval, id::TableRef, timestamp::Timestamp, value::Value}, rtdb_types::SourcePosition};
 use tokio_util::sync::CancellationToken;
 
 struct Denied;
 impl TransactionAuthorization for Denied {
-    fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "xtdb/forbidden", "Not authorized")) }
+    fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "xtdb/forbidden", "Not authorized")) }
 }
 fn context() -> ResolveContext {
     ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), memory: MemoryBudget::new(1 << 29), query_options: QueryOptions { batch_rows: 1, ..Default::default() }, indexes: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Denied), execution_observer: None, tracer: None }
@@ -75,7 +75,7 @@ async fn a_static_insert_preserves_interleaved_assertion_order_for_one_identity(
     let encoded = source.encode().unwrap();
     let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
     let decoded = SourceTransaction::decode(&message, &context.memory).unwrap();
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
     assert!(resolved.result().committed(), "{:?}", resolved.result().error());
 }
 
@@ -99,9 +99,9 @@ async fn ordinary_sql_asserts_the_ordered_ceiling_and_places_offsets_from_the_sa
     for previous in [100, 101] {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-        resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(previous), request(vec![], &context)).await.unwrap();
+        resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(previous), request(vec![], &context)).await.unwrap();
         state.apply(resolver.take_head().unwrap().writes()).unwrap();
-        let result = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(90), replay()).await.unwrap();
+        let result = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(90), replay()).await.unwrap();
         assert_eq!(result.result().tx_key().system_time, Timestamp(previous + 1));
         if previous == 101 {
             assert_eq!(result.result().error().unwrap().code, "xtdb/assert-failed");
@@ -147,7 +147,7 @@ async fn supplied_time_is_strict_bounded_and_aborts_at_the_automatic_time() {
         (9, i64::MAX - 2, Some(i64::MAX), Some("xtdb/time-overflow"), i64::MAX - 2),
         (10, i64::MAX, Some(i64::MAX - 1), None, i64::MAX - 1),
     ] {
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(appended), at(position, requested)).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(appended), at(position, requested)).await.unwrap();
         assert_eq!(resolved.result().error().map(|error| error.code.as_str()), outcome, "position {position}");
         if outcome == Some("invalid-system-time") {
             let error = resolved.result().error().unwrap();
@@ -215,7 +215,7 @@ async fn sql_source_replay_keeps_unreached_parameter_cells_in_arrow() {
     let headroom = 1 << 20;
     let _pressure = context.memory.reserve(context.memory.limit_bytes() - context.memory.used_bytes() - headroom).unwrap();
 
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
     assert!(resolved.result().committed(), "{:?}", resolved.result().error());
     let writes = resolved.writes().tables();
     let docs = writes.get(&table()).unwrap().batch().unwrap().view();
@@ -232,7 +232,7 @@ async fn sql_source_replay_validates_an_unreached_uri_before_evaluation() {
     use arrow_array::{Int64Array, RecordBatch, StringArray};
     use arrow_schema::{DataType, Field, Schema};
     use rtdb_columnar::{OwnedBatch, to_field};
-    use rtdb_types::{LogicalType, ScalarType};
+    use rtdb_value::logical::{LogicalType, ScalarType};
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -249,7 +249,7 @@ async fn sql_source_replay_validates_an_unreached_uri_before_evaluation() {
     let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
     let decoded = SourceTransaction::decode(&message, &context.memory).unwrap();
 
-    let result = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
+    let result = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
     let error = result.result().error().unwrap();
     assert_eq!(error.code, "xtdb/invalid-uri");
     assert_eq!(error.context["sql"], statement);
@@ -273,7 +273,7 @@ async fn the_typed_replay_guard_returns_the_original_without_reapplying_effects(
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let mut resolve = async |position| {
         let request = SourceTransaction::decode(&command, &context.memory).unwrap();
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
         state.apply(resolver.take_head().unwrap().writes()).unwrap();
         resolved
     };
@@ -358,7 +358,7 @@ async fn insert_queries_build_independent_subqueries_before_probing_an_empty_inp
     ] {
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
         let resolved = resolver.resolve_source(
-            over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql(source)], &context),
+            over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql(source)], &context),
         ).await.unwrap();
         assert_eq!(resolved.result().error().unwrap().code, "xtdb.expression/division-by-zero", "{source}");
         assert!(!resolved.writes().tables().contains_key(&table()), "{source}");
@@ -369,14 +369,14 @@ async fn insert_queries_build_independent_subqueries_before_probing_an_empty_inp
 async fn replayed_unsigned_argument_payloads_bind_signed_and_keep_source_bytes() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
-    let args = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::U64)], vec![vec![Value::U64(u64::MAX)]], &context.memory).unwrap();
+    let args = SqlArguments::new(vec![rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::U64)], vec![vec![Value::U64(u64::MAX)]], &context.memory).unwrap();
     let source = request(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) SELECT 1, ? + 2".into(), args: Some(args) }], &context);
     let encoded = source.encode().unwrap();
     let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
     let decoded = SourceTransaction::decode(&message, &context.memory).unwrap();
     assert_eq!(decoded.encode().unwrap().as_slice(), encoded.as_slice());
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
     assert!(resolved.result().committed(), "{:?}", resolved.result());
     let batch = resolved.writes().tables()[&table()].batch().unwrap();
     let StoredOperation::Put(document) = batch.view().read_event(0).unwrap().operation else { panic!("Expected put") };
@@ -396,8 +396,8 @@ async fn transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_a
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let arguments = SqlArguments::from_rows(vec![vec![Value::Bool(true)], vec![Value::Bool(true)]], &context.memory).unwrap();
     let request = request(vec![TxOp::Sql { sql: "ASSERT ?".into(), args: Some(arguments) }], &context);
-    assert!(resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request).await.unwrap().result().committed());
-    resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), None,
+    assert!(resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request).await.unwrap().result().committed());
+    resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), None,
         Anomaly::fault("rtdb.test/source-abort", "Source record aborted"), false).await.unwrap();
     tracer.close();
     let mut spans = Vec::new(); while let Some(span) = receiver.next().await { spans.push(span); }
@@ -423,10 +423,10 @@ async fn ingestion_metrics_count_operation_aborts() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let metrics = Arc::new(Metrics::default()); let mut context = context(); context.execution_observer = Some(metrics.clone());
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
-    resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), None,
+    resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
+    resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), None,
         Anomaly::fault("rtdb.test/source-abort", "Source record aborted"), false).await.unwrap();
-    resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(102), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
+    resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(2), SourcePosition(2), Timestamp(102), request(vec![sql("ASSERT FALSE")], &context)).await.unwrap();
     assert_eq!(metrics.0.load(std::sync::atomic::Ordering::Relaxed), 2);
 }
 
@@ -435,8 +435,8 @@ async fn source_abort_stages_only_its_aborted_row_and_smooths_time() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 9, 0, i64::MAX)], &context)).await.unwrap();
-    let aborted = resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(50), None,
+    let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 9, 0, i64::MAX)], &context)).await.unwrap();
+    let aborted = resolver.resolve_source_abort(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(50), None,
         Anomaly::fault("rtdb.test/source-abort", "Source record aborted"), false).await.unwrap();
     assert_eq!(aborted.result().error().unwrap().code, "rtdb.test/source-abort");
     assert_eq!(aborted.result().tx_key().system_time, Timestamp(101));
@@ -455,11 +455,11 @@ async fn staged_txs_read_your_writes_across_a_batch_and_each_argument_row() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 1, 0, i64::MAX)], &context)).await.unwrap();
+    let first = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 1, 0, i64::MAX)], &context)).await.unwrap();
     assert!(first.result().committed());
     assert!(!state.value().snapshot().tables().contains(&table()));
     let args = SqlArguments::from_rows(vec![vec![Value::I64(2)], vec![Value::I64(3)]], &context.memory).unwrap();
-    let second = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request(vec![TxOp::Sql { sql: "UPDATE docs SET v = v + ?".into(), args: Some(args) }], &context)).await.unwrap();
+    let second = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request(vec![TxOp::Sql { sql: "UPDATE docs SET v = v + ?".into(), args: Some(args) }], &context)).await.unwrap();
     assert!(second.result().committed(), "{:?}", second.result());
     let batch = second.writes().tables()[&table()].batch().unwrap();
     let values: Vec<_> = (0..batch.len()).map(|row| match batch.view().read_event(row).unwrap().operation { StoredOperation::Put(document) => (document["v"].clone(), document["keep"].clone()), _ => panic!("Expected put") }).collect();
@@ -492,21 +492,21 @@ async fn create_only_insert_checks_staged_intervals_and_replays_atomic_outcomes(
     };
 
     let first = resolver.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), logged(vec![insert(1, 10, 20)]),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), logged(vec![insert(1, 10, 20)]),
     ).await.unwrap();
     assert!(first.result().committed());
     let adjacent = resolver.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), logged(vec![insert(1, 20, 30)]),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), logged(vec![insert(1, 20, 30)]),
     ).await.unwrap();
     assert!(adjacent.result().committed());
     let overlapping = resolver.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(102), logged(vec![insert(2, 10, 20), insert(1, 19, 21)]),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(2), SourcePosition(2), Timestamp(102), logged(vec![insert(2, 10, 20), insert(1, 19, 21)]),
     ).await.unwrap();
     assert_eq!(overlapping.result().error().unwrap().code, "rtdb.tx/exists");
     assert!(!overlapping.writes().tables().contains_key(&table()));
 
     let intra_transaction = resolver.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(3), SourcePosition(3), Timestamp(103), logged(vec![insert(3, 10, 20), insert(3, 11, 12)]),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(3), SourcePosition(3), Timestamp(103), logged(vec![insert(3, 10, 20), insert(3, 11, 12)]),
     ).await.unwrap();
     assert_eq!(intra_transaction.result().error().unwrap().code, "rtdb.tx/exists");
     assert!(!intra_transaction.writes().tables().contains_key(&table()));
@@ -518,7 +518,7 @@ async fn create_only_insert_checks_staged_intervals_and_replays_atomic_outcomes(
         valid_to: Some(Timestamp(20)),
     };
     let intra_batch = resolver.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(104), logged(vec![same_operation]),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(4), SourcePosition(4), Timestamp(104), logged(vec![same_operation]),
     ).await.unwrap();
     assert_eq!(intra_batch.result().error().unwrap().code, "rtdb.tx/exists");
     assert!(!intra_batch.writes().tables().contains_key(&table()));
@@ -546,7 +546,7 @@ async fn arrow_replay_insert_batches_keep_replica_bytes_and_first_failure() {
     context.tracer = Some(runs.clone());
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let timestamp = |value| Value::Timestamp {
-        value, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        value, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()),
     };
     let row = |id, from, to, bits: Option<u64>| StructFields::from([
         ("_id".into(), Value::I64(id)),
@@ -571,9 +571,9 @@ async fn arrow_replay_insert_batches_keep_replica_bytes_and_first_failure() {
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let mut reference = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let one_at_a_time = std::iter::once(existing.clone()).chain(rows.iter().cloned().map(|row| insert(vec![row]))).collect();
-    let expected = reference.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), replay(one_at_a_time)).await.unwrap();
+    let expected = reference.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), replay(one_at_a_time)).await.unwrap();
     runs.0.store(0, std::sync::atomic::Ordering::Relaxed);
-    let grouped = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), replay(vec![existing, insert(rows)])).await.unwrap();
+    let grouped = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), replay(vec![existing, insert(rows)])).await.unwrap();
     assert!(grouped.result().committed(), "{:?}", grouped.result().error());
     assert_eq!(runs.0.load(std::sync::atomic::Ordering::Relaxed), 1);
     assert_eq!(replica_bytes(&grouped), replica_bytes(&expected));
@@ -583,7 +583,7 @@ async fn arrow_replay_insert_batches_keep_replica_bytes_and_first_failure() {
         (2, vec![row(2, 60, 50, None), row(1, 25, 26, None)], "xtdb.indexer/invalid-valid-times"),
         (3, vec![row(3, 15, 16, None), row(1, 25, 26, None)], "rtdb.tx/exists"),
     ] {
-        let result = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), replay(vec![insert(rows)])).await.unwrap();
+        let result = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), replay(vec![insert(rows)])).await.unwrap();
         assert_eq!(result.result().error().unwrap().code, code);
         assert!(!result.writes().tables().contains_key(&table()));
     }
@@ -599,7 +599,7 @@ async fn later_argument_rows_resolve_relation_names_against_the_transactions_own
         args: Some(SqlArguments::from_rows(rows, &context.memory).unwrap()),
     };
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![
         sql("INSERT INTO made_here (_id) VALUES (1)"),
         insert,
         sql("ASSERT (SELECT COUNT(*) FROM docs WHERE made = 'made_here'::regclass) = 3"),
@@ -634,9 +634,9 @@ async fn arrow_replay_dynamic_insert_batches_independent_bindings_without_changi
     let mut serial = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let mut grouped = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let insert = "INSERT INTO docs (_id, v) SELECT $1 + 0, CASE WHEN $1 < 0 THEN -$2 ELSE $2 END";
-    let expected = serial.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), replay(rows.iter().cloned().map(|row| bound(insert, vec![row])).collect())).await.unwrap();
+    let expected = serial.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), replay(rows.iter().cloned().map(|row| bound(insert, vec![row])).collect())).await.unwrap();
     runs.0.store(0, std::sync::atomic::Ordering::Relaxed);
-    let actual = grouped.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), replay(vec![bound(insert, rows)])).await.unwrap();
+    let actual = grouped.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), replay(vec![bound(insert, rows)])).await.unwrap();
     assert!(actual.result().committed(), "{:?}", actual.result().error());
     assert_eq!(runs.0.load(std::sync::atomic::Ordering::Relaxed), 1);
     let replica_bytes = |resolved: &ResolvedTx| {
@@ -647,14 +647,14 @@ async fn arrow_replay_dynamic_insert_batches_independent_bindings_without_changi
 
     let invalid = "INSERT INTO docs (_id, v) SELECT $1, 100 / $1";
     let args = vec![vec![Value::I64(2)], vec![Value::I64(0)], vec![Value::I64(1)]];
-    let result = grouped.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), replay(vec![bound(invalid, args)])).await.unwrap();
+    let result = grouped.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), replay(vec![bound(invalid, args)])).await.unwrap();
     let error = result.result().error().unwrap();
     assert_eq!(error.context["arg-idx"], 1);
     assert!(!result.writes().tables().contains_key(&table()));
 
     let update = "UPDATE docs SET v = v + $1 WHERE _id = 2";
     let args = vec![vec![Value::F64(3.0)], vec![Value::F64(10.0)]];
-    let result = grouped.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(102), replay(vec![bound(update, args), sql("ASSERT (SELECT v FROM docs WHERE _id = 2) = 14.5")])).await.unwrap();
+    let result = grouped.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(2), SourcePosition(2), Timestamp(102), replay(vec![bound(update, args), sql("ASSERT (SELECT v FROM docs WHERE _id = 2) = 14.5")])).await.unwrap();
     assert!(result.result().committed(), "{:?}", result.result().error());
 }
 
@@ -667,9 +667,9 @@ async fn staged_snapshot_requires_the_predecessor_of_each_overlay() {
     let captured = state.value().snapshot();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let first = resolver.resolve_source(over_bare_snapshot(captured.clone()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100),
+    let first = resolver.resolve_source(over_bare_snapshot(captured.clone()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100),
         request(vec![put(&context, 10, 0, i64::MAX)], &context)).await.unwrap();
-    let second = resolver.resolve_source(over_bare_snapshot(captured.clone()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101),
+    let second = resolver.resolve_source(over_bare_snapshot(captured.clone()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101),
         request(vec![put(&context, 20, 0, i64::MAX)], &context)).await.unwrap();
 
     let reversed = [Arc::clone(second.writes()), Arc::clone(first.writes())];
@@ -695,12 +695,12 @@ async fn indexer_cleans_up_aborted_transactions_2489_and_advances_the_clock() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let aborted = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 1, 0, i64::MAX), sql("ASSERT FALSE")], &context)).await.unwrap();
+    let aborted = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 1, 0, i64::MAX), sql("ASSERT FALSE")], &context)).await.unwrap();
     assert_eq!(aborted.result().error().unwrap().code, "xtdb/assert-failed");
     assert_eq!(aborted.writes().tables().keys().collect::<Vec<_>>(), [&TableRef::new("xt", "txs")]);
-    let next = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(50), request(vec![], &context)).await.unwrap();
+    let next = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(50), request(vec![], &context)).await.unwrap();
     assert_eq!(next.result().tx_key().system_time, Timestamp(101));
-    let following = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(50), request(vec![], &context)).await.unwrap();
+    let following = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(2), SourcePosition(2), Timestamp(50), request(vec![], &context)).await.unwrap();
     assert!(following.result().committed());
     assert_eq!(following.result().tx_key().system_time, Timestamp(102));
 }
@@ -710,9 +710,9 @@ async fn patch_operator_3879_fills_both_gaps_and_preserves_null_rhs_fields() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 7, 10, 20)], &context)).await.unwrap();
+    resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![put(&context, 7, 10, 20)], &context)).await.unwrap();
     let patch = TxOp::PatchDocs { table: table(), documents: Documents::new(vec![StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Null), ("added".into(), Value::Bool(true))])], &context.memory).unwrap(), valid_from: Some(Timestamp(0)), valid_to: Some(Timestamp(30)) };
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request(vec![patch], &context)).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request(vec![patch], &context)).await.unwrap();
     assert!(resolved.result().committed(), "{:?}", resolved.result());
     let batch = resolved.writes().tables()[&table()].batch().unwrap();
     let mut events = (0..batch.len()).map(|row| batch.view().read_event(row).unwrap()).collect::<Vec<_>>();
@@ -730,11 +730,11 @@ async fn staged_empty_create_table_visible_across_a_batch_5507() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let declared = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("CREATE TABLE empty_table (_id, v)")], &context)).await.unwrap();
+    let declared = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("CREATE TABLE empty_table (_id, v)")], &context)).await.unwrap();
     assert!(declared.result().committed(), "{:?}", declared.result());
     let empty = TableRef::new("public", "empty_table");
     assert_eq!(declared.writes().tables()[&empty].row_count(), 0);
-    let next = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request(vec![sql("INSERT INTO untouched (_id, v) SELECT _id, v FROM empty_table")], &context)).await.unwrap();
+    let next = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request(vec![sql("INSERT INTO untouched (_id, v) SELECT _id, v FROM empty_table")], &context)).await.unwrap();
     assert!(next.result().committed(), "{:?}", next.result());
     assert!(!next.writes().tables().contains_key(&TableRef::new("public", "untouched")));
     let body = declared.to_replica_body(&context.memory).unwrap();
@@ -749,11 +749,11 @@ async fn explicit_empty_sql_batch_executes_zero_times_and_absent_arguments_abort
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let args = SqlArguments::new(vec![rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::I64)], vec![], &context.memory).unwrap();
-    let empty = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (?)".into(), args: Some(args) }], &context)).await.unwrap();
+    let args = SqlArguments::new(vec![rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::I64)], vec![], &context.memory).unwrap();
+    let empty = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (?)".into(), args: Some(args) }], &context)).await.unwrap();
     assert!(empty.result().committed());
     assert!(!empty.writes().tables().contains_key(&table()));
-    let missing = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request(vec![sql("INSERT INTO docs (_id) VALUES (?)")], &context)).await.unwrap();
+    let missing = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request(vec![sql("INSERT INTO docs (_id) VALUES (?)")], &context)).await.unwrap();
     assert_eq!(missing.result().error().unwrap().code, "xtdb.indexer/missing-sql-args");
 }
 
@@ -762,14 +762,14 @@ async fn grant_and_revoke_require_explicit_authorization() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let denied = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("GRANT reader TO alice")], &context)).await.unwrap();
-    assert_eq!(denied.result().error().unwrap().category, rtdb_types::AnomalyCategory::Forbidden);
+    let denied = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![sql("GRANT reader TO alice")], &context)).await.unwrap();
+    assert_eq!(denied.result().error().unwrap().category, rtdb_value::error::AnomalyCategory::Forbidden);
     assert!(!denied.writes().tables().contains_key(&TableRef::new("xt", "role_membership")));
 }
 
 #[tokio::test]
 async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_staging() {
-    use rtdb_types::DecimalValue;
+    use rtdb_value::decimal_text::DecimalValue;
     for precision in [-1, 1, 256, i32::MAX] {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = context();
@@ -783,7 +783,7 @@ async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_stag
         let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         let decoded = SourceTransaction::decode(&message, &context.memory).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         let docs = resolved.writes().tables()[&table()].batch().unwrap();
         assert_eq!(docs.len(), 2);
@@ -818,14 +818,14 @@ async fn compiled_values_rejects_raw_decimal_arguments_at_the_expression_writer(
     for precision in [-1, 0, 1] {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = context();
-        let value = Value::Decimal(rtdb_types::DecimalValue::new(18i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap());
+        let value = Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(18i128.to_be_bytes().to_vec(), precision, 129, 128).unwrap());
         let arguments = SqlArguments::new(vec![value.logical_type()], vec![vec![value]], &context.memory).unwrap();
         let source = request(vec![TxOp::Sql { sql: "INSERT INTO docs (_id, v) VALUES (2, ?)".into(), args: Some(arguments) }], &context);
         let encoded = source.encode().unwrap();
         let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         let decoded = SourceTransaction::decode(&message, &context.memory).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), decoded).await.unwrap();
         assert_eq!(resolved.result().error().unwrap().code, "rtdb/decimal-precision");
         assert!(!resolved.writes().tables().contains_key(&table()));
     }
@@ -839,7 +839,7 @@ async fn resolved_series_dml_uses_the_resolving_nodes_endpoint_policy() {
         context.query_options.generate_series_end_exclusive = end_exclusive;
         let source = request(vec![sql("INSERT INTO docs (_id,v) SELECT 1,GENERATE_SERIES(1,3)")],&context);
         let mut resolver = TxResolver::new(None,SourcePosition(-1),None,&context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0),SourcePosition(0),Timestamp(100),source).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0),SourcePosition(0),Timestamp(100),source).await.unwrap();
         assert!(resolved.result().committed(),"{:?}",resolved.result());
         let batch = resolved.writes().tables()[&table()].batch().unwrap();
         let StoredOperation::Put(document) = batch.view().read_event(0).unwrap().operation else { panic!("put") };
@@ -893,7 +893,7 @@ async fn a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_p
         placed_source(source, PlacedAttemptScope::new(history, epoch).unwrap())
     };
     let mut resolve = async |position, source| {
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100), source).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100), source).await.unwrap();
         state.apply(resolver.take_head().unwrap().writes()).unwrap();
         resolved
     };
@@ -966,7 +966,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
         for (original, alternative) in [(custom, ordinal), (ordinal, custom)] {
             let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
             let mut leader = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-            let first = leader.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), readback(original)).await.unwrap();
+            let first = leader.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), readback(original)).await.unwrap();
             assert!(first.result().committed(), "{:?}", first.result().error());
             let write = first.writes().tables()[&table()].batch().unwrap();
             let StoredOperation::Put(row) = write.view().read_event(0).unwrap().operation else { panic!("expected a put"); };
@@ -983,7 +983,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
             state.apply(&replayed.writes).unwrap();
             let mut successor = TxResolver::new(Some(key), SourcePosition(0), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
             let mut retry = async |position, time, ids| {
-                let resolved = successor.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(time), readback(ids)).await.unwrap();
+                let resolved = successor.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(time), readback(ids)).await.unwrap();
                 state.apply(successor.take_head().unwrap().writes()).unwrap();
                 assert!(!resolved.writes().tables().contains_key(&table()));
                 resolved
@@ -1011,7 +1011,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
 #[tokio::test]
 async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects() -> Result<()> {
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_types::{TransactionKey, TxId};
+    use rtdb_value::position::{TransactionKey, TxId};
 
     for bounded in [false, true] {
         let context = context();
@@ -1051,7 +1051,7 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
         };
         let original = resolver
             .resolve_source(
-                over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0),
+                over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0),
                 SourcePosition(0),
                 Timestamp(100),
                 request(1)?,
@@ -1091,7 +1091,7 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
         for (position, body) in [(2, 1), (3, 2)] {
             let retry = successor
                 .resolve_source(
-                    over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()),
+                    over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()),
                     SourcePosition(position),
                     Timestamp(102),
                     request(body)?,
@@ -1133,12 +1133,12 @@ async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> 
             },
             &context.memory,
         );
-        let first = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source()?).await?;
+        let first = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), source()?).await?;
         assert!(first.result().committed());
         if apply_first {
             state.apply(resolver.take_head().unwrap().writes())?;
         }
-        let retry = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(100), source()?).await?;
+        let retry = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(100), source()?).await?;
         let refusal = retry.result().error().unwrap();
         if bounded {
             let key = first.result().tx_key();
@@ -1185,7 +1185,7 @@ async fn bounded_retry_binds_an_assertion_abort_and_classic_retry_can_try_again(
             &context.memory,
         )?;
         let committed = resolver.resolve_source(
-            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0),
+            over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0),
             Timestamp(99), seed,
         ).await?;
         assert!(committed.result().committed());
@@ -1200,14 +1200,14 @@ async fn bounded_retry_binds_an_assertion_abort_and_classic_retry_can_try_again(
             &context.memory,
         );
         let first = resolver.resolve_source(
-            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1),
+            over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1),
             Timestamp(100), source()?,
         ).await?;
         assert_eq!(first.result().error().unwrap().code, "xtdb/assert-failed");
         state.apply(resolver.take_head().unwrap().writes())?;
 
         let second = resolver.resolve_source(
-            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2),
+            over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(2), SourcePosition(2),
             Timestamp(101), source()?,
         ).await?;
         assert_eq!(second.result().error().unwrap().code, expected_code);
@@ -1226,7 +1226,7 @@ async fn a_retry_identity_answers_its_own_body_and_refuses_another_within_its_wi
     };
     let mut position = 0;
     let mut resolve = async |request: SourceTransaction, log_time: i64| {
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(log_time), request).await.unwrap();
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(log_time), request).await.unwrap();
         position += 1;
         state.apply(resolver.take_head().unwrap().writes()).unwrap();
         resolved
@@ -1317,10 +1317,10 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
         user_metadata: Some(UserMetadata::new(metadata.clone(), &context.memory).unwrap()),
         ..Default::default()
     }, &context.memory).unwrap();
-    let original = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source()).await.unwrap();
+    let original = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), source()).await.unwrap();
     assert!(original.result().committed());
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
-    let cut = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(1_000_000), request(vec![], &context)).await.unwrap();
+    let cut = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(1_000_000), request(vec![], &context)).await.unwrap();
     let receipts = &cut.writes().tables()[&TableRef::new("xt", "bounded_retry_receipts")];
     assert!(matches!(receipts.batch().unwrap().view().read_event(0).unwrap().operation, StoredOperation::Erase));
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
@@ -1334,7 +1334,7 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
     state.apply(resolver.take_head().unwrap().writes()).unwrap();
 
     let mut reopened = TxResolver::new(Some(external.result().tx_key()), SourcePosition(2), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let retry = reopened.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(3), SourcePosition(3), Timestamp(99), source()).await.unwrap();
+    let retry = reopened.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(3), SourcePosition(3), Timestamp(99), source()).await.unwrap();
     assert_eq!(retry.result().error().unwrap().code, "rtdb/idempotency-expired");
 }
 
@@ -1342,12 +1342,12 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
 async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     use rtdb_format::envelope::ReplicaBody;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_types::{TimeUnit, TransactionKey, TxId};
+    use rtdb_value::{logical::TimeUnit, position::{TransactionKey, TxId}};
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
-    let first = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![], &context)).await?;
+    let first = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![], &context)).await?;
     state.apply(first.writes())?;
     let latest = TransactionKey { tx_id: TxId(1), system_time: Timestamp(150) };
     let results = TableRef::new("xt", "txs");
@@ -1382,7 +1382,7 @@ async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
 
 #[tokio::test]
 async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
-    use rtdb_types::EntityId;
+    use rtdb_value::id::EntityId;
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -1401,13 +1401,13 @@ async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
     };
     let sidecar = TableRef::new("xt", "idempotency_receipts");
     for (position, request, retained) in [(0, bound(1), true), (1, bound(2), false)] {
-        let accepted = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100), request).await.unwrap();
+        let accepted = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100), request).await.unwrap();
         assert!(accepted.result().committed(), "{:?}", accepted.result().error());
         assert_eq!(accepted.writes().tables().contains_key(&sidecar), retained);
         state.apply(resolver.take_head().unwrap().writes()).unwrap();
     }
     let erase = request(vec![sql("ERASE FROM docs WHERE _id = 1")], &context);
-    let erased = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(101), erase).await.unwrap();
+    let erased = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(2), SourcePosition(2), Timestamp(101), erase).await.unwrap();
     assert!(erased.result().committed(), "{:?}", erased.result().error());
     let events = erased.writes().tables()[&sidecar].batch().unwrap();
     assert_eq!(events.len(), 1);
@@ -1422,7 +1422,7 @@ async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
 async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_stored_iid() -> Result<()> {
     use rtdb_format::data::StoredEvent;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_types::{EntityId, Iid, TransactionKey, TxId};
+    use rtdb_value::{id::{EntityId, Iid}, position::{TransactionKey, TxId}};
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
@@ -1439,7 +1439,7 @@ async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_sto
     state.apply(&legacy.stage()?)?;
 
     let mut resolver = TxResolver::new(Some(predecessor), SourcePosition(63), None, &context.memory, Arc::new(SqlResolve::new(context.clone())))?;
-    let retired = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(64), SourcePosition(64), Timestamp(110), request(vec![], &context)).await?;
+    let retired = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(64), SourcePosition(64), Timestamp(110), request(vec![], &context)).await?;
     assert!(retired.result().committed(), "{:?}", retired.result().error());
     let batch = retired.writes().tables()[&receipts].batch().unwrap();
     assert_eq!(batch.len(), 1);
@@ -1455,7 +1455,7 @@ async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_sto
 #[tokio::test]
 async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome_survives() {
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
-    use rtdb_types::EntityId;
+    use rtdb_value::id::EntityId;
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -1465,7 +1465,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
         user_metadata: Some(UserMetadata::new(metadata.clone(), &context.memory).unwrap()),
         ..Default::default()
     }, &context.memory).unwrap();
-    let initial = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source).await.unwrap();
+    let initial = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), source).await.unwrap();
     let history = &initial.writes().tables()[&TableRef::new("xt", "txs")];
     let StoredOperation::Put(row) = history.batch().unwrap().view().read_event(0).unwrap().operation else {
         panic!("expected history");
@@ -1513,7 +1513,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
         vec![Value::Utf8("system_time".into()), Value::I32(10), Value::I32(1184)],
     ]);
     let expiry = 100 + RECEIPT_WINDOW_MICROS;
-    let cut = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(12), SourcePosition(12), Timestamp(expiry), request(vec![], &context)).await.unwrap();
+    let cut = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(12), SourcePosition(12), Timestamp(expiry), request(vec![], &context)).await.unwrap();
     let sidecar = cut.writes().tables()[&TableRef::new("xt", "idempotency_receipts")].batch().unwrap();
     let erased = sidecar.view().read_event(0).unwrap();
     assert_eq!(erased.iid, rtdb_testkit::keys::lineage_keys().table(&TableRef::new("xt", "idempotency_receipts")).of(&EntityId::Integer(0)));
@@ -1526,7 +1526,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
 #[tokio::test]
 async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_format() {
     use rtdb_format::envelope::{ReplicaBody, decode_replica_outcome_attempt};
-    use rtdb_types::{EntityId, PLACED_ATTEMPT_OUTCOME_TABLE};
+    use {rtdb_value::id::EntityId, rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE};
     use rtdb_format::{PlacedAttempt, PlacedAttemptScope};
 
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -1541,7 +1541,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
     for position in 0..3 {
         let predecessor = state.snapshot().tx_basis();
         let resolved = resolver.resolve_source(
-            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), placed(1, &context),
+            over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), placed(1, &context),
         ).await.unwrap();
         let body = resolved.to_replica_body(&context.memory).unwrap();
         let ReplicaBody::ResolvedTx(tx) = body.body() else { panic!("expected placed frame"); };
@@ -1560,7 +1560,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
     let predecessor = state.snapshot().tx_basis();
     let mut resolver = TxResolver::new(predecessor, SourcePosition(2), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let resolved = resolver.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(3), SourcePosition(3), Timestamp(101 + RECEIPT_WINDOW_MICROS), placed(2, &context),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(3), SourcePosition(3), Timestamp(101 + RECEIPT_WINDOW_MICROS), placed(2, &context),
     ).await.unwrap();
     let attempt = resolved.placed_attempt().unwrap();
     let body = resolved.to_replica_body(&context.memory).unwrap();
@@ -1594,7 +1594,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
         attempt.outcome_key(), future.unwrap().outcome_key(),
     );
     let read = reopened.resolve_source(
-        over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(99), request(vec![sql(&assertion)], &context),
+        over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(4), SourcePosition(4), Timestamp(99), request(vec![sql(&assertion)], &context),
     ).await.unwrap();
     assert!(read.result().committed(), "{:?}", read.result().error());
 }
@@ -1607,7 +1607,7 @@ async fn keyed_writes_resolve_the_same_whether_their_plans_are_reused_or_planned
     use rtdb_format::envelope::SourceMessage;
 
     let context = context();
-    let time = |micros: i64| Value::Timestamp { value: micros, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
+    let time = |micros: i64| Value::Timestamp { value: micros, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
     let mut next = move |bound: u64| { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) % bound };
     let statement = |choice: u64, id: i64, value: i64, from: i64| -> (&'static str, Vec<Value>) {
@@ -1643,8 +1643,8 @@ async fn keyed_writes_resolve_the_same_whether_their_plans_are_reused_or_planned
         let decode = || SourceTransaction::decode(&message, &context.memory).unwrap();
         let log_time = Timestamp(1_000 + 10 * position);
         let mut afresh = TxResolver::new(previous, SourcePosition(position - 1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-        let planned = afresh.resolve_source(over_bare_snapshot(fresh.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), log_time, decode()).await.unwrap();
-        let kept = long_lived.resolve_source(over_bare_snapshot(reused.value().snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), log_time, decode()).await.unwrap();
+        let planned = afresh.resolve_source(over_bare_snapshot(fresh.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), log_time, decode()).await.unwrap();
+        let kept = long_lived.resolve_source(over_bare_snapshot(reused.value().snapshot()), rtdb_value::position::Pos(u64::try_from(position).unwrap()), SourcePosition(position), log_time, decode()).await.unwrap();
         let outcome = |resolved: &ResolvedTx| (resolved.result().committed(), resolved.result().error().map(|error| error.code.clone()), resolved.result().tx_key());
         assert_eq!(outcome(&kept), outcome(&planned), "position {position}");
         let (kept_writes, planned_writes) = (kept.writes(), planned.writes());
@@ -1678,7 +1678,7 @@ async fn empty_delete_docs_skips_valid_time_validation_while_still_forbidding_sy
         valid_from: Some(Timestamp(200)),
         valid_to: Some(Timestamp(100)),
     };
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), request(vec![empty], &context)).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100), request(vec![empty], &context)).await.unwrap();
     assert!(resolved.result().committed(), "empty DeleteDocs should be a no-op before valid-time validation: {:?}", resolved.result().error());
 
     let forbidden = TxOp::DeleteDocs {
@@ -1687,16 +1687,16 @@ async fn empty_delete_docs_skips_valid_time_validation_while_still_forbidding_sy
         valid_from: None,
         valid_to: None,
     };
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request(vec![forbidden], &context)).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101), request(vec![forbidden], &context)).await.unwrap();
     assert!(!resolved.result().committed(), "forbidden tables must still be rejected even when ids are empty");
 
     let non_empty_inverted = TxOp::DeleteDocs {
         table: table(),
-        ids: EntityIds::new(vec![rtdb_types::EntityId::Integer(1)], &context.memory).unwrap(),
+        ids: EntityIds::new(vec![rtdb_value::id::EntityId::Integer(1)], &context.memory).unwrap(),
         valid_from: Some(Timestamp(200)),
         valid_to: Some(Timestamp(100)),
     };
-    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(102), request(vec![non_empty_inverted], &context)).await.unwrap();
+    let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(2), SourcePosition(2), Timestamp(102), request(vec![non_empty_inverted], &context)).await.unwrap();
     assert!(!resolved.result().committed(), "non-empty DeleteDocs with inverted valid time must abort");
 }
 
@@ -1708,7 +1708,7 @@ async fn resolver_refuses_empty_valid_spans() {
     let source = request(vec![put(&context, 1, 200, 200)], &context);
     let resolved = resolver
         .resolve_source(
-            over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0),
+            over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0),
             SourcePosition(0),
             Timestamp(100),
             source,
@@ -1729,8 +1729,8 @@ async fn resolver_stages_erase_docs_as_one_event_per_iid() {
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let ids = [
-        rtdb_types::EntityId::Integer(1),
-        rtdb_types::EntityId::Integer(2),
+        rtdb_value::id::EntityId::Integer(1),
+        rtdb_value::id::EntityId::Integer(2),
     ];
     let expected = ids
         .iter()
@@ -1745,7 +1745,7 @@ async fn resolver_stages_erase_docs_as_one_event_per_iid() {
     );
     let resolved = resolver
         .resolve_source(
-            over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(0),
+            over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(0),
             SourcePosition(0),
             Timestamp(100),
             source,
@@ -1774,7 +1774,7 @@ async fn resolver_stages_erase_docs_as_one_event_per_iid() {
 #[tokio::test]
 async fn a_submitted_delete_or_erase_by_id_removes_the_entity() {
     use rtdb_format::envelope::SourceMessage;
-    use rtdb_types::{EntityId, Keyword};
+    use rtdb_value::id::{EntityId, Keyword};
 
     let context = context();
     let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
@@ -1795,7 +1795,7 @@ async fn a_submitted_delete_or_erase_by_id_removes_the_entity() {
         removals,
         vec![check],
     ].into_iter().enumerate() {
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_types::kernel::Pos(position as u64), SourcePosition(position as i64),
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.value().snapshot()), rtdb_value::position::Pos(position as u64), SourcePosition(position as i64),
             Timestamp(100 + position as i64), submitted(ops)).await.unwrap();
         assert!(resolved.result().committed(), "position {position}: {:?}", resolved.result().error());
         if position == 1 {
@@ -1812,7 +1812,7 @@ async fn a_submitted_delete_or_erase_by_id_removes_the_entity() {
     }
 }
 
-fn written_iids(resolved: &ResolvedTx, table: &TableRef) -> Vec<rtdb_types::Iid> {
+fn written_iids(resolved: &ResolvedTx, table: &TableRef) -> Vec<rtdb_value::id::Iid> {
     let batch = resolved.writes().tables()[table].batch().unwrap();
     (0..batch.len()).map(|row| batch.header(row).unwrap().iid).collect()
 }
@@ -1823,7 +1823,7 @@ async fn a_later_snapshot_reads_back_the_iid_the_resolver_wrote() {
     let key = rtdb_types::LineageKeys::derive(&[3; 32]).unwrap();
     let state = PartitionState::empty(Default::default(), key.clone()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-    let inserted = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100),
+    let inserted = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100),
         request(vec![put(&context, 7, 0, i64::MAX)], &context)).await.unwrap();
     assert!(inserted.result().committed(), "{:?}", inserted.result().error());
     let written = written_iids(&inserted, &table());
@@ -1831,10 +1831,10 @@ async fn a_later_snapshot_reads_back_the_iid_the_resolver_wrote() {
     resolver.take_head().unwrap();
 
     let later = state.snapshot();
-    assert_eq!(written, [later.iids(&table()).of(&rtdb_types::EntityId::Integer(1))]);
-    assert_eq!(written, [key.table(&table()).of(&rtdb_types::EntityId::Integer(1))]);
+    assert_eq!(written, [later.iids(&table()).of(&rtdb_value::id::EntityId::Integer(1))]);
+    assert_eq!(written, [key.table(&table()).of(&rtdb_value::id::EntityId::Integer(1))]);
 
-    let updated = resolver.resolve_source(over_bare_snapshot(later), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101),
+    let updated = resolver.resolve_source(over_bare_snapshot(later), rtdb_value::position::Pos(1), SourcePosition(1), Timestamp(101),
         request(vec![sql("UPDATE docs SET v = 8 WHERE _id = 1")], &context)).await.unwrap();
     assert!(updated.result().committed(), "{:?}", updated.result().error());
     let rewritten = written_iids(&updated, &table());
@@ -1848,7 +1848,7 @@ async fn databases_under_different_lineage_keys_store_different_iids_for_one_ent
     for secret in [[1; 32], [2; 32]] {
         let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::derive(&secret).unwrap()).unwrap();
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
-        let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100),
+        let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_value::position::Pos(0), SourcePosition(0), Timestamp(100),
             request(vec![put(&context, 7, 0, i64::MAX)], &context)).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result().error());
         stored.push(written_iids(&resolved, &table()));

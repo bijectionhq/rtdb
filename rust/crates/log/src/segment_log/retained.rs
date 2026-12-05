@@ -1,6 +1,6 @@
 use futures::StreamExt;
 use logkeeper_contract::Lsn;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use sha2::{Digest, Sha256};
 
 use super::{SegmentLog, SegmentLogError, ScanError, segment_log_error, log_regressed};

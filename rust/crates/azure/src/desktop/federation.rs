@@ -42,7 +42,7 @@ pub(super) async fn discover(client: &reqwest::Client, realm_endpoint: Url, user
     let response = client.get(metadata).send().await.map_err(|_| invalid("Azure federation metadata endpoint could not be reached"))?;
     if response.status() != reqwest::StatusCode::OK { return Err(invalid("Azure federation metadata discovery failed")); }
     let bytes = read_body(response).await?;
-    let text = rtdb_types::decode_java_utf8(&bytes);
+    let text = rtdb_value::utf8::decode_java_utf8(&bytes);
     let policy = parse_policy(&text, SECURITY_NAMESPACE_CHANGED.load(Ordering::Acquire), true)?;
     let body = request(&policy, username, password, realm.audience.as_deref(), chrono::Utc::now(), &uuid()?, &uuid()?);
     if body.len() > MAX_RESPONSE_BYTES { return Err(invalid("Azure federation request exceeds its byte limit")); }
@@ -50,7 +50,7 @@ pub(super) async fn discover(client: &reqwest::Client, realm_endpoint: Url, user
         .header(reqwest::header::CONTENT_TYPE, "application/soap+xml; charset=utf-8")
         .header("return-client-request-id", "true").header("SOAPAction", policy.version.action())
         .body(body).send().await.map_err(|_| invalid("Azure federation trust endpoint could not be reached"))?;
-    let text = rtdb_types::decode_java_utf8(&read_body(response).await?);
+    let text = rtdb_value::utf8::decode_java_utf8(&read_body(response).await?);
     assertion(&text, policy.version).map(Some)
 }
 
@@ -67,7 +67,7 @@ pub(super) async fn read_body(response: reqwest::Response) -> Result<Vec<u8>> {
 }
 
 fn parse_realm(bytes: &[u8]) -> Result<Realm> {
-    let text = rtdb_types::decode_java_utf8(bytes);
+    let text = rtdb_value::utf8::decode_java_utf8(bytes);
     let mut reader = Reader::new(&text);
     if reader.next()? != Token::Object { return Err(invalid("Azure user realm response requires an object")); }
     let mut account = None;

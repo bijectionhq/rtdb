@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fs::File, io::Read, sync::{Arc, Mutex, Weak}, t
 
 use openssl::sha::{sha1, sha256, Sha256};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use zeroize::{Zeroize, Zeroizing};
 
 mod native;

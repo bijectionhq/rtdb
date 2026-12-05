@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
 use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_fold_persisted::{HeadState, persisted::{KeySeek, range_work}};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::applied_cut::Cut};
 
 use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
@@ -111,7 +111,7 @@ pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: 
         Some(position) => {
             let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
             if system_time < head.history_floor() {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The requested cut is below the published history floor"));
+                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_value::error::CUT_RETIRED, "The requested cut is below the published history floor"));
             }
             Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
         }
@@ -132,7 +132,7 @@ fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) 
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::Interval;
+    use rtdb_value::time::Interval;
 
     use super::*;
 

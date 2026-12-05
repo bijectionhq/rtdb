@@ -1,12 +1,12 @@
-use rtdb_types::CalendarValue;
-use rtdb_types::StructFields;
+use rtdb_value::calendar_value::CalendarValue;
+use rtdb_value::ordered::StructFields;
 use std::{borrow::{Borrow, Cow}, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array, DurationMicrosecondArray, DurationMillisecondArray, DurationNanosecondArray, DurationSecondArray, FixedSizeBinaryArray, FixedSizeListArray, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, ListArray, MapArray, NullArray, RunArray, StringArray, StructArray, Time32MillisecondArray, Time32SecondArray, Time64MicrosecondArray, Time64NanosecondArray, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array, UnionArray, builder::FixedSizeBinaryBuilder, make_array, types::{Int16Type, Int32Type, Int64Type}};
 use arrow_buffer::{BooleanBufferBuilder, IntervalDayTime, IntervalMonthDayNano, NullBuffer, OffsetBuffer, ScalarBuffer, i256};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
-use rtdb_types::{Anomaly, ListBuilder, DecimalValue, IntervalUnit, ListKind, ListValue, ListView, LogicalType, Result, RunEndWidth, ScalarType, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue, ListView}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::{EntityIdRef, entity_id::borrow_id_scalar, from_field, leg_name, to_field};
 
@@ -27,7 +27,7 @@ pub fn copy_evaluated_cells(
     mut bound: impl FnMut(usize) -> Result<usize>, mut read: impl FnMut(usize) -> Result<Value>,
 ) -> Result<(ArrayRef, Arc<rtdb_types::MemoryReservation>)> {
     const CELLS: usize = 128;
-    let overflow = || Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+    let overflow = || Anomaly::incorrect("rtdb/column-size", "Evaluated column exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
     let _inventory = memory.reserve(rows.div_ceil(CELLS).checked_mul(128)
         .and_then(|size| size.checked_add(256)).ok_or_else(overflow)?)?;
     let mut arrays = Vec::with_capacity(rows.div_ceil(CELLS));
@@ -171,7 +171,7 @@ fn covers(plain: &LogicalType, value: &Value) -> bool {
             legs.iter().any(|leg| match leg {
                 LogicalType::List { kind: expected, element } if *expected == kind => {
                     match values.view() {
-                        rtdb_types::ListView::Values(values) => values.iter().all(|value| covers(element, value)),
+                        rtdb_value::list_value::ListView::Values(values) => values.iter().all(|value| covers(element, value)),
                         _ => match value.logical_type() {
                             LogicalType::List { element: actual, .. } => element.join(&actual) == **element,
                             _ => false,
@@ -284,7 +284,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         F64 => primitive!(values, Float64Array, Value::F64(v) => *v),
         DateDay => Ok(Arc::new(Date32Array::from(values.iter().map(Borrow::borrow).map(|value| match value {
             Value::DateDay(value) => Ok(Some(*value)),
-            Value::Date(value) => match rtdb_types::CalendarDate::new(value.date(), rtdb_types::DateUnit::Day).object_value()? {
+            Value::Date(value) => match rtdb_value::calendar::CalendarDate::new(value.date(), rtdb_value::calendar::DateUnit::Day).object_value()? {
                 Value::DateDay(days) => Ok(Some(days)),
                 _ => Err(layout_error()),
             },
@@ -292,7 +292,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         }).collect::<Result<Vec<_>>>()?))),
         DateMilli => Ok(Arc::new(Date64Array::from(values.iter().map(Borrow::borrow).map(|value| match value {
             Value::DateMilli(value) => Ok(Some(*value)),
-            Value::Date(value) => match rtdb_types::CalendarDate::new(value.date(), rtdb_types::DateUnit::Millisecond).object_value()? {
+            Value::Date(value) => match rtdb_value::calendar::CalendarDate::new(value.date(), rtdb_value::calendar::DateUnit::Millisecond).object_value()? {
                 Value::DateMilli(millis) => Ok(Some(millis)),
                 _ => Err(layout_error()),
             },
@@ -302,7 +302,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         RegClass => primitive!(values, Int32Array, Value::RegClass(v) => *v),
         RegProc => primitive!(values, Int32Array, Value::RegProc(v) => *v),
         Utf8 | Uri | Keyword => {
-            if *scalar == Uri { for value in values.iter().map(Borrow::borrow) { if let Value::Uri(text) = value { rtdb_types::UriParts::parse(text)?; } } }
+            if *scalar == Uri { for value in values.iter().map(Borrow::borrow) { if let Value::Uri(text) = value { rtdb_value::uri::UriParts::parse(text)?; } } }
             let strings = values.iter().map(Borrow::borrow).map(|value| match value {
                 Value::Utf8(value) | Value::Uri(value) => Some(value.as_str()),
                 Value::Keyword(value) => Some(value.as_str()),
@@ -323,7 +323,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         Time { unit, bit_width } => {
             if *bit_width == 32 {
                 let converted = values.iter().map(Borrow::borrow).map(|value| match value {
-                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation").with_kind(rtdb_types::AnomalyKind::NumericValueOutOfRange)),
+                    Value::Time { value, .. } => i32::try_from(*value).map(Some).map_err(|_| Anomaly::incorrect("rtdb/time-overflow", "Time exceeds i32 representation").with_kind(rtdb_value::error::AnomalyKind::NumericValueOutOfRange)),
                     _ => Ok(None),
                 }).collect::<Result<Vec<_>>>()?;
                 match unit {
@@ -427,7 +427,7 @@ fn finish_decimal<T: arrow_array::types::DecimalType>(
         && array.iter().flatten().any(|value| !crate::decimal::fits_precision(coefficient(value), Some(bound))) {
         return Err(crate::decimal::precision_error());
     }
-    Ok(Arc::new(array.with_data_type(T::TYPE_CONSTRUCTOR(crate::decimal_storage_precision(precision), crate::decimal_storage_scale(scale)))))
+    Ok(Arc::new(array.with_data_type(T::TYPE_CONSTRUCTOR(rtdb_value::decimal_arrow::decimal_storage_precision(precision), rtdb_value::decimal_arrow::decimal_storage_scale(scale)))))
 }
 
 fn build_list(logical: &LogicalType, kind: &ListKind, element: &LogicalType, values: &[impl Borrow<Value>], check_precision: bool) -> Result<ArrayRef> {
@@ -465,7 +465,7 @@ fn build_list(logical: &LogicalType, kind: &ListKind, element: &LogicalType, val
             },
             _ => if let Some(size) = fixed { flat.extend((0..size).map(|_| Cow::Borrowed(&Value::Undefined))); },
         }
-        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+        offsets.push(i32::try_from(flat.len()).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
     }
     let array = build(element, &flat, check_precision)?;
     match field.data_type() {
@@ -516,7 +516,7 @@ fn build_float_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borro
                 }
                 if width.is_none() {
                     offsets.push(i32::try_from(arrow_array::builder::ArrayBuilder::len(&builder))
-                        .map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+                        .map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
                 }
             }
             let child = Arc::new(builder.finish());
@@ -571,7 +571,7 @@ fn build_packed_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borr
             children.push(array);
         }
         if width.is_none() {
-            offsets.push(i32::try_from(length).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+            offsets.push(i32::try_from(length).map_err(|_| Anomaly::incorrect("rtdb/list-offset-overflow", "List children exceed i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
         }
     }
     let child = match children.as_slice() {
@@ -606,7 +606,7 @@ fn build_union(logical: &LogicalType, values: &[impl Borrow<Value>], check_preci
             admissions.iter().position(|leg| leg.accepts(value)).ok_or_else(|| Anomaly::incorrect("rtdb/union-value", "Value has no matching union leg"))?
         };
         type_ids.push(ids[leg]);
-        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))?);
+        offsets.push(i32::try_from(children[leg].len()).map_err(|_| Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))?);
         children[leg].push(value);
     }
     let children = legs.iter().zip(children).map(|(leg, values)| build(leg, &values, check_precision)).collect::<Result<Vec<_>>>()?;
@@ -670,8 +670,8 @@ fn same_list_representation(left: ListView<'_>, right: ListView<'_>) -> bool {
             left.array().to_data() == right.array().to_data(),
         _ if left.is_packed_numeric() && right.is_packed_numeric() =>
             (0..left.len()).all(|index| match (left.numeric_component(index), right.numeric_component(index)) {
-                (rtdb_types::NumericCell::F32(left), rtdb_types::NumericCell::F32(right)) => left.to_bits() == right.to_bits(),
-                (rtdb_types::NumericCell::F64(left), rtdb_types::NumericCell::F64(right)) => left.to_bits() == right.to_bits(),
+                (rtdb_value::numeric_list::NumericCell::F32(left), rtdb_value::numeric_list::NumericCell::F32(right)) => left.to_bits() == right.to_bits(),
+                (rtdb_value::numeric_list::NumericCell::F64(left), rtdb_value::numeric_list::NumericCell::F64(right)) => left.to_bits() == right.to_bits(),
                 (left, right) => left == right,
             }),
         _ => left.iter().zip(right.iter()).all(|(left, right)| same_representation(left.as_ref(), right.as_ref())),
@@ -838,8 +838,8 @@ fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Val
         DateDay => cell!(array, row, Date32Array, DateDay), DateMilli => cell!(array, row, Date64Array, DateMilli),
         Oid => cell!(array, row, Int32Array, Oid), RegClass => cell!(array, row, Int32Array, RegClass), RegProc => cell!(array, row, Int32Array, RegProc),
         Utf8 => Ok(Value::Utf8(downcast::<StringArray>(array)?.value(row).to_owned())),
-        Keyword => Ok(Value::Keyword(rtdb_types::Keyword::from_name(downcast::<StringArray>(array)?.value(row)))),
-        Uri => { let text = downcast::<StringArray>(array)?.value(row); rtdb_types::UriParts::parse(text)?; Ok(Value::Uri(text.to_owned())) },
+        Keyword => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(downcast::<StringArray>(array)?.value(row)))),
+        Uri => { let text = downcast::<StringArray>(array)?.value(row); rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.to_owned())) },
         Binary => Ok(Value::Binary(downcast::<BinaryArray>(array)?.value(row).to_vec())),
         Transit => Ok(Value::Transit(downcast::<BinaryArray>(array)?.value(row).to_vec())),
         FixedSizeBinary(_) => Ok(Value::FixedSizeBinary(downcast::<FixedSizeBinaryArray>(array)?.value(row).to_vec())),
@@ -964,10 +964,10 @@ fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn 
 
 pub(crate) fn numeric_list_span<'a>(
     field: &'a Field, array: &'a dyn Array, range: std::ops::Range<usize>, element: &LogicalType,
-) -> Option<rtdb_types::NumericSpan<'a>> {
+) -> Option<rtdb_value::numeric_list::NumericSpan<'a>> {
     if &from_field(field).ok()? != element { return None; }
     if !numeric_aliases_agree(field, array, range.clone(), element)? { return None; }
-    rtdb_types::NumericSpan::selected(field, array, range)
+    rtdb_value::numeric_list::NumericSpan::selected(field, array, range)
 }
 
 fn numeric_aliases_agree(
@@ -1016,7 +1016,7 @@ fn numeric_aliases_agree(
     }
 }
 
-pub fn repack_numeric_list(span: &rtdb_types::NumericSpan<'_>, signed: bool) -> Option<ListValue> {
+pub fn repack_numeric_list(span: &rtdb_value::numeric_list::NumericSpan<'_>, signed: bool) -> Option<ListValue> {
     let mut builder = ListBuilder::with_capacity(span.len());
     for value in span.iter() {
         if !builder.try_push_numeric(if signed { value.signed() } else { value }) { return None; }
@@ -1027,7 +1027,7 @@ pub fn repack_numeric_list(span: &rtdb_types::NumericSpan<'_>, signed: bool) -> 
 pub fn repack_scalar_list(
     field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ListValue>> {
-    use rtdb_types::ScalarList;
+    use rtdb_value::scalar_list::ScalarList;
     if field.data_type() != array.data_type() || range.start > range.end || range.end > array.len()
         || (ScalarList::supported_type(field).is_none()
             && !matches!(field.data_type(), DataType::Union(_, UnionMode::Dense) | DataType::RunEndEncoded(..)))
@@ -1081,7 +1081,7 @@ struct ScalarListLeg<'a> {
 fn repack_mixed_scalar_list(
     field: &Field, array: &dyn Array, range: std::ops::Range<usize>, signed: bool, reserve: impl FnOnce() -> Result<()>,
 ) -> Result<Option<ListValue>> {
-    use rtdb_types::ScalarList;
+    use rtdb_value::scalar_list::ScalarList;
     for row in range.clone() {
         let cell = (crate::ArrowCell { field, array, row }).physical()?;
         if cell.is_undefined()? || !cell.is_null()? && ScalarList::leaf_type(cell.field).is_none() { return Ok(None); }
@@ -1209,8 +1209,8 @@ fn copy_numeric_components(values: &dyn Array) -> Result<ArrayRef> {
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
 fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/array-layout", "Arrow array and logical field layout disagree") }
-fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
-fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
+fn run_overflow() -> Anomaly { Anomaly::incorrect("rtdb/run-end-overflow", "Array length exceeds its run-end index width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {
@@ -1310,12 +1310,12 @@ mod tests {
         let too_wide = Value::Decimal(DecimalValue::new(i256::MIN.to_be_bytes().to_vec(), 76, 0, 256).unwrap());
         let refused = build_array(&too_wide.logical_type(), &[too_wide]).unwrap_err();
         assert_eq!(refused.code, "rtdb/decimal-precision");
-        assert!(refused.is(rtdb_types::AnomalyKind::NumericValueOutOfRange));
+        assert!(refused.is(rtdb_value::error::AnomalyKind::NumericValueOutOfRange));
     }
 
     #[test]
     fn floating_list_cells_keep_arrow_through_row_storage_and_reassembly() {
-        use rtdb_types::{ListValue, ListView};
+        use rtdb_value::list_value::{ListValue, ListView};
         let nan = f32::from_bits(0x7fc00001);
         let float = ListValue::from_f32(Float32Array::from(vec![Some(-0.0), None, Some(nan)]));
         for input in [Value::List(float.clone()), Value::FixedSizeList(float.clone())] {
@@ -1350,9 +1350,9 @@ mod tests {
     #[test]
     fn annotated_numeric_children_repack_their_selected_legs_in_observed_order() {
         let label = std::collections::HashMap::from([("label".into(), "sample".into())]);
-        let decimal = rtdb_types::decimal_arrow::with_decimal_parameters(
+        let decimal = rtdb_value::decimal_arrow::with_decimal_parameters(
             Field::new("decimal-12--400-128", DataType::Decimal128(12, 1), false).with_metadata(label.clone()),
-            rtdb_types::decimal_arrow::DecimalParameters { precision: 12, scale: -400, bit_width: 128 },
+            rtdb_value::decimal_arrow::DecimalParameters { precision: 12, scale: -400, bit_width: 128 },
         ).unwrap();
         let tags = arrow_schema::UnionFields::try_new([7, 2, 4], [
             decimal,
@@ -1369,7 +1369,7 @@ mod tests {
         let list = ListArray::try_new(item, OffsetBuffer::new(vec![0, 1, 5].into()), Arc::new(child), None).unwrap();
         let field = Field::new("v", list.data_type().clone(), false);
         let span = crate::ArrowCell { field: &field, array: &list, row: 1 }.numeric_list_span().unwrap();
-        assert!(matches!(span.get(1), Some(rtdb_types::NumericCell::U32(u32::MAX))));
+        assert!(matches!(span.get(1), Some(rtdb_value::numeric_list::NumericCell::U32(u32::MAX))));
         let expected = Value::list(vec![
             Value::F32(nan), Value::U32(u32::MAX), Value::Null,
             Value::Decimal(DecimalValue::new(123_i128.to_be_bytes().to_vec(), 12, -400, 128).unwrap()),
@@ -1401,14 +1401,14 @@ mod tests {
         let field = Field::new("v", list.data_type().clone(), false);
         let first = crate::ArrowCell { field: &field, array: &list, row: 0 };
         assert!(first.numeric_list_span().is_none());
-        assert_eq!(first.numeric_list_span_range(2..3).unwrap().get(0), Some(rtdb_types::NumericCell::U32(u32::MAX)));
+        assert_eq!(first.numeric_list_span_range(2..3).unwrap().get(0), Some(rtdb_value::numeric_list::NumericCell::U32(u32::MAX)));
 
         let expected = Value::list(vec![Value::U32(u32::MAX), Value::U32(u32::MAX), Value::F64(-0.0), Value::F64(-0.0), Value::Null]);
         let decoded = read_value(&field, &list, 1).unwrap();
         assert_eq!(decoded, expected);
         let span = crate::ArrowCell { field: &field, array: &list, row: 1 }.numeric_list_span().unwrap();
-        assert!(matches!(span.get(2), Some(rtdb_types::NumericCell::F64(v)) if v.to_bits() == (-0.0_f64).to_bits()));
-        assert_eq!(span.get(4), Some(rtdb_types::NumericCell::Null));
+        assert!(matches!(span.get(2), Some(rtdb_value::numeric_list::NumericCell::F64(v)) if v.to_bits() == (-0.0_f64).to_bits()));
+        assert_eq!(span.get(4), Some(rtdb_value::numeric_list::NumericCell::Null));
     }
 
     #[test]
@@ -1424,8 +1424,8 @@ mod tests {
         let list = ListArray::try_new(item, OffsetBuffer::new(vec![0, 1, 4].into()), Arc::new(child), None).unwrap();
         let field = Field::new("v", list.data_type().clone(), false);
         let value = read_value(&field, &list, 1).unwrap();
-        let expected = Value::list(vec![Value::Keyword(rtdb_types::Keyword::from_name("b")), Value::Null,
-            Value::Keyword(rtdb_types::Keyword::from_name("a"))]);
+        let expected = Value::list(vec![Value::Keyword(rtdb_value::id::Keyword::from_name("b")), Value::Null,
+            Value::Keyword(rtdb_value::id::Keyword::from_name("a"))]);
         assert_eq!(value, expected);
         let Value::List(packed) = &value else { panic!("expected list"); };
         let (child, _) = packed.packed_column().expect("expected Arrow child");
@@ -1446,7 +1446,7 @@ mod tests {
         let item = Arc::new(Field::new("item", child.data_type().clone(), true));
         let list = ListArray::try_new(item, OffsetBuffer::new(vec![0, 4].into()), Arc::new(child), None).unwrap();
         let field = Field::new("v", list.data_type().clone(), false);
-        let keyword = Value::Keyword(rtdb_types::Keyword::from_name("tag"));
+        let keyword = Value::Keyword(rtdb_value::id::Keyword::from_name("tag"));
         let expected = Value::list(vec![Value::U32(u32::MAX), Value::Null, keyword.clone(), Value::U32(4)]);
         let logical = expected.logical_type();
         let raw = read_value(&field, &list, 0).unwrap();

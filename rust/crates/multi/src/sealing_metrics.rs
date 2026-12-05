@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::{MemoryBudget, MemoryReservation, Result};
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 use rtdb_unit_store::sealing_metrics::refused_retries;
 

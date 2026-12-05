@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
-use rtdb_types::ZoneId;
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_value::zone::ZoneId;
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 /// The comparable category of a cell, decided once from a column's or expression's schema type.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,7 +166,7 @@ pub fn order(left: Cell<'_>, right: Cell<'_>, equality_only: bool) -> Result<Opt
 /// evaluator orders them in the session `zone`: a date by its midnight, and a zoned timestamp by its wall-clock reading
 /// where exactly one side is zoned, each side read with the scalar comparison's errors, the left one first.
 /// `Ok(Err(()))` where such a pair needs a zone and none is known, or the pair is outside these comparisons.
-pub fn order_in(left: Cell<'_>, right: Cell<'_>, equality_only: bool, zone: Option<&ZoneId>) -> rtdb_types::Result<Result<Option<Ordering>, ()>> {
+pub fn order_in(left: Cell<'_>, right: Cell<'_>, equality_only: bool, zone: Option<&ZoneId>) -> rtdb_value::error::Result<Result<Option<Ordering>, ()>> {
     let zoned = |cell: Cell<'_>| matches!(cell, Cell::Micros(_, Some(_)));
     match (left, right) {
         (Cell::Date(_), Cell::Micros(..)) | (Cell::Micros(..), Cell::Date(_)) => {}
@@ -174,7 +174,7 @@ pub fn order_in(left: Cell<'_>, right: Cell<'_>, equality_only: bool, zone: Opti
         _ => return Ok(order(left, right, equality_only)),
     }
     let localize = zoned(left) != zoned(right);
-    let wall = |cell: Cell<'_>| -> rtdb_types::Result<Result<i64, ()>> {
+    let wall = |cell: Cell<'_>| -> rtdb_value::error::Result<Result<i64, ()>> {
         Ok(Ok(match cell {
             Cell::Date(days) => TimeUnit::Microsecond.midnight_ticks(days)?,
             Cell::Micros(ticks, Some(_)) if localize => match zone {

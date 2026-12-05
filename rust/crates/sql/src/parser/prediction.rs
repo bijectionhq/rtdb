@@ -10,7 +10,7 @@ mod adaptive;
 pub(super) use runtime::is_identifier_token;
 pub use runtime::{ContextualStatementDiagnostic, StatementSyntaxDiagnostic};
 
-use rtdb_types::{AllocationScope, Anomaly};
+use {rtdb_types::AllocationScope, rtdb_value::error::Anomaly};
 use super::grammar::{ArtifactIssue, GrammarError};
 #[cfg(test)]
 use super::grammar::Grammar;

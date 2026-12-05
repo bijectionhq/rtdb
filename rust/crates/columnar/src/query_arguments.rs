@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::RecordBatch;
 use arrow_schema::Schema;
-use rtdb_types::{Anomaly, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
 use crate::from_field;
 use rtdb_types::{MemoryBudget, MemoryReservation};

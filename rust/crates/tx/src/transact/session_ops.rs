@@ -8,10 +8,7 @@ use std::sync::Arc;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{StagedWrite, TableWrite};
 use rtdb_fold_persisted::live::RowSource;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value,
-    rtdb_v1::{ValidTime, ValidTimeBound},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value}, rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound}};
 
 use super::{Cell, Declaration, IndexDefinition, Op, RankedIndexDefinition, RankedIndexKind, Row};
 
@@ -184,7 +181,7 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::PartitionState;
     use rtdb_fold_persisted::live::TransactionBuffer;
-    use rtdb_types::{TransactionKey, TxId};
+    use rtdb_value::position::{TransactionKey, TxId};
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {
         let partition = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();

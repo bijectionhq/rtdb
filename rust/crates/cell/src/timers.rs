@@ -27,7 +27,7 @@ use crate::registers::Registers;
 use crate::registers::due::{DueKind, DueMarker, DueShard, DueWork, SegmentSubject, SubjectMember};
 use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
 use rtdb_log::{log_error, write_error};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -87,10 +87,10 @@ pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
 fn subject_members(marker: &DueMarker, subject: &SegmentSubject) -> Result<Vec<Member>> {
     subject.members.iter().map(|member| {
         let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper", marker.key()))
+            rtdb_value::error::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper", marker.key()))
         })?;
         let zone = logkeeper_contract::Zone::new(member.zone.clone()).ok_or_else(|| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper zone", marker.key()))
+            rtdb_value::error::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper zone", marker.key()))
         })?;
         Ok(Member { keeper: KeeperId(keeper), zone })
     }).collect()
@@ -164,10 +164,10 @@ pub trait Requests: Send + Sync {
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
     fn deadline<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
-        Box::pin(async { Err(rtdb_types::Anomaly::fault("rtdb.cell/deadline", "No pool deadline runner is available")) })
+        Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/deadline", "No pool deadline runner is available")) })
     }
     fn expire_retry<'a>(&'a self, _marker: &'a DueMarker) -> Fut<'a, ()> {
-        Box::pin(async { Err(rtdb_types::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")) })
+        Box::pin(async { Err(rtdb_value::error::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")) })
     }
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
@@ -208,7 +208,7 @@ impl Requests for LocalRequests {
 
     fn reclaim(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            let writer = self.lifecycle.writer(db).ok_or_else(|| rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
+            let writer = self.lifecycle.writer(db).ok_or_else(|| rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable,
                 "rtdb.multi/sweep-unwritten", format!("This node no longer writes {db}; the sweep fires again")))?;
             writer.disposal.reclaim().await
         })
@@ -225,7 +225,7 @@ impl Requests for LocalRequests {
     fn expire_retry<'a>(&'a self, marker: &'a DueMarker) -> Fut<'a, ()> {
         Box::pin(async move {
             let service = self.retries.as_ref().ok_or_else(|| {
-                rtdb_types::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")
+                rtdb_value::error::Anomaly::fault("rtdb.cell/retry-expiry", "No pool retry runner is available")
             })?;
             service.expire_retry(marker).await
         })
@@ -305,7 +305,7 @@ impl DueTimers {
                     match self.act(&work.marker, now).await {
                         Ok(true) => {
                             timers.settle(work).await?;
-                            return Ok::<_, rtdb_types::Anomaly>(true);
+                            return Ok::<_, rtdb_value::error::Anomaly>(true);
                         }
                         Ok(false) => {}
                         Err(error) => {
@@ -358,7 +358,7 @@ impl DueTimers {
 
     async fn act(&self, marker: &DueMarker, now: Millis) -> Result<bool> {
         let subject = || marker.db().ok_or_else(|| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no database", marker.key()))
+            rtdb_value::error::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no database", marker.key()))
         });
         match marker.kind {
             DueKind::Awake => {
@@ -385,7 +385,7 @@ impl DueTimers {
                     let nonce = fresh_nonce();
                     let witness = self.log.clock.witness(&self.log.scope, nonce).await.map_err(log_error)?;
                     let time = witness.check(&self.log.scope.cell, &nonce, self.log.verifier.as_ref()).map_err(|error| {
-                        rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                        rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
                             format!("The keepers' time witness for {db}'s fork expiry does not check ({error})"))
                     })?;
                     let deadline = self.registers.timers().marker_deadline(marker).await?;
@@ -397,7 +397,7 @@ impl DueTimers {
                 let child = subject()?;
                 let parent = self.registers.timers().marker_name(marker).await?
                     .and_then(|parent| uuid::Uuid::try_parse(&parent).ok()).map(Db)
-                    .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no parent", marker.key())))?;
+                    .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no parent", marker.key())))?;
                 // Past the bind bound the child is absent or ended, so nothing reads through the edge; or it is
                 // bound, and the parent's `Fork` pin keeps its basis, as when a settled fork closes its own edge.
                 self.requests.close_fork_edge(parent, child).await?;
@@ -485,7 +485,7 @@ impl DueTimers {
         let nonce = fresh_nonce();
         let witnessed = self.log.clock.witness(&self.log.scope, nonce).await.map_err(log_error)?;
         let time = witnessed.check(&self.log.scope.cell, &nonce, self.log.verifier.as_ref()).map_err(|error| {
-            rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+            rtdb_value::error::Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
                 format!("The keepers' time witness for {db}'s pin expiry does not check ({error}); the next pass asks again"))
         })?;
         let expires_us = expires.saturating_mul(1_000);
@@ -530,7 +530,7 @@ impl DueTimers {
     /// - `fence` (a declared loss): any refusal retries next pass, until the fence lands.
     async fn fire_segment(&self, marker: &DueMarker) -> Result<()> {
         let id = u128::from_str_radix(marker.subject(), 16).map(SegmentId).map_err(|_| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
+            rtdb_value::error::Anomaly::incorrect("rtdb.multi/timer", format!("{} names no segment", marker.key()))
         })?;
         let Some(subject) = self.registers.timers().marker_segment(marker).await? else {
             // Only a marker armed before segment subjects existed has none: nothing addresses its fence.
@@ -582,7 +582,7 @@ mod tests {
         let sink = TimerSink::new(registers.clone(), p.clone(), "x");
         let set = rtdb_store::directory::obligations::ObligationSet {
             through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Erase }],
+            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_value::timestamp::Timestamp(5_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Erase }],
         };
         sink.arm(db.0, &set).await.expect("arm");
         let armed = markers(&registers, &p, db, DueKind::Erasure).await;
@@ -599,7 +599,7 @@ mod tests {
         let sink = TimerSink::new(registers.clone(), p.clone(), "x");
         let set = rtdb_store::directory::obligations::ObligationSet {
             through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Collect }],
+            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_value::timestamp::Timestamp(60_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Collect }],
         };
         sink.arm(db.0, &set).await.expect("arm");
         assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
@@ -614,7 +614,7 @@ mod tests {
         let sink = TimerSink::new(registers.clone(), p.clone(), "x");
         let set = rtdb_store::directory::obligations::ObligationSet {
             through: Default::default(),
-            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Revoke }],
+            obligations: vec![rtdb_store::directory::obligations::Obligation { at: rtdb_value::timestamp::Timestamp(7_000_000), reason: rtdb_store::directory::obligations::ObligationReason::Revoke }],
         };
         sink.arm(db.0, &set).await.expect("arm");
         assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);

@@ -7,9 +7,9 @@ use arrow_array::{
 };
 use arrow_buffer::IntervalMonthDayNano;
 use arrow_schema::{DataType, Field};
-use rtdb_types::{Anomaly, LogicalType, PgType, Result};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, pg::PgType};
 use rtdb_java_date::{jvm_number::Number};
-use rtdb_types::{CivilDate};
+use rtdb_value::calendar::CivilDate;
 
 use crate::{
     Format,
@@ -58,7 +58,7 @@ pub(super) fn read_scalar(
         }
         PgType::Time => {
             let nanos = match format {
-                Format::Text => rtdb_types::parse_iso_local_time(utf8()?)? as i64,
+                Format::Text => rtdb_value::calendar::parse_iso_local_time(utf8()?)? as i64,
                 Format::Binary => read_fixed(bytes, Input::time_nanos)?,
             };
             Arc::new(Time64NanosecondArray::from(vec![nanos]))

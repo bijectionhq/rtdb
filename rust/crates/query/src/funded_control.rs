@@ -2,9 +2,7 @@ use std::sync::Arc;
 
 use rtdb_columnar::OwnedBatch;
 use rtdb_plan::{Catalog, QualifiedTable};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Interval, Result, TableRef, TimeUnit, Timestamp, Value,
-};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, time::Interval, logical::TimeUnit, timestamp::Timestamp, value::Value};
 
 use crate::{
     QueryContext, range_evidence::{evidence_row_revision, open_evidence_point},

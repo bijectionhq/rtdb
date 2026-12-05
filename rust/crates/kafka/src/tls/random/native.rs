@@ -3,7 +3,7 @@ use std::{ffi::{c_char, c_int, c_long, c_uint, c_void}, ptr, sync::{Arc, Mutex}}
 use foreign_types::ForeignType;
 use openssl::{lib_ctx::LibCtx, pkey::{PKey, Private}, provider::Provider, ssl::SslContextBuilder};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use zeroize::Zeroizing;
 
 use super::{Algorithm, Random};

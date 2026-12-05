@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 use rdkafka::ClientConfig;
 use rtdb_types::MemoryBudget;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use crate::tls::NativeTls;
 pub mod material;
 pub mod oauth;

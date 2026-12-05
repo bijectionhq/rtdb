@@ -1,5 +1,5 @@
 use crate::{EvalContext,admission::Admission,transit_object::{FormatArgument,format_argument}};
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 use super::{add, float_text, illegal, scalar_text};
 
 struct Specifier<'a> { end: usize, position: Option<&'a str>, left: bool, width: Option<&'a str>, width_argument: Option<Option<&'a str>>, kind: u8 }
@@ -109,7 +109,7 @@ fn resolve(value: &Value, context: &EvalContext<'_>) -> Result<Option<String>> {
         Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => value.to_string(),
         Value::Date(value) => value.date().epoch_day().to_string(),
         Value::DateDay(value) => value.to_string(),
-        Value::DateMilli(value) => (value.div_euclid(rtdb_types::MILLIS_PER_DAY)).to_string(),
+        Value::DateMilli(value) => (value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)).to_string(),
         Value::Timestamp { value, .. } | Value::Time { value, .. } | Value::Duration { value, .. } => value.to_string(),
         Value::Binary(value) | Value::FixedSizeBinary(value) => String::from_utf8_lossy(value).into_owned(),
         Value::Transit(bytes) => {
@@ -117,8 +117,8 @@ fn resolve(value: &Value, context: &EvalContext<'_>) -> Result<Option<String>> {
             let decoded = rtdb_format::transit::decode_msgpack(bytes)?;
             match format_argument(decoded,Admission::for_context(context.allocation))? {
                 FormatArgument::Semantic(value) => value,
-                FormatArgument::Wire(rtdb_format::transit::TransitValue::Null) => return Ok(None),
-                FormatArgument::Wire(rtdb_format::transit::TransitValue::String(value)) => value,
+                FormatArgument::Wire(rtdb_value::transit_value::TransitValue::Null) => return Ok(None),
+                FormatArgument::Wire(rtdb_value::transit_value::TransitValue::String(value)) => value,
                 FormatArgument::Wire(_) => match crate::transit_object::str_text(bytes, Admission::for_context(context.allocation))? { Some(value) => value, None => return Ok(None) },
             }
         }

@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::PlacedAttempt;
 use rtdb_fold_persisted::read::{Read, Suffix, read};
-use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, Pos}}, rtdb_types::SourcePosition};
 
 use crate::{
     PredecessorHead, Resolve, ResolveInput, ResolveRequest, control_order, overflow, tx_id,
@@ -120,7 +120,7 @@ impl TxResolver {
     }
 
     pub async fn resolve_placed_fence(&mut self, durable: Read, at: Pos, attempt: PlacedAttempt, log_time: Timestamp) -> Result<Arc<ResolvedTx>> {
-        let reason = Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
+        let reason = Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
             "The receiver closed the original attempt before it could apply");
         self.resolve_source_abort(durable, at, attempt.position(), log_time, Some(attempt), reason, true).await
     }

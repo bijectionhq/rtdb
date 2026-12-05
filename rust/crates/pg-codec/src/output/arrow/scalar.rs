@@ -20,7 +20,7 @@ use super::{
     write_bytes, write_range, write_timestamp,
 };
 
-use rtdb_types::{Anomaly, Result, TimeUnit};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit};
 
 enum Temporal<'a> {
     Date(i64),
@@ -40,7 +40,7 @@ impl<'a> Temporal<'a> {
         Some(match field.data_type() {
             DataType::Date32 => Self::Date(i64::from(get!(Date32Type))),
             DataType::Date64 => {
-                Self::Date(get!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY))
+                Self::Date(get!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))
             }
             DataType::Time32(Second) => {
                 Self::Time(nanos(i64::from(get!(Time32SecondType)), TimeUnit::Second))

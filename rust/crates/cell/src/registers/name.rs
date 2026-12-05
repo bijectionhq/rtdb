@@ -1,6 +1,6 @@
 //! Names bind databases within a pool.
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas_at, component, read_at, routing_hash, NAME_FORMAT};

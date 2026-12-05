@@ -1289,7 +1289,7 @@ mod seal_terminal_tests {
             birth: Some(seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
                 fork.parent_cut.as_ref().unwrap().position, None,
-                Some(rtdb_types::lineage::ForkFilter::Range { start: vec![0, 255], end: None }),
+                Some(rtdb_value::lineage::ForkFilter::Range { start: vec![0, 255], end: None }),
             )),
         };
         let requested = fork(3);

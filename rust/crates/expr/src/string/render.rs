@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use arrow_array::Array;
 use rtdb_java_date::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
-use rtdb_types::{Anomaly, ListView, NumericCell, Result, TimeUnit, Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::ListView, numeric_list::NumericCell, logical::TimeUnit, value::Value};
 use crate::{admission::Admission, numeric::overflow, temporal::IntervalParts, EvaluationScope};
 
 /// Formats an ordinary Arrow string or a floating-point list with SQL `str` semantics.
@@ -9,7 +9,7 @@ pub fn arrow_text(cell: rtdb_columnar::ArrowCell<'_>, allocation: &EvaluationSco
     use arrow_array::cast::AsArray;
     use arrow_array::types::{Float32Type, Float64Type};
     use arrow_schema::{DataType, UnionMode};
-    use rtdb_types::ListView;
+    use rtdb_value::list_value::ListView;
 
     if let Some(text) = cell.utf8() {
         super::check_size(text.len())?;
@@ -56,13 +56,13 @@ pub(crate) fn text(value: &Value) -> Result<String> {
         Value::RegProc(value) => crate::pg_catalog::proc_text(*value),
         Value::Uuid(value) => uuid::Uuid::from_bytes(*value).to_string(),
         Value::Binary(value) => format!("\\x{}", hex(value)),
-        Value::Decimal(value) => rtdb_types::decimal_text(value),
+        Value::Decimal(value) => rtdb_value::decimal_text::decimal_text(value),
         Value::F16(bits) => { let value = half::f16::from_bits(*bits).to_f32(); super::float_text(f64::from(value), Some(value)) }
         Value::F32(value) => super::float_text(f64::from(*value), Some(*value)),
         Value::F64(value) => super::float_text(*value, None),
         Value::Date(value) => value.date().to_string(),
         Value::DateDay(days) => date(i64::from(*days))?,
-        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_types::MILLIS_PER_DAY))?,
+        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?,
         Value::Time { value, unit, .. } => time(nanos(*value, *unit))?,
         Value::Timestamp { value, unit, timezone } => timestamp(nanos(*value, *unit), timezone.as_deref())?,
         Value::Duration { value, unit } => duration(nanos(*value, *unit))?,
@@ -89,11 +89,11 @@ fn reader(value: &Value, depth: usize) -> Result<String> {
         Value::F32(value) => printed_float(f64::from(*value), Some(*value)), Value::F64(value) => printed_float(*value, None),
         Value::Utf8(value) => quoted(value),
         Value::Binary(value) | Value::FixedSizeBinary(value) => format!("#bytes {}", quoted(&hex(value))),
-        Value::Uri(value) => format!("#xt/uri {}", quoted(&rtdb_types::UriParts::parse(value)?.to_ascii_string())),
-        Value::Decimal(value) => format!("{}M", rtdb_types::decimal_text(value)),
+        Value::Uri(value) => format!("#xt/uri {}", quoted(&rtdb_value::uri::UriParts::parse(value)?.to_ascii_string())),
+        Value::Decimal(value) => format!("{}M", rtdb_value::decimal_text::decimal_text(value)),
         Value::Date(value) => tagged("time/date", &value.date().to_string()),
         Value::DateDay(days) => tagged("time/date", &date(i64::from(*days))?),
-        Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_types::MILLIS_PER_DAY))?),
+        Value::DateMilli(millis) => tagged("time/date", &date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => tagged("time/time", &time(nanos(*value, *unit))?),
         Value::Timestamp { value, unit, timezone } => tagged(if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" }, &timestamp(nanos(*value, *unit), timezone.as_deref())?),
         Value::Duration { value, unit } => tagged("time/duration", &rtdb_java_date::format_iso_duration(nanos(*value, *unit))),
@@ -163,7 +163,7 @@ fn write_printed_float(out: &mut String, value: f64, single: Option<f32>) {
     if value.is_nan() { out.push_str("##NaN"); }
     else if value == f64::INFINITY { out.push_str("##Inf"); }
     else if value == f64::NEG_INFINITY { out.push_str("##-Inf"); }
-    else { rtdb_types::write_java_float(out, value, single); }
+    else { rtdb_value::float_text::write_java_float(out, value, single); }
 }
 
 fn object(value: &Value, depth: usize) -> Result<String> {
@@ -199,7 +199,7 @@ fn hex(value: &[u8]) -> String { const HEX: &[u8] = b"0123456789abcdef"; let mut
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::ListValue;
+    use rtdb_value::list_value::ListValue;
 
     fn per_component(value: &Value) -> (usize, String) {
         let list = value.list_view().unwrap();
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn wave4_packed_list_text_uses_scalar_spelling_at_every_width() {
-        let decimal = |coefficient: [u8; 32], scale| Value::Decimal(rtdb_types::DecimalValue::new(coefficient.to_vec(), 77, scale, 256).unwrap());
+        let decimal = |coefficient: [u8; 32], scale| Value::Decimal(rtdb_value::decimal_text::DecimalValue::new(coefficient.to_vec(), 77, scale, 256).unwrap());
         let coeff = |value: i128| {
             let mut bytes = [if value < 0 { 0xff } else { 0 }; 32];
             bytes[16..].copy_from_slice(&value.to_be_bytes());

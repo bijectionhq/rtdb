@@ -13,14 +13,7 @@ use rtdb_store::directory::{
     registers::suspension::WriterAdmission,
 };
 use rtdb_tx::transact::workload::ManagedAppointment;
-use rtdb_types::{
-    Timestamp,
-    adapter::{AdapterHandoff, AdapterWriter},
-    adapter_erase::{EraseRows, ErasedRows},
-    applied_cut::Cut,
-    lineage::{Digest, ForkFilter, LineageDbId},
-    writer_seal::WriterSeal,
-};
+use {rtdb_value::{timestamp::Timestamp, lineage::{Digest, ForkFilter, LineageDbId}}, rtdb_types::{adapter::{AdapterHandoff, AdapterWriter}, adapter_erase::{EraseRows, ErasedRows}, applied_cut::Cut, writer_seal::WriterSeal}};
 
 use super::*;
 use crate::{ColdParked, ReadTo, ReclaimedKeys, Restored, Roll, SegmentReading};

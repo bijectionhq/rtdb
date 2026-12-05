@@ -9,7 +9,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_expr::CosineVector;
 use rtdb_plan::{ColumnId, Expr, Schema, UnaryOp};
-use rtdb_types::{ListValue, ListView, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{list_value::{ListValue, ListView}, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
 

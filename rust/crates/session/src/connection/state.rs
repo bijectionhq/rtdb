@@ -6,11 +6,11 @@ use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
-use rtdb_types::Instant;
+use rtdb_value::instant_text::Instant;
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
 use rtdb_types::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
+use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey, TxBasis, TxId}, timestamp::Timestamp, value::Value};
 use crate::{connection::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 
@@ -207,7 +207,7 @@ impl<C: Clone> RetainedBasis<C> {
             .and_then(|bytes| bytes.checked_add(basis.resume_token.as_ref().map_or(0, String::capacity)))
             .ok_or_else(allocation_overflow)?;
         for (name, values) in &basis.snapshot.databases {
-            bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_types::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
+            bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(values.capacity().checked_mul(std::mem::size_of::<Option<rtdb_value::instant_text::Instant>>())?)).and_then(|bytes| bytes.checked_add(256)).ok_or_else(allocation_overflow)?;
         }
         let reservation = memory.reserve(bytes)?;
         Ok(Self { basis: basis.clone(), _reservation: reservation })
@@ -264,14 +264,14 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     }
     fn ensure_open(&self) -> Result<()> {
         if matches!(self.lifecycle, Lifecycle::Closed) { return Err(Anomaly::incorrect("xtdb/connection-closed", "Connection is closed")); }
-        if self.cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/connection-cancelled", "Connection was cancelled")); }
+        if self.cancellation.is_cancelled() { return Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/connection-cancelled", "Connection was cancelled")); }
         self.service.check_open()
     }
     /// Refreshes shared credentials on the caller's task before a protocol command.
     pub async fn revalidate(&self) -> Result<()> {
         self.ensure_open()?;
         self.cancellation.run_until_cancelled(self.service.revalidate()).await
-            .ok_or_else(|| Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/connection-cancelled", "Connection was cancelled"))?
+            .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "xtdb/connection-cancelled", "Connection was cancelled"))?
     }
     fn transaction(&self) -> Option<&Transaction<C, W>> { match &self.lifecycle { Lifecycle::Open(tx) => tx.as_ref(), Lifecycle::Closed => None } }
     fn transaction_mut(&mut self) -> Option<&mut Transaction<C, W>> { match &mut self.lifecycle { Lifecycle::Open(tx) => tx.as_mut(), Lifecycle::Closed => None } }
@@ -524,7 +524,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         let current_time = match explicit_clock {
             Some(time) => time,
             None => self.cancellation.run_until_cancelled(self.service.fresh_query_instant()).await
-                .ok_or_else(|| Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb/cancelled", "Snapshot admission was cancelled"))??,
+                .ok_or_else(|| Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb/cancelled", "Snapshot admission was cancelled"))??,
         };
         let (snapshot, capture, resume_token) = match &options.snapshot_token {
             Some(snapshot_token) => (TimeBasis::default(), None, Some(snapshot_token.to_string())),
@@ -792,7 +792,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             return Err(Anomaly::incorrect("xtdb/tx-already-in-progress", "Ordered present reservation requires an idle session in autocommit mode"));
         }
         let metadata = UserMetadata::new(
-            Value::Struct(rtdb_types::StructFields::from([("rtdb_present_reservation".into(), Value::Bool(true))])),
+            Value::Struct(rtdb_value::ordered::StructFields::from([("rtdb_present_reservation".into(), Value::Bool(true))])),
             self.service.memory(),
         )?;
         let options = SubmitOptions { user_metadata: Some(metadata), default_tz: self.timezone.to_string(), ..SubmitOptions::default() };
@@ -875,7 +875,7 @@ fn with_idempotency_key(metadata: Option<rtdb_types::transaction_api::submission
         Some(value) if idempotency_key(value).is_some()
             || matches!(value, Value::Struct(fields) if fields.contains_key(rtdb_types::transaction_api::submission::BOUNDED_RETRY_METADATA_KEY)) => return Ok(metadata.expect("present")),
         Some(Value::Struct(fields)) => fields.clone(),
-        _ => rtdb_types::StructFields::new(),
+        _ => rtdb_value::ordered::StructFields::new(),
     };
     fields.insert("idempotency_key".into(), Value::Utf8(key.to_owned()));
     rtdb_types::transaction_api::submission::UserMetadata::new(Value::Struct(fields), memory)

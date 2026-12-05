@@ -1,10 +1,10 @@
 use arrow_array::{Array, BinaryArray, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, ListArray, MapArray, PrimitiveArray, RunArray, StringArray, StructArray, UnionArray, types::*};
 use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit, UnionMode};
-use rtdb_types::{Anomaly, DecimalValue, Result, UriParts, Value};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
 
 use crate::{EXTENSION_NAME_KEY, read_value};
 
-use rtdb_types::murmur3_32;
+use rtdb_value::murmur3::murmur3_32;
 
 /// XXHash32 with the same unsigned wraparound and seed as `xtdb.util.Hasher.Xx`.
 pub fn xxhash32(bytes: &[u8], seed: u32) -> u32 {
@@ -92,7 +92,7 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
         Value::Uuid(value) => hash_bytes(value, seed) as i32,
         Value::Date(_) => return Err(Anomaly::incorrect("rtdb/unadmitted-calendar-value", "Vector hashing requires admitted calendar values")),
         Value::DateDay(value) => float_hash(i64::from(*value).wrapping_mul(86_400) as f64, seed),
-        Value::DateMilli(value) => float_hash((value.div_euclid(rtdb_types::MILLIS_PER_DAY) * 86_400) as f64, seed),
+        Value::DateMilli(value) => float_hash((value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64, seed),
         Value::Time { value, bit_width: 32, .. } => hash_bytes(&(*value as i32).to_le_bytes(), seed) as i32,
         Value::Time { value, bit_width: 64, .. } => hash_bytes(&value.to_le_bytes(), seed) as i32,
         Value::Time { .. } => return Err(Anomaly::incorrect("rtdb/time-width", "Time vectors require 32 or 64 bits")),
@@ -113,15 +113,15 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
         }
         Value::List(_) | Value::FixedSizeList(_) => {
             let values = value.list_view().unwrap();
-            if let rtdb_types::ListView::F32(array) = values {
+            if let rtdb_value::list_value::ListView::F32(array) = values {
                 array.iter().fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(f64::from(value), seed))))
-            } else if let rtdb_types::ListView::F64(array) = values {
+            } else if let rtdb_value::list_value::ListView::F64(array) = values {
                 array.iter().fold(0, |hash, value| combine(hash, value.map_or(0, |value| float_hash(value, seed))))
             } else if values.is_float() {
                 (0..values.len()).fold(0, |hash, index| {
                     combine(hash, values.float_component(index).map_or(0, |value| float_hash(value, seed)))
                 })
-            } else if let rtdb_types::ListView::Numeric(values) = values {
+            } else if let rtdb_value::list_value::ListView::Numeric(values) = values {
                 let array = values.array().as_ref();
                 (0..array.len()).try_fold(0, |hash, row| {
                     let cell = crate::ArrowCell { field: values.field(), array, row }.physical()?;
@@ -150,14 +150,14 @@ fn decimal_double(value: &DecimalValue) -> Result<f64> {
         _ => return Err(decimal_width()),
     };
     if value.unscaled.len() != width { return Err(decimal_width()); }
-    Ok(rtdb_types::decimal_bytes_to_f64(&value.unscaled, value.scale))
+    Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&value.unscaled, value.scale))
 }
 
 pub fn decimal_cell_as_f64(field: &Field, array: &dyn Array, row: usize) -> Result<f64> {
     if row >= array.len() || array.data_type() != field.data_type() { return Err(layout_error()); }
     let (parameters, bytes) = (crate::ArrowCell { field, array, row }).decimal_coefficient()?.ok_or_else(decimal_width)?;
     let width = usize::from(parameters.bit_width / 8);
-    Ok(rtdb_types::decimal_bytes_to_f64(&bytes[bytes.len() - width..], parameters.scale))
+    Ok(rtdb_value::decimal_float::decimal_bytes_to_f64(&bytes[bytes.len() - width..], parameters.scale))
 }
 
 fn scalar_hash_with(
@@ -165,7 +165,7 @@ fn scalar_hash_with(
 ) -> Result<Option<i32>> {
     let extension = field.metadata().get(EXTENSION_NAME_KEY).map(String::as_str);
     if !field.metadata().is_empty() {
-        crate::decimal_field_parameters(field)?;
+        rtdb_value::decimal_arrow::decimal_field_parameters(field)?;
         match (field.data_type(), extension) {
             (_, None)
             | (DataType::Int32, Some("xt/oid" | "xt/regclass" | "xt/regproc"))
@@ -196,7 +196,7 @@ fn scalar_hash_with(
         DataType::Float32 => double(f64::from(cell!(Float32Type))),
         DataType::Float64 => double(cell!(Float64Type)),
         DataType::Date32 => double(i64::from(cell!(Date32Type)).wrapping_mul(86_400) as f64),
-        DataType::Date64 => double((cell!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY) * 86_400) as f64),
+        DataType::Date64 => double((cell!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64),
         DataType::Time32(TimeUnit::Second) => bytes(&cell!(Time32SecondType).to_le_bytes()),
         DataType::Time32(TimeUnit::Millisecond) => bytes(&cell!(Time32MillisecondType).to_le_bytes()),
         DataType::Time64(TimeUnit::Microsecond) => bytes(&cell!(Time64MicrosecondType).to_le_bytes()),
@@ -333,7 +333,7 @@ fn hash_sequence(
 
 fn downcast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout_error) }
 fn layout_error() -> Anomaly { Anomaly::incorrect("rtdb/hash-array-layout", "Hash cell index, field, and array must agree") }
-fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn decimal_width() -> Anomaly { Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 
 #[cfg(test)]

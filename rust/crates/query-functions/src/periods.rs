@@ -7,7 +7,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_types::MemoryReservation;
 use rtdb_expr::kernels::{RangeBins, validate_period_bounds};
 use rtdb_plan::{Expr, Schema};
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
 use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, crate::calendar::{BinStride, CalendarCell, CalendarOperand, CalendarProjection}, crate::CalendarType, rtdb_query_columnar::size_error};
 use crate::parameters::BoundParameters;
@@ -358,6 +358,6 @@ fn settle(column: Column, owner: &mut Arc<MemoryReservation>) -> Result<Column> 
     Ok(column)
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

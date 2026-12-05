@@ -1,5 +1,5 @@
 use bytes::BufMut;
-use rtdb_types::{Result, Term, TermSequence};
+use {rtdb_value::error::Result, rtdb_types::{Term, TermSequence}};
 
 const VERSION: &[u8] = b"RTDB-SEALED-LOG\x01";
 const SOURCE: u8 = 0;

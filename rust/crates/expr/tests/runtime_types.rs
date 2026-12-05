@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext,OuterRow,evaluate,expression_type};
 use rtdb_plan::{BinaryOp as B,ColumnId,Expr,Field,Schema,UnaryOp as U};
-use rtdb_types::{LogicalType as L,ScalarType as S,Value as V};
+use rtdb_value::{logical::{LogicalType as L, ScalarType as S}, value::Value as V};
 
 fn int(value: i64) -> Expr { Expr::Literal(V::I64(value)) }
 fn parameter(index: usize) -> Expr { Expr::Parameter { index,data_type: L::Nothing } }

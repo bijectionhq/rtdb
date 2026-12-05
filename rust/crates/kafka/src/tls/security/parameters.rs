@@ -1,7 +1,7 @@
 use std::{ffi::c_void, ptr};
 use foreign_types::ForeignTypeRef;
 use openssl::{nid::Nid, x509::X509Ref};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::super::invalid;
 
 pub(super) fn of(certificate: &X509Ref) -> Result<Option<&[u8]>> {
@@ -89,4 +89,4 @@ pub(super) fn pss(value: &[u8]) -> Result<(Nid, Nid)> {
     Ok((digest, mask_digest))
 }
 
-fn malformed() -> rtdb_types::Anomaly { invalid("TLS RSA-PSS parameters are malformed") }
+fn malformed() -> rtdb_value::error::Anomaly { invalid("TLS RSA-PSS parameters are malformed") }

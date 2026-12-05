@@ -1,10 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{
-    EntityId, LogicalType, StructFields, TableRef, Timestamp, Value,
-    custody_release::CustodyGroupId,
-    rtdb_v1::{Basis, Claim, ValidTime},
-};
+use {rtdb_value::{id::{EntityId, TableRef}, logical::LogicalType, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, crate::{custody_release::CustodyGroupId, rtdb_v1::{Claim, ValidTime}}};
 
 pub struct Transact {
     pub key: Vec<u8>,

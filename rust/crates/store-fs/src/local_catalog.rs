@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fs2::FileExt;
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, StorageEpoch};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{CatalogCut, StorageEpoch}};
 
 use rtdb_unit_store::{AppleSync, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
 use rtdb_types::store::Error;
@@ -220,7 +220,7 @@ mod tests {
         let epoch = StorageEpoch(0);
         let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full, is_compacted_primary_file);
         let name = |block| TableSlug::recorded("public$docs").unwrap()
-            .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_types::kernel::Pos(block)).unwrap());
+            .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_value::position::Pos(block)).unwrap());
         let (retired, other) = (name(2), name(3));
         assert_eq!(ledger.close_admission(cut(epoch, 8), &[Some(&retired), None]).unwrap(), [true, true]);
         assert!(ledger.publication_gate(&rtdb_types::store::ObjectKey::new(retired).unwrap()).is_err(), "a retired name is never published again");

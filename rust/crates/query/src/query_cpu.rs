@@ -9,7 +9,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_observe::{ThreadCpuClock, thread_cpu_clock};
-use rtdb_types::{Anomaly, AnomalyKind, HostClock, Result};
+use {rtdb_value::error::{Anomaly, AnomalyKind, Result}, rtdb_types::HostClock};
 
 #[derive(Default)]
 pub struct QueryCpu {

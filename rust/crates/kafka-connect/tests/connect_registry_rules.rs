@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryBudget;
 use rtdb_kafka_connect::{ConnectData, ConversionContext, Converter, PluginSpec};
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 use serde_json::{Value as Json, json};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};
 

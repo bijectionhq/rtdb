@@ -229,7 +229,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
     use rtdb_testkit::placed::TestCell;
-    use rtdb_types::{applied_cut::Cut, lineage::ForkFilter, Timestamp};
+    use {rtdb_types::applied_cut::Cut, rtdb_value::{lineage::ForkFilter, timestamp::Timestamp}};
 
     let cell = TestCell::new(Arc::new(|| Timestamp(100)));
     let storage = cell.storage();
@@ -256,7 +256,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
         database_id: rtdb_types::adapter::log_database_id(parent).0,
         retry_key: vec![1; 16], requested: Timestamp(100), guards: Vec::new(),
         ops: vec![rtdb_types::adapter::Op::Put {
-            key: rtdb_types::adapter::Key { table: rtdb_types::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+            key: rtdb_types::adapter::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(b"value"),
         }],
         alternative: None,
@@ -297,7 +297,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
 fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     use prost::Message;
     use rtdb_cell::pool_watch::HeadObservation;
-    use rtdb_types::{frame_header::fork_filter_digest, lineage::ForkFilter};
+    use {rtdb_types::frame_header::fork_filter_digest, rtdb_value::lineage::ForkFilter};
     use super::pool_watch::wire_head;
 
     let parent = address(Db(Uuid::from_u128(1)));
@@ -406,7 +406,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let store = Arc::new(PausePublication::default());
     let registers = Arc::new(ScopedHeadRegisters::new(store.clone()));
     let db = Uuid::from_u128(42);
-    let cell = TestCell::new(Arc::new(|| rtdb_types::Timestamp(100)));
+    let cell = TestCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(100)));
     cell.create(db).await;
     let storage = cell.storage();
     let memory = MemoryKeepers::new(3, 3, Q.as_millis() as u64).in_cell(cell_id()).unwrap();
@@ -432,9 +432,9 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let scope_epoch = database.writes().adapter_writer().await.unwrap().epoch;
     database.writes().adapter_submit(scope_epoch, [1; 32], rtdb_types::adapter::Submit {
         database_id: rtdb_types::adapter::log_database_id(db).0,
-        retry_key: vec![1; 16], requested: rtdb_types::Timestamp(100), guards: Vec::new(),
+        retry_key: vec![1; 16], requested: rtdb_value::timestamp::Timestamp(100), guards: Vec::new(),
         ops: vec![rtdb_types::adapter::Op::Put {
-            key: rtdb_types::adapter::Key { table: rtdb_types::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
+            key: rtdb_types::adapter::Key { table: rtdb_value::id::TableRef::new("public", "bytes"), bytes: Bytes::from_static(b"k") },
             value: Bytes::from_static(b"undone"),
         }],
         alternative: None,

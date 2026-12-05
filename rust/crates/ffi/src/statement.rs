@@ -11,9 +11,9 @@ use rtdb_query::{QueryCursor};
 use rtdb_session::connection::ControlArguments;
 use rtdb_sql::{AdmittedControl, parse_admitted_control_in};
 use rtdb_tx::{Documents, SqlArguments, TxOp};
-use rtdb_types::{Anomaly, LogicalType, Result, TableRef, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::TableRef, value::Value};
 use tokio_util::sync::CancellationToken;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {

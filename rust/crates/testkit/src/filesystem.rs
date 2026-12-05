@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use rtdb_store_fs::LocalStore;
-use rtdb_types::{Result, StorageEpoch};
+use {rtdb_value::error::Result, rtdb_types::StorageEpoch};
 
 use crate::TestHostClock;
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_plan::{CatalogRuntime, CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_types::{Result, rtdb_v1::At};
+use {rtdb_value::error::Result, rtdb_types::rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
 use crate::{MembershipRead, role_memberships};

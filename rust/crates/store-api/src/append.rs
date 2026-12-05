@@ -1,13 +1,6 @@
 use rtdb_types::store::scope::StoreScope;
 use rtdb_native_api::{error, transact::check_key};
-use rtdb_types::{
-    Timestamp, rtdb_v1::Basis,
-    store::append::{
-        AdmittedAppend, AppendClose, AppendDecision, AppendError, AppendOutcome, AppendRefusal, AppendRoute,
-        AppendWindow, AppendWriter, EpochPart, EpochSeed, EpochSeeds, StoreAppendPort, StoreBound,
-        StoreDenial, StoreDenialCheck, StoreWrite,
-    },
-};
+use {rtdb_value::{timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::store::append::{AdmittedAppend, AppendClose, AppendDecision, AppendError, AppendOutcome, AppendRefusal, AppendRoute, AppendWindow, AppendWriter, EpochPart, EpochSeed, EpochSeeds, StoreAppendPort, StoreBound, StoreDenial, StoreDenialCheck, StoreWrite}};
 use tonic::Status;
 
 use crate::{v1 as proto, validate::{database_id, ranges, reads_within, within}, writer::{fence, ordered_claim}};
@@ -350,7 +343,7 @@ mod close_decode_tests {
     use prost::Message;
     use rtdb_cell::database_handle::store_append::PlacedStoreAppend;
     use rtdb_tx::transact::StoreClose;
-    use rtdb_types::{Anomaly, AnomalyCategory};
+    use rtdb_value::error::{Anomaly, AnomalyCategory};
 
     #[test]
     fn a_malformed_epoch_seed_batch_is_never_an_ordinary_append() {

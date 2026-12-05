@@ -1,6 +1,6 @@
 use rtdb_expr::{EvalContext, arithmetic, scalar_call};
 use rtdb_plan::{BinaryOp, Expr};
-use rtdb_types::{LogicalType as T, ScalarType as S, TimeUnit, Value as V};
+use rtdb_value::{logical::{LogicalType as T, ScalarType as S, TimeUnit}, value::Value as V};
 
 fn period(lower: i64, upper: i64) -> V { V::TimestampTzRange { lower, upper } }
 fn timestamp(value: i64, unit: TimeUnit, timezone: Option<&str>) -> V { V::Timestamp { value, unit, timezone: timezone.map(str::to_owned) } }

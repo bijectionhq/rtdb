@@ -1,6 +1,6 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use rtdb_plan::{BinaryOp, Expr, validate_equality_types};
-use rtdb_types::{ListKind, LogicalType as L, ScalarType as S};
+use rtdb_value::logical::{ListKind, LogicalType as L, ScalarType as S};
 
 fn set() -> L { L::List { kind: ListKind::Set, element: Box::new(L::Scalar(S::I64)) } }
 fn record(name: &str, value: L) -> L { L::Struct(StructFields::from([(name.into(),value)])) }

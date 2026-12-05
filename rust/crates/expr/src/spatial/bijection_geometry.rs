@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use geometry::{GeometryWork, Gv, Scalar, ValueView};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::{geometry_error, invalid, work_limit};
 
@@ -89,7 +89,7 @@ fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Result<&'a [u8]> {
     Ok(value)
 }
 
-fn truncated() -> rtdb_types::Anomaly {
+fn truncated() -> rtdb_value::error::Anomaly {
     invalid("Bijection geometry is truncated")
 }
 

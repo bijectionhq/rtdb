@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::directory::RegisterObjects;

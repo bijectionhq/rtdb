@@ -7,17 +7,17 @@ use rtdb_format::data::{StoredEvent, StoredOperation, owned_event_batch};
 use crate::live::{IndexBatch, TransactionBuffer};
 use crate::snapshot::Snapshot;
 use rtdb_format::trie::TrieConfig;
-use rtdb_types::{EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp, TransactionKey, Value};
+use rtdb_value::{id::{EntityId, Iid, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval}, logical::LogicalType, error::Result, ordered::StructFields, timestamp::Timestamp, position::TransactionKey, value::Value};
 
 fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
 
 #[test]
 fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     let memory = MemoryBudget::new(16 << 20);
     let base = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(base.value().snapshot(), key, Arc::clone(&memory)).unwrap();
     let table = TableRef::new("public", "vectors");
     let event = |id, value| StoredEvent {
@@ -55,11 +55,11 @@ fn a_transaction_contains_the_tables_its_snapshot_contains() {
         let document = StructFields::from([("_id".into(), Value::I64(1))]);
         transaction.put(table.clone(), document, Interval::new(Timestamp(10), Timestamp::MAX).unwrap()).unwrap();
     };
-    let first = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
+    let first = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(10) };
     let mut transaction = TransactionBuffer::new(state.value().snapshot(), first, MemoryBudget::new(1 << 24)).unwrap();
     put(&mut transaction, &base);
     state.apply(&transaction.stage().unwrap()).unwrap();
-    let second = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(11) };
+    let second = TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(11) };
     let mut transaction = TransactionBuffer::new(state.value().snapshot(), second, MemoryBudget::new(1 << 24)).unwrap();
     put(&mut transaction, &pending);
     let snapshot = transaction.snapshot().unwrap();
@@ -74,7 +74,7 @@ fn locating_some_iids_of_a_leaf_keeps_exactly_their_rows_in_leaf_order() {
     let state = crate::PartitionState::empty(TrieConfig::new(4, 32).unwrap(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
     for round in 0..4i64 {
-        let key = TransactionKey { tx_id: rtdb_types::TxId(round), system_time: Timestamp(10 + round) };
+        let key = TransactionKey { tx_id: rtdb_value::position::TxId(round), system_time: Timestamp(10 + round) };
         let mut transaction = TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
         for id in (0..120i64).filter(|id| (id + round) % 3 != 0) {
             let from = Timestamp(100 * round + id % 7);
@@ -127,7 +127,7 @@ fn a_transaction_segment_holds_the_tables_writes_so_far_and_is_the_one_the_snaps
     let memory = MemoryBudget::new(32 << 20);
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(1) };
     let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
     let put = |transaction: &mut TransactionBuffer<Snapshot>, id: i64| transaction
         .put(table.clone(), StructFields::from([("_id".into(), Value::I64(id))]), Interval::ALL).unwrap();
@@ -153,7 +153,7 @@ fn an_incremental_snapshot_appends_the_runs_written_since_its_last_read_as_one_c
     let memory = MemoryBudget::new(32 << 20);
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let table = TableRef::new("public", "docs");
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: Timestamp(1) };
     let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
     let event = |id: u8| StoredEvent {
         position: None,
@@ -239,7 +239,7 @@ fn batches_staged_with_their_written_headers_match_a_fresh_decode_and_the_batch_
         };
         let valid_time = if matches!(operation, StoredOperation::Erase) || id % 2 == 0 { Interval::ALL } else { Interval::new(Timestamp(id), Timestamp(100)).unwrap() };
         StoredEvent {
-            position: Some(EventPosition { transaction: rtdb_types::TxId(3), ordinal: id as u64 }),
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(3), ordinal: id as u64 }),
             origin: None, commit_position: 0, entity_key: None, iid: test_iid(&TableRef::new("public", "docs"), &EntityId::Integer(id)), system_from,
             valid_time, operation, recency: None,
         }
@@ -257,7 +257,7 @@ fn batches_staged_with_their_written_headers_match_a_fresh_decode_and_the_batch_
     }
 
     let table = TableRef::new("public", "docs");
-    let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: system_from };
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(0), system_time: system_from };
     let partition = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let documents = |ids: std::ops::Range<i64>| -> arrow_array::ArrayRef {
         let ids = arrow_array::Int64Array::from_iter_values(ids);

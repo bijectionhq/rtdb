@@ -4,10 +4,7 @@ use crate::crypt::{
     Context, Destroyed, KeyRetirement, KeyService, ServicePlaintext, open_with_service,
     seal_with_service,
 };
-use rtdb_types::{
-    Anomaly, AnomalyCategory, Result,
-    kernel::{DatabaseId, KeyName, RetirementGrant},
-};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::kernel::{DatabaseId, KeyName, RetirementGrant}};
 use uuid::Uuid;
 
 /// One database's generations in its domain's key service: generation `n` is `KeyName { domain, generation: n }`.

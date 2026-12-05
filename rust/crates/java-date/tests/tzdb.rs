@@ -34,8 +34,8 @@ fn fixture(times: &[i64],offsets: &[i32]) -> Vec<u8> {
 
 #[test]
 fn wall_transition_endpoints_are_validated_before_runtime_offset_arithmetic() {
-    let minimum = rtdb_types::CivilDate::MIN.epoch_day() * 86_400;
-    let maximum = rtdb_types::CivilDate::MAX.epoch_day() * 86_400 + 86_399;
+    let minimum = rtdb_value::calendar::CivilDate::MIN.epoch_day() * 86_400;
+    let maximum = rtdb_value::calendar::CivilDate::MAX.epoch_day() * 86_400 + 86_399;
     for (times,offsets) in [
         (vec![i64::MIN,0],vec![-900,0,900]),(vec![i64::MAX],vec![0,900]),
         (vec![minimum],vec![-900,0]),(vec![minimum],vec![0,-900]),

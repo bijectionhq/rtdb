@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Field, Relation, RelationN
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -23,7 +23,7 @@ fn cast_filter() -> Arc<Relation> {
     Arc::new(values.filter(Expr::binary(BinaryOp::Eq, cast, Expr::Literal(Value::I64(1)))).unwrap())
 }
 
-async fn rows(query: &PreparedQuery, parameter: &str) -> rtdb_types::Result<usize> {
+async fn rows(query: &PreparedQuery, parameter: &str) -> rtdb_value::error::Result<usize> {
     let mut cursor = query.execute(context(), vec![Value::Utf8(parameter.into())]).await?;
     let mut rows = 0;
     while let Some(page) = cursor.next_batch().await? { rows += page.batch().num_rows(); }

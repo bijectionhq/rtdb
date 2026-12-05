@@ -5,7 +5,7 @@
 use std::time::SystemTime;
 
 use async_trait::async_trait;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rustls::pki_types::CertificateDer;
 
 use crate::{Certificate, Certified, NodeKey};

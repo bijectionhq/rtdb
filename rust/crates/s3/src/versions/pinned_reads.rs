@@ -6,7 +6,7 @@ use rtdb_store::{ObjectObservation, ObjectRead, ObservedRead, StoredObject};
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_unit_store::{ObjectStore, valid_object_version};
 use rtdb_unit_store::ReservedReads;
-use rtdb_types::{PhysicalObjectVersion, Result};
+use rtdb_value::{position::PhysicalObjectVersion, error::Result};
 
 use super::{VersionedInventory, unavailable, version_error};
 

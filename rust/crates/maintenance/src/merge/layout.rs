@@ -7,7 +7,7 @@ use std::sync::Arc;
 use rtdb_columnar::OwnedBatch;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
-use rtdb_types::{AnomalyKind, Iid, Result, StatsSeed, Timestamp};
+use rtdb_value::{error::{AnomalyKind, Result}, id::{Iid, StatsSeed}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, row_bytes};
 use rtdb_fold_persisted::io::{open_input, read_page};

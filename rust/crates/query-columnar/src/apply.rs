@@ -6,7 +6,7 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{retain_array, retain_buffer};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Field, Schema};
-use rtdb_types::{LogicalType, Result};
+use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::batch::{
     Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, expanded_column, expansion_source,
@@ -522,7 +522,7 @@ impl ApplyPages {
                     return Ok((field, retain_array(array, &charge)?));
                 }
                 Ok(None) => {}
-                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {}
+                Err(error) if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => {}
                 Err(error) => return Err(error),
             }
         }
@@ -535,7 +535,7 @@ impl ApplyPages {
 mod tests {
     use super::*;
     use arrow_array::Int64Array;
-    use rtdb_types::{ScalarType, Value};
+    use rtdb_value::{logical::ScalarType, value::Value};
 
     #[test]
     fn dependent_columns_share_page_spans_across_slicing_and_source_drop() {

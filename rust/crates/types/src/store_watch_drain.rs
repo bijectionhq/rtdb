@@ -1,6 +1,6 @@
 //! Terminal evidence from the original receiver of an ordered Store watch turn.
 
-use crate::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 
 const DOMAIN: &[u8] = b"rtdb.store.watch-drained.v1\0";

@@ -5,7 +5,7 @@ use crate::string::StringFunction;
 use crate::temporal_functions::TemporalFunction;
 use super::*;
 use super::computed::Output;
-use rtdb_types::{NumericCell, ScalarType, decimal_arrow::DecimalParameters};
+use rtdb_value::{numeric_list::NumericCell, logical::ScalarType, decimal_arrow::DecimalParameters};
 use crate::decimal::ScalarDecimal;
 
 pub(super) struct Continuation<'a> { ty: LogicalType, payload: Pending<'a,Output<'a>> }
@@ -184,7 +184,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                 for (condition,value) in branches {
                     let condition = prepare(condition,frame)?.await?;
                     let selected = if condition.is_null() { false }
-                        else if condition.ty == LogicalType::Scalar(rtdb_types::ScalarType::Bool) { super::super::is_true(scalar_ref(&condition.demand().await?)?)? }
+                        else if condition.ty == LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool) { super::super::is_true(scalar_ref(&condition.demand().await?)?)? }
                         else { true };
                     if selected { return prepare(value,frame)?.await; }
                 }
@@ -230,7 +230,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                 if matches!(op,UnaryOp::IsNull | UnaryOp::IsUnknown | UnaryOp::IsNotNull) {
                     return ready(scalar(Value::Bool(input.is_null() != (*op == UnaryOp::IsNotNull))),frame);
                 }
-                if matches!(op,UnaryOp::IsTrue | UnaryOp::IsFalse) && input.ty != LogicalType::Scalar(rtdb_types::ScalarType::Bool) { return ready(scalar(Value::Bool(false)),frame); }
+                if matches!(op,UnaryOp::IsTrue | UnaryOp::IsFalse) && input.ty != LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool) { return ready(scalar(Value::Bool(false)),frame); }
                 if input.is_null() { return nil(frame); }
                 deferred_output(ty,async move {
                     let input = input.demand_output().await?;
@@ -241,7 +241,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                         if number == NumericCell::Null { return Ok(Output::Number(number)); }
                         let ty = number.scalar_type().expect("present number");
                         if let Some(integer) = number.integer() {
-                            return rtdb_types::numeric::integer_cell(integer.checked_neg().ok_or_else(overflow)?, &ty).map(Output::Number);
+                            return rtdb_value::numeric::integer_cell(integer.checked_neg().ok_or_else(overflow)?, &ty).map(Output::Number);
                         }
                         return Ok(Output::Number(computed::floating(-number.as_f64().unwrap(), &ty)));
                     }
@@ -396,7 +396,7 @@ async fn cast_output<'a>(input: Output<'a>, target: &'a CastTarget, frame: &'a E
             LogicalType::Scalar(ty @ (ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
                 | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64)) => {
                 let integer = rtdb_java_date::scalar::decimal_integer(decimal.as_f64(frame.context)?)?;
-                rtdb_types::numeric::integer_cell(integer, ty).map(Output::Number)
+                rtdb_value::numeric::integer_cell(integer, ty).map(Output::Number)
             }
             _ => cast_value(Output::Decimal(decimal).into_value()?, Target::Cast(target), frame)?.await.map(Output::Value),
         };
@@ -507,7 +507,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             let origin = if let Some(origin) = args.get(2) {
                 let origin = prepare(origin, frame)?.await?;
                 origin.demand().await?
-            } else { scalar(Value::Timestamp { value: 0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) }) };
+            } else { scalar(Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) }) };
             if is_null(&stride) || is_null(&origin) { return nil(frame); }
             let source = prepare(&args[1], frame)?.await?;
             if source.is_null() { return nil(frame); }
@@ -596,7 +596,7 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             {
                 return nil(frame);
             }
-            let boolean = argument.ty == LogicalType::Scalar(rtdb_types::ScalarType::Bool);
+            let boolean = argument.ty == LogicalType::Scalar(rtdb_value::logical::ScalarType::Bool);
             let constant = match function {
                 ResolvedFunction::Known(ScalarFunction::NilQ | ScalarFunction::IsNull) => Some(argument.is_null()),
                 ResolvedFunction::Known(ScalarFunction::TrueQ | ScalarFunction::IsTrue | ScalarFunction::FalseQ | ScalarFunction::IsFalse) if !boolean => Some(false),
@@ -739,12 +739,12 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
         {
             return nil(frame);
         }
-        if function == ResolvedFunction::Known(ScalarFunction::Round) && arguments.len() == 2 && matches!(arguments[0].ty, LogicalType::Scalar(rtdb_types::ScalarType::F32 | rtdb_types::ScalarType::F64)) {
+        if function == ResolvedFunction::Known(ScalarFunction::Round) && arguments.len() == 2 && matches!(arguments[0].ty, LogicalType::Scalar(rtdb_value::logical::ScalarType::F32 | rtdb_value::logical::ScalarType::F64)) {
             let scale = arguments.pop().expect("validated scale");
             let input = arguments.pop().expect("validated input");
             return deferred(ty, async move {
                 let input = input.demand().await?;
-                let number = rtdb_types::numeric::number(scalar_ref(&input)?).ok_or_else(|| invalid("round"))?;
+                let number = rtdb_value::numeric::number(scalar_ref(&input)?).ok_or_else(|| invalid("round"))?;
                 if !number.is_finite() { return Ok(scalar(Value::F64(number))); }
                 frame.context.reserve(2 * std::mem::size_of::<EvalValue<'_>>())?;
                 calls::apply(function, vec![input, scale.demand().await?], frame)?.await
@@ -814,7 +814,7 @@ mod tests {
     use arrow_schema::DataType;
     use rtdb_columnar::ArrowCell;
     use rtdb_plan::{BinaryOp, CastTarget, ColumnId, Expr, Field, RegexFormBuilder, RegexReplacement, Schema};
-    use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
+    use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value};
 
     use super::{EvalContext, EvaluationFrame, ExpressionRow, Output, evaluate, is_null, materialize, prepare};
 

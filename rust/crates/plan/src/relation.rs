@@ -1,5 +1,5 @@
 use crate::{ColumnId, Expr, Field, Schema, TableBinding};
-use rtdb_types::{Anomaly, Iid, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType}, value::Value};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -183,7 +183,7 @@ pub struct NamedExpr { pub field: Field, pub expr: Expr }
 
 pub fn unnest_element_type(ty: &LogicalType) -> LogicalType {
     let types = ty.legs().into_iter().filter_map(|ty| match ty {
-        LogicalType::List { kind: rtdb_types::ListKind::List | rtdb_types::ListKind::Set | rtdb_types::ListKind::FixedSizeList(_), element } => Some(*element),
+        LogicalType::List { kind: rtdb_value::logical::ListKind::List | rtdb_value::logical::ListKind::Set | rtdb_value::logical::ListKind::FixedSizeList(_), element } => Some(*element),
         _ => None,
     }).collect::<Vec<_>>();
     if types.is_empty() { LogicalType::Null } else { LogicalType::join_all(&types) }
@@ -406,7 +406,7 @@ impl AggregateFunction {
     /// Includes the descriptor and any retained original-name capacity.
     pub fn retained_bytes(&self) -> Result<usize> {
         std::mem::size_of::<Self>().checked_add(match self { Self::Named(name) => name.spelling.capacity(), _ => 0 })
-            .ok_or_else(|| Anomaly::incorrect("rtdb.plan/aggregate-size", "Aggregate descriptor exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded))
+            .ok_or_else(|| Anomaly::incorrect("rtdb.plan/aggregate-size", "Aggregate descriptor exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded))
     }
     /// Returns the factory symbol used by plan descriptions.
     pub fn name(&self) -> &str {

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex, Weak, atomic::Ordering}};
 
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use uuid::Uuid;
 
 use crate::node_runtime::registry::Leased;

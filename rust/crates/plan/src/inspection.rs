@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 
 use async_trait::async_trait;
-use rtdb_types::{Result, Value};
+use rtdb_value::{error::Result, value::Value};
 
 use crate::Field;
 use rtdb_observe::CatalogRows;
@@ -24,7 +24,7 @@ pub trait CatalogInspection: Send {
 
     /// Returns at most `limit` records with the provider's physical fields.
     async fn next_arrow(&mut self, _limit: usize) -> Result<Option<rtdb_columnar::OwnedBatch>> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.plan/inspection-arrow", "The inspection provider does not return Arrow batches"))
+        Err(rtdb_value::error::Anomaly::unsupported("rtdb.plan/inspection-arrow", "The inspection provider does not return Arrow batches"))
     }
 
     /// The scan fields include columns read by predicates. An empty slice still requests rows.

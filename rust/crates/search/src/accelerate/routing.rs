@@ -5,7 +5,7 @@ use rtdb_types::object_keys::{ArtefactOwner, TrieKey};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{MemoryBudget, MemoryReservation, Result, TableRef, TemporalBounds};
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::{error::Result, id::TableRef, time::TemporalBounds}};
 
 use crate::{KIND, SearchDefinition, file::{self, PACKED_FORMAT_VERSION, Section, TREE_FORMAT_VERSION, TreeLocator}};
 
@@ -104,7 +104,7 @@ mod tests {
     use rtdb_fold_persisted::inventory::CatalogTrie;
     use rtdb_fold_persisted::PartitionValue;
     use rtdb_fold_persisted::table_catalog::TableCatalog;
-    use rtdb_types::{Interval, Timestamp};
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
 
     #[test]
     fn a_pack_keeps_the_first_members_sections_and_admits_matching_locators() {

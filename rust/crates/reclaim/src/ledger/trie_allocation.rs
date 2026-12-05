@@ -1,4 +1,4 @@
-use rtdb_types::{Result, kernel::Edge};
+use {rtdb_value::error::Result, rtdb_types::kernel::Edge};
 use tokio_util::sync::CancellationToken;
 
 use crate::{Edges, Position};
@@ -25,13 +25,13 @@ pub async fn allocate_trie_files(
     cancellation: &CancellationToken,
 ) -> Result<AllocatedTrieFiles> {
     if cancellation.is_cancelled() {
-        return Err(rtdb_types::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended"));
+        return Err(rtdb_value::error::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended"));
     }
     let data = writer
         .put_file_at(head, edges, data.children, data.file)
         .await?;
     if cancellation.is_cancelled() {
-        return Err(rtdb_types::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended"));
+        return Err(rtdb_value::error::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended"));
     }
     let mut metadata_children = metadata.children.to_vec();
     metadata_children.push(Edge {

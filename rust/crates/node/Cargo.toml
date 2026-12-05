@@ -13,6 +13,7 @@ search = []
 fts-experiments = ["search", "rtdb-search/experiments"]
 
 [dev-dependencies]
+rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-query-scan.workspace = true
 rtdb-sql.workspace = true
 rtdb-format.workspace = true
@@ -57,3 +58,5 @@ uuid.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]

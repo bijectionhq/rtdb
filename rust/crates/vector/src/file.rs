@@ -19,7 +19,7 @@ use bytes::Bytes;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{UncompressedBuffer, write_uncompressed_stream_from_buffers};
 use rtdb_unit_store::cache::CacheLease;
-use rtdb_types::{Anomaly, Iid, Result};
+use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -574,7 +574,7 @@ impl Block {
 
 fn io(error: std::io::Error) -> Anomaly { Anomaly::fault("rtdb.vector/io", error.to_string()) }
 fn arrow(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::fault("rtdb.vector/arrow", error.to_string()) }
-pub(crate) fn corrupt(detail: &str) -> Anomaly { Anomaly::fault("rtdb.vector/corrupt-generation", format!("Corrupt vector generation: {detail}")).with_kind(rtdb_types::AnomalyKind::CorruptObject) }
+pub(crate) fn corrupt(detail: &str) -> Anomaly { Anomaly::fault("rtdb.vector/corrupt-generation", format!("Corrupt vector generation: {detail}")).with_kind(rtdb_value::error::AnomalyKind::CorruptObject) }
 
 #[cfg(test)]
 mod tests {
@@ -585,7 +585,7 @@ mod tests {
     use rtdb_types::store::ObjectKey;
     use rtdb_unit_store::ObjectStore;
     use rtdb_unit_store::cache::{BufferPool, CacheLease};
-    use rtdb_types::{EventHeader, EventOp, Interval, Timestamp};
+    use rtdb_value::{time::{EventHeader, EventOp, Interval}, timestamp::Timestamp};
 
     struct StoredBytes(Buffer);
 
@@ -610,7 +610,7 @@ mod tests {
             let angle = seed as f64 * 0.37;
             let header = EventHeader { position: None, iid: Iid(iid), system_from: Timestamp(seed as i64), commit_position: 0,
                 valid_time: Interval::from_micros(0, i64::MAX).unwrap(), op: EventOp::Put };
-            let partition = Partition::of([Some(std::borrow::Cow::Owned(rtdb_types::Value::I64((seed % 2) as i64)))]).unwrap();
+            let partition = Partition::of([Some(std::borrow::Cow::Owned(rtdb_value::value::Value::I64((seed % 2) as i64)))]).unwrap();
             rows.push_unit(header, partition, &[angle.cos() as f32, angle.sin() as f32]);
         }
         rows
@@ -629,8 +629,8 @@ mod tests {
         store.put(&key, Bytes::from(generation.clone())).await.unwrap();
         let bytes = pool.get_published_exact_or(&key, length, None, &memory).await.unwrap().unwrap();
         verified_directory(&bytes, &written.locator, &memory, &cancellation).unwrap();
-        let claimed = rtdb_types::PhysicalObjectVersion {
-            namespace: rtdb_types::S3ObjectNamespace { bucket: "bucket".into(), endpoint: None, region: None },
+        let claimed = rtdb_value::position::PhysicalObjectVersion {
+            namespace: rtdb_value::position::S3ObjectNamespace { bucket: "bucket".into(), endpoint: None, region: None },
             key: "ready-vector".into(), version: "another-version".into(),
         };
         assert!(pool.get_published_exact_or(&key, length, Some(&claimed), &memory).await.unwrap().is_none());
@@ -673,7 +673,7 @@ mod tests {
         let total: u32 = (0..directory.len()).map(|row| directory.cluster(row).rows).sum();
         assert_eq!(total, 1_000);
         for value in [0, 1, 2] {
-            let partition = Partition::of([Some(std::borrow::Cow::Owned(rtdb_types::Value::I64(value)))]).unwrap();
+            let partition = Partition::of([Some(std::borrow::Cow::Owned(rtdb_value::value::Value::I64(value)))]).unwrap();
             let matching = directory.partition_rows(Some(partition));
             let count: u32 = matching.map(|row| directory.cluster(row).rows).sum();
             assert_eq!(count, if value == 2 { 0 } else { 500 });

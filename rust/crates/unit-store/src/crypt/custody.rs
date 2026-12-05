@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc};
 
 use rtdb_types::custody_release::erased_under_view;
 use ring::{aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey}, rand::{SecureRandom, SystemRandom}};
-use rtdb_types::{Anomaly, Result, kernel::{DatabaseId, RetirementGrant}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::kernel::{DatabaseId, RetirementGrant}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;

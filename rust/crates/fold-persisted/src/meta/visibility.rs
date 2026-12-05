@@ -26,7 +26,7 @@ mod rows {
 
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_format::protected_row::cells;
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     use super::{project, winner};
     use crate::meta::Visibility;
@@ -49,7 +49,7 @@ mod rows {
 
     #[cfg(test)]
     mod tests {
-        use rtdb_types::{Iid, Interval, StructFields, Value};
+        use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, value::Value};
 
         use super::*;
 

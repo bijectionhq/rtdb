@@ -1,5 +1,5 @@
 use crate::writer_seal::WriterSeal;
-use crate::{EntityId, ErasePredicate, TableRef, Timestamp, rtdb_v1::Basis};
+use {rtdb_value::{id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis}, crate::ErasePredicate};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.
 #[derive(Clone, Debug, PartialEq, Eq)]

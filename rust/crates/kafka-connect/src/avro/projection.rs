@@ -4,7 +4,7 @@ use super::{
     wire::{Node, Tape},
 };
 use apache_avro::Schema;
-use rtdb_types::{ListBuilder, Result, Value};
+use rtdb_value::{list_value::ListBuilder, error::Result, value::Value};
 use std::{collections::BTreeMap, sync::Arc};
 
 pub(super) struct Projection {

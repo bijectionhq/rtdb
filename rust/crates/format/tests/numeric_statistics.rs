@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use arrow_array::{ArrayRef, Date32Array, Float64Array, Int32Array, TimestampMicrosecondArray};
 use arrow_schema::Field;
-use rtdb_types::Value;
+use rtdb_value::value::Value;
 
 fn bounds(array: ArrayRef, group: &str) -> (Value, Value) {
     let field = Field::new("v", array.data_type().clone(), true);

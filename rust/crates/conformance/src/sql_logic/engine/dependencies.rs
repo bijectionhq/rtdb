@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_plan::{Catalog, Expr, MaterializedBinding, RegexReplacement, Relation, RelationNode, Schema, TableBinding, TemporalFilter};
-use rtdb_types::{Anomaly, MemoryBudget, Result};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::MemoryBudget};
 use super::gap;
 
 #[cfg(test)]
@@ -189,7 +189,7 @@ fn occurrence_error() -> Anomaly { gap("Typed dependency restoration lost its sc
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::StructFields;
+    use rtdb_value::ordered::StructFields;
     use super::*;
     use std::{cell::RefCell, collections::{BTreeMap, BTreeSet, VecDeque}};
     use rtdb_plan::{AggregateExpr, AggregateFunction, AggregateName, ApplyKind, BinaryOp, CastOption, CastTarget,
@@ -197,22 +197,8 @@ mod tests {
         PercentileFraction, PercentileKind, QualifiedTable, RegexForm as F, RegexFormBuilder, RegexFormKind, RegexLiteralKind, RegexReplacement, Scan, SetOperator, SortExpr, Statement, TemporalFilter,
         TemporalKind, WindowExpr, WindowFunction};
     use rtdb_query::PreparedQuery;
-    use rtdb_types::{
-        AnomalyCategory,
-        DecimalValue,
-        Keyword,
-        LogicalType as L,
-        MemoryBudget,
-        ScalarType as S,
-        TableRef,
-        TimeUnit,
-        Value as V,
-    };
-    use rtdb_types::{
-        CalendarDate,
-        CivilDate,
-        DateUnit,
-    };
+    use {rtdb_value::{error::AnomalyCategory, decimal_text::DecimalValue, id::{Keyword, TableRef}, logical::{LogicalType as L, ScalarType as S, TimeUnit}, value::Value as V}, rtdb_types::MemoryBudget};
+    use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
     use serde_json::{Value as Json, json};
 
     fn raw_build(emit: impl FnOnce(&mut RegexFormBuilder<'_>) -> Result<()>) -> F { let mut builder = RegexFormBuilder::new_untracked(); emit(&mut builder).unwrap(); builder.finish().unwrap() }

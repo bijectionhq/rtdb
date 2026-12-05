@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
-use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, StructFields, TimeBasis, TransactionKey, Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, position::{TimeBasis, TransactionKey}, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{connection::{QueryBasis, Session, SessionCapture, SessionService, TransactionWrite}, prepare_query};
@@ -97,7 +97,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn query_ra(&mut self, source: &str, arguments: StructFields<Value>, cancellation: &CancellationToken) -> Result<QueryCursor> {
         let database = self.state.database().to_owned();
         let context = self.query_context_for(&database, cancellation).await?;
-        let overflow = || Anomaly::incorrect("rtdb.query/parameter-size", "Logical relation parameter metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+        let overflow = || Anomaly::incorrect("rtdb.query/parameter-size", "Logical relation parameter metadata exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
         let per_name = std::mem::size_of::<(String, (usize, LogicalType))>() * 16 + 256;
         let metadata_bytes = arguments.iter().try_fold(4096usize, |total, (name, value)| {
             let names = name.len().checked_mul(4).ok_or_else(overflow)?;
@@ -125,7 +125,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             .ok_or_else(|| Anomaly::incorrect("rtdb.query/parameter-row", "Logical relation arguments require one Arrow row"))?;
         let database = self.state.database().to_owned();
         let context = self.query_context_for(&database, cancellation).await?;
-        let overflow = || Anomaly::incorrect("rtdb.query/parameter-size", "Logical relation parameter metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+        let overflow = || Anomaly::incorrect("rtdb.query/parameter-size", "Logical relation parameter metadata exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
         let per_name = std::mem::size_of::<(String, (usize, LogicalType))>() * 16 + 256;
         let metadata_bytes = names.iter().zip(arguments.types()).try_fold(4096usize, |total, (name, ty)| {
             let names = name.len().checked_mul(4).ok_or_else(overflow)?;

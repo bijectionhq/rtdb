@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_types::kernel::{Digest, Pos};
-use rtdb_types::Timestamp;
+use {rtdb_types::kernel::Digest, rtdb_value::position::Pos};
+use rtdb_value::timestamp::Timestamp;
 use rtdb_types::adapter::{
     BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Op, Predecessor, Recorded, Refusal,
     RetainedReceipt, Submit, Touch, Value, Write,

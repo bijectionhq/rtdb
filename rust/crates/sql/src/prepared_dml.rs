@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use rtdb_plan::{Catalog, QualifiedTable, Relation, TableBinding};
-use rtdb_types::{Anomaly, LogicalType, MemoryBudget, MemoryReservation, Result};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 use crate::{PrepareOptions, StaticMutation};
 
@@ -145,4 +145,4 @@ fn static_plan_bytes(options: &PrepareOptions, mutation: &StaticMutation) -> Res
     Ok(bytes)
 }
 
-fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn overflow() -> Anomaly { Anomaly::incorrect("rtdb.tx/allocation-overflow", "Static transaction allocation exceeds address space").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }

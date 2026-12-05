@@ -1,9 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{
-    Anomaly, EventHeader, EventOp, Interval, MemoryBudget, MemoryReservation, Result,
-    TemporalBounds,
-};
+use {rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval, TemporalBounds}}, rtdb_types::{MemoryBudget, MemoryReservation}};
 
 use super::steps::{join_connected, separated};
 
@@ -61,7 +58,7 @@ impl Coverage {
         let mut spans = Vec::new();
         spans.try_reserve_exact(capacity).map_err(|error| {
             Anomaly::incorrect("rtdb/allocation-failed", error.to_string())
-                .with_kind(rtdb_types::AnomalyKind::ResourceExhausted)
+                .with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted)
         })?;
         spans.extend_from_slice(&self.spans);
         self.spans = spans;

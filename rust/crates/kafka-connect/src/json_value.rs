@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use serde_json::value::RawValue;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::error;
 use super::json_decimal::JsonDecimal;
 
@@ -113,8 +113,8 @@ impl JsonValue {
         let raw = serde_json::from_slice::<&RawValue>(bytes).map_err(|cause| error("conversion-error", cause))?;
         Self::parse_mode(raw, 0, mode).map_err(Self::record_error)
     }
-    fn record_error(cause: rtdb_types::Anomaly) -> rtdb_types::Anomaly {
-        rtdb_types::Anomaly::new_nullable(rtdb_types::AnomalyCategory::Incorrect, "xtdb.kafka-connect-source/conversion-error", cause.message)
+    fn record_error(cause: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
+        rtdb_value::error::Anomaly::new_nullable(rtdb_value::error::AnomalyCategory::Incorrect, "xtdb.kafka-connect-source/conversion-error", cause.message)
     }
     pub fn from_str(text: &str) -> Result<Self> { Self::from_slice(text.as_bytes()) }
     pub fn from_serde(value: serde_json::Value) -> Self {
@@ -212,7 +212,7 @@ impl JsonValue {
             Self::Decimal(value) => value.text(),
             Self::Number(JsonNumber { value: Number::Int(value), .. }) => value.to_string(),
             Self::Number(JsonNumber { value: Number::WideInt(value), .. }) => value.text(),
-            Self::Number(JsonNumber { value: Number::Double(value), .. }) => rtdb_types::java_f64_text(*value),
+            Self::Number(JsonNumber { value: Number::Double(value), .. }) => rtdb_value::float_text::java_f64_text(*value),
             _ => return None,
         })
     }

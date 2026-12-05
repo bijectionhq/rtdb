@@ -3,7 +3,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use rtdb_types::MemoryReservation;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use crate::{ConversionContext, avro::{AvroSchemaRuntime, SchemaStringFactory, ThreadTokenPool}};
 use super::reader_symbols::{FactoryProfile, InternCache, Profile};
 

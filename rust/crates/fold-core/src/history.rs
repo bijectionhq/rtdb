@@ -1,4 +1,4 @@
-use rtdb_types::kernel::{Batch, Entry, Framed, DatabaseId, Pos};
+use {rtdb_types::kernel::{Batch, Entry, Framed, DatabaseId}, rtdb_value::position::Pos};
 
 use crate::{
     cursor::{Cursor, Decision, FrameIdentity},
@@ -182,10 +182,7 @@ pub fn step<M: Machine>(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{
-        Timestamp,
-        kernel::{Coord, Header, Intake, Src, StoredEntry},
-    };
+    use {rtdb_value::timestamp::Timestamp, rtdb_types::kernel::{Coord, Header, Intake, Src, StoredEntry}};
 
     use super::*;
     use crate::{digest::stored_frame_digest, intake::ResumePoint};
@@ -312,8 +309,8 @@ mod tests {
                         codec: 4,
                         chain,
                         fold: [3; 32],
-                        t_through: rtdb_types::Timestamp(0),
-                        reader_lease_floor: rtdb_types::Timestamp::MIN,
+                        t_through: rtdb_value::timestamp::Timestamp(0),
+                        reader_lease_floor: rtdb_value::timestamp::Timestamp::MIN,
                         writer_history_floor: 0,
                     }),
                     digest: stored_frame_digest(b"publish"),

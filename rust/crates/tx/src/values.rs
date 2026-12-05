@@ -1,5 +1,5 @@
-use rtdb_types::transit_value::AnomalyTransitContext;
-use rtdb_types::StructFields;
+use rtdb_value::transit_value::AnomalyTransitContext;
+use rtdb_value::ordered::StructFields;
 use rtdb_format::decision_clock::FundedClockSlot;
 use std::collections::BTreeSet;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
@@ -12,7 +12,7 @@ use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_types::transaction_api::submission::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, OwnedBatch, from_field};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::{ListKind, LogicalType}, timestamp::Timestamp, value::Value};
 
 pub mod arguments;
 mod union;
@@ -384,7 +384,7 @@ impl ArrowDocuments {
         Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes), input: DocumentInput::Arrow }))
     }
 
-    pub fn patch_parameter(&self, iids: &[rtdb_types::Iid], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    pub fn patch_parameter(&self, iids: &[rtdb_value::id::Iid], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
         use arrow_schema::Field;
         if iids.len() != self.array.len() {
             return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
@@ -472,16 +472,16 @@ impl ArrowDocuments {
 
     pub(crate) fn missing_float_document_id(&self, row: usize, memory: &Arc<MemoryBudget>) -> Result<Option<Anomaly>> {
         use arrow_array::types::{Float32Type, Float64Type};
-        use rtdb_format::transit::{self, TransitValue as T};
+        use {rtdb_format::transit, rtdb_value::transit_value::TransitValue as T};
 
         fn convert(cell: ArrowCell<'_>, depth: usize, allow_bottom: bool, found_float: &mut bool, lease: &mut MemoryReservation) -> Result<Option<T>> {
-            if depth > rtdb_types::transit_value::MAX_DEPTH { return Ok(None); }
+            if depth > rtdb_value::transit_value::MAX_DEPTH { return Ok(None); }
             let physical = cell.physical()?;
             let bound = lease.bytes().checked_add(cell.field.name().len()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
             lease.grow_to(bound)?;
             Ok(Some(if let Some((field, array, range)) = physical.sequence_range()
                 && physical.float_list_span().is_some() && arguments::compatible_float_cell(cell, None) {
-                if depth == rtdb_types::transit_value::MAX_DEPTH && !range.is_empty() { return Ok(None); }
+                if depth == rtdb_value::transit_value::MAX_DEPTH && !range.is_empty() { return Ok(None); }
                 *found_float = true;
                 let bytes = range.len().checked_mul(std::mem::size_of::<T>()).and_then(|bytes| lease.bytes().checked_add(bytes)).ok_or_else(overflow)?;
                 lease.grow_to(bytes)?;
@@ -540,7 +540,7 @@ impl ArrowDocuments {
         }
         if !found_float { return Ok(None); }
         let document = T::Map(document);
-        let _json = memory.reserve(transit::json_value_allocation_bound(&document)?)?;
+        let _json = memory.reserve(rtdb_value::transit_value::json_value_allocation_bound(&document)?)?;
         Ok(Some(Anomaly::incorrect("missing-id", "missing '_id'").with_transit_context("doc", &document)?))
     }
 
@@ -754,7 +754,7 @@ pub fn plain_scalar_field(field: &arrow_schema::Field) -> bool {
 
 #[test]
 fn temporal_ingest_preserves_arrow_layout_and_source_bytes() {
-    use rtdb_types::TimeUnit;
+    use rtdb_value::logical::TimeUnit;
     use arrow_schema::Field;
 
     let memory = MemoryBudget::new(1 << 24);
@@ -1423,11 +1423,11 @@ pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
     SqlBytes { sql: String, arg_bytes: RetainedBytes },
     FundedControl(rtdb_format::funded_control::FundedControl),
-    FundedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
+    FundedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_value::time::TimedLogCutoff> },
     FundedClockSlot { slot: FundedClockSlot },
     FootprintGrant(FootprintGrantOp),
     CheckDurableRange {
-        relation: rtdb_types::RangeRelation, basis: rtdb_types::TransactionKey,
+        relation: rtdb_value::id::RangeRelation, basis: rtdb_value::position::TransactionKey,
         scope: rtdb_format::PlacedAttemptScope, frontier: i64, until: Timestamp,
         region: Option<Arc<rtdb_types::range_evidence::RangeEvidence>>,
     },
@@ -1463,8 +1463,8 @@ impl TxOp {
     }
 
     pub fn durable_range(
-        relation: rtdb_types::RangeRelation,
-        basis: rtdb_types::TransactionKey,
+        relation: rtdb_value::id::RangeRelation,
+        basis: rtdb_value::position::TransactionKey,
         scope: rtdb_format::PlacedAttemptScope,
         frontier: i64,
         until: Timestamp,

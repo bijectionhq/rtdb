@@ -1,5 +1,5 @@
 use rtdb_fold_core::temporal::{HistoryResolver, Rectangle, ResolvedImage, resolve_ordered, visibility};
-use rtdb_types::{EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
+use {rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp}, rtdb_types::MemoryBudget};
 use std::sync::Arc;
 
 struct Seeded(u64);
@@ -354,7 +354,7 @@ fn redaction_refuses_only_where_the_original_assertion_wins() {
         for mut resolver in [HistoryResolver::new(bounds, true), HistoryResolver::new_in(bounds, true, Arc::clone(&memory))] {
             let actual = [&newer, &redacted, &old].into_iter().try_fold(Vec::new(), |mut visible, header| {
                 visible.extend(resolver.resolve(header, header.system_from.0)?.into_iter().map(|row| row.source));
-                Ok::<_, rtdb_types::Anomaly>(visible)
+                Ok::<_, rtdb_value::error::Anomaly>(visible)
             });
             match expected {
                 Some(value) => assert_eq!(actual.unwrap(), [value]),
@@ -450,7 +450,7 @@ fn point_system_coverage_refuses_an_unfunded_gap_before_emitting_or_advancing() 
     assert_eq!(resolver.resolve(&start, ()).unwrap().len(), 1);
     let disjoint = EventHeader { system_from: Timestamp(8), valid_time: span(3, 4), ..start };
     let error = resolver.visit_winners(&disjoint, |_, _| panic!("Unfunded coverage cannot emit")).unwrap_err();
-    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted));
+    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
     let adjoining = EventHeader { system_from: Timestamp(9), valid_time: span(1, 2), ..start };
     assert_eq!(resolver.resolve(&adjoining, ()).unwrap()[0].valid_time, span(1, 2));
     assert_eq!(memory.used_bytes(), 0);
@@ -468,7 +468,7 @@ fn point_system_coverage_consumes_the_whole_event_when_visiting_a_gap_fails() {
     let across = EventHeader { system_from: Timestamp(9), valid_time: span(0, 6), ..middle };
     let error = resolver.visit_winners(&across, |_, first| {
         assert_eq!(first.valid_time, span(0, 2));
-        Err(rtdb_types::Anomaly::fault("test/visit", "Stop after the first gap"))
+        Err(rtdb_value::error::Anomaly::fault("test/visit", "Stop after the first gap"))
     }).unwrap_err();
     assert_eq!(error.code, "test/visit");
     let older = EventHeader { system_from: Timestamp(8), valid_time: span(4, 6), ..middle };

@@ -1,13 +1,13 @@
 use std::sync::Arc;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::{Object,invalid};
 
 pub(super) fn string(text: &str) -> i32 { text.encode_utf16().fold(0i32,|hash,ch|hash.wrapping_mul(31).wrapping_add(i32::from(ch))) }
-pub(super) fn int(value: i32) -> i32 { if value == 0 { 0 } else { rtdb_types::murmur3_32(&value.to_le_bytes(),0) as i32 } }
+pub(super) fn int(value: i32) -> i32 { if value == 0 { 0 } else { rtdb_value::murmur3::murmur3_32(&value.to_le_bytes(),0) as i32 } }
 fn combine(seed: i32,hash: i32) -> i32 { seed ^ hash.wrapping_add(0x9e37_79b9u32 as i32).wrapping_add(seed << 6).wrapping_add(seed >> 2) }
 fn symbol(text: &str,equivalent: bool) -> i32 {
     let (namespace,name) = if text == "/" { (None,text) } else { text.split_once('/').map_or((None,text),|(namespace,name)|(Some(namespace),name)) };
-    let name = if equivalent { rtdb_types::murmur3_32(&name.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>(),0) as i32 } else { string(name) };
+    let name = if equivalent { rtdb_value::murmur3::murmur3_32(&name.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>(),0) as i32 } else { string(name) };
     combine(name,namespace.map_or(0,string))
 }
 pub(super) fn collection(hash: i32,count: usize) -> i32 {
@@ -29,7 +29,7 @@ impl Object {
             Self::Keyword(value) => symbol(value,equivalent).wrapping_add(0x9e37_79b9u32 as i32),
             Self::Symbol(value) => symbol(value,equivalent),Self::Character(value) => i32::from(*value),
             Self::Bytes(value) => identity(value),Self::Throwable(value) => super::Throwable::hash(value)?,Self::Link(value) => identity(value),
-            Self::Uri(value) => rtdb_types::UriParts::parse(value)?.java_hash_code(),
+            Self::Uri(value) => rtdb_value::uri::UriParts::parse(value)?.java_hash_code(),
             Self::Uuid([left,right]) => { let hash = *left ^ *right;(hash ^ ((hash as u64 >> 32) as i64)) as i32 },
             Self::ByteBuffer(value) => value.iter().rev().fold(1i32,|hash,value|hash.wrapping_mul(31).wrapping_add(i32::from(*value as i8))),
             Self::KeyFn(value) => string(value),
@@ -40,11 +40,11 @@ impl Object {
             Self::VectorType(value) => value.java_hash(),
             Self::Reg(value) => value.oid,
             Self::Vector(values) | Self::List(values) => {
-                let hash = values.iter().try_fold(1i32,|hash,value|Ok::<_,rtdb_types::Anomaly>(hash.wrapping_mul(31).wrapping_add(value.object_hash(equivalent)?)))?;
+                let hash = values.iter().try_fold(1i32,|hash,value|Ok::<_,rtdb_value::error::Anomaly>(hash.wrapping_mul(31).wrapping_add(value.object_hash(equivalent)?)))?;
                 if equivalent { collection(hash,values.len()) } else { hash }
             }
             Self::Set(values) => {
-                let hash = values.entries().try_fold(0i32,|hash,(value,_)|Ok::<_,rtdb_types::Anomaly>(hash.wrapping_add(value.object_hash(equivalent)?)))?;
+                let hash = values.entries().try_fold(0i32,|hash,(value,_)|Ok::<_,rtdb_value::error::Anomaly>(hash.wrapping_add(value.object_hash(equivalent)?)))?;
                 if equivalent { collection(hash,values.len()) } else { hash }
             }
             Self::Map(_) | Self::TxKey(_) => {
@@ -53,7 +53,7 @@ impl Object {
                     count += 1;
                     let (key,value) = (key.object_hash(equivalent)?,value.object_hash(equivalent)?);
                     let entry = if equivalent { collection(31i32.wrapping_add(key).wrapping_mul(31).wrapping_add(value),2) } else { key ^ value };
-                    Ok::<_,rtdb_types::Anomaly>(hash.wrapping_add(entry))
+                    Ok::<_,rtdb_value::error::Anomaly>(hash.wrapping_add(entry))
                 })?;
                 if equivalent { collection(hash,count) ^ if matches!(self,Self::TxKey(_)) { symbol("xtdb.serde.TxKey",true) } else { 0 } } else { hash }
             }

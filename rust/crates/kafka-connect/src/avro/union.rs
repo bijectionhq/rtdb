@@ -226,8 +226,8 @@ pub(super) fn into_destination(value: Value, source: &ConnectSchema, destination
     })
 }
 
-fn numeric_array_unchanged(list: &rtdb_types::ListValue, destination: &ConnectSchema) -> bool {
-    use rtdb_types::{LogicalType, ScalarType};
+fn numeric_array_unchanged(list: &rtdb_value::list_value::ListValue, destination: &ConnectSchema) -> bool {
+    use rtdb_value::logical::{LogicalType, ScalarType};
     let destination = destination.resolved();
     if matches!(destination.name.as_deref(), Some("org.apache.kafka.connect.data.Date" | "org.apache.kafka.connect.data.Time"
         | "org.apache.kafka.connect.data.Timestamp" | "org.apache.kafka.connect.data.Decimal")) {

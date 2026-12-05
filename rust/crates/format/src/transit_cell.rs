@@ -1,7 +1,7 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use num_bigint::BigInt;
-use rtdb_types::transit_value::{MAX_DEPTH, TransitValue as T};
-use rtdb_types::{Anomaly, Result, TimeUnit, Value};
+use rtdb_value::transit_value::{MAX_DEPTH, TransitValue as T};
+use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 use rtdb_java_date::format_iso_duration;
 use crate::temporal_text::{TimestampText, date_text, interval_parts, interval_text, nanos, time_text, timestamp_text};
 
@@ -35,14 +35,14 @@ fn cell(value: &Value, depth: usize) -> Result<T> {
         Value::Keyword(value) => T::Keyword(value.as_str().into()),
         Value::Binary(value) | Value::FixedSizeBinary(value) => T::Bytes(value.clone()),
         Value::Transit(value) => crate::transit::decode_msgpack(value)?,
-        Value::Decimal(value) => tagged_text("f", rtdb_types::decimal_parts_text(
+        Value::Decimal(value) => tagged_text("f", rtdb_value::decimal_text::decimal_parts_text(
             &BigInt::from_signed_bytes_be(&value.unscaled), value.scale,
         )),
         Value::Uuid(value) => tagged_text("u", uuid::Uuid::from_bytes(*value).to_string()),
         Value::Uri(value) => tagged_text("r", value.clone()),
         Value::Date(value) => tagged_text("time/date", value.date().to_string()),
         Value::DateDay(value) => tagged_text("time/date", date_text(i64::from(*value))?),
-        Value::DateMilli(value) => tagged_text("time/date", date_text(value.div_euclid(rtdb_types::MILLIS_PER_DAY))?),
+        Value::DateMilli(value) => tagged_text("time/date", date_text(value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY))?),
         Value::Time { value, unit, .. } => tagged_text("time/time", time_text(nanos(*value, *unit), false)?),
         Value::Timestamp { value, unit, timezone } => tagged_text(
             if timezone.is_some() { "time/zoned-date-time" } else { "time/date-time" },

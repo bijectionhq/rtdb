@@ -15,7 +15,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_identity::Clock as _;
 use rtdb_cell::registers::member::{MemberRecord, MemberRole};
 use rtdb_identity::NodeIdentity;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 

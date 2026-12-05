@@ -1,10 +1,10 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{sync::Arc, time::Duration};
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext,EvaluationScope,ExpressionInvocation,ExpressionRow,ParameterLookup,Parameters,RowInput,evaluate,evaluate_async};
 use rtdb_plan::{BinaryOp,CastTarget,ColumnId,Expr,Field,Schema,UnaryOp};
-use rtdb_types::{CivilDate, DateUnit};
-use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
+use rtdb_value::calendar::{CivilDate, DateUnit};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
 
 fn call(name: &str,args: Vec<Expr>) -> Expr {
     let return_type = rtdb_plan::FunctionId::from(name).signature(&args.iter().map(Expr::data_type).collect::<Vec<_>>()).unwrap();
@@ -16,7 +16,7 @@ fn wide(unit: DateUnit) -> Expr { literal(Value::calendar_date(CivilDate::MAX,un
 fn text(expr: Expr) -> Expr { Expr::Cast { expr: Box::new(expr),target: CastTarget::Fixed(LogicalType::Scalar(ScalarType::Utf8)) } }
 fn field(expr: Expr,name: &str) -> Expr { let data_type = match expr.data_type() { LogicalType::Struct(fields) => fields[name].clone(),_ => panic!() };Expr::Field { expr: Box::new(expr),name: name.into(),data_type } }
 fn nth(expr: Expr,index: i64) -> Expr { call("nth",vec![expr,literal(Value::I64(index))]) }
-fn run(expr: &Expr) -> rtdb_types::Result<Value> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
+fn run(expr: &Expr) -> rtdb_value::error::Result<Value> { evaluate(expr,&Schema::default(),&[],&EvalContext::default()) }
 
 #[test]
 fn hot_expression_prepared_literals_reuse_packed_buffers_across_rows() {
@@ -46,7 +46,7 @@ async fn hot_expression_cosine_borrows_plain_columns_and_parameters() {
     rtdb_session::install_expression_effects();
     use arrow_array::RecordBatch;
     use rtdb_columnar::{ArrowCell, copy_array, to_field};
-    use rtdb_types::{Anomaly, Result};
+    use rtdb_value::error::{Anomaly, Result};
 
     struct ArrowInput { batch: RecordBatch, row: usize }
     fn unexpected_read() -> Anomaly { Anomaly::fault("test/scalar-read", "Scalar input was demanded") }

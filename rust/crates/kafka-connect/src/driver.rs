@@ -3,7 +3,7 @@ use rdkafka::{Message, Offset, TopicPartitionList, client::ClientContext, consum
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::source::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
-use rtdb_types::{AllocationScope, Anomaly, Result};
+use {rtdb_types::AllocationScope, rtdb_value::error::{Anomaly, Result}};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use super::{ConnectConfig, ConversionContext, Converter, DateEnvironment, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, error};
@@ -325,7 +325,7 @@ struct RawRecord { offset: i64, timestamp: Option<i64>, key: Option<Vec<u8>>, va
 fn kafka_timestamp(timestamp: KafkaTimestamp) -> Option<i64> {
     match timestamp { KafkaTimestamp::NotAvailable => None, KafkaTimestamp::CreateTime(value) | KafkaTimestamp::LogAppendTime(value) => Some(value) }
 }
-fn transport(cause: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "xtdb.kafka-connect-source/kafka", cause.to_string()) }
+fn transport(cause: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "xtdb.kafka-connect-source/kafka", cause.to_string()) }
 fn overflow() -> Anomaly { error("allocation-overflow", "Kafka Connect allocation size overflow") }
 
 #[cfg(test)]

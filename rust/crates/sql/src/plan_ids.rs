@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{Binder, Catalog, Expr, Field, Relation};
-use rtdb_types::{LogicalType, Result};
+use rtdb_value::{logical::LogicalType, error::Result};
 
 use crate::bind::{FormAllocation, error};
 

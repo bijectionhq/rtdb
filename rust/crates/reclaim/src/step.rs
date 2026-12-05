@@ -1,7 +1,7 @@
 use rtdb_types::kernel::Edge;
 use std::collections::BTreeSet;
 
-use rtdb_types::kernel::{KeyName, Pos};
+use {rtdb_types::kernel::KeyName, rtdb_value::position::Pos};
 
 use crate::graph::{clip_target, reach, reach_target};
 use crate::state::{AllocationRecord, AllocationStatus};

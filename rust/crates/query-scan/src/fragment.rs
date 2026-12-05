@@ -4,7 +4,7 @@ use futures::future::BoxFuture;
 use rtdb_types::MemoryBudget;
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_query_columnar::FragmentBytes;
-use rtdb_types::{Anomaly, Iid, Interval, Result, TableRef, TemporalBounds, Timestamp, TransactionKey, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, time::{Interval, TemporalBounds}, timestamp::Timestamp, position::TransactionKey, value::Value};
 use serde::{Deserialize, Serialize};
 
 mod literals;
@@ -127,7 +127,7 @@ fn numeric_literal(expr: &rtdb_plan::Expr) -> Option<Value> {
         Expr::Literal(value @ (Value::List(values) | Value::FixedSizeList(values))) =>
             (!values.is_empty() && values.array().is_some()).then(|| value.clone()),
         Expr::List(items) if !items.is_empty() && items.iter().all(|expr| matches!(expr, Expr::Literal(value) if scalar(value))) => {
-            let mut values = rtdb_types::ListBuilder::with_capacity(items.len());
+            let mut values = rtdb_value::list_value::ListBuilder::with_capacity(items.len());
             for item in items {
                 let Expr::Literal(value) = item else { unreachable!("checked literal list") };
                 values.push(value.clone());
@@ -186,7 +186,7 @@ mod tests {
             clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates, nullness: Default::default(),
         };
         ScanFragment::of(
-            &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(1) },
+            &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_value::position::TxId(1), system_time: Timestamp(1) },
             None, TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL }, "UTC",
         )
     }
@@ -199,11 +199,11 @@ mod tests {
         let nan = f64::from_bits(0xfff8_0000_0000_1234);
         let vector = Value::list(vec![Value::F32(-0.0), Value::Null, Value::F64(nan)]);
         let text = Expr::Literal(Value::Utf8("2026-01-01".into()));
-        let timestamp = Expr::Literal(Value::Timestamp { value: 1, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        let timestamp = Expr::Literal(Value::Timestamp { value: 1, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) });
         let original = fragment(vec![
             Expr::binary(BinaryOp::Eq, timestamp, text.clone()),
             Expr::Literal(Value::Bool(false)),
-            Expr::Literal(Value::Struct(rtdb_types::StructFields::from([
+            Expr::Literal(Value::Struct(rtdb_value::ordered::StructFields::from([
                 ("embedding".into(), vector),
                 ("omitted".into(), Value::Undefined),
                 ("empty".into(), Value::list(Vec::new())),
@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn wide_scalar_literals_keep_their_original_bits_and_type_in_typed_columns() {
         use arrow_array::{Array, BinaryArray, Int64Array, StringArray, StructArray, UInt16Array};
-        use rtdb_types::{DecimalValue, TimeUnit};
+        use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
 
         let original = fragment(vec![
             rtdb_plan::Expr::Literal(Value::Time { value: i64::MIN, unit: TimeUnit::Millisecond, bit_width: 32 }),
@@ -307,6 +307,6 @@ mod tests {
     }
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

@@ -1,4 +1,4 @@
-use rtdb_types::{ReplicaPosition, SourcePosition, StorageEpoch, kernel::Pos};
+use {rtdb_types::{ReplicaPosition, SourcePosition, StorageEpoch}, rtdb_value::position::Pos};
 
 const LAST_OFFSET: i64 = (1 << 48) - 1;
 const EPOCHS: [StorageEpoch; 3] = [StorageEpoch(0), StorageEpoch(1), StorageEpoch(32767)];

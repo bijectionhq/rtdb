@@ -10,7 +10,7 @@ use rtdb_columnar::{TextCell, from_field, text_cell};
 use rtdb_expr::Parameters;
 use rtdb_plan::{Expr, Schema};
 use rtdb_text::{Query, Scorer, stored_length};
-use rtdb_types::{Anomaly, LogicalType, Result, Value, text_pair_fingerprint};
+use {rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value}, rtdb_types::text_pair_fingerprint};
 
 use rtdb_query_columnar::{Column, ColumnBatch};
 use rtdb_query_columnar::BatchWork;
@@ -63,7 +63,7 @@ impl<'a> Cell<'a> {
     fn list(self) -> Result<Option<List<'a>>> {
         Ok(match self.selected()? {
             Self::Literal(Value::List(values)) => match values.view() {
-                rtdb_types::ListView::Values(values) => Some(List::Literal(values)),
+                rtdb_value::list_value::ListView::Values(values) => Some(List::Literal(values)),
                 _ => None,
             },
             Self::Arrow(array, field, _, row) if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_none() => match field.data_type() {
@@ -84,7 +84,7 @@ impl<'a> Cell<'a> {
 
     fn count(self) -> Result<Option<u64>> {
         Ok(match self.selected()? {
-            Self::Literal(value) => rtdb_types::numeric::integer(value).and_then(|count| u64::try_from(count).ok()),
+            Self::Literal(value) => rtdb_value::numeric::integer(value).and_then(|count| u64::try_from(count).ok()),
             Self::Arrow(array, field, _, row) if field.metadata().get(rtdb_columnar::EXTENSION_NAME_KEY).is_none() => {
                 let count = match field.data_type() {
                     Type::Int8 => i64::from(array.as_primitive::<Int8Type>().value(row)),
@@ -397,7 +397,7 @@ pub fn funded_column(expr: &Expr, schema: &Schema, batch: &ColumnBatch, params: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_types::ScalarType;
+    use rtdb_value::logical::ScalarType;
 
     struct Work(Arc<rtdb_types::MemoryBudget>);
 

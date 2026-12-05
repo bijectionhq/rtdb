@@ -7,7 +7,7 @@ use object_store::{
     UpdateVersion, path::Path,
 };
 use rtdb_types::store::ObjectKey;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use crate::ledger::{RemoteLedgerExchange, RemoteLedgerVersion};
 

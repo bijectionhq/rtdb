@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::QueryOptions;
 use rtdb_testkit::snapshot::over_bare_snapshot;
-use rtdb_types::{Interval, MemoryBudget, StructFields, transaction_api::submission::SubmitOptions};
+use {rtdb_value::{time::Interval, ordered::StructFields}, rtdb_types::{MemoryBudget, transaction_api::submission::SubmitOptions}};
 use tokio_util::sync::CancellationToken;
 
 use super::*;

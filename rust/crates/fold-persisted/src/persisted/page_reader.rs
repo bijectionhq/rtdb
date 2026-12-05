@@ -12,7 +12,7 @@ use rtdb_store::FrameRange;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ReadPriority;
 use rtdb_unit_store::cache::{BufferPool, CacheLease, Cached, View};
-use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, time::EventOp, id::Iid, timestamp::Timestamp};
 
 use crate::inventory::CatalogTrie;
 use rtdb_format::metadata::iid_path::path_range;
@@ -32,7 +32,7 @@ pub struct PageReader {
 }
 
 struct VersionedFile {
-    version: rtdb_types::PhysicalObjectVersion,
+    version: rtdb_value::position::PhysicalObjectVersion,
     view_key: ObjectKey,
 }
 
@@ -67,7 +67,7 @@ impl PageReader {
     pub fn key(&self) -> &ObjectKey { &self.key }
     pub fn opened(&self) -> Option<&OpenedLayout> { self.opened.as_ref() }
     pub fn clear_layout(&mut self) { self.opened = None; }
-    pub fn version(&self) -> Option<&rtdb_types::PhysicalObjectVersion> {
+    pub fn version(&self) -> Option<&rtdb_value::position::PhysicalObjectVersion> {
         self.publication.as_ref().map(|file| &file.version)
     }
 
@@ -422,7 +422,7 @@ impl PageReader {
     }
 }
 
-pub fn point_cancelled() -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Primary point read cancelled") }
+pub fn point_cancelled() -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Interrupted, "rtdb.query/cancelled", "Primary point read cancelled") }
 
 pub fn arrow_footer_length(trailer: &[u8]) -> Result<usize> {
     let trailer = trailer.try_into().map_err(|_| invalid("file-size", "Arrow footer trailer is truncated"))?;
@@ -697,7 +697,7 @@ pub async fn erased_pages_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, iids: &BTreeMap<Iid, u64>, t_e: Timestamp, routed: bool,
 ) -> Result<ErasedPages> {
-    let unreadable = |error: &rtdb_types::Anomaly| error.code == "rtdb/unit-unreadable";
+    let unreadable = |error: &rtdb_value::error::Anomaly| error.code == "rtdb/unit-unreadable";
     let (mut file, pages) = if routed {
         let RoutedPages { file, pages, indexed, .. } =
             route_pages(storage, memory, || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) }, slug, trie, |lower, upper| lower <= upper && iids.range(lower..=upper).next().is_some()).await?;

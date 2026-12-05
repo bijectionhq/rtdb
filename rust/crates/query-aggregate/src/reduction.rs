@@ -5,18 +5,18 @@ use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
 use rtdb_plan::{AggregateExpr, AggregateFunction, PercentileKind};
 use rtdb_plan::{EmissionMode, OwnedRow};
-use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType, TimeUnit}, error::Result, value::Value};
 
 /// Scalar evaluation used when a reducer cannot operate directly on an Arrow cell.
 pub trait ScalarEvaluation {
     fn cast(value: &Value, output: &LogicalType, timezone: &str) -> Result<Value>;
     fn compare(left: &Value, right: &Value, timezone: &str) -> Result<Ordering>;
     fn decimal_sum(
-        previous: Option<&rtdb_types::DecimalValue>, input: Option<&rtdb_types::DecimalValue>,
+        previous: Option<&rtdb_value::decimal_text::DecimalValue>, input: Option<&rtdb_value::decimal_text::DecimalValue>,
         precision: i32, scale: i32, bit_width: u16,
-    ) -> Result<rtdb_types::DecimalValue>;
-    fn decimal_text(value: &rtdb_types::DecimalValue) -> String;
-    fn decimal_to_f64(value: &rtdb_types::DecimalValue) -> f64;
+    ) -> Result<rtdb_value::decimal_text::DecimalValue>;
+    fn decimal_text(value: &rtdb_value::decimal_text::DecimalValue) -> String;
+    fn decimal_to_f64(value: &rtdb_value::decimal_text::DecimalValue) -> f64;
 }
 
 pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, output: LogicalType }
@@ -31,7 +31,7 @@ impl AggregateTypes {
             EmissionMode::Execution => expression.argument.as_ref().map_or(T::Nothing, rtdb_plan::Expr::data_type),
         };
         let promoted = || T::least_upper_bound(std::slice::from_ref(&declared_input))
-            .ok_or_else(|| rtdb_types::Anomaly::incorrect("xtdb.group-by/incomparable-aggregate-types", format!("Cannot compute {:?} over {declared_input:?}", expression.function)));
+            .ok_or_else(|| rtdb_value::error::Anomaly::incorrect("xtdb.group-by/incomparable-aggregate-types", format!("Cannot compute {:?} over {declared_input:?}", expression.function)));
         let output = match expression.function.canonical() {
             A::Count | A::CountStar => T::Scalar(S::I64),
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample => T::Scalar(S::F64).maybe(),
@@ -55,7 +55,7 @@ impl AggregateTypes {
                 None => {
                     let form = declared_input.type_form()?;
                     let data = rtdb_format::diagnostics::vector_type_data(&form)?;
-                    return Err(rtdb_types::Anomaly::incorrect("xtdb.group-by/incomparable-min-max-types", format!("Incomparable types in min/max aggregate: #xt/type {form}"))
+                    return Err(rtdb_value::error::Anomaly::incorrect("xtdb.group-by/incomparable-min-max-types", format!("Incomparable types in min/max aggregate: #xt/type {form}"))
                         .with_context("from-type", data));
                 }
                 Some(ty @ (T::Nothing | T::Null | T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64 | S::F16 | S::F32 | S::F64 | S::Decimal { .. }
@@ -63,10 +63,10 @@ impl AggregateTypes {
                 Some(ty) => {
                     let code = "xtdb.group-by/unsupported-min-max-type";
                     let Ok(form) = ty.type_form() else {
-                        return Err(rtdb_types::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {ty:?}")));
+                        return Err(rtdb_value::error::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {ty:?}")));
                     };
                     let data = rtdb_format::diagnostics::column_type_data(&form)?;
-                    return Err(rtdb_types::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {form}"))
+                    return Err(rtdb_value::error::Anomaly::unsupported(code, format!("Unsupported type in min/max aggregate: {form}"))
                         .with_context("unsupported-type", data));
                 }
             },
@@ -137,7 +137,7 @@ impl NumericCell {
     pub fn ordered_compare(self, other: Self) -> Ordering {
         match (self, other) {
             (Self::Integer(left), Self::Integer(right)) => left.cmp(&right),
-            (left, right) => rtdb_types::float_order(left.as_f64(), right.as_f64()),
+            (left, right) => rtdb_value::value::float_order(left.as_f64(), right.as_f64()),
         }
     }
 }
@@ -175,7 +175,7 @@ impl ScalarAccumulator {
         let sum = match self.accumulator {
             ScalarState::Empty => coefficient,
             ScalarState::Decimal128(sum) => i128::from_ne_bytes(sum).checked_add(coefficient).ok_or_else(|| {
-                rtdb_types::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
+                rtdb_value::error::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error")
             })?,
             _ => return Err(sum_state()),
         };
@@ -258,7 +258,7 @@ impl ScalarAccumulator {
     pub fn reduce_boolean(&mut self, value: Option<bool>, every: bool) -> Result<()> {
         match &mut self.accumulator {
             ScalarState::Empty => {
-                let value = value.ok_or_else(|| rtdb_types::Anomaly::unsupported("rtdb.query/boolean-setter", "Reference boolean accumulator does not implement this value setter"))?;
+                let value = value.ok_or_else(|| rtdb_value::error::Anomaly::unsupported("rtdb.query/boolean-setter", "Reference boolean accumulator does not implement this value setter"))?;
                 self.accumulator = ScalarState::Boolean(value);
             }
             ScalarState::Boolean(previous) => {
@@ -347,7 +347,7 @@ impl ScalarAccumulator {
             Value::DateDay(ticks) => return Ok(self.date_extremum(i64::from(*ticks), false, minimum)),
             Value::DateMilli(ticks) => return Ok(self.date_extremum(*ticks, true, minimum)),
             Value::Date(date) => {
-                let millis = date.unit() == rtdb_types::DateUnit::Millisecond;
+                let millis = date.unit() == rtdb_value::calendar::DateUnit::Millisecond;
                 if self.date_wins(date.date().epoch_day(), millis, minimum) {
                     self.accumulator = ScalarState::Retained(OwnedRow::new(vec![value], state)?);
                 }
@@ -450,7 +450,7 @@ impl ScalarAccumulator {
 }
 
 fn date_days(ticks: i64, millis: bool) -> i64 {
-    if millis { ticks.div_euclid(rtdb_types::MILLIS_PER_DAY) } else { ticks }
+    if millis { ticks.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) } else { ticks }
 }
 
 pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: i32) -> Result<(i32, i32, f64)> {
@@ -463,7 +463,7 @@ pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: i32) -> Resu
     let low = rank.floor();
     let high = rank.ceil();
     if low < 0.0 || high >= f64::from(count) {
-        return Err(rtdb_types::Anomaly::fault("rtdb.query/percentile-rank", "Continuous percentile rank lies outside the sorted input"));
+        return Err(rtdb_value::error::Anomaly::fault("rtdb.query/percentile-rank", "Continuous percentile rank lies outside the sorted input"));
     }
     Ok((low as i32, high as i32, rank - low))
 }
@@ -475,16 +475,16 @@ pub fn decimal_type(logical: &LogicalType) -> Option<(i32, i32, u16)> {
         _ => None,
     }
 }
-fn decimal_value(value: &Value) -> Result<&rtdb_types::DecimalValue> {
+fn decimal_value(value: &Value) -> Result<&rtdb_value::decimal_text::DecimalValue> {
     if let Value::Decimal(value) = value { Ok(value) } else { Err(invalid("decimal-sum", "Reference decimal SUM accepts decimal input vectors")) }
 }
-pub fn decimal128_value(coefficient: i128, precision: i32, scale: i32) -> Result<rtdb_types::DecimalValue> {
-    rtdb_types::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128)
+pub fn decimal128_value(coefficient: i128, precision: i32, scale: i32) -> Result<rtdb_value::decimal_text::DecimalValue> {
+    rtdb_value::decimal_text::DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128)
 }
 pub fn validate_aggregate_input(aggregate: &AggregateExpr, types: &AggregateTypes) -> Result<()> {
     if matches!(aggregate.function, AggregateFunction::Min | AggregateFunction::Max)
         && types.declared_output.legs().iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64 | ScalarType::F16))) {
-        return Err(rtdb_types::Anomaly::unsupported("rtdb.query/min-max-setter", "Reference MIN/MAX does not implement the output vector setter"));
+        return Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/min-max-setter", "Reference MIN/MAX does not implement the output vector setter"));
     }
     if matches!(aggregate.function,AggregateFunction::Every | AggregateFunction::Any) { validate_boolean_factory(&types.input)?; }
     Ok(())
@@ -497,7 +497,7 @@ fn validate_boolean_factory(input: &LogicalType) -> Result<()> {
         T::Nothing | T::Null | T::Scalar(S::Bool | S::I32 | S::I64 | S::U32 | S::U64 | S::F32 | S::F64 | S::Duration(_) | S::Timestamp { .. } | S::DateDay | S::DateMilli) => Ok(()),
         T::Maybe(inner) | T::RunEndEncoded { value: inner,.. } => validate_boolean_factory(inner),
         T::Union(legs) => { for leg in legs { validate_boolean_factory(leg)?; }Ok(()) }
-        _ => Err(rtdb_types::Anomaly::unsupported("rtdb.query/boolean-setter","Reference reducing aggregate has no setter for this emitted type")),
+        _ => Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/boolean-setter","Reference reducing aggregate has no setter for this emitted type")),
     }
 }
 
@@ -574,7 +574,7 @@ fn validate_sum_factory(input: &LogicalType,output: &LogicalType) -> Result<()> 
         T::Union(legs) => { for leg in legs { validate_sum_factory(leg,output)?; }return Ok(()); }
         T::Nothing | T::Null if !matches!(output,T::Union(_) | T::RunEndEncoded { .. }) => return Ok(()),
         T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64) => match output {
-            T::Scalar(S::I8 | S::I16) => return Err(rtdb_types::Anomaly::unsupported("rtdb.query/small-integer-sum","Reference SUM does not implement byte or short accumulators")),
+            T::Scalar(S::I8 | S::I16) => return Err(rtdb_value::error::Anomaly::unsupported("rtdb.query/small-integer-sum","Reference SUM does not implement byte or short accumulators")),
             T::Scalar(S::I32 | S::I64 | S::F32 | S::F64) => return Ok(()),
             _ => (),
         },
@@ -584,7 +584,7 @@ fn validate_sum_factory(input: &LogicalType,output: &LogicalType) -> Result<()> 
         _ => (),
     }
     let code = if decimal_type(output).is_some() { "rtdb.query/decimal-sum-input" } else { "rtdb.query/sum-input" };
-    Err(rtdb_types::Anomaly::unsupported(code,"Reference vector does not implement SUM into this output vector"))
+    Err(rtdb_value::error::Anomaly::unsupported(code,"Reference vector does not implement SUM into this output vector"))
 }
 
 fn signed_integer(value: &Value) -> Result<i64> {
@@ -607,12 +607,12 @@ pub fn vector_double<E: ScalarEvaluation>(value: &Value) -> Result<f64> {
         _ => Ok(signed_integer(value)? as f64),
     }
 }
-pub fn sum_state() -> rtdb_types::Anomaly { invalid("aggregate-state","SUM cell does not match its admitted vector factory") }
+pub fn sum_state() -> rtdb_value::error::Anomaly { invalid("aggregate-state","SUM cell does not match its admitted vector factory") }
 
-pub fn duration_null(index: usize) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::fault("xtdb.error/unknown", format!("null at index {index}"))
+pub fn duration_null(index: usize) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::fault("xtdb.error/unknown", format!("null at index {index}"))
 }
 
-fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
+fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }

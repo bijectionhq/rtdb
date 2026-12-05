@@ -333,7 +333,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
     let below = TerminalCut { position: position - 1, time_micros: None };
     let error = serving.lifecycle().restore("child", scope, below, None, None, None).await.unwrap_err();
-    assert_eq!(error.code, rtdb_types::CUT_RETIRED);
+    assert_eq!(error.code, rtdb_value::error::CUT_RETIRED);
 
     let retry = Some([19; 32]);
     let (outcome, _, receipt) = serving.lifecycle().restore("child", scope, to, None, None, retry).await.unwrap();
@@ -494,7 +494,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     assert_eq!(proof.predecessor, lost.0.into_bytes());
     let below = TerminalCut { position: surviving.position - 1, time_micros: None };
     let error = serving.lifecycle().restore("orders", scope, below, None, None, None).await.unwrap_err();
-    assert_eq!(error.code, rtdb_types::CUT_RETIRED);
+    assert_eq!(error.code, rtdb_value::error::CUT_RETIRED);
     let (outcome, _, receipt) = serving.lifecycle().restore("orders", scope, to, None, None, None).await.unwrap();
     assert_eq!(outcome, Outcome::Done);
     let restored = receipt.unwrap().restored.unwrap();
@@ -636,7 +636,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let mut unreadable = 0;
     for key in &units {
         if let Err(error) = copies.read_object(key, ObjectRead::Whole).await {
-            assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-unreadable");
+            assert_eq!(rtdb_value::error::Anomaly::from(error).code, "rtdb/unit-unreadable");
             unreadable += 1;
         }
     }
@@ -1486,7 +1486,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
 
     let key = uuid::Uuid::new_v4().into_bytes();
     let refused = node.put_keyed(db, &[(2, "two")], key).await.expect_err("S1 expired");
-    assert_eq!((refused.category, refused.code.as_ref()), (rtdb_types::AnomalyCategory::Unavailable, "rtdb/segment-expired"),
+    assert_eq!((refused.category, refused.code.as_ref()), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/segment-expired"),
         "{refused:?}");
     let mut rolled = None;
     for _ in 0..100 {
@@ -1548,7 +1548,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
             assert_eq!(versions(&node, db, 2).await, 0, "a definite Fenced applied nothing");
         }
         Err(error) => assert_eq!((error.category, error.code.as_ref()),
-            (rtdb_types::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}"),
+            (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb/log-unavailable"), "sent and refused Fenced is unknown: {error:?}"),
     }
 
     // The reseal the failed call triggers decides what landed; the retry under the same key settles the rest.
@@ -1870,7 +1870,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     match second.fresh_read(db, &IDS).await {
         Ok((during, ..)) => assert!(during >= k2, "a fresh read during the failover never answers stale: {during:?} >= {k2:?}"),
         Err(refused) => assert!(
-            [rtdb_types::NOT_HELD, "xtdb/unknown-db"].contains(&refused.code.as_ref()),
+            [rtdb_value::error::NOT_HELD, "xtdb/unknown-db"].contains(&refused.code.as_ref()),
             "a node that does not serve D, or cannot confirm its head, refuses: {refused:?}",
         ),
     }
@@ -2044,7 +2044,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_store::directory::registers::{terminal::TerminalCut};
     use rtdb_cell::registers::{route::Tier};
-    use rtdb_types::{applied_cut::RestoreCutProof, lineage::ForkFilter, sealed_frame::SealedBirth};
+    use {rtdb_types::{applied_cut::RestoreCutProof, sealed_frame::SealedBirth}, rtdb_value::lineage::ForkFilter};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

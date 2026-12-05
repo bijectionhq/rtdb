@@ -1,8 +1,8 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use super::*;
 use crate::RegexForm;
-use rtdb_types::{CalendarDate, CivilDate, DateUnit};
-use rtdb_types::{DecimalValue, Keyword, TimeUnit};
+use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
+use rtdb_value::{decimal_text::DecimalValue, id::Keyword, logical::TimeUnit};
 
 fn form_label(form: RegexFormView<'_>) -> &'static str {
     match form.kind() {
@@ -319,12 +319,12 @@ fn empty_physical_containers_have_exact_exhausted_cursors() {
     assert!(cursor.next_back().is_none());
 }
 
-fn raw_build(emit: impl FnOnce(&mut crate::RegexFormBuilder<'_>) -> rtdb_types::Result<()>) -> crate::RegexForm {
+fn raw_build(emit: impl FnOnce(&mut crate::RegexFormBuilder<'_>) -> rtdb_value::error::Result<()>) -> crate::RegexForm {
     let mut builder = crate::RegexFormBuilder::new_untracked();
     emit(&mut builder).unwrap();
     builder.finish().unwrap()
 }
-fn raw_literal(value: rtdb_types::Value) -> crate::RegexForm { raw_build(|builder| builder.literal(&value)) }
+fn raw_literal(value: rtdb_value::value::Value) -> crate::RegexForm { raw_build(|builder| builder.literal(&value)) }
 fn raw_character(value: char) -> crate::RegexForm { raw_build(|builder| builder.character(value)) }
 fn raw_symbol(value: String) -> crate::RegexForm { raw_build(|builder| builder.symbol(&value)) }
 fn raw_big_integer(value: String) -> crate::RegexForm { raw_build(|builder| builder.big_integer(&value)) }

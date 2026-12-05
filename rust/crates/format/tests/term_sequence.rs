@@ -3,7 +3,7 @@ use rtdb_format::envelope::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, ReplicaP
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_format::{PlacedAttemptScope, PlacedReservation};
-use rtdb_types::{SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
+use {rtdb_types::{SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence}, rtdb_value::timestamp::Timestamp};
 
 #[test]
 fn arrow_byte_path_every_message_kind_keeps_prost_envelope_bytes() {
@@ -251,7 +251,7 @@ fn an_oversized_payload_cannot_replace_an_admitted_term_or_sequence() {
 
 #[test]
 fn a_collectable_offload_binds_an_exact_provider_version() {
-    use rtdb_types::{PhysicalObjectVersion, S3ObjectNamespace};
+    use rtdb_value::position::{PhysicalObjectVersion, S3ObjectNamespace};
 
     let body = ReplicaEnvelope { term: Term(3), term_sequence: Some(TermSequence(4)), message: ReplicaBody::NoOp(pb::NoOp::default()) };
     let bytes = body.encode();
@@ -345,8 +345,8 @@ fn xtdb_oversized_message_without_sha256_decodes_and_unwraps_and_plain_rtdb_offl
     assert_eq!(rtdb_proxy.encode()[0], PROTOBUF_LOG_HEADER);
 
     // Binding an RTDB-only publication frames the record for XTDB to refuse loudly.
-    rtdb_proxy.bind_offload_publication(rtdb_types::PhysicalObjectVersion {
-        namespace: rtdb_types::S3ObjectNamespace { bucket: "replica".into(), endpoint: None, region: None },
+    rtdb_proxy.bind_offload_publication(rtdb_value::position::PhysicalObjectVersion {
+        namespace: rtdb_value::position::S3ObjectNamespace { bucket: "replica".into(), endpoint: None, region: None },
         key: "objects/oversized/rtdb-payload.binpb".into(),
         version: "v1".into(),
     }).unwrap();

@@ -8,7 +8,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_fold_persisted::live::RowSource;
 use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
-use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}};
 
 use super::{covers, search_cancelled, tree::RecordedTree};
 use crate::{SearchDefinition, SearchRuntime, file::PACKED_FORMAT_VERSION};
@@ -34,7 +34,7 @@ impl SearchWitness {
 #[test]
 fn arrow_search_live_witness_distinguishes_primary_rows_with_the_same_version() {
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_types::{Interval, StructFields, Timestamp, Value};
+    use rtdb_value::{time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let source = |text: &str| {

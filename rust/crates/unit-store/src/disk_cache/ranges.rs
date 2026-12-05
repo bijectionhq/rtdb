@@ -5,7 +5,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use rtdb_types::PhysicalObjectVersion;
+use rtdb_value::position::PhysicalObjectVersion;
 
 use super::{DiskCache, Geometry, MAX_FETCH_BYTES, cache_closed};
 use super::fetch::{Completion, Fetch};

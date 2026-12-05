@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::{Array, Int64Array, StructArray};
 use arrow_schema::{DataType, Field, Fields};
 use rtdb_columnar::{build_array, hash_cell, hash_value, to_field, xxhash32};
-use rtdb_types::{LogicalType, RunEndWidth, ScalarType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 #[test]
 fn xxhash32_known_vectors() {
@@ -37,7 +37,7 @@ fn physical_scalar_hashes_match_the_value_hash() {
         Value::F64(-0.0),
         Value::Utf8("café".into()),
         Value::Uri("https://example.com/a%20b".into()),
-        Value::Keyword(rtdb_types::Keyword::from_name("person/id")),
+        Value::Keyword(rtdb_value::id::Keyword::from_name("person/id")),
         Value::Uuid([42; 16]),
         Value::Transit(vec![0, 193, 34, 170]),
         Value::DateMilli(-86_400_001),
@@ -46,7 +46,7 @@ fn physical_scalar_hashes_match_the_value_hash() {
         Value::Duration { value: 4321, unit: TimeUnit::Microsecond },
         Value::IntervalDayTime { days: -19, milliseconds: 42 },
         Value::IntervalMonthDayNano { months: 2, days: -3, nanoseconds: 72 },
-        Value::Decimal(rtdb_types::DecimalValue::new((-123i128).to_be_bytes().to_vec(), 8, i32::MAX, 128).unwrap()),
+        Value::Decimal(rtdb_value::decimal_text::DecimalValue::new((-123i128).to_be_bytes().to_vec(), 8, i32::MAX, 128).unwrap()),
     ];
     for value in values {
         let ty = value.logical_type().maybe();
@@ -88,15 +88,15 @@ fn set_hash_is_order_independent_and_list_hash_preserves_order() {
 }
 #[test]
 fn murmur3_x86_vectors_include_nonempty_tails() {
-    assert_eq!(rtdb_types::murmur3_32(b"", 0), 0);
-    assert_eq!(rtdb_types::murmur3_32(b"foo", 0), 0xf6a5_c420);
-    assert_eq!(rtdb_types::murmur3_32(b"hello", 0), 0x248b_fa47);
+    assert_eq!(rtdb_value::murmur3::murmur3_32(b"", 0), 0);
+    assert_eq!(rtdb_value::murmur3::murmur3_32(b"foo", 0), 0xf6a5_c420);
+    assert_eq!(rtdb_value::murmur3::murmur3_32(b"hello", 0), 0x248b_fa47);
 }
 
 #[test]
 fn murmur_vector_hash_uses_signed_widths_ieee_bytes_and_null_zero() {
     use rtdb_columnar::hash_value_murmur3;
-    use rtdb_types::murmur3_32;
+    use rtdb_value::murmur3::murmur3_32;
     assert_eq!(hash_value_murmur3(&Value::Null, 91).unwrap(), 0);
     assert_eq!(hash_value_murmur3(&Value::Bool(true), 91).unwrap(), 17);
     assert_eq!(hash_value_murmur3(&Value::Bool(false), 91).unwrap(), 19);

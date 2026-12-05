@@ -15,7 +15,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -440,7 +440,7 @@ impl DomainStorage {
     }
 
     pub(crate) async fn stage_fork_filter(
-        &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_types::lineage::ForkFilter,
+        &self, database: Uuid, parent: Uuid, at: logkeeper_contract::Lsn, filter: &rtdb_value::lineage::ForkFilter,
     ) -> Result<([u8; 32], bytes::Bytes)> {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), parent).await?;
         self.log_record_keys(database, founder).stage_fork_filter(at.0, filter).await
@@ -448,7 +448,7 @@ impl DomainStorage {
 
     pub async fn open_staged_fork_filter(
         &self, database: Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
-    ) -> Result<Option<rtdb_types::lineage::ForkFilter>> {
+    ) -> Result<Option<rtdb_value::lineage::ForkFilter>> {
         use rtdb_types::frame_header::fork_filter_digest;
 
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
@@ -543,7 +543,7 @@ impl DomainStorage {
                         connections.push(async move {
                             let served = match acceptor.accept(stream).await {
                                 Ok(mut stream) => rtdb_maintenance::jobs::serve_connection(&mut stream, worker, cancel).await,
-                                Err(error) => Err(rtdb_types::Anomaly::incorrect("rtdb.jobs/handshake", error.to_string())),
+                                Err(error) => Err(rtdb_value::error::Anomaly::incorrect("rtdb.jobs/handshake", error.to_string())),
                             };
                             if let Err(error) = served {
                                 tracing::warn!(%peer, code = %error.code, "A job connection ended in error");

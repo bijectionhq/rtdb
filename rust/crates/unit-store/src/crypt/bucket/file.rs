@@ -21,7 +21,7 @@ use std::{
 };
 
 use async_trait::async_trait;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use zeroize::Zeroizing;
 
 use super::{

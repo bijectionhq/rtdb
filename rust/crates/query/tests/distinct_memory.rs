@@ -5,7 +5,7 @@ use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type: ty } }
@@ -70,8 +70,8 @@ async fn distinct_past_the_query_budget_fails_rather_than_spilling() {
     let error = async {
         let mut cursor = PreparedQuery::new(distinct_pairs())?.execute(Arc::clone(&context), vec![]).await?;
         while cursor.next_batch().await?.is_some() {}
-        Ok::<_, rtdb_types::Anomaly>(())
+        Ok::<_, rtdb_value::error::Anomaly>(())
     }.await.expect_err("the distinct fits a budget below its peak");
-    assert!(error.is(rtdb_types::AnomalyKind::ResourceExhausted), "{error:?}");
+    assert!(error.is(rtdb_value::error::AnomalyKind::ResourceExhausted), "{error:?}");
     assert_eq!(context.spill_peak_bytes(), 0);
 }

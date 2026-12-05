@@ -2,7 +2,7 @@
 
 use rtdb_fold_persisted::meta::FoldMetaView;
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, Owing};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::erasure::ErasureView;
 

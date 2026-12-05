@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::table_catalog::Admission;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Result, Timestamp};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 
 pub(super) async fn apply_test_transaction(
     state: &mut rtdb_tx::transact::TransactState,

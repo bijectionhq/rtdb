@@ -1,8 +1,5 @@
 use prost::Message;
-use rtdb_types::{
-    Result, Timestamp,
-    kernel::{Coord, Intake, Pos, Src},
-};
+use {rtdb_value::{error::Result, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{Coord, Intake, Src}};
 
 use crate::log::proto;
 
@@ -90,7 +87,7 @@ impl From<ExternalBatch> for proto::ExternalIntakeBatch {
 }
 
 impl TryFrom<proto::ExternalIntakeBatch> for ExternalBatch {
-    type Error = rtdb_types::Anomaly;
+    type Error = rtdb_value::error::Anomaly;
 
     fn try_from(wire: proto::ExternalIntakeBatch) -> Result<Self> {
         let source = wire.source.ok_or_else(invalid)?;
@@ -185,7 +182,7 @@ impl ExternalResumeCheckpoint {
     }
 }
 
-fn invalid() -> rtdb_types::Anomaly {
+fn invalid() -> rtdb_value::error::Anomaly {
     super::invalid(
         "External intake batch is missing its source, coordinate, or original resume token",
     )

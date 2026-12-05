@@ -1,5 +1,5 @@
 use ring::{digest, signature};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 const DOMAIN: &[u8] = b"rtdb/custody/provider/v1\0";
 const FAMILY_PLACEMENT_DOMAIN: &[u8] = b"rtdb/v1/original-family-placement\0";

@@ -4,7 +4,7 @@ use rtdb_fold_persisted::inventory::TrieState;
 use rtdb_fold_persisted::meta::{RankedIndexDeclaration, RankedIndexKind};
 use rtdb_query::QueryContext;
 use rtdb_unit_store::cache::CacheLease;
-use rtdb_types::{Anomaly, Result, TableRef, TemporalBounds};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::TemporalBounds};
 use rtdb_plan::Catalog;
 
 use crate::{definition::{self, CatalogDefinition, VectorDefinition}, file::{Directory, Locator, verified_directory}};

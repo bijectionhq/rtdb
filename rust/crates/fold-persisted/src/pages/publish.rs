@@ -7,7 +7,7 @@ use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use crate::table_catalog::Decision;
 use rtdb_format::trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
+use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, position::Pos}, rtdb_types::kernel::{DatabaseId, ObjectName}};
 
 use rtdb_fold_core::publish_step::{
     attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, exclusion_backed_by_plan,
@@ -420,7 +420,7 @@ mod tests {
             data: Some(publication::PhysicalObject { sealed: None,
                 name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(1), version: None,
             }),
-            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_types::kernel::Pos(output.name.seq)).unwrap().to_string()),
+            trie_key: Some(rtdb_types::object_keys::TrieKey::l0(rtdb_value::position::Pos(output.name.seq)).unwrap().to_string()),
             ..Default::default()
         }).collect();
         PublishRecord::new(&p, outputs).unwrap()

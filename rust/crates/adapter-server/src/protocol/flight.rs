@@ -332,7 +332,7 @@ pub enum SuspensionRead {
     Suspended(proto::SuspensionReceipt),
 }
 
-pub type Subscription = BoxStream<'static, rtdb_types::Result<proto::SubscriptionEvent>>;
+pub type Subscription = BoxStream<'static, rtdb_value::error::Result<proto::SubscriptionEvent>>;
 
 /// The batched head read, served with no database route: each database is authorized and answered on its own, and none
 /// is woken.
@@ -342,8 +342,8 @@ pub trait HeadsBackend: Send + Sync + 'static {
     /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
-    async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_types::Result<Subscription> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
+    async fn subscribe(&self, _request: proto::SubscribeRequest, _memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
+        Err(rtdb_value::error::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
     async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition>;
@@ -360,7 +360,7 @@ pub trait HeadsBackend: Send + Sync + 'static {
 impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
-    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_types::Result<Subscription> {
+    async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_types::MemoryBudget>) -> rtdb_value::error::Result<Subscription> {
         (**self).subscribe(request, memory).await
     }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
@@ -572,7 +572,7 @@ struct WatchRegistration {
 }
 
 impl WatchRegistration {
-    async fn next(mut self) -> (Self, Option<rtdb_types::Result<proto::SubscriptionEvent>>) {
+    async fn next(mut self) -> (Self, Option<rtdb_value::error::Result<proto::SubscriptionEvent>>) {
         let event = self.events.next().await;
         (self, event)
     }
@@ -684,12 +684,12 @@ where
     }.boxed())
 }
 
-pub(crate) fn watch_subscription_refusal(error: &rtdb_types::Anomaly) -> proto::refusal::Reason {
+pub(crate) fn watch_subscription_refusal(error: &rtdb_value::error::Anomaly) -> proto::refusal::Reason {
     use proto::{Empty, refusal::{Reason, Unsupported}};
     match error.category {
-        _ if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => watch_bytes_refusal(),
-        rtdb_types::AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        rtdb_types::AnomalyCategory::Incorrect => Reason::Unsupported(Unsupported { feature: error.code.to_string() }),
+        _ if error.is(rtdb_value::error::AnomalyKind::ResourceExhausted) => watch_bytes_refusal(),
+        rtdb_value::error::AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
+        rtdb_value::error::AnomalyCategory::Incorrect => Reason::Unsupported(Unsupported { feature: error.code.to_string() }),
         _ => super::anomaly_refusal(error).unwrap_or(Reason::Unavailable(Empty {})),
     }
 }

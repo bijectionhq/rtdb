@@ -1,6 +1,6 @@
 use std::{borrow::Cow,collections::BTreeMap,sync::Arc};
 use rtdb_plan::{RegexForm as Form, RegexFormKind as FormKind, RegexFormView as FormView, RegexForms as Forms, RegexLiteralKind as LiteralKind};
-use rtdb_types::{Anomaly,Result,Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 use rtdb_java_date::java_text::{JavaString,JavaText};
 use crate::EvalContext;
 use crate::jvm_number::{Binary,Bit,Cast,Classification,Comparison,Dispatch,Error as NumberError,Extremum,ExtremumCall,Integral,Number,Predicate,Selected,Unary,bit_not,bit_test};
@@ -741,7 +741,7 @@ fn str_value(value: &HostValue<'_>,context: &EvalContext<'_>) -> Result<JavaStri
                     Value::Null => text_utf8("",context),
                     Value::Bool(value) => text_utf8(if *value { "true" } else { "false" },context),
                     Value::I64(value) => { context.reserve(32)?;text_utf8(&value.to_string(),context) }
-                    Value::F64(value) => { context.reserve(64)?;text_utf8(&rtdb_types::java_f64_text(*value),context) }
+                    Value::F64(value) => { context.reserve(64)?;text_utf8(&rtdb_value::float_text::java_f64_text(*value),context) }
                     _ => Err(unsupported("Host object string rendering is not implemented for this value")),
                 },
                 _ => Err(unsupported("Host object string rendering is not implemented for this value")),
@@ -818,7 +818,7 @@ fn text_utf8(value: &str,context: &EvalContext<'_>) -> Result<JavaString> {
 fn retain_units(units: &[u16],context: &EvalContext<'_>) -> Result<JavaString> {
     match context.allocation { Some(scope) => JavaString::copy_utf16(units,scope.memory_budget()),None => JavaString::copy_utf16_untracked(units) }
 }
-fn allocation_error() -> Anomaly { Anomaly::incorrect("rtdb.expr/allocation-failed","Unable to allocate host pattern text").with_kind(rtdb_types::AnomalyKind::ResourceExhausted) }
+fn allocation_error() -> Anomaly { Anomaly::incorrect("rtdb.expr/allocation-failed","Unable to allocate host pattern text").with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted) }
 fn reserve_text(length: usize,context: &EvalContext<'_>) -> Result<()> {
     if length > 16 * 1024 * 1024 { return Err(limit()); }
     context.reserve(length.checked_mul(2).and_then(|size|size.checked_add(64)).ok_or_else(limit)?)
@@ -826,7 +826,7 @@ fn reserve_text(length: usize,context: &EvalContext<'_>) -> Result<()> {
 fn arity(length: usize,min: usize,max: usize) -> Result<()> { if (min..=max).contains(&length) { Ok(()) } else { Err(error("Host form has the wrong number of arguments")) } }
 fn error(message: &str) -> Anomaly { Anomaly::fault("xtdb.error/unknown",message) }
 fn unsupported(message: &str) -> Anomaly { Anomaly::unsupported("rtdb.expr/regex-host-form",message) }
-fn limit() -> Anomaly { Anomaly::incorrect("rtdb.expr/regex-host-limit","Host pattern exceeds its instruction, depth or temporary text limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn limit() -> Anomaly { Anomaly::incorrect("rtdb.expr/regex-host-limit","Host pattern exceeds its instruction, depth or temporary text limit").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 #[cfg(test)]
 mod tests {
@@ -997,7 +997,7 @@ mod tests {
     }
     #[test]
     fn null_and_ifn_values_reach_argument_budget_admission() {
-        let raw = [raw_literal(Value::Null),raw_literal(Value::Keyword(rtdb_types::Keyword::from_name("k"))),raw_symbol("k"),raw_vector(),raw_map(),raw_set()];
+        let raw = [raw_literal(Value::Null),raw_literal(Value::Keyword(rtdb_value::id::Keyword::from_name("k"))),raw_symbol("k"),raw_vector(),raw_map(),raw_set()];
         let mut functions = raw.iter().map(|form|HostValue::Constant(form.view())).collect::<Vec<_>>();
         functions.extend([HostValue::Nil,HostValue::Function(Function::Identity),HostValue::Vector(Vec::new().into())]);
         let argument = raw_literal(Value::I64(1));
@@ -1102,7 +1102,7 @@ mod tests {
         assert!(reserve_text(16 * 1024 * 1024,&context).is_ok());
         let refused = reserve_text(16 * 1024 * 1024 + 1,&context).unwrap_err();
         assert_eq!(refused.code,"rtdb.expr/regex-host-limit");
-        assert!(refused.is(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+        assert!(refused.is(rtdb_value::error::AnomalyKind::ProgramLimitExceeded));
         let source = JavaString::copy_utf8_untracked(&"a".repeat(8 * 1024 * 1024 + 1)).unwrap();
         let args = vec![HostValue::Text(source.clone()),HostValue::Text(source.clone()),HostValue::Function(Function::Identity)];
         assert_eq!(Function::Str.apply(args,&context).err().unwrap().message.as_deref(),Some("Host object string rendering is not implemented for this value"));
@@ -1126,7 +1126,7 @@ mod tests {
         match form {
             S::Text(value) => builder.literal(&Value::Utf8((*value).into())),S::Symbol(value) => builder.symbol(value),S::Character(value) => builder.character(*value),
             S::Int(value) => builder.literal(&Value::I64(*value)),S::Float(value) => builder.literal(&Value::F64(*value)),S::Nil => builder.literal(&Value::Null),
-            S::Keyword(value) => builder.literal(&Value::Keyword(rtdb_types::Keyword::from_name(*value))),S::Big(value) => builder.big_integer(value),
+            S::Keyword(value) => builder.literal(&Value::Keyword(rtdb_value::id::Keyword::from_name(*value))),S::Big(value) => builder.big_integer(value),
             S::List(forms) | S::Vector(forms) | S::Map(forms) => {
                 match form { S::List(_) => builder.begin_list()?,S::Vector(_) => builder.begin_vector()?,_ => builder.begin_map()? }
                 for form in forms { emit(builder,form)?; }

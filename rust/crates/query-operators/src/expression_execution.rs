@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_query_columnar::BatchWork;
 use rtdb_query_functions::{ProjectionInputs, Session, parameters::{ArrowBinding, BoundParameters, OverlayValue}};
-use rtdb_types::{Anomaly, AnomalyCategory, Instant, LogicalType, Result, Value};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, instant_text::Instant, logical::LogicalType, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::{RuntimeSchema, invalid};
@@ -35,7 +35,7 @@ impl ExpressionExecution {
     }
 
     pub fn scope(&self) -> Result<rtdb_expr::EvaluationScope> { rtdb_expr::EvaluationScope::new(self.context.memory()) }
-    pub fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<rtdb_types::LogicalType> {
+    pub fn expression_type(&self, scope: &rtdb_expr::EvaluationScope, expression: &rtdb_plan::Expr, schema: &rtdb_plan::Schema) -> Result<rtdb_value::logical::LogicalType> {
         scope.reserve(self.outer.len.checked_mul(std::mem::size_of::<rtdb_expr::OuterRow<'_>>()).ok_or_else(outer_bindings_size)?)?;
         let outer_rows = self.outer.expression_rows();
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
@@ -120,7 +120,7 @@ impl ExpressionExecution {
 
     pub async fn append_numeric_list_items(
         &self, scope: &rtdb_expr::EvaluationScope, invocation: &rtdb_expr::ExpressionInvocation<'_>,
-        row: rtdb_expr::ExpressionRow<'_>, builder: &mut rtdb_types::ListBuilder,
+        row: rtdb_expr::ExpressionRow<'_>, builder: &mut rtdb_value::list_value::ListBuilder,
     ) -> Result<()> {
         self.context.check_cancelled()?;
         scope.reserve(4096)?;
@@ -208,7 +208,7 @@ impl rtdb_expr::ParameterLookup for ExpressionInputs<'_> {
 
 /// Outer row bindings past addressable memory: a program limit (SQLSTATE 54000), not a malformed query.
 pub fn outer_bindings_size() -> Anomaly {
-    Anomaly::incorrect("rtdb.query/expression-size", "Outer row bindings exceed addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+    Anomaly::incorrect("rtdb.query/expression-size", "Outer row bindings exceed addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
 }
 
 pub(crate) fn cancelled() -> Anomaly {

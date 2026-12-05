@@ -1,6 +1,6 @@
 
 use rtdb_store::ObjectStore as _;
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_types::MemoryBudget;
@@ -11,7 +11,7 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_sql::{PrepareOptions, prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Interval, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
+use rtdb_value::{time::Interval, error::Result, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
 use tokio_util::sync::CancellationToken;
 
 fn context() -> Arc<QueryContext> {
@@ -74,7 +74,7 @@ async fn group_by_set_quantifier_is_ignored() {
         }
     }
     let error = prepare("SELECT v FROM foo GROUP BY ALL", &context.catalog, &PrepareOptions::default()).unwrap_err();
-    assert_eq!((error.category, error.code.as_str()), (rtdb_types::AnomalyCategory::Incorrect, "xtdb/sql-error"));
+    assert_eq!((error.category, error.code.as_str()), (rtdb_value::error::AnomalyCategory::Incorrect, "xtdb/sql-error"));
 }
 
 #[tokio::test]

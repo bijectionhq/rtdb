@@ -3,7 +3,7 @@ use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{error::ErrorStack, ex_data::Index, pkey::{PKey, Private}, ssl::{Ssl, SslRef}, stack::Stack, x509::X509};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tls::{KeyStore, ProtectedKeyStore, StoreFormat, StoreUse, SunX509JksStore, SunX509Pkcs12Store};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use zeroize::Zeroizing;
 use super::{Algorithm, KeyManager, KeyType, TlsConfigError, TlsConfigResult, invalid, overflow, random, security};
 

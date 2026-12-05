@@ -2,7 +2,7 @@ use arrow_array::ArrayRef;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::{PreparedQuery, QueryCursor, QueryOptions};
 use rtdb_testkit::snapshot::over_bare_snapshot;
-use rtdb_types::{EntityId, TransactionKey, TxId, transaction_api::submission::SubmitOptions};
+use {rtdb_value::{id::EntityId, position::{TransactionKey, TxId}}, rtdb_types::transaction_api::submission::SubmitOptions};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
@@ -477,7 +477,7 @@ fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
     ]))).collect::<Vec<_>>();
     let doc_type = docs[0].logical_type();
     let doc_field = rtdb_columnar::to_field("doc", &doc_type).unwrap();
-    let iids = (1i64..=2).map(|id| rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "docs")).of(&rtdb_types::EntityId::Integer(id)).0).collect::<Vec<_>>();
+    let iids = (1i64..=2).map(|id| rtdb_testkit::keys::lineage_keys().table(&TableRef::new("public", "docs")).of(&rtdb_value::id::EntityId::Integer(id)).0).collect::<Vec<_>>();
     let columns: Vec<ArrayRef> = vec![
         Arc::new(FixedSizeBinaryArray::try_from_iter(iids.iter()).unwrap()),
         Arc::new(TimestampMicrosecondArray::from(vec![12, 50]).with_timezone("UTC")),

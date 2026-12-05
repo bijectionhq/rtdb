@@ -15,12 +15,12 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::PreparedQuery;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{Documents, TxOp};
-use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, id::TableRef, timestamp::Timestamp, value::Value};
 use serde_json::{Value as Json, json};
 use sqlparser::{ast, dialect::GenericDialect, parser::Parser};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use super::{Error, Options, Record, format};
 
 mod dependencies;
@@ -165,7 +165,7 @@ impl Engine {
         let mut basis = self.session.state_mut().read_basis().await?;
         basis.timezone = "UTC".into();
         if let Some(Some(value)) = variables.get("CURRENT_TIMESTAMP") {
-            basis.current_time = rtdb_types::Instant::parse_iso(value)?;
+            basis.current_time = rtdb_value::instant_text::Instant::parse_iso(value)?;
         }
         let token = self.session.state().cancellation().child_token();
         let context = self.session.query_context_at(&basis, &token).await?;

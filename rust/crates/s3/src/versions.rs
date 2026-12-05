@@ -15,10 +15,7 @@ use rtdb_store::strong_entity_tag;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_unit_store::{IoRegion, valid_object_version};
 use rtdb_unit_store::remote::{ClassicUploadInventory, ExactAllocationDeletion, PublicationResult, PublicationUploads, provider_path};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace,
-    S3TombstoneCondition, S3TombstoneTarget,
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{PhysicalObjectVersion, S3ObjectNamespace}}, rtdb_types::{S3TombstoneCondition, S3TombstoneTarget}};
 
 #[path = "never_versioned.rs"]
 mod never_versioned;
@@ -145,7 +142,7 @@ impl VersionedInventory {
         self
     }
 
-    pub async fn terminal_release_targets(&self, key: &ObjectKey, release: &ObjectKey, publication: &rtdb_types::TerminalObjectPublication)
+    pub async fn terminal_release_targets(&self, key: &ObjectKey, release: &ObjectKey, publication: &rtdb_value::position::TerminalObjectPublication)
         -> Result<Option<[rtdb_types::S3TombstoneTarget; 2]>>
     {
         if self.terminal_allocation != Some(publication.allocation) || self.namespace != publication.namespace { return Ok(None); }

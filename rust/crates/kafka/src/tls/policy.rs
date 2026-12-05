@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use openssl::ssl::{SslContextBuilder, SslMethod, SslOptions, cipher_name};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::invalid;
 
 include!("cipher_names.rs");

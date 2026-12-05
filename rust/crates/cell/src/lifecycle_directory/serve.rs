@@ -3,10 +3,7 @@ use std::{borrow::Cow, time::Duration};
 use rtdb_store::PutOutcome;
 use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::suspension::{Resume, Suspension};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, Result, lineage::ForkFilter, sealed_frame::SealedBirth,
-    source::SourceCursor,
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, lineage::ForkFilter}, rtdb_types::{sealed_frame::SealedBirth, source::SourceCursor}};
 use sha2::{Digest, Sha256};
 
 use super::{
@@ -463,8 +460,8 @@ impl CellLifecycle {
         let act = Act::Restore { name: resolved.name.clone(), scope, to, retry_digest: Some(retry_digest), keep_as: keep_as.map(str::to_owned), kept };
         let acted = self.act(&resolved.pool, Some(db), &act).await.map_err(|error| {
             let reason = match error.code.as_str() {
-                rtdb_types::CUT_RETIRED => RestoreRefusal::Retired,
-                rtdb_types::CUT_UNSEALABLE => RestoreRefusal::Unsealable,
+                rtdb_value::error::CUT_RETIRED => RestoreRefusal::Retired,
+                rtdb_value::error::CUT_UNSEALABLE => RestoreRefusal::Unsealable,
                 "rtdb.adapter/seal-unavailable" => RestoreRefusal::SealUnavailable,
                 _ => return error.into(),
             };
@@ -559,12 +556,12 @@ impl LifecycleRefusal {
                 if error.overload_cause().is_some() || error.is(AnomalyKind::NoWriter) { return false; }
                 if error.is_gone() || error.category == AnomalyCategory::Unsupported { return true; }
                 match error.code.as_str() {
-                    rtdb_types::SUSPENDED | rtdb_types::WRITER_QUARANTINED => false,
+                    rtdb_value::error::SUSPENDED | rtdb_value::error::WRITER_QUARANTINED => false,
                     RETRY_KEY_REUSED | CLAIMED_ID_TAKEN | "rtdb.multi/fork-evidence" | "rtdb/name-taken"
-                    | rtdb_types::ADAPTER_FENCED | rtdb_types::WRITER_EPOCH_STALE | rtdb_types::UNKNOWN_TABLE
-                    | rtdb_types::NOT_ERASABLE | rtdb_types::INVALID_PREDICATE | "rtdb.auth/workload-grant"
-                    | rtdb_types::ERASE_FAMILY_FORBIDDEN | "rtdb/idempotency-key" | rtdb_types::KEY_EXPIRED
-                    | "rtdb.adapter/frame-unavailable" | rtdb_types::PIN_CONFLICT | rtdb_types::PIN_OUT_OF_WINDOW => true,
+                    | rtdb_value::error::ADAPTER_FENCED | rtdb_value::error::WRITER_EPOCH_STALE | rtdb_value::error::UNKNOWN_TABLE
+                    | rtdb_value::error::NOT_ERASABLE | rtdb_value::error::INVALID_PREDICATE | "rtdb.auth/workload-grant"
+                    | rtdb_value::error::ERASE_FAMILY_FORBIDDEN | "rtdb/idempotency-key" | rtdb_value::error::KEY_EXPIRED
+                    | "rtdb.adapter/frame-unavailable" | rtdb_value::error::PIN_CONFLICT | rtdb_value::error::PIN_OUT_OF_WINDOW => true,
                     _ => matches!(error.category, AnomalyCategory::Forbidden | AnomalyCategory::Incorrect),
                 }
             }

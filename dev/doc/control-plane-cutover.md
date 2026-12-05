@@ -133,7 +133,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
   - **Restore refusal.** A `rtdb/basis-retired` refusal of `Restore{cut}` keeps its code, category and context, and its message names the restorable range and the readable floor.
 - **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed database id's root registry: `Collector::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
   - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{db_id}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `db_id`. The agent first reads the item's version, then runs `Collector::dispose` (step 5, idempotent) and `Reclamation::collect_disposed(db_id)`, and acts on the answer:
-    - `Remaining{until}`: it re-arms the item at `until`, which is about one collection grace ahead. `until` is a `rtdb_types::Timestamp` in microseconds, and the item's `due_at` is `Millis`, so the agent divides by 1000 and fires no sooner than one second from now.
+    - `Remaining{until}`: it re-arms the item at `until`, which is about one collection grace ahead. `until` is a `rtdb_value::timestamp::Timestamp` in microseconds, and the item's `due_at` is `Millis`, so the agent divides by 1000 and fires no sooner than one second from now.
     - `Gone`: step 7. Storage has already deleted `db_id`'s registry, prefixes, ledgers and unit keys, so the agent only deletes the `dispose` item. The name went `Dropped`, or `Live(successor)`, when the item was armed (`names::finish`).
     - `rtdb/not-disposed`, or any other failure: it re-arms the item 30 seconds ahead (`DISPOSE_RETRY`), so the item is not fired on every pass. Only the other failures are returned.
   - **Safe to repeat.** Every re-arm and delete is conditioned on the version read first, so a `dispose` item that a child's detach armed again (step 6) is never moved or cleared by a stale pass.
@@ -246,7 +246,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
   `zone` was already there: `rtdb-multi` takes `--zone`, and the ECS launcher passes the task's `AvailabilityZone` from the task metadata endpoint.
   `MemberItem` is `deny_unknown_fields`, so a binary from before this change refuses member items that carry the new fields. Every reader of a cell's table must run this revision before any writer does.
 - **`NodeId`.** The peer cache's `NodeId(u128)` is `Uuid::as_u128` of the member's `cache` (falling back to its node id), via `zone_peers::peer_node`.
-  `as_u128` is big-endian. So `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the hyphenated UUID text that `rtdb_types::affinity::rank` breaks ties on all sort the same way.
+  `as_u128` is big-endian. So `NodeId`'s order, its `{:032x}` form that `PeerFetch` ranks by, and the hyphenated UUID text that `rtdb_value::affinity::rank` breaks ties on all sort the same way.
 - **Wiring.** Nodes and workers with a disk cache call `attach_peer_cache` and spawn `serve_peer_cache` on `--peer-cache-port`. The port defaults to `zone_peers::PEER_CACHE_PORT = 3003`, after peer 3001 and jobs 3002. It binds on the IP of `--peer` (node) or `--listen` (worker), and `0` picks a free port.
   Both directions use the job protocol's mTLS: `identity.client_config` and `server_config`, each with `admit_pool(scope)`.
   `peerCache.enabled: false` leaves a process out entirely: it neither asks peers nor serves them, and it advertises no `peer_cache`.
@@ -634,7 +634,7 @@ Those marked *new* do not exist yet.
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-writer-cutover.md §6
 pub async fn open_writer(&mut self, won: Won) -> Result<Pos>;         // §6.1
 pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_types::lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
-pub async fn fork(&mut self, child: rtdb_types::lineage::LineageDbId, at: u64) -> Result<(u64, rtdb_types::lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
+pub async fn fork(&mut self, child: rtdb_value::lineage::LineageDbId, at: u64) -> Result<(u64, rtdb_types::lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: writer only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor

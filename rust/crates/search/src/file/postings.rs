@@ -1,6 +1,6 @@
 use arrow_array::{Array, LargeListArray, UInt32Array, cast::AsArray, types::UInt32Type};
 use rtdb_text::Query;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 
 use super::corrupt;
 use crate::rank_windows::{extend_impact, window_of};

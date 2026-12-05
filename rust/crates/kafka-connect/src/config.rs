@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use prost::Message;
 use prost_types::Any;
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use super::error;
 
 pub use rtdb_format::generated::xtdb::kafka::connectsrc::proto;

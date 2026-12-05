@@ -16,7 +16,7 @@ use std::time::Duration;
 
 
 use rtdb_identity::{CONTROL_POOL, Certified, Clock, NodeIdentity, Scope, Usage, admit_cell};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -37,7 +37,7 @@ const REQUEST_WITHIN: Duration = Duration::from_secs(10);
 /// The TLS server name a peer dials. Peers are verified by their certificate's URI SAN, never by DNS name.
 const PEER_SERVER_NAME: &str = "rtdb-peer";
 
-use rtdb_types::lineage::LineageDbId;
+use rtdb_value::lineage::LineageDbId;
 
 /// The name the node's catalog attaches a database id under, and the key `rank` orders candidates by: its simple hex.
 pub fn catalog_name(db_id: LineageDbId) -> String { db_id.to_string() }

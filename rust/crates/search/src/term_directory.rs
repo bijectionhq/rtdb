@@ -5,7 +5,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::cow_tree::{self, DigestPageStore, Edit, PageReader, Summary};
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_text::{Query, RankScorer};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 type RunId = [u8; 32];
 

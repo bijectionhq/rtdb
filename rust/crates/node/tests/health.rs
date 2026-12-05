@@ -11,7 +11,7 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::transaction_api::settlement::Outcome;
-use rtdb_types::{Result, StructFields, Timestamp, Value};
+use rtdb_value::{error::Result, ordered::StructFields, timestamp::Timestamp, value::Value};
 
 #[path = "support/placed.rs"]
 mod placed;

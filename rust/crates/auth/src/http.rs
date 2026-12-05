@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde_json::Value;
 use url::Url;
 
@@ -100,7 +100,7 @@ impl HttpTransport for NativeHttp {
     }
 }
 
-fn body_limit() -> Anomaly { Anomaly::incorrect("rtdb.auth/response-too-large", "OIDC response exceeds configured byte limit").with_kind(rtdb_types::AnomalyKind::ConfigurationLimitExceeded) }
+fn body_limit() -> Anomaly { Anomaly::incorrect("rtdb.auth/response-too-large", "OIDC response exceeds configured byte limit").with_kind(rtdb_value::error::AnomalyKind::ConfigurationLimitExceeded) }
 fn http_error(_: reqwest::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.auth/http", "OIDC HTTP request failed") }
 fn json_bytes(value: &Value) -> Result<usize> {
     let extra = match value {

@@ -2,7 +2,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use async_trait::async_trait;
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_fold_core::temporal::basis::{Selector, window};
-use rtdb_types::{Instant, Interval, Result, TemporalBounds, Timestamp};
+use rtdb_value::{instant_text::Instant, time::{Interval, TemporalBounds}, error::Result, timestamp::Timestamp};
 
 pub enum SystemBasis {
     Admitted { limit: Option<Timestamp> },

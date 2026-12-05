@@ -10,7 +10,7 @@ use rtdb_sql::PreparedDml;
 use rtdb_tx::{scheduled_operation::ScheduledOperation, values::TxOp};
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::{SubmittedTx, TransactionResult};
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, position::{TimeBasis, TxBasis, TxId}, timestamp::Timestamp}, rtdb_types::{MemoryBudget, rtdb_v1::At}};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_auth::{DatabaseAccess, SessionIdentity};
@@ -30,7 +30,7 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
     fn cancellation(&self) -> &CancellationToken;
     fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock;
     fn now(&self) -> Timestamp;
-    fn query_instant(&self) -> rtdb_types::Instant;
+    fn query_instant(&self) -> rtdb_value::instant_text::Instant;
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>>;
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
     fn has_decision_clock(&self) -> bool;
@@ -258,7 +258,7 @@ impl<H: PlacedSessionHost> NativeSessionService<H> {
         self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), cut, cancellation).await
     }
 
-    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<QueryCapture<H::Attachment, QueryHead>>)>
     {
         self.node.ensure_open()?;
@@ -332,14 +332,14 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
     }
     async fn revalidate(&self) -> Result<()> { self.check_open()?; self.identity.revalidate(self.node.now()).await }
     fn now(&self) -> Timestamp { self.node.now() }
-    fn query_instant(&self) -> rtdb_types::Instant { self.node.query_instant() }
+    fn query_instant(&self) -> rtdb_value::instant_text::Instant { self.node.query_instant() }
     /// An uncapped basis: a fresh read of a writer-decided database captures its writer's head.
     fn snapshot_basis(&self) -> Result<TimeBasis> {
         self.node.ensure_open()?;
         self.database()?;
         Ok(TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![None])]) })
     }
-    async fn fresh_query_instant(&self) -> Result<rtdb_types::Instant> {
+    async fn fresh_query_instant(&self) -> Result<rtdb_value::instant_text::Instant> {
         if self.node.has_decision_clock() {
             Ok(self.node.receiver_time().await?.into())
         } else {
@@ -347,7 +347,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
         }
     }
 
-    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+    async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_value::instant_text::Instant>, cancellation: &CancellationToken)
         -> Result<(TimeBasis, Option<QueryCapture<H::Attachment, QueryHead>>)>
     {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
@@ -398,7 +398,7 @@ async fn open_log_sql<A: ServingAttachment>(
     attachment: &Arc<A>, at: At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<LogQueryCapture<A, QueryHead>> {
     let read = attachment.serving().query().head(at, now, cancellation).await.map_err(|error| {
-        if at == At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
+        if at == At::Linearizable && error.is(rtdb_value::error::AnomalyKind::NoWriter) {
             lost_placement(attachment.name())
         } else {
             error
@@ -408,7 +408,7 @@ async fn open_log_sql<A: ServingAttachment>(
 }
 
 fn lost_placement(database: &str) -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
+    Anomaly::new(AnomalyCategory::Unavailable, rtdb_value::error::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
 
 fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }

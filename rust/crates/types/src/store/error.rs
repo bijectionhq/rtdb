@@ -114,9 +114,9 @@ impl Error {
     }
 }
 
-impl From<Error> for crate::Anomaly {
+impl From<Error> for rtdb_value::error::Anomaly {
     fn from(error: Error) -> Self {
-        use crate::{Anomaly, AnomalyCategory as Category, AnomalyKind};
+        use rtdb_value::error::{Anomaly, AnomalyCategory as Category, AnomalyKind};
         let message = error.to_string();
         let kind = match &error {
             Error::MemoryLimit { .. } => Some(AnomalyKind::ResourceExhausted),
@@ -186,22 +186,22 @@ mod tests {
     #[test]
     fn local_permission_denials_preserve_the_path_and_typed_category() {
         let path = PathBuf::from("/isolated/meta/trie.arrow");
-        let anomaly = crate::Anomaly::from(Error::io(&path, std::io::Error::new(std::io::ErrorKind::PermissionDenied, "injected access policy")));
-        assert_eq!(anomaly.category, crate::AnomalyCategory::Forbidden);
+        let anomaly = rtdb_value::error::Anomaly::from(Error::io(&path, std::io::Error::new(std::io::ErrorKind::PermissionDenied, "injected access policy")));
+        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["path"], serde_json::json!(path));
-        let generic = crate::Anomaly::from(Error::io("/isolated/other", std::io::Error::other("PermissionDenied")));
-        assert_eq!(generic.category, crate::AnomalyCategory::Unavailable);
+        let generic = rtdb_value::error::Anomaly::from(Error::io("/isolated/other", std::io::Error::other("PermissionDenied")));
+        assert_eq!(generic.category, rtdb_value::error::AnomalyCategory::Unavailable);
         assert_eq!(generic.code, "rtdb.storage/io");
     }
 
     #[test]
     fn failed_abort_preserves_the_upload_classification_and_both_diagnostics() {
-        let anomaly = crate::Anomaly::from(Error::MultipartAbort {
+        let anomaly = rtdb_value::error::Anomaly::from(Error::MultipartAbort {
             upload: Box::new(Error::PermissionDenied { key: "meta/trie.arrow".into(), message: "upload denied".into() }),
             abort: Box::new(Error::Remote { key: "meta/trie.arrow".into(), message: "abort unavailable".into() }),
         });
-        assert_eq!(anomaly.category, crate::AnomalyCategory::Forbidden);
+        assert_eq!(anomaly.category, rtdb_value::error::AnomalyCategory::Forbidden);
         assert_eq!(anomaly.code, "rtdb.storage/permission-denied");
         assert_eq!(anomaly.context["key"], "meta/trie.arrow");
         assert_eq!(anomaly.context["multipart-abort"]["code"], "rtdb.storage/remote");
@@ -211,18 +211,18 @@ mod tests {
 
     #[test]
     fn a_missing_object_reports_xtdbs_text_and_its_kind() {
-        let missing = crate::Anomaly::from(Error::MissingObject("tables/public$foo/data/l00-rc-b00.arrow".into()));
+        let missing = rtdb_value::error::Anomaly::from(Error::MissingObject("tables/public$foo/data/l00-rc-b00.arrow".into()));
         assert_eq!(missing.message.as_deref(), Some("Object tables/public$foo/data/l00-rc-b00.arrow doesn't exist."));
-        assert!(missing.is(crate::AnomalyKind::MissingObject));
-        assert_eq!(crate::AnomalyKind::from_wire_code(&missing.code), Some(crate::AnomalyKind::MissingObject));
-        let short = crate::Anomaly::from(Error::InvalidRange { key: "k".into(), start: 0, end: 9, length: 4 });
-        assert!(short.is(crate::AnomalyKind::CorruptObject));
+        assert!(missing.is(rtdb_value::error::AnomalyKind::MissingObject));
+        assert_eq!(rtdb_value::error::AnomalyKind::from_wire_code(&missing.code), Some(rtdb_value::error::AnomalyKind::MissingObject));
+        let short = rtdb_value::error::Anomaly::from(Error::InvalidRange { key: "k".into(), start: 0, end: 9, length: 4 });
+        assert!(short.is(rtdb_value::error::AnomalyKind::CorruptObject));
     }
 
     #[test]
     fn only_the_memory_limit_is_resource_exhaustion() {
-        let exhausted = crate::Anomaly::from(Error::MemoryLimit { requested: 2, limit: 1, retained: 0 });
-        assert!(exhausted.is(crate::AnomalyKind::ResourceExhausted));
-        assert_eq!(exhausted.category, crate::AnomalyCategory::Busy);
+        let exhausted = rtdb_value::error::Anomaly::from(Error::MemoryLimit { requested: 2, limit: 1, retained: 0 });
+        assert!(exhausted.is(rtdb_value::error::AnomalyKind::ResourceExhausted));
+        assert_eq!(exhausted.category, rtdb_value::error::AnomalyCategory::Busy);
     }
 }

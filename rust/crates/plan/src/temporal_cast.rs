@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit};
+use rtdb_value::{error::{Anomaly, Result}, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}};
 use serde::{Deserialize, Serialize};
 
 /// Zone metadata for a cast result.

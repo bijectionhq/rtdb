@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::BTreeMap, mem::size_of, sync::Arc};
 use postgres_protocol::authentication::{md5_hash, sasl::{ChannelBinding, ScramSha256}};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{Format, source_snapshot_format};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt}, net::TcpStream};
 use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 use crate::{Remote, SslMode};
@@ -293,13 +293,13 @@ impl<'a> Input<'a> {
 pub(crate) fn server_error(bytes: &[u8]) -> Result<Anomaly> {
     let mut input = Input::new(bytes); let mut fields = BTreeMap::new();
     loop { let kind = input.u8()?; if kind == 0 { break; } fields.insert(kind, input.string()?.to_owned()); }
-    let mut error = Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "xtdb.postgres/server-error", fields.remove(&b'M').unwrap_or_else(|| "PostgreSQL rejected the command".into()));
+    let mut error = Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "xtdb.postgres/server-error", fields.remove(&b'M').unwrap_or_else(|| "PostgreSQL rejected the command".into()));
     if let Some(state) = fields.remove(&b'C') { error = error.with_context("sql-state", state.into()); }
     if let Some(detail) = fields.remove(&b'D') { error = error.with_context("detail", detail.into()); }
     Ok(error)
 }
 pub(crate) fn protocol(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("xtdb.postgres/protocol-error", error.to_string()) }
-pub(crate) fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "xtdb.postgres/connection-error", error.to_string()) }
+pub(crate) fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "xtdb.postgres/connection-error", error.to_string()) }
 
 #[cfg(test)]
 mod tests {

@@ -1,7 +1,7 @@
 use rtdb_types::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, expression_type};
 use rtdb_plan::{Expr, Schema};
-use rtdb_types::{LogicalType, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]
 fn repeated_typing_releases_scratch_while_the_caller_scope_remains_alive() {

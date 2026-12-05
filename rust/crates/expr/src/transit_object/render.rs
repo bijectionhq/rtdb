@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly,Result};
+use rtdb_value::error::{Anomaly, Result};
 use super::{Map,Object,Reg,Throwable,Time,hash,invalid,keyword_value,number};
 use super::allocation::{Text,path_capacity};
 use crate::admission::Admission;
@@ -70,7 +70,7 @@ pub(super) fn write_printed(text: &mut Text<'_>,value: &Object) -> Result<()> {
         Object::Map(values) => map(text,values),
         Object::TxKey(value) => { text.push("#xt/tx-key ")?;map(text,&Map::from_entries(value.entries().map(|(key,value)|(key.clone(),value.clone())))?) }
         Object::Uri(value) => {
-            let uri = rtdb_types::UriParts::parse(value)?;text.admission().reserve(uri.ascii_allocation_bound()?)?;
+            let uri = rtdb_value::uri::UriParts::parse(value)?;text.admission().reserve(uri.ascii_allocation_bound()?)?;
             text.push("#xt/uri ")?;quoted(text,&uri.to_ascii_string())
         }
         Object::Uuid(value) => { text.admission().reserve(64)?;text.push("#uuid ")?;quoted(text,&uuid(value)) }
@@ -135,7 +135,7 @@ fn uuid(value: &[i64;2]) -> String { uuid::Uuid::from_u128((u128::from(value[0] 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::transit::{TransitValue as T,encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     use super::super::tagged;
 
     #[test]

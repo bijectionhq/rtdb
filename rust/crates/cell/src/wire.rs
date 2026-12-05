@@ -12,7 +12,7 @@ use rtdb_store::directory::{Cell, Db, Millis, Pool};
 use crate::registers::route::Tier;
 use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
 use logkeeper_contract::KeyDigest;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::edge::writer_digest;
@@ -65,7 +65,7 @@ pub enum Act {
         evidence: Vec<u8>,
         tier: Tier,
         expires_at: Millis,
-        filter: rtdb_types::lineage::ForkFilter,
+        filter: rtdb_value::lineage::ForkFilter,
     },
     AttachFork { name: String, db: Db, tier: Tier },
     ReadForkTime,
@@ -399,7 +399,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             let outcome = lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await?;
             let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
                 Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
-                    rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
                 ))?)
             } else { None };
             Acted { sealed, ..plain(outcome) }
@@ -409,7 +409,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             let outcome = lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await?;
             let sealed = if matches!(outcome, Outcome::Created { db } if db == child) {
                 Some(lifecycle.confirm_fork_birth(child).await?.ok_or_else(|| Anomaly::new(
-                    rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
+                    rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/fork-birth-pending", "The child has not sealed its birth",
                 ))?)
             } else { None };
             Acted { sealed, ..plain(outcome) }

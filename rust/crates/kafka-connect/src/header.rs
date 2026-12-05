@@ -1,12 +1,12 @@
 use std::{str::FromStr, sync::Arc};
-use rtdb_types::{DecimalValue, Result, Value};
+use rtdb_value::{decimal_text::DecimalValue, error::Result, value::Value};
 use super::{ConnectData, ConnectSchema, SchemaKind, error};
 
 pub(super) fn decode_with_environment(bytes: Option<&[u8]>, environment: &Arc<super::DateEnvironment>) -> Result<ConnectData> {
     let Some(bytes) = bytes else { return Ok(ConnectData::null()); };
     match literal_with_environment(&String::from_utf8_lossy(bytes), environment) {
         Ok(value) => Ok(value),
-        Err(cause) if cause.category == rtdb_types::AnomalyCategory::Incorrect => Ok(typed(SchemaKind::Bytes, Value::Binary(bytes.to_vec()))),
+        Err(cause) if cause.category == rtdb_value::error::AnomalyCategory::Incorrect => Ok(typed(SchemaKind::Bytes, Value::Binary(bytes.to_vec()))),
         Err(cause) => Err(cause),
     }
 }
@@ -52,21 +52,21 @@ impl Parser<'_> {
         let collection = if self.can("[") { Some(self.array(depth + 1)) } else if self.can("{") { Some(self.map(depth + 1)) } else { None };
         match collection {
             Some(Ok(value)) => return Ok(value),
-            Some(Err(cause)) if cause.category != rtdb_types::AnomalyCategory::Incorrect => return Err(cause),
+            Some(Err(cause)) if cause.category != rtdb_value::error::AnomalyCategory::Incorrect => return Err(cause),
             _ => (),
         }
         self.next = mark;
         let token = self.take()?.to_owned();
         if token.trim().is_empty() { return Ok(typed(SchemaKind::String, Value::Utf8(token))); }
         let token = token.trim();
-        if token.starts_with(|character: char| rtdb_types::decimal_digit(character).is_some()) {
+        if token.starts_with(|character: char| rtdb_value::decimal_text::decimal_digit(character).is_some()) {
             if self.next + 4 <= self.tokens.len() {
                 let extended = format!("{token}{}", self.tokens[self.next..self.next + 4].concat());
                 if let Some(value) = temporal(&extended,self.environment)? { self.next += 4; return Ok(value); }
             }
             if let Some(value) = temporal(token,self.environment)? { return Ok(value); }
         }
-        if token.starts_with(|character: char| rtdb_types::decimal_digit(character).is_some() || character == '+' || character == '-') { if let Ok(value) = number(token) { return Ok(value); } }
+        if token.starts_with(|character: char| rtdb_value::decimal_text::decimal_digit(character).is_some() || character == '+' || character == '-') { if let Ok(value) = number(token) { return Ok(value); } }
         if embedded { Err(error("header-parse", "Invalid embedded header literal")) } else { Ok(typed(SchemaKind::String, Value::Utf8(self.original.into()))) }
     }
     fn array(&mut self, depth: usize) -> Result<ConnectData> {
@@ -143,7 +143,7 @@ fn align(value: Value, schema: &ConnectSchema) -> Result<Value> {
     Ok(value)
 }
 fn number(text: &str) -> Result<ConnectData> {
-    let spelling = rtdb_types::decimal_spelling(text).map_err(|cause| error("header-parse", cause))?;
+    let spelling = rtdb_value::decimal_text::decimal_spelling(text).map_err(|cause| error("header-parse", cause))?;
     let text = spelling.ascii();
     let decimal = bigdecimal::BigDecimal::from_str(text).map_err(|cause| error("header-parse", cause))?;
     let (coefficient, scale) = decimal.as_bigint_and_exponent();
@@ -191,7 +191,7 @@ fn temporal(text: &str, environment: &Arc<super::DateEnvironment>) -> Result<Opt
     let mut pattern = super::DatePattern::compile(pattern,Arc::clone(environment),false)?;
     let millis = match pattern.read(&text) {
         Ok(value) => value,
-        Err(cause) if cause.category == rtdb_types::AnomalyCategory::Incorrect => return Ok(None),
+        Err(cause) if cause.category == rtdb_value::error::AnomalyCategory::Incorrect => return Ok(None),
         Err(cause) => return Err(cause),
     };
     let value = super::data::date_value(millis);

@@ -22,7 +22,7 @@ pub trait ExchangeCall<D, P, Grant, Cutoff>: Send + Sync {
     fn verified_credential(&self) -> bool;
     fn origin(&self) -> RequestOrigin;
     fn principal(&self) -> &Arc<P>;
-    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_types::Result<Arc<P>>;
+    fn authenticate_subscription(&self, capability_chain: &[u8]) -> rtdb_value::error::Result<Arc<P>>;
     fn database_name(&self) -> &str;
     fn cancellation(&self) -> &CancellationToken;
     fn memory(&self) -> &Arc<MemoryBudget>;

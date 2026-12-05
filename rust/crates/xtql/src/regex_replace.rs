@@ -1,6 +1,6 @@
 use std::{alloc::Layout, sync::Arc};
 use rtdb_plan::{RegexForm, RegexReplacement};
-use rtdb_types::{Anomaly, MemoryReservation, Result, Value};
+use {rtdb_value::{error::{Anomaly, Result}, value::Value}, rtdb_types::MemoryReservation};
 use crate::{Edn, EdnKind, FormAllocation};
 
 pub(crate) fn metadata(arguments: &[Edn], allocation: FormAllocation<'_>) -> Result<RegexReplacement> {
@@ -20,7 +20,7 @@ impl<'source> Walk<'_, 'source> {
                 FormAllocation::Tracked(memory) => Some(Arc::try_unwrap(memory.reserve(bytes)?).expect("new scratch reservation is unique")),
             };
             let mut next = Vec::new();
-            next.try_reserve_exact(capacity).map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_types::AnomalyKind::ResourceExhausted))?;
+            next.try_reserve_exact(capacity).map_err(|cause| Anomaly::incorrect("rtdb/allocation-failed", cause.to_string()).with_kind(rtdb_value::error::AnomalyKind::ResourceExhausted))?;
             next.append(&mut self.events);
             drop(std::mem::replace(&mut self.events, next));
             self.reservation = reservation;
@@ -29,7 +29,7 @@ impl<'source> Walk<'_, 'source> {
         Ok(())
     }
 }
-fn size() -> Anomaly { Anomaly::incorrect("rtdb.plan/regex-metadata-size", "Regex metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size() -> Anomaly { Anomaly::incorrect("rtdb.plan/regex-metadata-size", "Regex metadata exceeds addressable memory").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 
 fn form(value: &Edn, allocation: FormAllocation<'_>) -> Result<RegexForm> {
     if matches!(value.kind, EdnKind::Nil) { return Ok(RegexForm::default()); }

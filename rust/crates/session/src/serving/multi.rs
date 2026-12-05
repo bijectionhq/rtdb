@@ -29,10 +29,7 @@ use rtdb_cell::database_handle::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
-    rtdb_v1::{At, Basis, ClaimEvidence},
-};
+use {rtdb_value::{error::{Anomaly, AnomalyCategory, AnomalyKind, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis}, rtdb_types::{MemoryBudget, MemoryReservation, rtdb_v1::{At, ClaimEvidence}}};
 use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
 use work_gate::WriterWorkGate;
@@ -450,7 +447,7 @@ impl Attachment {
         if self.access.as_ref().is_none_or(|access| access.admits(principal)) {
             return Ok(());
         }
-        Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "xtdb.authz/database-not-granted",
+        Err(Anomaly::new(rtdb_value::error::AnomalyCategory::Forbidden, "xtdb.authz/database-not-granted",
             "The authenticated principal has no grant for this database"))
     }
 
@@ -1147,7 +1144,7 @@ mod tests {
     };
     use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
     use rtdb_types::transaction_api::settlement::Outcome;
-    use rtdb_types::{EntityId, Interval, StructFields, Value};
+    use rtdb_value::{id::EntityId, time::Interval, ordered::StructFields, value::Value};
     use uuid::Uuid;
 
     use super::*;
@@ -1817,7 +1814,7 @@ mod tests {
         use rtdb_tx::transact::{Declaration, Guard, Version};
         use rtdb_types::transaction_api::REQUIREMENT_FAILED;
         use rtdb_fold_persisted::meta::Visibility;
-        use rtdb_types::rtdb_v1::LabelScope;
+        use rtdb_types::kernel::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -2256,7 +2253,7 @@ mod tests {
         writer.write().transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
         let opened = writer.query().open(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
         let predecessor = opened.tx_basis().unwrap();
-        let own = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
+        let own = rtdb_value::position::TransactionKey { tx_id: rtdb_value::position::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
         let buffer = rtdb_fold_persisted::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
         let basis = InflightBasis::of(&rtdb_fold_persisted::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
 
@@ -2334,7 +2331,7 @@ mod tests {
         let shared = parent.write().transact(note(1, 1, "pii").into(), &cancellation).await.unwrap().basis;
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2372,7 +2369,7 @@ mod tests {
         parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
@@ -2414,7 +2411,7 @@ mod tests {
         parent.write().transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let mut protected = note(3, 1, "revoked");
@@ -2455,7 +2452,7 @@ mod tests {
         let inventory_sha256 = parent.maintenance().applied_head().await.unwrap().meta.custody_inventory(group).unwrap().sha256;
         parent.handle.transact(single(4, Op::RevokeCustodyGroup { group, inventory_sha256 }).into()).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
         let own = child.write().transact(note(5, 3, "own").into(), &cancellation).await.unwrap().basis;
@@ -2500,7 +2497,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2522,7 +2519,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         parent.write().transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = Attachment::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
@@ -2562,7 +2559,7 @@ mod tests {
         }
         parent.write().transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.maintenance().retained_root(None).await.unwrap();
-        parent.maintenance().fork_at(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
+        parent.maintenance().fork_at(rtdb_value::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = cell.writer(child_id, 1).await;
         let child = Attachment::new(DatabaseHandle::open(if custody { child.with_row_custody().unwrap() } else { child }), Arc::clone(&cell.memory));
@@ -2739,7 +2736,7 @@ mod tests {
     async fn both_heads_give_a_scoped_read_the_same_label_filter() {
         use rtdb_tx::transact::Declaration;
         use rtdb_fold_persisted::meta::Visibility;
-        use rtdb_types::rtdb_v1::LabelScope;
+        use rtdb_types::kernel::LabelScope;
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -2882,13 +2879,13 @@ mod tests {
         let cancellation = CancellationToken::new();
         let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
         let refusal = db_writer.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.err().unwrap();
-        assert_eq!(refusal.code, rtdb_types::NOT_HELD, "the deposed writer does not answer from its stale state");
+        assert_eq!(refusal.code, rtdb_value::error::NOT_HELD, "the deposed writer does not answer from its stale state");
         let store = StoreRead {
             range: KeyRange { start: Vec::new(), end: None },
             after: None, limit: 1, projection: rtdb_types::store::read::Projection::Keys, filter: None, reverse: false,
         };
         assert_eq!(db_writer.store().read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
-            rtdb_types::NOT_HELD, "the byte store is fenced the same way");
+            rtdb_value::error::NOT_HELD, "the byte store is fenced the same way");
         let view = successor.query().open(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second, "the new writer serves its own commit");
     }
@@ -3168,7 +3165,7 @@ mod tests {
         reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), rtdb_types::adapter::SubmitSeal::Exact, None, &cancel).await.unwrap();
         reopened.maintenance().flush().await.unwrap();
         let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
-        assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
+        assert_eq!(refused.code, rtdb_value::error::CUT_RETIRED);
     }
 
     #[tokio::test]
@@ -3221,7 +3218,7 @@ mod tests {
         ], "the flushed write and the live one, each at its position");
         assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
-        let outside = rtdb_types::rtdb_v1::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
+        let outside = rtdb_types::kernel::LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
         let AdapterChanges::Touches { touches: scoped, .. } = driver.adapter_changes(request(0, Some(outside)), &cancel).await.unwrap() else {
             panic!("no restore lies under the cursor")
         };

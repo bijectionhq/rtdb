@@ -7,7 +7,7 @@ use rtdb_fold_persisted::meta::store_rows::StoreReads;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_types::applied_cut::Cut;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value};
+use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, ordered::StructFields, value::Value};
 
 /// The selected rows and total row count at one captured cut.
 pub async fn visible_rows(

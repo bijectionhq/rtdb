@@ -15,7 +15,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
-use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, Anomaly, EventHeader, EventOp, Iid, Interval, Result, StatsSeed, TableRef, TemporalBounds, Timestamp, Value};
+use rtdb_value::{time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, EventHeader, EventOp, Interval, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, value::Value};
 use rtdb_types::object_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, CandidateScores, Head, LiveSearchTerms, MatchAnswers, OpenedRange, PageRange, PageTest, RangeFile,
@@ -1233,7 +1233,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         Ok(rtdb_query_columnar::Column::Arrow {
             array: Arc::new(values.finish()),
             field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
-            logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::F64).maybe()),
+            logical: Some(rtdb_value::logical::LogicalType::Scalar(rtdb_value::logical::ScalarType::F64).maybe()),
         })
     }
 }
@@ -1243,6 +1243,6 @@ pub fn live_match(live: Option<&dyn LiveSearchTerms>, row: &ResolvedRow<(u32, u3
     live?.matches(&batches[row.source.0 as usize], row.source.1 as usize, query).map(Some)
 }
 
-fn recency(date: Option<rtdb_types::CivilDate>) -> Result<Timestamp> {
+fn recency(date: Option<rtdb_value::calendar::CivilDate>) -> Result<Timestamp> {
     date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid("recency", "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
 }

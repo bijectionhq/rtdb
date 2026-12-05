@@ -1,6 +1,6 @@
 use logkeeper_contract::Lsn;
 use rtdb_log::{FreshCut, FreshProbe};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::seat::{SeatLifecycle, SeatStatus};
 

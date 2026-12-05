@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, position::WireBasis as Basis};
 
 pub type CustodyGroupId = [u8; 16];
 
@@ -151,8 +151,8 @@ fn response_registration_expires_at_its_exclusive_cutoff() {
 }
 
 pub fn erased_under_view() -> Anomaly {
-    crate::Anomaly::new(
-        crate::AnomalyCategory::NotFound,
+    rtdb_value::error::Anomaly::new(
+        rtdb_value::error::AnomalyCategory::NotFound,
         "rtdb/erased-under-view",
         "The view requires an erased key generation",
     )

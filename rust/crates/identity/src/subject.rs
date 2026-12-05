@@ -8,7 +8,7 @@
 
 use std::{fmt, time::SystemTime};
 
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 const PREFIX: &str = "urn:logkeeper:";

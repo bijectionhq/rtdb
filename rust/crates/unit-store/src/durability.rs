@@ -16,12 +16,12 @@ pub enum AppleSync {
 impl AppleSync {
     /// Absent or blank keeps `Full`; trimmed, case-insensitive `full` or `fsync` selects a policy.
     /// - Errors: any other value, so that a typo cannot choose a durability policy.
-    pub fn from_setting(setting: Option<&str>) -> rtdb_types::Result<Self> {
+    pub fn from_setting(setting: Option<&str>) -> rtdb_value::error::Result<Self> {
         match setting.map(str::trim) {
             None | Some("") => Ok(Self::Full),
             Some(value) if value.eq_ignore_ascii_case("full") => Ok(Self::Full),
             Some(value) if value.eq_ignore_ascii_case("fsync") => Ok(Self::Fsync),
-            Some(_) => Err(rtdb_types::Anomaly::incorrect("rtdb.storage/apple-sync", "The Apple sync policy must be 'full' or 'fsync'")),
+            Some(_) => Err(rtdb_value::error::Anomaly::incorrect("rtdb.storage/apple-sync", "The Apple sync policy must be 'full' or 'fsync'")),
         }
     }
 }

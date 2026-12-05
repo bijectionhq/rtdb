@@ -5,7 +5,7 @@ use arrow_array::{
     builder::FixedSizeBinaryBuilder, cast::AsArray, types::{Float64Type, Int64Type, UInt8Type, UInt32Type, UInt64Type},
 };
 use futures::{Stream, TryStreamExt};
-use rtdb_types::{MemoryBudget, MemoryReservation, Result};
+use {rtdb_types::{MemoryBudget, MemoryReservation}, rtdb_value::error::Result};
 
 use super::{
     corrupt, fault,

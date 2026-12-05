@@ -15,7 +15,7 @@ use arrow_schema::{ArrowError, DataType, Schema, SchemaRef, UnionMode};
 use bytes::Bytes;
 use rtdb_columnar::{BufferIdentity, OwnedBatch, RetainedArray};
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 mod decoded_schema;
 mod event_projection;
@@ -2924,7 +2924,7 @@ fn projected_ranges_omit_unselected_buffers() {
 #[test]
 fn narrow_event_run_preserves_page_and_event_ordinals() {
     use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::{Iid, Interval, LogicalType, ScalarType, StructFields, Timestamp, Value, rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN}};
+    use {rtdb_value::{id::Iid, time::Interval, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, value::Value, position::WireBasis as Basis}, rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN};
 
     let fields = StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
@@ -3136,7 +3136,7 @@ fn projected_page_declines_dictionaries_and_mismatched_schemas_before_decode() {
 #[test]
 fn seekable_event_projection_funds_only_selected_decode_and_wire_with_unknown_null_counts() {
     use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::{Iid, Interval, StructFields, Timestamp, Value};
+    use rtdb_value::{id::Iid, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value};
 
     let event = StoredEvent {
         position: None, origin: None, entity_key: None, iid: Iid([4; 16]),

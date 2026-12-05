@@ -1,7 +1,7 @@
-use rtdb_types::CivilDate;
-use rtdb_types::Result;
+use rtdb_value::calendar::CivilDate;
+use rtdb_value::error::Result;
 
-fn invalid() -> rtdb_types::Anomaly { crate::error("xtql/invalid-literal", "Invalid Clojure inst literal") }
+fn invalid() -> rtdb_value::error::Anomaly { crate::error("xtql/invalid-literal", "Invalid Clojure inst literal") }
 
 pub(crate) fn parse(text: &str) -> Result<i64> {
     let bytes = text.as_bytes();

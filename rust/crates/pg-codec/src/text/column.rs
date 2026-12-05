@@ -8,8 +8,8 @@ use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeListArray, ListArray, N
 use arrow_buffer::{IntervalMonthDayNano, NullBuffer, NullBufferBuilder, OffsetBuffer, i256};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::BatchBuilder;
-use rtdb_format::transit::{TransitValue, decode_json, decode_json_in, encode_msgpack, msgpack_allocation_bound};
-use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TimeUnit};
+use {rtdb_value::transit_value::TransitValue, rtdb_format::transit::decode_json, rtdb_format::transit::decode_json_in, rtdb_format::transit::encode_msgpack, rtdb_format::transit::msgpack_allocation_bound};
+use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType, TimeUnit}, pg::PgType};
 
 use super::{bytea, invalid, interval, interval_type, local_timestamp_micros, parse_boolean, parse_decimal, parse_uuid, read_tstzrange, float, float32, visit_array, zoned_timestamp_micros};
 
@@ -28,7 +28,7 @@ pub fn read_text_column<'a>(oid: u32, count: usize, mut cell: impl FnMut(usize) 
         20 => primitive::<Int64Type>(count, cell, |text| text.parse().map_err(invalid))?,
         700 => primitive::<Float32Type>(count, cell, float32)?,
         701 => primitive::<Float64Type>(count, cell, float)?,
-        1083 => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_types::parse_iso_local_time(text)? as i64))?,
+        1083 => primitive::<Time64NanosecondType>(count, cell, |text| Ok(rtdb_value::calendar::parse_iso_local_time(text)? as i64))?,
         11112 => primitive::<DurationMicrosecondType>(count, cell, crate::interval::duration_micros)?,
         1007 => list(count, cell, false, PrimitiveBuilder::<Int32Type>::new(), append_integer_row::<Int32Type>)?,
         1016 => list(count, cell, false, PrimitiveBuilder::<Int64Type>::new(), append_integer_row::<Int64Type>)?,
@@ -218,7 +218,7 @@ pub fn read_source_text_column<'a>(
                 }
                 Ok(Arc::new(builder.finish()))
             })?,
-        1082 => scalar_column(name, count, cell, output, rtdb_types::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
+        1082 => scalar_column(name, count, cell, output, rtdb_value::calendar::CivilDate::parse_iso, |_| ScalarType::DateDay, |_| 0,
             |_, rows| native_array::<Date32Type, _>(rows, |date| i32::try_from(date.epoch_day()).map_err(|_| {
                 Anomaly::incorrect("xtdb/date-out-of-range", format!("Date {date} is outside the range of its Arrow date type"))
             })))?,
@@ -241,7 +241,7 @@ pub fn read_source_text_column<'a>(
         1700 => scalar_column(name, count, cell, output, parse_decimal,
             |value| ScalarType::Decimal { precision: value.precision, scale: value.scale, bit_width: value.bit_width },
             |value| value.unscaled.len(), |field, rows| {
-                let decimal_width = |_| Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
+                let decimal_width = |_| Anomaly::incorrect("rtdb/decimal-width", "Decimal coefficient must fill its declared signed width").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded);
                 if matches!(field.data_type(), DataType::Decimal128(_, _)) {
                     let values = rows.into_iter().map(|value| value.map(|value| {
                         value.unscaled.as_slice().try_into().map(i128::from_be_bytes).map_err(decimal_width)
@@ -437,7 +437,7 @@ fn scalar_column<'a, P>(
     let bytes = column_scratch(count, row_bytes, payload, 8)?
         .checked_add(name.len()).ok_or_else(text_allocation_overflow)?;
     let mut scratch = output.reserve_scratch(bytes)?;
-    let mut types = rtdb_types::OrderedSet::new();
+    let mut types = rtdb_value::ordered::OrderedSet::new();
     let mut rows = Vec::with_capacity(count);
     for row in 0..count {
         let value = cell(row)?.map(&mut parse).transpose()?;
@@ -478,7 +478,7 @@ fn scalar_column<'a, P>(
                 for (leg, value) in rows {
                     ids.push(leg as i8);
                     offsets.push(i32::try_from(children[leg].len()).map_err(|_| {
-                        Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded)
+                        Anomaly::incorrect("rtdb/union-offset-overflow", "Union child exceeds i32 offsets").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded)
                     })?);
                     children[leg].push(value);
                 }
@@ -604,7 +604,7 @@ fn null_column(name: &str, count: usize) -> Result<(Field, ArrayRef)> {
 mod tests {
     use super::*;
     use crate::read_text;
-    use rtdb_types::Value;
+    use rtdb_value::value::Value;
 
     #[test]
     fn source_column_matches_legacy_ipc_for_fixed_layouts() {

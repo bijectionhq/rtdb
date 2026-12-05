@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Result, Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 /// A row and the lease charging it; a lease may be shared by the rows of one page, so the row records its own size.
 pub struct OwnedRow { pub values: Vec<Value>, _reservation: Arc<MemoryReservation>, bytes: usize }
@@ -99,7 +99,7 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
 pub enum EmissionMode { ArrowFields, Execution }
 
 impl EmissionMode {
-    pub fn field_type(self, ty: &rtdb_types::LogicalType) -> rtdb_types::LogicalType {
+    pub fn field_type(self, ty: &rtdb_value::logical::LogicalType) -> rtdb_value::logical::LogicalType {
         match self { Self::ArrowFields => ty.clone(), Self::Execution => rtdb_columnar::execution_type(ty) }
     }
 }

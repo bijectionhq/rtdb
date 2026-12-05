@@ -5,7 +5,7 @@ use rtdb_log::{DatabaseLog, head_feed::{HeadFeed, notifier::FeedListener}};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::registers::Registers;
 use rtdb_store::directory::registers::suspension::{Resume, Suspension, SuspensionRecord, SuspensionRegisters};
-use rtdb_types::{Anomaly, Result, sealed_frame::SealedFrames};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_types::sealed_frame::SealedFrames};
 use rtdb_types::frame_header::ForkFilterOpening;
 use rtdb_writer::DomainStorage;
 use rtdb_types::feed_key::FeedInterval;

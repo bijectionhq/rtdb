@@ -21,7 +21,7 @@ use rtdb_fold_core::erase_mask::{LineageErasures, ErasedSubjects};
 use rtdb_fold_core::erase_mask::LedgerMark;
 use rtdb_types::store::ObjectKey;
 use rtdb_unit_store::ObjectStore;
-use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
+use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp, position::Pos}, rtdb_types::ErasePredicate};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -47,7 +47,7 @@ pub const SUBJECT_BYTES: u64 = 64;
 pub const OVERTAKEN: &str = "rtdb/publish-ledger-overtaken";
 
 pub fn overtaken_refusal() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Conflict, OVERTAKEN,
+    Anomaly::new(rtdb_value::error::AnomalyCategory::Conflict, OVERTAKEN,
         "An erase ledger of the lineage chain holds an entry newer than the job was planned against; it is planned again")
 }
 
@@ -55,7 +55,7 @@ pub fn overtaken_refusal() -> Anomaly {
 fn within(subjects: usize, limit: u64) -> Result<()> {
     let bytes = (subjects as u64).saturating_mul(SUBJECT_BYTES);
     if bytes > limit {
-        return Err(Anomaly::overloaded_with(rtdb_types::OverloadCause::Erase,
+        return Err(Anomaly::overloaded_with(rtdb_value::error::OverloadCause::Erase,
             format!("The lineage chain's erase ledgers hold {bytes} bytes of erased iids, above the {limit} a database holds")));
     }
     Ok(())

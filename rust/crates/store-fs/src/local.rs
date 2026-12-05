@@ -191,7 +191,7 @@ pub struct LocalCheckpointReader<'a> {
 
 impl LocalCheckpointReader<'_> {
     pub fn read(&self, key: &ObjectKey, memory: &Arc<rtdb_types::MemoryBudget>)
-        -> rtdb_types::Result<RetainedBytes> {
+        -> rtdb_value::error::Result<RetainedBytes> {
         let _admission = self.io.admit()?;
         if let Some(lease) = self.lease { lease.check()?; }
         if let Some(member) = self.segments.open(key)? {
@@ -238,8 +238,8 @@ impl LocalStore {
 
     /// Reads a published local checkpoint under the caller's current recovery view.
     pub async fn read_checkpoint<T: Send + 'static>(
-        &self, read: impl FnOnce(LocalCheckpointReader<'_>) -> rtdb_types::Result<T> + Send + 'static,
-    ) -> rtdb_types::Result<T> {
+        &self, read: impl FnOnce(LocalCheckpointReader<'_>) -> rtdb_value::error::Result<T> + Send + 'static,
+    ) -> rtdb_value::error::Result<T> {
         let io = self.io.clone();
         let segments = Arc::clone(&self.segments);
         let lease = IoRegion::current_read_lease();
@@ -296,36 +296,36 @@ impl LocalStore {
     }
 
     /// Retains local recovery media while startup opens its checkpoint and replica cursor.
-    pub async fn hold_recovery_open(&self) -> rtdb_types::Result<Arc<dyn Send + Sync>> {
-        let ledger = self.catalog.as_ref().ok_or_else(|| rtdb_types::Anomaly::unsupported(
+    pub async fn hold_recovery_open(&self) -> rtdb_value::error::Result<Arc<dyn Send + Sync>> {
+        let ledger = self.catalog.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/recovery-hold", "This store has no local catalog ledger"))?.clone();
         Ok(Arc::new(self.io.read(ledger, "recovery-open", |ledger, _| Ok(ledger.hold_recovery_open())).await??))
     }
 
     /// Acquires exclusive recovery custody, or returns `None` while the gate is held.
     /// The last guard clone releases custody on drop.
-    pub async fn try_lock_recovery_deletion(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
-        let ledger = self.catalog.as_ref().ok_or_else(|| rtdb_types::Anomaly::unsupported(
+    pub async fn try_lock_recovery_deletion(&self) -> rtdb_value::error::Result<Option<Arc<dyn Send + Sync>>> {
+        let ledger = self.catalog.as_ref().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/recovery-hold", "This store has no local catalog ledger"))?.clone();
         let gate = self.io.read(ledger, "recovery-open", |ledger, _| Ok(ledger.try_lock_recovery_deletion())).await??;
         Ok(gate.map(|gate| Arc::new(gate) as Arc<dyn Send + Sync>))
     }
 
     /// Installs the erasure floor at `cut`; a catalog captured before it is refused from then on.
-    pub async fn close_erasure_catalog(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<()> {
-        let ledger = self.catalog.clone().ok_or_else(|| rtdb_types::Anomaly::unsupported(
+    pub async fn close_erasure_catalog(&self, cut: rtdb_types::CatalogCut) -> rtdb_value::error::Result<()> {
+        let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.close_erasure_admission(cut))).await?
     }
 
-    pub async fn require_erasure_catalog(&self, cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> {
-        let ledger = self.catalog.clone().ok_or_else(|| rtdb_types::Anomaly::unsupported(
+    pub async fn require_erasure_catalog(&self, cut: Option<rtdb_types::CatalogCut>) -> rtdb_value::error::Result<()> {
+        let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.require_erasure_admission(cut))).await?
     }
 
-    pub async fn verifies_erasure_catalog(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        let ledger = self.catalog.clone().ok_or_else(|| rtdb_types::Anomaly::unsupported(
+    pub async fn verifies_erasure_catalog(&self, cut: rtdb_types::CatalogCut) -> rtdb_value::error::Result<bool> {
+        let ledger = self.catalog.clone().ok_or_else(|| rtdb_value::error::Anomaly::unsupported(
             "rtdb.storage/erasure-catalog", "This store has no local catalog ledger"))?;
         self.io.read(ledger, cut, |ledger, &cut| Ok(ledger.verifies_erasure_admission(cut))).await?
     }
@@ -743,9 +743,9 @@ impl ObjectStore for LocalStore {
 
 #[async_trait::async_trait]
 impl rtdb_unit_store::search_staging::SearchStageOwner for LocalStore {
-    async fn admit_staging(&self) -> rtdb_types::Result<()> {
+    async fn admit_staging(&self) -> rtdb_value::error::Result<()> {
         let ledger = self.catalog.clone().ok_or_else(|| {
-            rtdb_types::Anomaly::unsupported("rtdb.storage/search-staging-unsupported", "The local store has no catalog ledger")
+            rtdb_value::error::Anomaly::unsupported("rtdb.storage/search-staging-unsupported", "The local store has no catalog ledger")
         })?;
         self.io.read(ledger, (), |ledger, _| ledger.search_attachment().map(drop)).await?;
         Ok(())
@@ -757,7 +757,7 @@ impl rtdb_unit_store::catalog_authority::CatalogAuthority for LocalStore {
     async fn advance_catalog_floor(
         &self,
         installed: rtdb_types::CatalogCut,
-    ) -> rtdb_types::Result<bool> {
+    ) -> rtdb_value::error::Result<bool> {
         let Some(ledger) = self.catalog.clone() else {
             return Ok(true);
         };
@@ -835,7 +835,7 @@ impl ReservedReads for LocalStore {
 
 #[async_trait]
 impl rtdb_unit_store::retirement::Retirement for LocalStore {
-    fn ledger(&self) -> rtdb_types::Result<Ledger> {
+    fn ledger(&self) -> rtdb_value::error::Result<Ledger> {
         Ok(Ledger::local(self.root(), Arc::clone(&self.io)))
     }
     async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<Settled> {

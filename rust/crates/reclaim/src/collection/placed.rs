@@ -2,12 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::Excluded};
 
 use rtdb_store::directory::{Db, Registers, Tagged, registers::{cas_at, placed_reclaim::placed_reclaim_key, read_at}};
 use rtdb_unit_store::crypt::{Context, KeyService, ServiceGeneration, open_in_generation, seal_with_service};
-use rtdb_types::{
-    Anomaly, AnomalyCategory, Result,
-    kernel::UnitSeal,
-    source::SourceCursor,
-    store::ObjectKey,
-};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_types::{kernel::UnitSeal, source::SourceCursor, store::ObjectKey}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

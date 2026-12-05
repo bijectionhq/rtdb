@@ -91,7 +91,7 @@ async fn undersized_or_overflowing_allowance_fails_before_polling_the_source() {
     let memory = MemoryBudget::new(128);
     let source = futures::stream::poll_fn(|_| -> Poll<Option<std::result::Result<Bytes, Error>>> { panic!("source must not be demanded") });
     let failure = RawResponse::collect(BodyInput::new(source, 8), memory.reserve(31).unwrap()).await.err().unwrap();
-    assert_eq!(failure.category, rtdb_types::AnomalyCategory::Fault);
+    assert_eq!(failure.category, rtdb_value::error::AnomalyCategory::Fault);
     assert_eq!(failure.code, "xtdb.kafka-connect-source/registry-response-admission");
     assert_eq!(memory.used_bytes(), 0);
     let source = futures::stream::poll_fn(|_| -> Poll<Option<std::result::Result<Bytes, Error>>> { panic!("source must not be demanded") });

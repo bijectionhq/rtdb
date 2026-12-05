@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_observe::CatalogRows;
 use rtdb_query::{OrderedIndexInventory, OrderedIndexStorage, QueryContext};
-use rtdb_types::{Result, TableRef};
+use rtdb_value::{error::Result, id::TableRef};
 
 use super::{
     OrderedIndexRuntime, definition_allocation_overflow, definitions, format_error,

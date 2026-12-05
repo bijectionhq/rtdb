@@ -1,5 +1,5 @@
 use std::{collections::BTreeMap, sync::Arc};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use serde::Deserialize;
 use serde_json::Value as Json;
 use super::super::error;
@@ -45,7 +45,7 @@ pub(super) struct DlqRule {
     pub topic: Option<String>, pub action: Arc<DlqAction>,
 }
 impl DlqRule {
-    pub fn failure(&self) -> rtdb_types::Anomaly { error("conversion-error", format!("Rule failed: {}; could not find rule executor of type {}", self.name.as_deref().unwrap_or("null"), self.executor)) }
+    pub fn failure(&self) -> rtdb_value::error::Anomaly { error("conversion-error", format!("Rule failed: {}; could not find rule executor of type {}", self.name.as_deref().unwrap_or("null"), self.executor)) }
 }
 struct Actions { names: BTreeMap<&'static str, Vec<String>>, dlq: BTreeMap<String, Arc<DlqAction>> }
 impl Actions {

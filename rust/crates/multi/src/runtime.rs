@@ -5,7 +5,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeServices};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
 
@@ -323,7 +323,7 @@ mod timed_store_configuration_tests {
         assert_eq!(config.flight_sql.as_ref().unwrap().kernel_timed_store_principal.as_deref(), Some("xtdb"));
         let memory = MemoryBudget::new(config.node_options(128 * 1024 * 1024).unwrap().execution_memory_bytes);
         let error = ServerDriver::open_placed_application(config, 128 * 1024 * 1024, memory, PlacedOptions::default(), crate::process_runtime::process_clock()).await.err().unwrap();
-        assert_eq!(error.category, rtdb_types::AnomalyCategory::Unavailable);
+        assert_eq!(error.category, rtdb_value::error::AnomalyCategory::Unavailable);
         assert_eq!(error.code, "rtdb/funding-kernel-unavailable");
     }
 }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_plan::{Catalog, Expr, QualifiedTable, RelationNode, Statement, TableBinding};
-use rtdb_types::{LogicalType, MemoryBudget, Result, ScalarType, Value};
+use {rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value}, rtdb_types::MemoryBudget};
 use rtdb_xtql::{CompileOptions, compile, compile_ra_in};
 
 struct EmptyCatalog;

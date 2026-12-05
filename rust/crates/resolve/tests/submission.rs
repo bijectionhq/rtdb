@@ -6,7 +6,7 @@ use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_format::transaction_result::{RetainedBytes, RetainedAnomaly, TransactionResult};
 use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::SourceTransaction;
-use rtdb_types::{LogicalType, ScalarType, Value};
+use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
 
 #[test]
 fn submitted_sql_admits_temporary_syntax_before_lexing() {
@@ -102,7 +102,7 @@ fn retained_source_bytes_and_abort_results_hold_their_charge_through_transport_c
     assert!(memory.used_bytes() >= 3);
     drop(clone);
     assert_eq!(memory.used_bytes(), 0);
-    let error = RetainedAnomaly::new(rtdb_types::Anomaly::incorrect("test/error", "test").with_context("payload", "x".repeat(8192).into()), &memory).unwrap();
+    let error = RetainedAnomaly::new(rtdb_value::error::Anomaly::incorrect("test/error", "test").with_context("payload", "x".repeat(8192).into()), &memory).unwrap();
     let clone = error.clone();
     drop(error);
     assert!(memory.used_bytes() >= 8192);
@@ -112,7 +112,7 @@ fn retained_source_bytes_and_abort_results_hold_their_charge_through_transport_c
 
 #[test]
 fn historical_exception_info_retains_original_wire_through_error_clones() {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     let memory = MemoryBudget::new(1 << 20);
     let wire = encode_msgpack(&T::Tagged { tag: "xtdb/exception-info".into(), representation: Box::new(T::Array(vec![T::String("old failure".into()), T::Map(vec![(T::Keyword("detail".into()), T::String("payload".into()))])])) }).unwrap();
     let error = RetainedAnomaly::from_transit(&wire, &memory).unwrap();
@@ -129,7 +129,7 @@ fn historical_exception_info_retains_original_wire_through_error_clones() {
 
 #[test]
 fn nullable_abort_messages_preserve_error_presence_and_release_all_retained_charges() {
-    use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, TransactionKey, TxId};
+    use rtdb_value::{error::{Anomaly, AnomalyCategory}, timestamp::Timestamp, position::{TransactionKey, TxId}};
     for message in [None, Some(String::new()), Some("failed".into())] {
         let memory = MemoryBudget::new(1 << 20);
         let error = Anomaly::new_nullable(AnomalyCategory::Fault, "test/error", message.clone());
@@ -154,7 +154,7 @@ fn nullable_abort_messages_preserve_error_presence_and_release_all_retained_char
 
 #[test]
 fn historical_absent_and_empty_messages_keep_exact_wire_bytes() {
-    use rtdb_format::transit::{TransitValue as T, encode_msgpack};
+    use {rtdb_value::transit_value::TransitValue as T, rtdb_format::transit::encode_msgpack};
     for message in [T::Null, T::String(String::new())] {
         let memory = MemoryBudget::new(1 << 20);
         let wire = encode_msgpack(&T::Tagged { tag: "xtdb/exception-info".into(), representation: Box::new(T::Array(vec![message.clone(), T::Map(vec![])])) }).unwrap();
@@ -212,10 +212,10 @@ fn appending_many_argument_batches_retains_memory_linear_in_their_rows() {
 
 #[test]
 fn static_and_direct_puts_share_missing_id_validation_before_encoding() {
-    use rtdb_format::transit::{TransitValue as T, from_json_value};
+    use rtdb_value::transit_value::{TransitValue as T, from_json_value};
     let memory = MemoryBudget::new(1 << 25);
     let direct = TxOp::PutDocs {
-        table: rtdb_types::TableRef::new("public", "docs"),
+        table: rtdb_value::id::TableRef::new("public", "docs"),
         documents: Documents::new(vec![[("v".to_owned(), Value::Utf8("value".into()))].into()], &memory).unwrap(),
         valid_from: None,
         valid_to: None,
@@ -242,9 +242,9 @@ fn separate_puts_of_heterogeneous_documents_mark_absent_union_columns_nullable()
     shapes.push(vec![("a", Value::Null)]);
     shapes.push(vec![("a", Value::Null), ("e", Value::I64(0)), ("b", Value::Null)]);
     let operations = shapes.into_iter().enumerate().map(|(day, fields)| TxOp::PutDocs {
-        table: rtdb_types::TableRef::new("public", "docs"),
+        table: rtdb_value::id::TableRef::new("public", "docs"),
         documents: Documents::new(vec![doc(fields).into()], &memory).unwrap(),
-        valid_from: Some(rtdb_types::Timestamp(1_546_300_800_000_000 + day as i64 * 86_400_000_000)),
+        valid_from: Some(rtdb_value::timestamp::Timestamp(1_546_300_800_000_000 + day as i64 * 86_400_000_000)),
         valid_to: None,
     }).collect();
     let transaction = prepare_submission(operations, SubmitOptions::default(), "xtdb", &memory).unwrap();
@@ -256,7 +256,7 @@ fn separate_puts_of_heterogeneous_documents_mark_absent_union_columns_nullable()
 fn replay_submission_wire_checks_presence_before_resolving() {
     use rtdb_format::{envelope::SourceBody, log::proto::IdempotencyGuard};
     use rtdb_tx::{replay_submission::ReplaySubmission, source::SourceGuard};
-    use rtdb_types::Timestamp;
+    use rtdb_value::timestamp::Timestamp;
 
     let memory = MemoryBudget::new(1 << 24);
     let key = "00112233445566778899aabbccddeeff/0";

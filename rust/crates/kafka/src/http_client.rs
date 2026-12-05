@@ -29,9 +29,9 @@ struct Configuration {
 }
 
 impl Client {
-    pub fn new(tls: SslContext, owner: Arc<crate::tls::NativeTls>, verify_names: bool, options: &BTreeMap<String, String>, charge: Arc<MemoryReservation>) -> rtdb_types::Result<Self> {
+    pub fn new(tls: SslContext, owner: Arc<crate::tls::NativeTls>, verify_names: bool, options: &BTreeMap<String, String>, charge: Arc<MemoryReservation>) -> rtdb_value::error::Result<Self> {
         let mut configuration = Configuration { tls, _owner: owner, verify_names, proxy: None, connect_timeout: None, read_timeout: None, charge };
-        let duration = |name| -> rtdb_types::Result<Option<Duration>> {
+        let duration = |name| -> rtdb_value::error::Result<Option<Duration>> {
             let millis = options.get(name).map(|value| value.parse::<i32>().map_err(|_| error("invalid-plugin-config", "Registry timeout must be a nonnegative Java integer"))).transpose()?.unwrap_or(60_000);
             if millis < 0 { return Err(error("invalid-plugin-config", "Registry timeout must be nonnegative milliseconds")); }
             Ok((millis > 0).then(|| Duration::from_millis(millis as u64)))
@@ -426,8 +426,8 @@ impl AsyncWrite for HttpTransport {
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> { Pin::new(&mut self.get_mut().transport).poll_shutdown(cx) }
 }
 
-fn error(code: &str, message: impl fmt::Display) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
+fn error(code: &str, message: impl fmt::Display) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("xtdb.kafka-connect-source/{code}"), message.to_string())
 }
 
 #[cfg(test)]

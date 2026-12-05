@@ -1,4 +1,4 @@
-use rtdb_types::{Result,decimal_digit};
+use rtdb_value::{error::Result, decimal_text::decimal_digit};
 use super::{date_locale::LocaleData,error};
 
 const LONG_INTEGER_DIGITS: usize = 309;
@@ -158,7 +158,7 @@ fn affixes(pattern: &str,minus: &str) -> Result<((String,String),(String,String)
     let negative = patterns.pop().filter(|negative|*negative != positive).unwrap_or_else(||(format!("{minus}{}",positive.0),positive.1.clone()));
     Ok((positive,negative))
 }
-fn missing() -> rtdb_types::Anomaly { error("invalid-date-locale","Selected locale has invalid integer-number resources") }
+fn missing() -> rtdb_value::error::Anomaly { error("invalid-date-locale","Selected locale has invalid integer-number resources") }
 
 #[cfg(test)]
 mod tests {

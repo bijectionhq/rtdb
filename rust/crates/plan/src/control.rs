@@ -1,6 +1,6 @@
 use crate::{AccessMode, Expr, Identifier};
 use serde::{Deserialize, Serialize};
-use rtdb_types::Result;
+use rtdb_value::error::Result;
 use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

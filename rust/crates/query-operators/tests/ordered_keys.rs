@@ -1,5 +1,5 @@
 use rtdb_query_columnar::{Column, ordered_keys::NativeKeyKind};
-use rtdb_types::{LogicalType, TimeUnit, Value};
+use rtdb_value::{logical::{LogicalType, TimeUnit}, value::Value};
 
 #[test]
 fn arrow_wave4_native_sort_matches_scalar_order_for_index_key_families() {

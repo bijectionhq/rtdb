@@ -4,12 +4,12 @@ use super::{ConversionContext, Json, Result, error};
 
 const RAW_VALUE: &str = "$serde_json::private::RawValue";
 
-struct Measure<'a> { context: &'a mut ConversionContext, bytes: usize, failure: Option<rtdb_types::Anomaly> }
+struct Measure<'a> { context: &'a mut ConversionContext, bytes: usize, failure: Option<rtdb_value::error::Anomaly> }
 struct Node<'a, 'b>(&'a mut Measure<'b>);
 struct Key<'a, 'b>(&'a mut Measure<'b>, bool);
 struct Raw<'a, 'b>(&'a mut Measure<'b>);
 
-fn overflow() -> rtdb_types::Anomaly { error("allocation-overflow", "Registry JSON allocation exceeds range") }
+fn overflow() -> rtdb_value::error::Anomaly { error("allocation-overflow", "Registry JSON allocation exceeds range") }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(overflow) }
 fn scratch(bytes: usize) -> Result<usize> { add(mul(bytes, 4)?, 4096) }
@@ -28,7 +28,7 @@ pub(super) fn parse(bytes: &[u8], context: &mut ConversionContext) -> Result<Jso
 }
 
 impl Measure<'_> {
-    fn reject<E: serde::de::Error>(&mut self, cause: rtdb_types::Anomaly) -> E {
+    fn reject<E: serde::de::Error>(&mut self, cause: rtdb_value::error::Anomaly) -> E {
         if self.failure.is_none() { self.failure = Some(cause); }
         E::custom("Registry JSON allocation was not admitted")
     }

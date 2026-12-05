@@ -17,7 +17,7 @@ use futures::future::{BoxFuture, FutureExt, Shared};
 use logkeeper_contract::{Fresh, Head, Lsn, Refusal, SegmentId};
 use crate::DatabaseLog;
 use uuid::Uuid;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use crate::{QuorumHead, checked_head, log_anomaly};
 

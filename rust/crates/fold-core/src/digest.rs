@@ -1,5 +1,5 @@
 pub use rtdb_types::kernel::Digest;
-use rtdb_types::kernel::{DatabaseId, Pos, Src};
+use {rtdb_types::kernel::{DatabaseId, Src}, rtdb_value::position::Pos};
 use sha2::{Digest as _, Sha256};
 
 use crate::intake::Watermarks;
@@ -66,7 +66,7 @@ fn emit_text(emit: &mut impl FnMut(&[u8]), text: &str) {
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_types::{Timestamp, kernel::Coord};
+    use {rtdb_value::timestamp::Timestamp, rtdb_types::kernel::Coord};
 
     use super::*;
 

@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_store::directory::registers::suspension::ScopeRef;
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::{self, Outcome, Place};
 use crate::seam::{ChildWindow, ForkAt, RestoreCheck, RestoreMark};

@@ -9,7 +9,7 @@ use rtdb_auth::Authenticator;
 use rtdb_session::node_runtime::Node;
 use rtdb_auth::Clock;
 use rtdb_cell::database_handle::delivery::{DeliveryCutoff, DeliveryGrant};
-use rtdb_types::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 use tokio_stream::wrappers::TcpListenerStream;
@@ -542,4 +542,4 @@ mod tests {
     }
 }
 
-fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.flight-sql/transport", error.to_string()) }
+fn network(error: impl std::fmt::Display) -> Anomaly { Anomaly::new(rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.flight-sql/transport", error.to_string()) }

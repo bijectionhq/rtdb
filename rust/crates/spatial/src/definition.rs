@@ -5,7 +5,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::spatial_posting_id;
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
-use rtdb_types::{Anomaly, Result, SpatialGeometryEncoding, TableRef, Timestamp};
+use rtdb_value::{error::{Anomaly, Result}, spatial_geometry::SpatialGeometryEncoding, id::TableRef, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use rtdb_types::object_keys::SPATIAL_ARTEFACT_KIND as KIND;

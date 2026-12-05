@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use prost::Message;
-use rtdb_types::{kernel::Pos, Anomaly, Result};
+use rtdb_value::{position::Pos, error::{Anomaly, Result}};
 
 use crate::log::proto::{ArtefactRecord, SearchRun, SearchRunChange, SourceReceipt};
 

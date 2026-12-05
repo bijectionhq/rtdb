@@ -1,6 +1,6 @@
 use super::integer;
 use crate::{java_der::{self, Der, BitLayoutError}, secret_der::{self, Algorithm, SecretBytes, Value}};
-use rtdb_types::Anomaly;
+use rtdb_value::error::Anomaly;
 use zeroize::Zeroizing;
 
 pub(super) type FactoryResult<T> = std::result::Result<T, FactoryFailure>;

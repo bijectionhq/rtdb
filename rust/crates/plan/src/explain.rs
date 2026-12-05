@@ -1,15 +1,15 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, ScanPath, Schema, TableSource, UnaryOp,
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
-use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
-use rtdb_types::{clojure_string_hasheq, clojure_symbol_hasheq};
+use {rtdb_types::AllocationScope, rtdb_value::{id::Keyword, logical::{LogicalType, ScalarType}, error::Result, value::Value}};
+use rtdb_value::clojure_hash::{clojure_string_hasheq, clojure_symbol_hasheq};
 use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
 
 use serde::{Deserialize, Serialize};
-use rtdb_types::TimeUnit;
+use rtdb_value::logical::TimeUnit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExplainMode { Plan, Analyze }
@@ -56,12 +56,12 @@ impl ExplainPlan {
     }
 
 }
-fn invalid(code: &str, message: impl Into<String>) -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
+fn invalid(code: &str, message: impl Into<String>) -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
 }
-fn size_error() -> rtdb_types::Anomaly { invalid("explain-size", "Plan description exceeds addressable memory") }
-fn region_error() -> rtdb_types::Anomaly { invalid("explain-region", "Plan description belongs to a different construction region") }
-fn allocation_error() -> rtdb_types::Anomaly { rtdb_types::Anomaly::incorrect("rtdb/allocation-overflow", "Execution vector allocation bound exceeds usize").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> rtdb_value::error::Anomaly { invalid("explain-size", "Plan description exceeds addressable memory") }
+fn region_error() -> rtdb_value::error::Anomaly { invalid("explain-region", "Plan description belongs to a different construction region") }
+fn allocation_error() -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::incorrect("rtdb/allocation-overflow", "Execution vector allocation bound exceeds usize").with_kind(rtdb_value::error::AnomalyKind::ProgramLimitExceeded) }
 fn add(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(size_error) }
 fn array_bytes<T>(capacity: usize) -> Result<usize> { Ok(Layout::array::<T>(capacity).map_err(|_| size_error())?.size()) }
 fn map_node_bytes<K, V>() -> Result<usize> { add(size_of::<(K, V)>().checked_mul(16).ok_or_else(size_error)?, 256) }
@@ -651,7 +651,7 @@ fn aggregate_form<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'wo
                     let value = Value::F64(*value);
                     let _reservation = work.memory.reserve(value.text_allocation_bound()?)?;
                     let Value::F64(value) = value else { unreachable!() };
-                    let text = rtdb_types::java_f64_text(value);
+                    let text = rtdb_value::float_text::java_f64_text(value);
                     work.copy_text(&text)?
                 }
                 crate::PercentileFraction::Parameter { index } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)])?,
@@ -909,16 +909,16 @@ fn render<'work>(first: RenderFrame<'_>, work: &'work ExplainWork) -> Result<Wor
     }
     sink.finish()
 }
-fn render_float(value: rtdb_types::FloatComponent, sink: &mut TextSink<'_>) -> Result<()> {
-    use rtdb_types::FloatComponent;
+fn render_float(value: rtdb_value::list_value::FloatComponent, sink: &mut TextSink<'_>) -> Result<()> {
+    use rtdb_value::list_value::FloatComponent;
     const FLOAT_SAMPLE: Value = Value::F64(0.0);
     if let FloatComponent::Null = value {
         return sink.append(&[RenderPiece::Text("nil")]);
     }
     let _reservation = sink.work.memory.reserve(FLOAT_SAMPLE.text_allocation_bound()?)?;
     let text = match value {
-        FloatComponent::F32(value) => rtdb_types::java_f32_text(value),
-        FloatComponent::F64(value) => rtdb_types::java_f64_text(value),
+        FloatComponent::F32(value) => rtdb_value::float_text::java_f32_text(value),
+        FloatComponent::F64(value) => rtdb_value::float_text::java_f64_text(value),
         FloatComponent::Null => unreachable!("null renders without scratch"),
     };
     sink.append(&[RenderPiece::Text(&text)])
@@ -942,15 +942,15 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
             RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[10..]), RenderPiece::Text("\""),
         ]),
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) | Value::Transit(bytes) => sink.append(&[RenderPiece::Text("#bytes \""), RenderPiece::HexBytes(bytes), RenderPiece::Text("\"")]),
-        Value::F32(value) => render_float(rtdb_types::FloatComponent::F32(*value), sink),
-        Value::F64(value) => render_float(rtdb_types::FloatComponent::F64(*value), sink),
+        Value::F32(value) => render_float(rtdb_value::list_value::FloatComponent::F32(*value), sink),
+        Value::F64(value) => render_float(rtdb_value::list_value::FloatComponent::F64(*value), sink),
         Value::Decimal(decimal) => {
             let _reservation = sink.work.memory.reserve(value.text_allocation_bound()?)?;
-            let text = rtdb_types::decimal_text(decimal);
+            let text = rtdb_value::decimal_text::decimal_text(decimal);
             sink.append(&[RenderPiece::Text(&text), RenderPiece::Text("M")])
         }
         Value::Uri(text) => {
-            let uri = rtdb_types::UriParts::parse(text)?;
+            let uri = rtdb_value::uri::UriParts::parse(text)?;
             let _reservation = sink.work.memory.reserve(uri.ascii_allocation_bound()?)?;
             let text = uri.to_ascii_string();
             sink.append(&[RenderPiece::Text("#xt/uri "), RenderPiece::JsonText(&text)])
@@ -972,7 +972,7 @@ fn temporal_literal_text(value: &Value) -> Result<String> {
     match value {
         Value::Date(value) => Ok(value.date().to_string()),
         Value::DateDay(days) => date(i64::from(*days)),
-        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_types::MILLIS_PER_DAY)),
+        Value::DateMilli(millis) => date(millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY)),
         Value::Time { value, unit, .. } => time(nanos(*value, *unit)),
         Value::Timestamp { value, unit, timezone } => timestamp(nanos(*value, *unit), timezone.as_deref()),
         Value::Duration { value, unit } => duration(nanos(*value, *unit)),
@@ -1014,8 +1014,8 @@ mod patch_endpoint_tests {
 mod rendering_tests {
     use super::*;
     use crate::{RegexForm, RegexFormBuilder, Relation, RelationNode};
-    use rtdb_types::{CalendarDate, CivilDate, DateUnit};
-    use rtdb_types::{DecimalValue, TimeUnit};
+    use rtdb_value::calendar::{CalendarDate, CivilDate, DateUnit};
+    use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit};
 
     fn work(memory: &Arc<MemoryBudget>) -> ExplainWork {
         ExplainWork { memory: Arc::clone(memory), state: RefCell::new(WorkState::Building { reservation: memory.reserve(0).unwrap(), base_bytes: 0, cumulative_buffers: 0 }) }
@@ -1041,7 +1041,7 @@ mod rendering_tests {
         use crate::ScanAccess;
         let table = crate::QualifiedTable {
             database: "xtdb".into(),
-            table: rtdb_types::TableRef::new("public", "docs"),
+            table: rtdb_value::id::TableRef::new("public", "docs"),
         };
         let scan = crate::Scan {
             table: crate::TableBinding::new(table, None, Default::default()),
@@ -1071,7 +1071,7 @@ mod rendering_tests {
             ("xt", "source_log_msgs", ScanAccess::default(), "inspection"),
         ] {
             let table = crate::TableBinding::new(crate::QualifiedTable {
-                database: "xtdb".into(), table: rtdb_types::TableRef::new(schema, table),
+                database: "xtdb".into(), table: rtdb_value::id::TableRef::new(schema, table),
             }, None, Default::default());
             let scan = Arc::new(Relation::scan(crate::Scan { access, table, ..scan.clone() }).unwrap());
             let node = PhysicalNode::lower(scan);
@@ -1148,7 +1148,7 @@ mod rendering_tests {
         let vector = Value::FixedSizeList(vec![Value::F32(0.1), Value::Null, Value::F64(-0.0), Value::F64(f64::NAN)].into());
         let LiteralKind::FixedSizeList(cells) = RegexLiteralView::new(&vector).kind() else { panic!("typed list") };
         let LiteralKind::Leaf(leaf) = cells.get(0).unwrap().kind() else { panic!("typed float leaf") };
-        assert!(matches!(leaf.packed_float(), Some(rtdb_types::FloatComponent::F32(value)) if value.to_bits() == 0.1f32.to_bits()));
+        assert!(matches!(leaf.packed_float(), Some(rtdb_value::list_value::FloatComponent::F32(value)) if value.to_bits() == 0.1f32.to_bits()));
         assert_eq!(output(&vector), "[0.1 nil -0.0 NaN]");
     }
 
@@ -1265,7 +1265,7 @@ mod rendering_tests {
     #[test]
     fn concrete_leaf_scratch_overlaps_the_admitted_destination() {
         for value in [Value::Uri("https://example.test/é".into()), Value::Decimal(DecimalValue { unscaled: vec![123], precision: 3, scale: 2, bit_width: 16 }), Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 }] {
-            let bound = match &value { Value::Uri(text) => rtdb_types::UriParts::parse(text).unwrap().ascii_allocation_bound().unwrap(), _ => value.text_allocation_bound().unwrap() };
+            let bound = match &value { Value::Uri(text) => rtdb_value::uri::UriParts::parse(text).unwrap().ascii_allocation_bound().unwrap(), _ => value.text_allocation_bound().unwrap() };
             let memory = MemoryBudget::new(1 << 20);
             {
                 let work = work(&memory);
@@ -1286,13 +1286,13 @@ mod rendering_tests {
         for index in 0..3 {
             let mut operations = 0;
             let value = match index { 0 => Value::Uri("https://example.test/é".into()), 1 => Value::Decimal(DecimalValue { unscaled: vec![123], precision: 3, scale: 2, bit_width: 16 }), _ => Value::Time { value: 0, unit: TimeUnit::Second, bit_width: 32 } };
-            let uri = match &value { Value::Uri(text) => Some(rtdb_types::UriParts::parse(text).unwrap()), _ => None };
+            let uri = match &value { Value::Uri(text) => Some(rtdb_value::uri::UriParts::parse(text).unwrap()), _ => None };
             let bound = match &uri { Some(uri) => uri.ascii_allocation_bound().unwrap(), None => value.text_allocation_bound().unwrap() };
             let _reservation = memory.reserve(bound).unwrap();
             operations += 1;
             let text = match &value {
                 Value::Uri(_) => uri.as_ref().unwrap().to_ascii_string(),
-                Value::Decimal(value) => rtdb_types::decimal_text(value),
+                Value::Decimal(value) => rtdb_value::decimal_text::decimal_text(value),
                 value => temporal_literal_text(value).unwrap(),
             };
             let pieces = [RenderPiece::JsonText(&text)];

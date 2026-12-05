@@ -1,4 +1,4 @@
-use rtdb_types::StructFields;
+use rtdb_value::ordered::StructFields;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -6,7 +6,7 @@ use arrow_array::{Array, FixedSizeBinaryArray, Int64Array, RecordBatch, RunArray
 use arrow_schema::{DataType, Field, Schema, UnionFields, UnionMode};
 use rtdb_columnar::{EXTENSION_NAME_KEY, IidView, OwnedBatch, Selection, build_array, build_iids, from_field, leg_name, read_value, to_field};
 use rtdb_types::MemoryBudget;
-use rtdb_types::{DecimalValue, Iid, IidReader, IntervalUnit, Keyword, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit, Value};
+use rtdb_value::{decimal_text::DecimalValue, id::{Iid, IidReader, Keyword}, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
 
@@ -181,7 +181,7 @@ fn typed_decimal_copy_rejects_metadata_relabeling_and_invalid_width_at_every_dep
     malformed.unscaled.pop();
     let malformed = Value::Decimal(malformed);
     assert!(rtdb_columnar::copy_array(&malformed.logical_type(), std::slice::from_ref(&malformed)).is_err());
-    for (key, text) in [(rtdb_columnar::INTERNAL_DECIMAL_PRECISION_KEY, "256"), (rtdb_columnar::INTERNAL_DECIMAL_SCALE_KEY, "129")] {
+    for (key, text) in [(rtdb_value::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY, "256"), (rtdb_value::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "129")] {
         let field = arrow_schema::Field::new("value", arrow_schema::DataType::Decimal128(2, 2), false).with_metadata(std::collections::HashMap::from([(key.to_owned(), text.to_owned())]));
         assert!(from_field(&field).is_err());
     }
@@ -367,7 +367,7 @@ fn deeply_nested_union_cells_round_trip_promptly() {
 #[test]
 fn a_column_reader_reads_every_cell_as_read_value_does() {
     use rtdb_columnar::{ColumnReader, build_array, read_value, read_value_as, to_field};
-    use rtdb_types::{LogicalType, Value};
+    use rtdb_value::{logical::LogicalType, value::Value};
     let values = vec![
         Value::list(vec![Value::I64(1), Value::Utf8("a".into()), Value::Null]),
         Value::Utf8("b".into()),

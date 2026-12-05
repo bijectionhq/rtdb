@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
+use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::Result, value::Value};
 use super::{Ids, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
