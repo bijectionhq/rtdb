@@ -1156,7 +1156,7 @@ async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> 
 }
 
 #[tokio::test]
-async fn bounded_retries_bind_assertion_aborts_and_classic_retries_can_try_again() -> Result<()> {
+async fn bounded_retry_binds_an_assertion_abort_and_classic_retry_can_try_again() -> Result<()> {
     for (metadata, expected_code) in [
         (
             StructFields::from([(BOUNDED_RETRY_METADATA_KEY.into(), Value::Struct(StructFields::from([
@@ -1174,6 +1174,23 @@ async fn bounded_retries_bind_assertion_aborts_and_classic_retries_can_try_again
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
         let port = Arc::new(SqlResolve::new(context.clone()));
         let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, port)?;
+        let seed = SourceTransaction::new(
+            vec![TxOp::Sql { sql: "ASSERT TRUE".into(), args: None }],
+            SubmitOptions {
+                user_metadata: Some(UserMetadata::new(Value::Struct(StructFields::from([
+                    ("idempotency_key".into(), Value::Utf8("committed-before-abort".into())),
+                ])), &context.memory)?),
+                ..Default::default()
+            },
+            &context.memory,
+        )?;
+        let committed = resolver.resolve_source(
+            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0),
+            Timestamp(99), seed,
+        ).await?;
+        assert!(committed.result().committed());
+        state.apply(resolver.take_head().unwrap().writes())?;
+
         let source = || SourceTransaction::new(
             vec![TxOp::Sql { sql: "ASSERT FALSE".into(), args: None }],
             SubmitOptions {
@@ -1183,14 +1200,14 @@ async fn bounded_retries_bind_assertion_aborts_and_classic_retries_can_try_again
             &context.memory,
         );
         let first = resolver.resolve_source(
-            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(0), SourcePosition(0),
+            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1),
             Timestamp(100), source()?,
         ).await?;
         assert_eq!(first.result().error().unwrap().code, "xtdb/assert-failed");
         state.apply(resolver.take_head().unwrap().writes())?;
 
         let second = resolver.resolve_source(
-            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(1), SourcePosition(1),
+            over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(2), SourcePosition(2),
             Timestamp(101), source()?,
         ).await?;
         assert_eq!(second.result().error().unwrap().code, expected_code);
