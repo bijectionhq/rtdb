@@ -55,7 +55,7 @@ impl ForkUploads for BlobStorage {
 
     async fn cancel(&self, path: &Path, fence: &UploadFence) -> Result<()> {
         let attempt = match fence {
-            // Closing the journal fenced the block-list request. Uncommitted blocks may now expire.
+            // Closing the staging record fenced the block-list request. Uncommitted blocks may now expire.
             UploadFence::AzureStaging(_) => return Ok(()),
             UploadFence::AzureAttaching(attempt) => *attempt,
             UploadFence::Multipart(_) | UploadFence::GcsResumable(_) | UploadFence::GcsAttaching(_) | UploadFence::Local => return Err(remote(path, "The upload names another provider")),
