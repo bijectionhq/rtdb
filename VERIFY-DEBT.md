@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-operators): own literal row materialization` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib literals and cargo test --locked -p rtdb-query --test operators.
+
 - `refactor(query-operators): own Cartesian batch joins` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-operators --lib cross.
 - `refactor(columnar): own dense union ID normalization` (w4e-txsource). Built: no. Run `cargo test --locked -p rtdb-columnar --test conforming normalizing_nested_union_ids_preserves_the_slice_and_shares_value_buffers` and `cargo test --locked -p rtdb-tx --lib classic_sql_replay_uses_ordinal_tags_without_changing_retry_source_bytes` from `rust/`.
 

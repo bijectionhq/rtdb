@@ -80,8 +80,8 @@ async fn build_batches_at(
     let relation = Arc::clone(runtime.relation());
     match relation.node() {
         RelationNode::Values { rows } => {
-            let batch = if ColumnBatch::supports_literal_rows(rows) {
-                match ColumnBatch::from_literal_rows(rows, &execution.context) {
+            let batch = if rtdb_query_operators::literals::supports_literal_rows(rows) {
+                match rtdb_query_operators::literals::materialize_literal_rows(rows, &execution.context) {
                     Ok(batch) => batch,
                     Err(error) => return Err(error),
                 }

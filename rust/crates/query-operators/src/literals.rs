@@ -7,6 +7,41 @@ use rtdb_types::{LogicalType, Result, Value};
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
+use rtdb_query_columnar::{ColumnBatch, pack_scalar_values, scalar_result_type, size_error};
+
+pub fn supports_literal_rows(rows: &[Vec<Expr>]) -> bool {
+    let Some(first) = rows.first() else { return true; };
+    rows.iter().all(|row| row.len() == first.len() && row.iter().all(|expression| literal_cell(expression).is_some()))
+        && (0..first.len()).all(|position| scalar_result_type(rows.iter().map(|row| {
+            literal_cell(&row[position]).expect("The row contains only literal cells")
+        })).is_some())
+}
+
+pub fn materialize_literal_rows(rows: &[Vec<Expr>], context: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
+    let Some(first) = rows.first() else { return Ok(None); };
+    let memory = context.memory();
+    let mut batch = ColumnBatch::settled(vec![], rows.len(), memory.reserve(256)?)?;
+    for position in 0..first.len() {
+        context.check_cancelled()?;
+        let cells = rows.iter().map(|row| literal_cell(&row[position]).expect("The row contains only literal cells"));
+        let bytes = rows.len().checked_mul(std::mem::size_of::<Value>()).ok_or_else(size_error)?;
+        let bytes = cells.clone().try_fold(bytes, |bytes, value| {
+            bytes.checked_add(value.retained_bytes()?).ok_or_else(size_error)
+        })?;
+        let scratch = memory.reserve(bytes)?;
+        let values = cells.cloned().collect::<Vec<_>>();
+        let ty = scalar_result_type(values.iter()).ok_or_else(|| invalid("column-literal", "An admitted literal column has mixed types"))?;
+        let (column, charge) = pack_scalar_values(&values, ty, memory)?;
+        drop((values, scratch));
+        batch.append_column(column, charge, memory)?;
+    }
+    Ok(Some(batch))
+}
+
+fn literal_cell(expression: &Expr) -> Option<&Value> {
+    match expression { Expr::Literal(value) => Some(value), _ => None }
+}
+
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
 ) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
