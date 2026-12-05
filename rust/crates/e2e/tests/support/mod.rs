@@ -262,7 +262,7 @@ impl Cell {
         let gate = PoolFormatGate::new(pool.clone(), rtdb_store::directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
-            .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
+            .with_obligation_sink(rtdb_cell::timers::TimerSink::new(self.registers.clone(), pool, &node_id))
             .with_masking_marks(self.registers.shared().clone())
             .with_directory_registers(self.registers.shared().clone())
             .with_format_gate(gate)
@@ -738,7 +738,7 @@ impl Node {
     /// Fires every PinExpiry timer of this node's pool once, whatever time the node's clock says: the timer itself
     /// judges expiry by witnessed time. Returns the databases whose timer settled (fired and was not re-armed).
     pub async fn pin_expiry(&self) -> Result<Vec<Db>> {
-        let runner = self.agent.timer_runner();
+        let runner = self.agent.timers().runner();
         let pool = self.pool();
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();
@@ -759,7 +759,7 @@ impl Node {
     /// Fires every Dispose timer of this node's pool once. Returns the databases whose timer settled: their disposal
     /// finished, so no Dispose marker of theirs is left.
     pub async fn dispose_due(&self) -> Result<Vec<Db>> {
-        let runner = self.agent.timer_runner();
+        let runner = self.agent.timers().runner();
         let pool = self.pool();
         let registers = self.lifecycle().registers();
         let mut settled = Vec::new();

@@ -4,20 +4,19 @@
 //! Wires the serving node to the cell lifecycle, whose head seals decide writer authority.
 
 pub mod admission;
-mod collect;
 mod deadlines;
 mod disposal;
 mod member;
-mod watch;
 
 pub mod mover;
 mod node_ports;
 pub mod residency;
+pub mod timer_host;
 
 use std::{sync::{Arc, OnceLock, Weak}, time::Duration};
 
 use logkeeper_contract::KeyDigest;
-use rtdb_identity::{Clock as _, NodeIdentity, Standing};
+use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::directory::{Db, Domain, NodeId as MemberNode, Pool};
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -28,17 +27,18 @@ use crate::{
     databases::{MemberWorkers, WriterDatabases, worker_client_tls},
     decide::Outcome, lifecycle::{CellLifecycle, Options as CellOptions, Timing},
     peer::{Answer, Dialer, NodeRef, Request},
-    registers::{Registers, due::{DueKind, DueMarker}},
-    seam::{Fut, LifecycleStorage}, timers::{Runner, TimerSink},
+    registers::Registers,
+    seam::{Fut, LifecycleStorage},
 };
 use rtdb_writer::JobDispatcher;
 
 use admission::AdmissionOptions;
-use disposal::{DisposalRunner, drop_deadline_retained_through};
+use disposal::DisposalRunner;
 use member::MemberPresence;
 use mover::Mover;
 use node_ports::{NodeSeat, NodeStorage};
 use residency::{JOB_BACKSTOP, LocalAttachments, Residency};
+use timer_host::TimerHost;
 
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
@@ -95,14 +95,10 @@ impl Default for AgentOptions {
 }
 
 pub struct Agent {
-    clock: &'static dyn rtdb_types::HostClock,
     presence: Arc<MemberPresence>,
     residency: Arc<Residency>,
     mover: Mover,
-    registers: Registers,
-    databases: Arc<dyn WriterDatabases>,
-    sources: SourceFactories,
-    options: AgentOptions,
+    timers: TimerHost,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
 }
@@ -203,7 +199,7 @@ impl Agent {
                 birth: storage.clone(),
                 seat: Arc::new(NodeSeat { residency: me.clone(), storage: databases.storage().clone() }),
                 parked: storage.clone(), forks: storage.clone(), restore: storage.clone(), loss: storage.clone(),
-                disposal, source_watch: Some(storage.clone()), fork_seals: Some(storage),
+                disposal: disposal.clone(), source_watch: Some(storage.clone()), fork_seals: Some(storage),
             };
             let cell = CellLifecycle::with_pool_log(registers.clone(), logs, ports, CellOptions {
                 cell: cell_id, pool, node: presence.node().clone(), me: writer_key, timing: options.timing,
@@ -215,7 +211,8 @@ impl Agent {
         });
         let exit = CancellationToken::new();
         let mover = Mover::new(identity, clock, residency.clone(), presence.clone(), options.drain_per_second, exit.clone())?;
-        let agent = Arc::new(Self { clock, presence, residency, mover, registers, databases, sources, options, exit });
+        let timers = TimerHost::new(clock, presence.clone(), residency.clone(), disposal, sources, &options, exit.clone());
+        let agent = Arc::new(Self { presence, residency, mover, timers, exit });
         Ok(agent)
     }
 
@@ -226,170 +223,13 @@ impl Agent {
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
 
-    /// Arms a writer's obligations before it acknowledges a commit.
-    pub fn timer_sink(registers: Registers, pool: Pool, node: &str) -> Arc<TimerSink> { TimerSink::new(registers, pool, node) }
+    pub fn timers(&self) -> &TimerHost { &self.timers }
 
-    /// Runs the node's background duties until cancelled: the member record, the certificate standing, the storage
-    /// domain's collection, the node's share of the pool's `due/` timers and the writer tick, which parks idle
-    /// databases too.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             member::run_heartbeat(&self.presence, || self.residency.holding_count(), &self.exit, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
-            Arc::clone(&self).run_timers(cancellation.clone()),
-            watch::run_writer_tick(&self.residency, &self.exit, cancellation.clone()),
-            self.run_head_publication(cancellation.clone()),
-            self.run_head_summary(cancellation.clone()),
-            Arc::clone(&self).run_audit(cancellation),
+            self.timers.run(cancellation),
         );
     }
-
-    async fn run_head_publication(&self, cancellation: CancellationToken) {
-        use futures::{StreamExt, stream};
-        use rtdb_log::head_feed::{REPAIR_LANES, repair_prefix};
-
-        let Some(feed) = self.cell().head_feed() else { return; };
-        let objects = self.registers.shared().objects();
-        let scope = &self.cell().log().scope;
-        let node = self.presence.node();
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tick.tick() => {}
-            }
-            let Some(members) = self.presence.membership().pool(self.pool()) else { continue; };
-            let now = self.clock.unix_millis();
-            let mut visit = (0..REPAIR_LANES).map(|lane| repair_prefix(&scope.pool, lane))
-                .filter(|prefix| members.ranks_first(node, prefix, now))
-                .map(|prefix| (prefix, None::<String>)).collect::<Vec<_>>();
-            while !visit.is_empty() {
-                let listings = stream::iter(visit.drain(..).map(|(prefix, after)| async move {
-                    let page = objects.list(&prefix, after.as_deref(), 64).await;
-                    (prefix, page)
-                })).buffer_unordered(8).collect::<Vec<_>>();
-                let pages = tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = self.exit.cancelled() => return,
-                    pages = listings => pages,
-                };
-                let mut keys = Vec::new();
-                for (prefix, page) in pages {
-                    match page {
-                        Ok(page) => {
-                            if page.len() == 64 { visit.push((prefix, page.last().cloned())); }
-                            keys.extend(page);
-                        }
-                        Err(error) => tracing::warn!(code = %error.code, "Could not list pending head publications"),
-                    }
-                }
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = self.exit.cancelled() => return,
-                    result = feed.repair(scope, &keys, u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default()) => if let Err(error) = result {
-                        tracing::warn!(?error, "Could not repair pending head publications");
-                    },
-                }
-            }
-        }
-    }
-
-    async fn run_head_summary(&self, cancellation: CancellationToken) {
-        let Some(feed) = self.cell.head_feed() else { return; };
-        let pool = &self.log.scope.pool;
-        let prefix = rtdb_log::head_feed::summary_repair_prefix(pool);
-        let objects = self.registers.shared().objects();
-        let mut tick = tokio::time::interval(Duration::from_secs(1));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tick.tick() => {}
-            }
-            let Some(members) = self.presence.membership().pool(&self.pool) else { continue; };
-            if !members.ranks_first(self.presence.node(), &prefix, self.clock.unix_millis()) { continue; }
-            let mut after = None::<String>;
-            loop {
-                let batch = async {
-                    let keys = objects.list(&prefix, after.as_deref(), 256).await?;
-                    if let Err(error) = feed.repair_summary(pool, &keys).await {
-                        tracing::warn!(?error, "Could not advance the head feed summary");
-                    }
-                    Ok::<_, Anomaly>((keys.len() == 256).then(|| keys.last().cloned()).flatten())
-                };
-                match tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = self.exit.cancelled() => return,
-                    result = batch => result,
-                } {
-                    Ok(Some(last)) => after = Some(last),
-                    Ok(None) => break,
-                    Err(error) => {
-                        tracing::warn!(code = %error.code, "Could not list head feed summary updates");
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
-        tokio::join!(
-            self.timer_runner().run(self.options.timers_every, self.clock, self.presence.membership(), cancellation.clone()),
-            self.restore_drop_timers(cancellation.clone()),
-            crate::source_watch::run(self.registers.clone(), self.cell().cell().clone(), self.pool().clone(), self.timer_runner().me.clone(),
-                self.sources.clone(), self.clock, self.presence.membership(), cancellation),
-        );
-    }
-
-    /// Restores timers for drop records left by nodes that cleared the timer as soon as the files went.
-    async fn restore_drop_timers(&self, cancellation: CancellationToken) {
-        let mut after = None;
-        loop {
-            let restored = tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                result = restore_drop_timer_page(&self.registers, self.pool(), self.presence.node().as_str(), after, 64) => result,
-            };
-            match restored {
-                Ok(Some(last)) => after = Some(last),
-                Ok(None) => return,
-                Err(error) => tracing::warn!(code = %error.code, "Could not restore a page of drop timers; retrying"),
-            }
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(self.options.timers_every) => {}
-            }
-        }
-    }
-
-    /// This node's runner of its pool's `due/` timers, as its timer loop runs it: a test or a tool fires one marker
-    /// through it ([`Runner::fire`]).
-    pub fn timer_runner(&self) -> Arc<Runner> {
-        Arc::new(Runner {
-            registers: self.registers.clone(), pool: self.pool().clone(),
-            me: self.presence.key(),
-            log: self.cell().log().clone(),
-            requests: Arc::new(self.cell().timer_requests()),
-            awake: self.options.timing.awake, batch: 64,
-        })
-    }
-}
-
-async fn restore_drop_timer_page(
-    registers: &Registers, pool: &Pool, node: &str, after: Option<Db>, limit: usize,
-) -> Result<Option<Db>> {
-    let drops = registers.shared().drops();
-    let ids = drops.drop_ids(pool, after, limit).await?;
-    for &db in &ids {
-        let Some(record) = drops.dropped(pool, db).await? else { continue };
-        let at = drop_deadline_retained_through(record).div_euclid(1_000) + 1;
-        let marker = DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db);
-        registers.timers().arm(&marker, node).await?;
-    }
-    Ok(ids.last().copied().filter(|_| ids.len() == limit))
 }

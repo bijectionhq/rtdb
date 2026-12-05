@@ -87,7 +87,7 @@ pub fn writer_databases(
 /// A worker's job service: compaction jobs from the pool's writers, over the
 /// worker's verified listener. Only `node` certificates of the cell may send
 /// jobs (OD-SP14). Workers never collect: their role cannot delete, so the
-/// domain's nodes do (`agent::collect`). When `storage` was opened over the worker's own disk cache, jobs read their
+/// domain's nodes do (`agent::disposal`). When `storage` was opened over the worker's own disk cache, jobs read their
 /// inputs through it and the zone's peers.
 pub fn jobs(storage: DomainStorage) -> Arc<dyn JobService> {
     Arc::new(Jobs { storage })

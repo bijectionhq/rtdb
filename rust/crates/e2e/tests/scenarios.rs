@@ -708,7 +708,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let registers = node.lifecycle().registers();
     for marker in registers.timers().markers_of(&node.pool(), &successor.to_string()).await.unwrap() {
         assert_eq!(marker.kind, DueKind::ForkEdge, "{marker:?}");
-        node.agent().timer_runner().fire(&marker, now_micros() / 1000).await.unwrap();
+        node.agent().timers().runner().fire(&marker, now_micros() / 1000).await.unwrap();
     }
     assert!(registers.timers().markers_of(&node.pool(), &successor.to_string()).await.unwrap().is_empty(), "the edge timer settles");
 

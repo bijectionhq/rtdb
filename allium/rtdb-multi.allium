@@ -1547,7 +1547,7 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
     -- A cold wake defers job planning until writer progress and a published root give it work.
     -- A writer recovering fenced segments resumes job planning at its first available root.
     -- Once started, the loop plans at a new root, at most once per job interval, and retries twenty intervals after its last pass.
-    -- See: cell/src/agent/watch.rs (run_writer_tick), cell/src/agent/residency.rs (plan_jobs), cell/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
+    -- See: cell/src/agent/timer_host.rs (run_writer_tick), cell/src/agent/residency.rs (plan_jobs), cell/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
     when: WriterDeadlineDue(node, database)
 
     ensures: VisitedDueDatabase(node, database)

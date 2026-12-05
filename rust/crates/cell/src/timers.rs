@@ -248,7 +248,7 @@ pub struct Runner {
 
 impl Runner {
     /// Runs passes every `every` until cancelled.
-    pub async fn run(self: Arc<Self>, every: Duration, clock: &dyn rtdb_types::HostClock, membership: &Membership, cancellation: CancellationToken) {
+    pub async fn run(&self, every: Duration, clock: &dyn rtdb_types::HostClock, membership: &Membership, cancellation: CancellationToken) {
         loop {
             if let Err(error) = self.pass(membership, clock.unix_millis()).await {
                 tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");

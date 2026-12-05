@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Refusal};
-use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
+use rtdb_erasure::{Audit, Collector, DisposalProgress, Reclamation};
 use rtdb_identity::Clock as _;
 use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
-use rtdb_store::directory::{Cell, Db, Millis, Pool, log_ended::LogEnded, registers::dropped::DropRecord};
-use rtdb_types::{HostClock, Result, Timestamp};
+use rtdb_store::directory::{Cell, Db, Domain, Millis, Pool, log_ended::LogEnded, registers::dropped::DropRecord};
+use rtdb_types::{HostClock, Result, Timestamp, lineage::LineageDbId};
 
 use crate::{databases::WriterDatabases, lifecycle::checked, registers::Registers, seam::{DisposalStorage, Fut}};
 
@@ -24,6 +24,16 @@ impl DisposalRunner {
         log: PoolLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {
         Self { clock, cell, pool, registers, log, databases }
+    }
+
+    pub(super) async fn audit(&self, db: LineageDbId) {
+        let storage = self.databases.storage();
+        let domain = Domain::new(storage.domain().as_str());
+        match Reclamation::over(storage).audit(db.0).await {
+            Ok(audit) => report(&domain, db.0, &audit),
+            Err(error) => tracing::warn!(domain = domain.as_str(), database = %db.0, code = %error.code,
+                "A collection audit failed"),
+        }
     }
 
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
@@ -163,6 +173,21 @@ pub(super) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Opt
             Ok(Some(now + DISPOSAL_RETRY_MS))
         }
         Err(error) => Err(error),
+    }
+}
+
+fn report(domain: &Domain, db: uuid::Uuid, audit: &Audit) {
+    tracing::info!(domain = domain.as_str(), database = %db, members = audit.members.len(),
+        retirements = audit.retirements.values().sum::<usize>(), retiring_databases = audit.retirements.len(),
+        tagged = audit.tagged.values().sum::<usize>(), tagging_databases = audit.tagged.len(),
+        disposed = audit.disposed, strays = audit.strays.len(), "Audited database collection");
+    for member in &audit.unreadable {
+        tracing::warn!(domain = domain.as_str(), database = %member,
+            "The audit could not read a database's collection state, and names no stray until it can");
+    }
+    for stray in &audit.strays {
+        tracing::error!(domain = domain.as_str(), key = %stray,
+            "A stored object has no upload tag, no record names it and no root reaches it");
     }
 }
 

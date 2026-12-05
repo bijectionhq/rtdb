@@ -1,23 +1,258 @@
-//! Node-local timers. None decides authority: the head register does.
-//!
-//! * The writer tick (IDEAL L9): one task over a deadline queue ([`super::deadlines`]) holding each written database's
-//!   next deadline, which visits only the databases due, most unflushed bytes first (§9 Q7). A visit parks a database
-//!   nobody used for `park_after` and whose source committed nothing in it (`Hot{me} → Cold`; then the pool's upstream observer
-//!   watches for a cursor advance); self-seals one whose segment a member fenced, whose member was lost or whose segment nears its
-//!   lifetime, onto fresh members (`CellLifecycle::reseal`); appends a `Beacon` that folds a keeper witness that waited β;
-//!   runs a reclaim pass for a revoked custody group's key its writer failed to destroy; advances a Store closure scan
-//!   its fold owes; and asks its job loop for a pass once its writer published a new root.
-//!   A database is due within a step of an append, a use or a failed chore, β after its last append, when its segment
-//!   comes due to roll, and at its park, or every `quiet_visit_every` when it parks on no timer: an idle database that
-//!   parks on a timer is visited once, to park it. Every other timed obligation of an awake database is a pool `due/`
-//!   marker (`cell::timers`), which fires without the writer tick.
-
 use std::{sync::Arc, time::Duration};
 
-use rtdb_store::directory::Db;
+use rtdb_identity::Clock as _;
+use rtdb_store::directory::{Db, Pool};
+use rtdb_tx::external_source::SourceFactories;
+use rtdb_types::{Anomaly, HostClock, Result};
 use tokio_util::sync::CancellationToken;
 
-use super::residency::Residency;
+use crate::{registers::{Registers, due::{DueKind, DueMarker}}, timers::Runner};
+
+use super::{AgentOptions, disposal::{DisposalRunner, drop_deadline_retained_through}, member::MemberPresence, residency::Residency};
+
+pub struct TimerHost {
+    clock: &'static dyn HostClock,
+    presence: Arc<MemberPresence>,
+    residency: Arc<Residency>,
+    disposal: Arc<DisposalRunner>,
+    runner: Runner,
+    sources: SourceFactories,
+    every: Duration,
+    audit_every: Duration,
+    exit: CancellationToken,
+}
+
+impl TimerHost {
+    pub(super) fn new(
+        clock: &'static dyn HostClock, presence: Arc<MemberPresence>, residency: Arc<Residency>,
+        disposal: Arc<DisposalRunner>, sources: SourceFactories, options: &AgentOptions, exit: CancellationToken,
+    ) -> Self {
+        let cell = residency.cell();
+        let runner = Runner {
+            registers: cell.registers().clone(),
+            pool: cell.pool().clone(),
+            me: presence.key(),
+            log: cell.log().clone(),
+            requests: Arc::new(cell.timer_requests()),
+            awake: options.timing.awake,
+            batch: 64,
+        };
+        Self {
+            clock, presence, residency, disposal, runner, sources, exit,
+            every: options.timers_every,
+            audit_every: options.collection_every,
+        }
+    }
+
+    pub fn runner(&self) -> &Runner { &self.runner }
+
+    pub(super) async fn run(&self, cancellation: CancellationToken) {
+        tokio::join!(
+            self.runner.run(self.every, self.clock, self.presence.membership(), cancellation.clone()),
+            self.restore_drop_timers(cancellation.clone()),
+            self.run_writer_tick(cancellation.clone()),
+            self.run_head_publication(cancellation.clone()),
+            self.run_head_summary(cancellation.clone()),
+            self.run_audit(cancellation.clone()),
+            crate::source_watch::run(
+                self.runner.registers.clone(), self.residency.cell().cell().clone(), self.runner.pool.clone(), self.runner.me.clone(),
+                self.sources.clone(), self.clock, self.presence.membership(), cancellation,
+            ),
+        );
+    }
+
+    async fn run_writer_tick(&self, cancellation: CancellationToken) {
+        loop {
+            let next = self.residency.next_deadline();
+            let due_at = async move {
+                match next {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                () = self.residency.rescheduled() => continue,
+                () = due_at => {}
+            }
+            for db_id in self.residency.take_due() {
+                if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
+                self.residency.visit(db_id).await;
+            }
+        }
+    }
+
+    async fn run_head_publication(&self, cancellation: CancellationToken) {
+        use futures::{StreamExt, stream};
+        use rtdb_log::head_feed::{REPAIR_LANES, repair_prefix};
+
+        let Some(feed) = self.residency.cell().head_feed() else { return; };
+        let objects = self.runner.registers.shared().objects();
+        let scope = &self.runner.log.scope;
+        let node = self.presence.node();
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tick.tick() => {}
+            }
+            let Some(members) = self.presence.membership().pool(&self.runner.pool) else { continue; };
+            let now = self.clock.unix_millis();
+            let mut visit = (0..REPAIR_LANES).map(|lane| repair_prefix(&scope.pool, lane))
+                .filter(|prefix| members.ranks_first(node, prefix, now))
+                .map(|prefix| (prefix, None::<String>)).collect::<Vec<_>>();
+            while !visit.is_empty() {
+                let listings = stream::iter(visit.drain(..).map(|(prefix, after)| async move {
+                    let page = objects.list(&prefix, after.as_deref(), 64).await;
+                    (prefix, page)
+                })).buffer_unordered(8).collect::<Vec<_>>();
+                let pages = tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = self.exit.cancelled() => return,
+                    pages = listings => pages,
+                };
+                let mut keys = Vec::new();
+                for (prefix, page) in pages {
+                    match page {
+                        Ok(page) => {
+                            if page.len() == 64 { visit.push((prefix, page.last().cloned())); }
+                            keys.extend(page);
+                        }
+                        Err(error) => tracing::warn!(code = %error.code, "Could not list pending head publications"),
+                    }
+                }
+                tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = self.exit.cancelled() => return,
+                    result = feed.repair(scope, &keys, u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default()) => if let Err(error) = result {
+                        tracing::warn!(?error, "Could not repair pending head publications");
+                    },
+                }
+            }
+        }
+    }
+
+    async fn run_head_summary(&self, cancellation: CancellationToken) {
+        let Some(feed) = self.residency.cell().head_feed() else { return; };
+        let pool = &self.runner.log.scope.pool;
+        let prefix = rtdb_log::head_feed::summary_repair_prefix(pool);
+        let objects = self.runner.registers.shared().objects();
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tick.tick() => {}
+            }
+            let Some(members) = self.presence.membership().pool(&self.runner.pool) else { continue; };
+            if !members.ranks_first(self.presence.node(), &prefix, self.clock.unix_millis()) { continue; }
+            let mut after = None::<String>;
+            loop {
+                let batch = async {
+                    let keys = objects.list(&prefix, after.as_deref(), 256).await?;
+                    if let Err(error) = feed.repair_summary(pool, &keys).await {
+                        tracing::warn!(?error, "Could not advance the head feed summary");
+                    }
+                    Ok::<_, Anomaly>((keys.len() == 256).then(|| keys.last().cloned()).flatten())
+                };
+                match tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = self.exit.cancelled() => return,
+                    result = batch => result,
+                } {
+                    Ok(Some(last)) => after = Some(last),
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(code = %error.code, "Could not list head feed summary updates");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Restores timers for drop records left by nodes that cleared the timer as soon as the files went.
+    async fn restore_drop_timers(&self, cancellation: CancellationToken) {
+        let mut after = None;
+        loop {
+            let restored = tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                result = restore_drop_timer_page(&self.runner.registers, &self.runner.pool, self.runner.me.node.as_str(), after, 64) => result,
+            };
+            match restored {
+                Ok(Some(last)) => after = Some(last),
+                Ok(None) => return,
+                Err(error) => tracing::warn!(code = %error.code, "Could not restore a page of drop timers; retrying"),
+            }
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tokio::time::sleep(self.every) => {}
+            }
+        }
+    }
+
+    async fn run_audit(&self, cancellation: CancellationToken) {
+        let every = jittered(self.audit_every);
+        let mut cursor = None;
+        loop {
+            let delay = audit_delay(every, self.residency.holding_count());
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tokio::time::sleep(delay) => {}
+            }
+            if self.presence.is_draining() { return; }
+            let next = self.residency.next_audit(cursor);
+            cursor = next;
+            let Some(id) = next else { continue };
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                () = self.disposal.audit(id) => {}
+            }
+        }
+    }
+}
+
+async fn restore_drop_timer_page(
+    registers: &Registers, pool: &Pool, node: &str, after: Option<Db>, limit: usize,
+) -> Result<Option<Db>> {
+    let drops = registers.shared().drops();
+    let ids = drops.drop_ids(pool, after, limit).await?;
+    for &db in &ids {
+        let Some(record) = drops.dropped(pool, db).await? else { continue };
+        let at = drop_deadline_retained_through(record).div_euclid(1_000) + 1;
+        let marker = DueMarker::of_db(pool.clone(), at, DueKind::Dispose, db);
+        registers.timers().arm(&marker, node).await?;
+    }
+    Ok(ids.last().copied().filter(|_| ids.len() == limit))
+}
+
+fn audit_delay(every: Duration, holdings: usize) -> Duration {
+    let holdings = u32::try_from(holdings).unwrap_or(u32::MAX).max(1);
+    (every / holdings).max(Duration::from_millis(1))
+}
+
+/// `base` scaled by a factor drawn from [0.5, 1.5), so auditors of different pools do not list in step.
+fn jittered(base: Duration) -> Duration {
+    let fraction = (uuid::Uuid::new_v4().as_u128() % 1_000) as u32;
+    base / 2 + base * fraction / 1_000
+}
+
+#[cfg(test)]
+#[test]
+fn the_audit_interval_is_spread_over_the_current_holdings() {
+    let every = Duration::from_secs(60);
+    assert_eq!(audit_delay(every, 0), every);
+    assert_eq!(audit_delay(every, 3), Duration::from_secs(20));
+    assert_eq!(audit_delay(every, usize::MAX), Duration::from_millis(1));
+}
 
 #[cfg(test)]
 mod drop_record_tests {
@@ -30,7 +265,7 @@ mod drop_record_tests {
     use rtdb_types::{Anomaly, Result, Timestamp};
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
-    use crate::agent::restore_drop_timer_page;
+    use super::restore_drop_timer_page;
     use crate::control::RETRY_FOR;
 
     struct Witness(Option<Timestamp>);
@@ -89,30 +324,6 @@ mod drop_record_tests {
     }
 }
 
-/// The writer tick, an Active Object: it chooses between cancellation, the earliest deadline and a database
-/// scheduled ahead of it ([`Residency`]), and visits the databases due.
-pub(super) async fn run_writer_tick(residency: &Residency, exit: &CancellationToken, cancellation: CancellationToken) {
-    loop {
-        let next = residency.next_deadline();
-        let due_at = async move {
-            match next {
-                Some(at) => tokio::time::sleep_until(at).await,
-                None => std::future::pending().await,
-            }
-        };
-        tokio::select! {
-            _ = cancellation.cancelled() => return,
-            _ = exit.cancelled() => return,
-            () = residency.rescheduled() => continue,
-            () = due_at => {}
-        }
-        for db_id in residency.take_due() {
-            if cancellation.is_cancelled() || exit.is_cancelled() { return; }
-            residency.visit(db_id).await;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,7 +338,7 @@ mod tests {
     use rtdb_store::directory::{Millis, Pool};
     use crate::registers::Registers;
     use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_identity::{Clock as _, SystemClock};
+    use rtdb_identity::{Clock as _, SystemClock};
     use rtdb_log::PoolLog;
     use rtdb_types::Timestamp;
 

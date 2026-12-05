@@ -6,7 +6,7 @@
 //! `worker` role, which writers dispatch jobs over (`databases::MemberWorkers`) and the zone's peers read for its disk
 //! cache, refreshed with `expires_at`; and its verified peer listener. The job protocol itself belongs to storage,
 //! behind `JobService`. A worker never collects: its role cannot delete, so the domain's nodes collect
-//! (`agent::collect`).
+//! (`agent::disposal`).
 
 use std::time::Duration;
 

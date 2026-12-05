@@ -274,7 +274,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     )).await?;
     // The writers' databases are built once the node is open. Their commit-time obligations become `due/` timers
     // before the commit is acknowledged (`cell::timers::TimerSink`).
-    let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
+    let timer_sink = rtdb_cell::timers::TimerSink::new(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.pools.of(&pool)?;
         let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?

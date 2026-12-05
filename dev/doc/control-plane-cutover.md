@@ -28,7 +28,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
 | P6 identity | `rtdb-identity` (`NodeIdentity`, `Trust`, `Renewal`, issuance function, fake authority) |
 | §5.1 activate | `cell/src/agent/residency.rs` (`Residency::wake`, A5 to A9), `relay.rs`, `ingress.rs` |
-| §5.5 to §5.6 move, drain, park | `Agent::{hand_off, drain, park}`, `agent/watch.rs` (watchdog, idle, certificate standing) |
+| §5.5 to §5.6 move, drain, park | `agent/mover.rs` (move, drain, certificate standing), `agent/residency.rs` (park), `agent/timer_host.rs` (writer tick) |
 | §5.7 to §5.13 name lifecycle | `rtdb-lineage` (pure `plan`) and `multi/src/application/lifecycle.rs` (driven on a pool node) |
 | OD-SP10 RT reconciler | `multi/src/reconcile.rs` (`deadlines` and `drill` classes) |
 | Peer requests | `cell/src/peer.rs`: mTLS with node certificates, role-checked per request |
@@ -78,7 +78,8 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
 - **Fork children are writable.** They open through `writer_database` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
   A node collects one database at a time, `Reclamation::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a writer epoch ending and a disposal (`bounded-writer-cutover.md` §11.13).
-  `Agent::run` drives only `Reclamation::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`cell/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
+  The timer host spreads each node's audits of its open databases over `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), with jitter between 0.5 and 1.5 times the interval.
+  The disposal runner reports pending records, tags, disposals and stray objects through `Reclamation::audit()`.
   Concurrent collectors of one database are safe: each re-reads the lineage's registries and manifests before each delete, and a delete of a missing object succeeds.
   The node reaches its domain through `WriterDatabases::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
   `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
@@ -136,7 +137,8 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
     - `Gone`: step 7. Storage has already deleted `db_id`'s registry, prefixes, ledgers and unit keys, so the agent only deletes the `dispose` item. The name went `Dropped`, or `Live(successor)`, when the item was armed (`names::finish`).
     - `rtdb/not-disposed`, or any other failure: it re-arms the item 30 seconds ahead (`DISPOSE_RETRY`), so the item is not fired on every pass. Only the other failures are returned.
   - **Safe to repeat.** Every re-arm and delete is conditioned on the version read first, so a `dispose` item that a child's detach armed again (step 6) is never moved or cleared by a stale pass.
-  - **Collection of database ids no node holds.** The domain-wide `collect` in `agent/collect.rs` now also sweeps every disposed database id whose tombstones have lapsed, so either path may finish first. A later `collect_disposed` then finds nothing left and answers `Gone`.
+  - **Collection of database ids no node holds.** A database with no local attachment can complete disposal through its pool timer in `agent/disposal.rs`.
+    A later `collect_disposed` finds nothing left and answers `Gone`.
   - **`Destroy` items have their own request.** Until now the reconciler sent a `destroy` item as `Dispose{db_id}`, which would tombstone the roots of a database id that might still be live, and nothing ever cleared the item. Nothing in the tree arms a `destroy` item today.
     Storage owns key destruction:
     - a live database id's writer destroys its retired generations once the retired-generation grace has passed (`destroy_retired_generation`);
