@@ -125,13 +125,13 @@ impl Admitted<'_> {
         Ok(cut)
     }
 
-    pub async fn query(&self, source: QuerySource, track: bool, now: Timestamp) -> Result<QueryView> {
+    pub async fn query(&self, source: QuerySource, track_labels: bool, now: Timestamp) -> Result<QueryView> {
         let ports = self.ports();
         self.check_still_attached()?;
         let query = ports.database.serving().query();
         match self {
-            Self::Unscoped(_) => query.open(source, track, now, ports.cancellation).await,
-            Self::Labelled(_, scope) => query.query_scoped(source, track, now, scope, ports.cancellation).await,
+            Self::Unscoped(_) => query.open(source, false, now, ports.cancellation).await,
+            Self::Labelled(_, scope) => query.query_scoped(source, track_labels, now, scope, ports.cancellation).await,
             Self::Workload(_, _) => {
                 let cut = self.workload_cut().await?;
                 query.query_workload_root(source, cut, now, ports.cancellation).await

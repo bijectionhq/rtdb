@@ -79,6 +79,10 @@ async fn request_admission_expires_when_its_attachment_reopens() {
     let admitted = admit(&caller, &database, Verb::Query, &node, &cancellation).unwrap();
     admitted.check_still_attached().unwrap();
 
+    let source = rtdb_session::cut::QuerySource::new(rtdb_types::rtdb_v1::At::Latest, rtdb_session::cut::Reads::Unknown);
+    let view = admitted.query(source, true, node.now()).await.unwrap();
+    assert!(view.claim.is_none());
+
     let _reopen = node.reopen("tenant");
     node.detach_local("tenant".into()).await.unwrap();
     let next = attach(&node, &cell, "tenant", id, 3, 2).await;
