@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use logkeeper_contract::{DbRef, Head, Lsn, Refusal, Scope};
+use logkeeper_contract::{DbRef, Head, Lsn, Refusal};
 use rtdb_log::{DatabaseLog, head_feed::HeadFeed};
 use rtdb_store::directory::{Cell, Db, Pool};
 use crate::registers::Registers;
@@ -11,15 +11,17 @@ use rtdb_writer::DomainStorage;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use crate::Logs;
-use crate::grant_roots::{GrantRotations, rotations};
+use crate::PoolLogs;
+use crate::grant_roots::GrantRotations;
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead};
-use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatchCursor, KeeperWatchError, KeeperWatchInterval, KeeperWatchPage, PoolKeeperId, PoolWatchLog};
+use crate::pool_watch::{ChangeKind, HeadChange, KeeperWatch, PoolWatchLog};
 use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 pub struct HeadAccess {
     registers: Registers,
-    logs: Arc<dyn Logs>,
+    logs: Arc<dyn PoolLogs>,
+    head_feed: Option<(Pool, Arc<HeadFeed>)>,
+    keeper_watch: Option<Arc<dyn KeeperWatch>>,
     cell: Cell,
 }
 
@@ -48,8 +50,11 @@ pub enum ServingEpoch {
 }
 
 impl HeadAccess {
-    pub fn new(registers: Registers, logs: Arc<dyn Logs>, cell: Cell) -> Self {
-        Self { registers, logs, cell }
+    pub fn new(
+        registers: Registers, logs: Arc<dyn PoolLogs>, head_feed: Option<(Pool, Arc<HeadFeed>)>,
+        keeper_watch: Option<Arc<dyn KeeperWatch>>, cell: Cell,
+    ) -> Self {
+        Self { registers, logs, head_feed, keeper_watch, cell }
     }
 
     pub fn cell(&self) -> &str { self.cell.as_str() }
@@ -101,30 +106,28 @@ impl HeadAccess {
         })
     }
 
+    fn head_feed(&self, pool: &str) -> Option<&Arc<HeadFeed>> {
+        let (own, feed) = self.head_feed.as_ref()?;
+        (own.as_str() == pool).then_some(feed)
+    }
+
     pub fn watch_log(&self, pool: &str) -> Result<Option<PoolWatchLog>> {
-        PoolWatchLog::open(self.logs.as_ref(), &Pool::new(pool))
+        let Some(feed) = self.head_feed(pool) else { return Ok(None) };
+        Ok(Some(PoolWatchLog::new(self.logs.of(&Pool::new(pool))?, Arc::clone(feed))))
     }
 
     pub fn feed_signal(&self, pool: &str) -> Option<FeedSignal> {
-        self.logs.pool_head_feed(&Pool::new(pool)).map(FeedSignal)
+        self.head_feed(pool).map(|feed| FeedSignal(Arc::clone(feed)))
     }
 
     pub fn grant_rotations(&self, pool: &str) -> Option<GrantRotations> {
-        rotations(self.logs.as_ref(), &Pool::new(pool))
+        let feed = self.head_feed(pool)?;
+        let pool = self.logs.of(&Pool::new(pool)).ok()?.scope.pool;
+        Some(GrantRotations::new(Arc::clone(feed), pool))
     }
 
-    pub async fn watch_keepers(&self, now: u64) -> Result<Vec<PoolKeeperId>> {
-        self.logs.watch_keepers(now).await
-    }
-
-    pub async fn watch_keeper_tail(&self, scope: &Scope, keeper: PoolKeeperId) -> Result<KeeperWatchCursor> {
-        self.logs.watch_keeper_tail(scope, keeper).await.map_err(keeper_refusal)
-    }
-
-    pub async fn watch_advances(
-        &self, scope: &Scope, keeper: PoolKeeperId, intervals: &[KeeperWatchInterval], limit: usize,
-    ) -> std::result::Result<Vec<KeeperWatchPage>, KeeperWatchError> {
-        self.logs.watch_advances(scope, keeper, intervals, limit).await
+    pub fn keeper_watch(&self) -> Option<&dyn KeeperWatch> {
+        self.keeper_watch.as_deref()
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {

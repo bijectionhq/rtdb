@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use crate::protocol::seal_evidence::decode;
 use rtdb_cell::pool_watch::{
-    ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
+    ChangeKind, DeadlineDue, HeadChange, HeadObservation, HeadFeedError, KeeperWatch, KeeperWatchCursor, KeeperWatchEntry, KeeperWatchError, KeeperWatchInterval,
     PoolKeeperId, PoolWatchLog, SealStep, WatchTime,
     page::{self, Entry, PageSource, Position},
 };
@@ -47,20 +47,19 @@ impl PoolWatch {
         let log = node.access.watch_log(&self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
-        let keepers = self.keepers(node).await?;
-        let keepers = stream::iter(keepers)
-            .map(|keeper| {
-                let scope = log.scope();
-                async move {
-                    let cursor = node.access.watch_keeper_tail(scope, PoolKeeperId(keeper)).await
-                        .map_err(|error| refusal(&error))?;
-                    Ok((Bytes::copy_from_slice(&keeper.to_be_bytes()), cursor))
-                }
-            }).buffered(IN_FLIGHT).collect::<Vec<Reply<_>>>().await;
         let mut keeper_streams = Vec::new();
-        for keeper in keepers {
-            let (id, cursor) = keeper?;
-            keeper_streams.extend(ranges.iter().map(|range| keeper_cursor(&id, range, &cursor)));
+        if let Some(watch) = node.access.keeper_watch() {
+            let scope = log.scope();
+            let keepers = stream::iter(self.keepers(watch).await?)
+                .map(|keeper| async move {
+                    let cursor = watch.watch_keeper_tail(scope, PoolKeeperId(keeper)).await
+                        .map_err(|error| refusal(&keeper_refusal(error)))?;
+                    Ok((Bytes::copy_from_slice(&keeper.to_be_bytes()), cursor))
+                }).buffered(IN_FLIGHT).collect::<Vec<Reply<_>>>().await;
+            for keeper in keepers {
+                let (id, cursor) = keeper?;
+                keeper_streams.extend(ranges.iter().map(|range| keeper_cursor(&id, range, &cursor)));
+            }
         }
         capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
         Ok(proto::PoolWatchPosition {
@@ -81,9 +80,9 @@ impl PoolWatch {
         grant.admit_capability(node, self.pool.as_str(), target, &self.clock).await.map_err(|error| refusal(&error))
     }
 
-    async fn keepers(&self, node: &NodeHeads) -> Reply<BTreeSet<u128>> {
+    async fn keepers(&self, watch: &dyn KeeperWatch) -> Reply<BTreeSet<u128>> {
         let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
-        Ok(node.access.watch_keepers(now).await.map_err(|error| refusal(&error))?
+        Ok(watch.watch_keepers(now).await.map_err(|error| refusal(&error))?
             .into_iter().map(|keeper| keeper.0).collect())
     }
 
@@ -181,6 +180,7 @@ impl PoolWatch {
     ) -> Reply<Vec<PageSource>> {
         let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
         let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(head_feed_refusal)?;
+        let watch = node.access.keeper_watch();
         let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
             let mut keepers = BTreeSet::new();
             let address = rtdb_types::log_address::db_ref(log.scope(), db);
@@ -195,7 +195,10 @@ impl PoolWatch {
             }
             keepers
         } else {
-            let keepers = self.keepers(node).await?;
+            let keepers = match watch {
+                Some(watch) => self.keepers(watch).await?,
+                None => BTreeSet::new(),
+            };
             if prior.keeper_streams.iter().any(|cursor| u128_of(&cursor.keeper_id).is_none_or(|id| !keepers.contains(&id))) {
                 return Err(expired());
             }
@@ -203,6 +206,8 @@ impl PoolWatch {
         };
         let mut sources: Vec<_> = heads.into_iter().map(PageSource::head).collect();
 
+        if keepers.is_empty() { return Ok(sources); }
+        let watch = watch.ok_or_else(|| refusal(&keeper_refusal(logkeeper_contract::Refusal::Unreachable)))?;
         let pages = stream::iter(keepers)
             .map(|keeper| async move {
                 let id = Bytes::copy_from_slice(&keeper.to_be_bytes());
@@ -216,7 +221,7 @@ impl PoolWatch {
                     }).max_by_key(|(_, cursor)| cursor.sequence);
                     KeeperWatchInterval { range: range.clone(), cursor }
                 }).collect();
-                let pages = node.access.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
+                let pages = watch.watch_advances(log.scope(), PoolKeeperId(keeper), &intervals, PER_SOURCE)
                     .await.map_err(|error| match error {
                         KeeperWatchError::Retired => expired(),
                         KeeperWatchError::Refused(error) => refusal(&keeper_refusal(error)),

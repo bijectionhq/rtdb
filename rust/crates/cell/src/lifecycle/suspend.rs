@@ -34,7 +34,7 @@ impl CellLifecycle {
     async fn finish_suspension(
         &self, db: Db, before: &Tagged<SuspensionRecord>, record: &SuspensionRecord, kind: ChangeKind,
     ) -> Result<PutOutcome> {
-        let Some(feed) = self.logs.pool_head_feed(self.pool()) else {
+        let Some(feed) = &self.logs.head_feed else {
             return self.registers.shared().suspensions().put_suspension(&self.options.cell, db, Some(&before.tag), record).await;
         };
         let log = self.db_log(db);

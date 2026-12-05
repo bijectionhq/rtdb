@@ -42,7 +42,7 @@ use super::decide::{
 };
 use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, orphan_marker, segment_subject};
-use super::{Logs, pool_id};
+use super::{PoolLogs, pool_id};
 use rtdb_identity::Clock as _;
 
 mod adapter;
@@ -115,11 +115,18 @@ struct Held {
     writer: Arc<dyn Writer>,
 }
 
+pub struct LifecycleLogs {
+    pub pools: Arc<dyn PoolLogs>,
+    /// The feed of the pool this node writes.
+    pub head_feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>,
+    pub parent_roots: Option<Arc<rtdb_writer::parent_roots::ParentRoots>>,
+}
+
 /// The lifecycle of one node of one pool.
 pub struct CellLifecycle {
     clock: &'static dyn rtdb_types::HostClock,
     registers: Registers,
-    logs: Arc<dyn Logs>,
+    logs: LifecycleLogs,
     own: PoolLog,
     storage: Arc<dyn Storage>,
     options: Options,
@@ -128,8 +135,8 @@ pub struct CellLifecycle {
 }
 
 impl CellLifecycle {
-    pub fn new(registers: Registers, logs: Arc<dyn Logs>, storage: Arc<dyn Storage>, options: Options, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<Self>> {
-        let own = logs.of(&options.pool)?;
+    pub fn new(registers: Registers, logs: LifecycleLogs, storage: Arc<dyn Storage>, options: Options, clock: &'static dyn rtdb_types::HostClock) -> Result<Arc<Self>> {
+        let own = logs.pools.of(&options.pool)?;
         Ok(Arc::new(Self { registers, logs, own, storage, options, clock, held: Mutex::default(), turns: Mutex::default() }))
     }
 
@@ -364,7 +371,7 @@ impl CellLifecycle {
         self.arm(&awake, None).await?;
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over it, and
         // the parking node, which alone cached them, may be gone.
-        if let (Head::Cold { .. }, Some(roots)) = (&current.value, self.logs.parent_roots()) {
+        if let (Head::Cold { .. }, Some(roots)) = (&current.value, &self.logs.parent_roots) {
             roots.remember(self.db_log(db).db, &current.value, self.own.verifier.as_ref());
         }
         // The writer is always the sealer (API-v1 OQ-4): the seal returns this node's capability to write the segment.

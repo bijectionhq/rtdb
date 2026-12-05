@@ -7,7 +7,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_log::{LogId, LogLimits};
 use rtdb_testkit::cell::wake_as;
 
-use crate::{Logs, pool_id};
+use crate::{PoolLogs, pool_id};
 
 #[tokio::test]
 async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
@@ -134,7 +134,7 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
 async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     let (logs, _) = keeper_logs().await;
     let pool_log = logs.of(&Pool::new("pool")).unwrap();
-    let roots = logs.parent_roots().unwrap();
+    let roots = logs.parent_roots();
     let parent = pool_log.database(uuid::Uuid::from_u128(7));
     let child = pool_log.database(uuid::Uuid::from_u128(8));
     // The parent writes one record and parks on the checkpoint its fence certifies.

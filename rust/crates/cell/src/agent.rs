@@ -66,7 +66,7 @@ use crate::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
 use deadlines::Deadlines;
 use crate::fresh::FreshProbes;
-use crate::{Logs, rank};
+use crate::rank;
 use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict, catalog_name};
 use rtdb_types::lineage::LineageDbId;
 
@@ -408,7 +408,7 @@ pub struct AgentParts {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: NodeIdentity,
     pub registers: Registers,
-    pub logs: Arc<dyn Logs>,
+    pub logs: crate::lifecycle::LifecycleLogs,
     pub databases: Arc<dyn WriterDatabases>,
     pub sources: SourceFactories,
     pub node: Arc<dyn AgentNode>,

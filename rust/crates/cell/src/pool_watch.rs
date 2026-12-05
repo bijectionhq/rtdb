@@ -6,10 +6,19 @@ use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, Roo
 use rtdb_log::{head_feed::HeadFeed, scoped_head::FrameTime, segment_continuity::{ContinuityRefusal, SegmentContinuation}};
 pub use rtdb_log::scoped_head::HeadObservation;
 pub use rtdb_log::head_feed::{ChangeKind, DeadlineDue, HeadChange, HeadFeedError, HeadFeedPage};
-use rtdb_store::directory::Pool;
 use rtdb_types::{Result, feed_key::FeedInterval, writer_seal::VerifiedSeal};
 
-use crate::Logs;
+#[async_trait::async_trait]
+pub trait KeeperWatch: Send + Sync {
+    async fn watch_keepers(&self, now: u64) -> Result<Vec<PoolKeeperId>>;
+
+    async fn watch_keeper_tail(&self, scope: &Scope, keeper: PoolKeeperId)
+        -> logkeeper_contract::ReadResult<KeeperWatchCursor>;
+
+    async fn watch_advances(
+        &self, scope: &Scope, keeper: PoolKeeperId, intervals: &[KeeperWatchInterval], limit: usize,
+    ) -> std::result::Result<Vec<KeeperWatchPage>, KeeperWatchError>;
+}
 
 pub struct PoolWatchLog {
     head_changes: Arc<HeadFeed>,
@@ -17,9 +26,8 @@ pub struct PoolWatchLog {
 }
 
 impl PoolWatchLog {
-    pub fn open(logs: &dyn Logs, pool: &Pool) -> Result<Option<Self>> {
-        let Some(head_changes) = logs.pool_head_feed(pool) else { return Ok(None) };
-        Ok(Some(Self { head_changes, log: logs.of(pool)? }))
+    pub(crate) fn new(log: rtdb_log::PoolLog, head_changes: Arc<HeadFeed>) -> Self {
+        Self { head_changes, log }
     }
 
     pub fn scope(&self) -> &Scope { &self.log.scope }
@@ -338,7 +346,7 @@ mod tests {
     #[tokio::test]
     async fn pool_watch_refuses_a_roll_with_a_different_predecessor_roster() {
         use bytes::Bytes;
-        use rtdb_store::directory::RegisterObjects;
+        use rtdb_store::directory::{Pool, RegisterObjects};
         use rtdb_testkit::{cell::{FakeStorage, SharedLog, wake_as}, memory_store::MemoryStore};
 
         let log = SharedLog::default().as_writer([1; 32])

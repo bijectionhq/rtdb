@@ -45,11 +45,11 @@ use rtdb_cell::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 #[cfg(test)]
 use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
+use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
 use rtdb_cell::timers::{LocalRequests, Runner};
-use rtdb_cell::Logs;
+use rtdb_cell::PoolLogs;
 
 /// What the fake storage holds of a database's newest flush.
 #[derive(Clone)]
@@ -1101,16 +1101,11 @@ fn forged_minority(mut head: Head) -> Head {
 
 struct Pools {
     logs: HashMap<Pool, PoolLog>,
-    head_feed: Option<(Pool, Arc<rtdb_log::head_feed::HeadFeed>)>,
 }
 
-impl Logs for Pools {
+impl PoolLogs for Pools {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         self.logs.get(pool).cloned().ok_or_else(|| Anomaly::incorrect("test", format!("no log for {pool}")))
-    }
-
-    fn pool_head_feed(&self, pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
-        self.head_feed.as_ref().filter(|(own, _)| own == pool).map(|(_, feed)| Arc::clone(feed))
     }
 }
 
@@ -1150,11 +1145,12 @@ pub fn node_with_head_feed(
     let (log, handle) = logs[0].1.clone();
     storage.heads.lock().get_or_insert_with(|| log.clone());
     let options = Options {
-        cell: Cell::new("c"), pool: pool.clone(), node: NodeId::new(name), me, timing: Timing::default(),
+        cell: Cell::new("c"), pool, node: NodeId::new(name), me, timing: Timing::default(),
     };
     let storage: Arc<dyn Storage> = Arc::clone(storage) as Arc<dyn Storage>;
-    let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect(), head_feed: head_feed.map(|feed| (pool, feed)) };
-    let lifecycle = CellLifecycle::new(registers.clone(), Arc::new(pools), storage, options, &crate::TestHostClock).expect("lifecycle");
+    let pools = Pools { logs: logs.into_iter().map(|(pool, (log, _))| (pool, log)).collect() };
+    let logs = LifecycleLogs { pools: Arc::new(pools), head_feed, parent_roots: None };
+    let lifecycle = CellLifecycle::new(registers.clone(), logs, storage, options, &crate::TestHostClock).expect("lifecycle");
     Node { lifecycle, log, handle }
 }
 

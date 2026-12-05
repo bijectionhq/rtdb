@@ -62,7 +62,7 @@ impl CellLifecycle {
     /// inspect it, so a forged certificate is refused `rtdb/fence-certificate` here, before `B` has a head or a name.
     /// The adopt carries the `End`'s chain and certificate on, and `B`'s log checks them again.
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
-        let from_log = self.logs.of(from)?.database(db.0);
+        let from_log = self.logs.pools.of(from)?.database(db.0);
         let old = from_log.observe_head().await.map_err(log_error)?;
         checked(&from_log, &old.head.value)?;
         let moved = decide::moved_in(old.head.value.clone(), db, from, &self.options.pool)?;

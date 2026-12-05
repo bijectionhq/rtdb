@@ -230,11 +230,11 @@ mod tests {
         use rtdb_cell::decide::Outcome;
         use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
 
-        use rtdb_cell::Logs;
+        use rtdb_cell::PoolLogs;
         use rtdb_store::directory::Pool;
 
         struct TestLogs(rtdb_log::PoolLog);
-        impl Logs for TestLogs {
+        impl PoolLogs for TestLogs {
             fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
         }
 
@@ -252,7 +252,7 @@ mod tests {
             pool.as_str(), host.lifecycle.cell().as_str(),
         );
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), host.lifecycle.cell().clone())),
+            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, None, host.lifecycle.cell().clone())),
             principal: crate::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
             from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,

@@ -13,7 +13,7 @@ use rtdb_session::auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, 
 use rtdb_types::MemoryBudget;
 use rtdb_store::directory::registers::{named::NamedRecord};
 use rtdb_cell::registers::{name::NameRecord, route::{RouteRecord, Tier}};
-use rtdb_cell::Logs;
+use rtdb_cell::PoolLogs;
 use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_cell::registers::Registers;
 use rtdb_testkit::memory_store::MemoryStore;
@@ -36,14 +36,9 @@ struct OneLog {
     log: Arc<Log>,
     scoped_heads: Arc<ScopedHeadRegisters>,
     verifier: Arc<dyn IdentityVerifier>,
-    feed: Arc<rtdb_log::head_feed::HeadFeed>,
 }
 
-impl Logs for OneLog {
-    fn pool_head_feed(&self, _: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
-        Some(Arc::clone(&self.feed))
-    }
-
+impl PoolLogs for OneLog {
     fn of(&self, _: &Pool) -> Result<PoolLog> {
         Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() })
             .with_scoped_heads(Arc::clone(&self.scoped_heads)))
@@ -121,12 +116,22 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
     auth.authenticate_trusted("reader").unwrap()
 }
 
+#[test]
+fn head_feed_is_scoped_to_its_configured_pool() {
+    let fixture = Fixture::new();
+    let access = &fixture.heads.access;
+    assert!(access.watch_log("pool").unwrap().is_some());
+    assert!(access.watch_log("another").unwrap().is_none());
+    assert!(access.feed_signal("another").is_none());
+    assert!(access.grant_rotations("another").is_none());
+}
+
 /// A pool's log over counting keepers and a counting head register, and the directory's registers beside it.
 struct Fixture {
     memory: MemoryKeepers,
     keepers: Arc<CountingPort>,
     head_registers: Arc<CountingRegisters>,
-    logs: Arc<dyn Logs>,
+    logs: Arc<dyn PoolLogs>,
     log: Arc<Log>,
     changing: Arc<ChangingRegisters>,
     registers: Registers,
@@ -166,8 +171,10 @@ impl Fixture {
         ).unwrap());
         scoped_heads.bind_log(&log, CutCodec { frame, root_time: |_| None });
         let feed = Arc::new(rtdb_log::head_feed::HeadFeed::new(changing.clone()));
-        let logs: Arc<dyn Logs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities(), feed });
-        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), Arc::clone(&logs), Cell::new("cell")));
+        let logs: Arc<dyn PoolLogs> = Arc::new(OneLog { log: Arc::clone(&log), scoped_heads, verifier: memory.identities() });
+        let heads = NodeHeads::new(HeadAccess::new(
+            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), feed)), None, Cell::new("cell"),
+        ));
         let due_keys = rtdb_keys::storage::crypt::due_signing::DueSigningKeys::new(
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
@@ -467,7 +474,7 @@ fn query(db: Db) -> proto::HeadQuery {
 async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis() {
     use rtdb_cell::pool_watch::SealStep;
     use super::pool_watch::{seal_step, wire_head};
-    use rtdb_cell::pool_watch::{KeeperWatchEntry, PoolWatchLog};
+    use rtdb_cell::pool_watch::KeeperWatchEntry;
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
@@ -481,7 +488,7 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let segment = logkeeper_contract::SegmentRef::new(genesis.as_ref().clone());
     let seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let pool = Pool::new("pool");
-    let log = PoolWatchLog::open(fixture.logs.as_ref(), &pool).unwrap().unwrap();
+    let log = fixture.heads.access.watch_log(pool.as_str()).unwrap().unwrap();
     let observed = log.current_head(&address).await.unwrap();
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
@@ -498,7 +505,7 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
 
 #[tokio::test]
 async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
-    use rtdb_cell::pool_watch::{ChangeKind, PoolWatchLog};
+    use rtdb_cell::pool_watch::ChangeKind;
 
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
@@ -515,7 +522,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
     let (next, _) = fixture.log.seal(&address, previous.version, Next::Hot { checkpoint: None })
         .await.unwrap().into_parts();
 
-    let log = PoolWatchLog::open(fixture.logs.as_ref(), &Pool::new("pool")).unwrap().unwrap();
+    let log = fixture.heads.access.watch_log("pool").unwrap().unwrap();
     let held = |seal| Some((segment.genesis.clone(), seal));
     assert!(!log.links_head(Some(previous.value.clone()), None, &next.value, ChangeKind::Continued).unwrap());
     assert!(!log.links_head(Some(previous.value.clone()), held(before), &next.value, ChangeKind::Continued).unwrap());

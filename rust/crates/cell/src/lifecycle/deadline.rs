@@ -65,7 +65,7 @@ impl Deadlines<'_> {
 
 impl CellLifecycle {
     fn deadlines(&self, db: Db) -> Deadlines<'_> {
-        Deadlines { registers: self.registers(), pool: self.pool(), cell: self.cell(), log: self.db_log(db), feed: self.logs.pool_head_feed(self.pool()) }
+        Deadlines { registers: self.registers(), pool: self.pool(), cell: self.cell(), log: self.db_log(db), feed: self.logs.head_feed.clone() }
     }
 
     pub async fn edit_deadline(&self, name: &str, db: Db, command: DeadlineCommand) -> Result<crate::decide::Outcome> {

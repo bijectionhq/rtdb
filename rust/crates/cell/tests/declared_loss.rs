@@ -2,11 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use logkeeper_contract::{Head, HeadVersion, Next};
-use rtdb_cell::Logs;
+use rtdb_cell::PoolLogs;
 use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
+use rtdb_cell::lifecycle::{CellLifecycle, LifecycleLogs, Options, Timing};
 use rtdb_log::PoolLog;
-use crate::registers::name::NameRecord;
+use rtdb_cell::registers::name::NameRecord;
 use rtdb_store::directory::{Cell, Db, NodeId, Pool};
 use rtdb_store::PutOutcome;
 use rtdb_testkit::cell::{FakeStorage, SharedLog, evidence, key, registers};
@@ -15,7 +15,7 @@ const QUIET_MS: u64 = 100;
 
 struct OnePool(PoolLog);
 
-impl Logs for OnePool {
+impl PoolLogs for OnePool {
     fn of(&self, _: &Pool) -> rtdb_types::Result<PoolLog> { Ok(self.0.clone()) }
 }
 
@@ -30,7 +30,10 @@ fn loss_lifecycle(shared: &SharedLog) -> (Arc<CellLifecycle>, PoolLog) {
     let options = Options {
         cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(),
     };
-    let lifecycle = CellLifecycle::new(registers(), Arc::new(OnePool(operator)), storage, options, &rtdb_testkit::TestHostClock).unwrap();
+    let lifecycle = CellLifecycle::new(
+        registers(), LifecycleLogs { pools: Arc::new(OnePool(operator)), head_feed: None, parent_roots: None }, storage,
+        options, &rtdb_testkit::TestHostClock,
+    ).unwrap();
     (lifecycle, writer)
 }
 

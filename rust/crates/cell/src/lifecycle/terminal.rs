@@ -103,7 +103,7 @@ impl CellLifecycle {
                             return Ok(refused(SplitChildRefusal::NotReserved));
                         }
                     }
-                    let child_log = self.logs.of(&reservation.pool)?.database(child.0);
+                    let child_log = self.logs.pools.of(&reservation.pool)?.database(child.0);
                     let head = match child_log.head().await {
                         Ok(head) => {
                             super::checked(&child_log, &head.value)?;

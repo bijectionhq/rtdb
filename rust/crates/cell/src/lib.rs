@@ -107,31 +107,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
-#[async_trait::async_trait]
-pub trait Logs: Send + Sync {
+pub trait PoolLogs: Send + Sync {
     fn of(&self, pool: &Pool) -> Result<PoolLog>;
-
-    fn pool_head_feed(&self, _pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> { None }
-
-    async fn watch_keepers(&self, _now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> { Ok(Vec::new()) }
-
-    async fn watch_keeper_tail(&self, _scope: &Scope, _keeper: pool_watch::PoolKeeperId)
-        -> logkeeper_contract::ReadResult<pool_watch::KeeperWatchCursor>
-    {
-        Err(logkeeper_contract::Refusal::Unreachable)
-    }
-
-    async fn watch_advances(
-        &self, _scope: &Scope, _keeper: pool_watch::PoolKeeperId,
-        _intervals: &[pool_watch::KeeperWatchInterval], _limit: usize,
-    ) -> std::result::Result<Vec<pool_watch::KeeperWatchPage>, pool_watch::KeeperWatchError> {
-        Err(pool_watch::KeeperWatchError::Refused(logkeeper_contract::Refusal::Unreachable))
-    }
-
-    /// The root cache shared with the opened databases that read this log's forks.
-    fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
-        None
-    }
 }
 
 pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
@@ -310,8 +287,7 @@ impl LogkeeperLogs {
     }
 }
 
-#[async_trait::async_trait]
-impl Logs for LogkeeperLogs {
+impl PoolLogs for LogkeeperLogs {
     /// The handle on `pool`'s heads and segments, under the node certificate's `{cell, pool}` scope. Only the node's own
     /// pool is written through it (`CellLifecycle`'s `own`); another pool's handle is for reading its heads, as a pool
     /// move's successor reads the old pool's `End`: the keepers refuse its segment calls (`NotInScope`) and IAM its head
@@ -322,11 +298,20 @@ impl Logs for LogkeeperLogs {
         Ok(PoolLog::new(Arc::clone(&log), Arc::clone(&self.verifier), Some(self.limits), Scope { cell: self.cell_id.clone(), pool })
             .with_scoped_heads(self.tier.scoped_heads()).with_keyed_heads(log))
     }
+}
 
-    fn pool_head_feed(&self, pool: &Pool) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
-        (pool.as_str() == self.own.as_str()).then(|| self.tier.head_feed()).flatten()
+impl LogkeeperLogs {
+    pub fn head_feed(&self) -> Option<Arc<rtdb_log::head_feed::HeadFeed>> {
+        self.tier.head_feed()
     }
 
+    pub fn parent_roots(&self) -> Arc<ParentRoots> {
+        Arc::clone(&self.parent_roots)
+    }
+}
+
+#[async_trait::async_trait]
+impl pool_watch::KeeperWatch for LogkeeperLogs {
     async fn watch_keepers(&self, now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> {
         pool_watch::keepers(self.hint_store.as_ref(), self.directory.discovery(), self.cell_id.as_str(), &self.zones, now).await
     }
@@ -344,10 +329,6 @@ impl Logs for LogkeeperLogs {
     ) -> std::result::Result<Vec<pool_watch::KeeperWatchPage>, pool_watch::KeeperWatchError> {
         let log = self.tier.log(&scope.pool).map_err(|_| pool_watch::KeeperWatchError::Refused(logkeeper_contract::Refusal::Unreachable))?;
         pool_watch::advances(log.as_ref(), scope, keeper, intervals, limit).await
-    }
-
-    fn parent_roots(&self) -> Option<Arc<ParentRoots>> {
-        Some(Arc::clone(&self.parent_roots))
     }
 }
 

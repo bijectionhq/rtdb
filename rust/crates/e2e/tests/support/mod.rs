@@ -39,7 +39,7 @@ use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
 use rtdb_log::{LogId, LogLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts};
-use rtdb_cell::Logs;
+use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::Outcome;
 use rtdb_cell::lifecycle::CellLifecycle;
 use rtdb_cell::format_gate::PoolFormatGate;
@@ -245,9 +245,7 @@ impl Cell {
         let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell.clone(), LIMITS.quiet_ms, config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
-        let logs: Arc<dyn Logs> = Arc::new(TierLogs {
-            tier, cell, verifier: self.keepers.identities(), parent_roots: Arc::clone(&parent_roots),
-        });
+        let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
         let yaml = format!(
             "server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\n\
@@ -268,14 +266,14 @@ impl Cell {
             .with_masking_marks(self.registers.shared().clone())
             .with_directory_registers(self.registers.shared().clone())
             .with_format_gate(gate)
-            .with_parent_roots(parent_roots);
+            .with_parent_roots(Arc::clone(&parent_roots));
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
             clock: rtdb_host::process_runtime::process_clock(),
             identity: identity.clone(),
             registers: self.registers.clone(),
-            logs: Arc::clone(&logs),
+            logs: LifecycleLogs { pools: Arc::clone(&logs), head_feed: None, parent_roots: Some(parent_roots) },
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources: SourceFactories::new(),
             node: Arc::new(server.node().clone()),
@@ -301,7 +299,7 @@ impl Cell {
             let cancellation = cancellation.clone();
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
-        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, agent.cell().cell().clone());
+        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, None, agent.cell().cell().clone());
         Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
@@ -491,25 +489,18 @@ impl RawKeeper {
     }
 }
 
-/// One node's log tier as the agent's [`Logs`], sharing its root cache with the node's databases as
-/// `rtdb_cell::LogkeeperLogs` does.
 struct TierLogs {
     tier: LogTier,
     cell: CellId,
     verifier: Arc<logkeeper_testkit::TestIdentities>,
-    parent_roots: Arc<rtdb_writer::parent_roots::ParentRoots>,
 }
 
-impl Logs for TierLogs {
+impl PoolLogs for TierLogs {
     fn of(&self, pool: &Pool) -> Result<PoolLog> {
         let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let log = self.tier.log(&pool).map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/log-tier", error.to_string()))?;
         let scope = LogScope { cell: self.cell.clone(), pool };
         Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, Some(LIMITS), scope).with_scoped_heads(self.tier.scoped_heads()))
-    }
-
-    fn parent_roots(&self) -> Option<Arc<rtdb_writer::parent_roots::ParentRoots>> {
-        Some(Arc::clone(&self.parent_roots))
     }
 }
 

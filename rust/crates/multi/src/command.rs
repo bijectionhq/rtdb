@@ -116,9 +116,15 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         Some("free") => rtdb_cell::registers::route::Tier::Free,
         Some(other) => return Err(usage(format!("--lifecycle-tier {other} is not free or standard"))),
     };
+    let head_feed = logs.head_feed();
     let heads = rtdb_adapter_server::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
-        registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
+        registers.clone(), logs.clone(),
+        head_feed.clone().map(|feed| (rtdb_store::directory::Pool::new(identity.scope().pool.to_string()), feed)),
+        Some(logs.clone()), rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     ));
+    let logs = rtdb_cell::lifecycle::LifecycleLogs {
+        pools: logs.clone(), head_feed, parent_roots: Some(logs.parent_roots()),
+    };
     let mut configuration = configuration.with_adapter_heads(Arc::new(rtdb_adapter_server::heads::route::HeadsRoute(Arc::clone(&heads))));
     configuration.workload_scope = Some(heads.clone());
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;

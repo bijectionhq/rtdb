@@ -191,13 +191,11 @@ pub struct GrantRotations {
 }
 
 impl GrantRotations {
+    pub(crate) fn new(feed: Arc<rtdb_log::head_feed::HeadFeed>, pool: logkeeper_contract::PoolId) -> Self {
+        Self { feed, pool }
+    }
+
     pub async fn after(&self, position: u64) -> std::result::Result<Option<(u64, u64)>, RegisterError> {
         self.feed.roots_rotated_after(&self.pool, position).await
     }
-}
-
-pub fn rotations(logs: &dyn crate::Logs, pool: &Pool) -> Option<GrantRotations> {
-    let feed = logs.pool_head_feed(pool)?;
-    let pool = logs.of(pool).ok()?.scope.pool;
-    Some(GrantRotations { feed, pool })
 }

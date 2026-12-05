@@ -141,7 +141,7 @@ pub struct NodeSettings {
     /// The registers (`route/`, `name/`, `member/`, `due/`): `--registers`.
     pub registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
-    pub logs: Arc<dyn rtdb_cell::Logs>,
+    pub logs: rtdb_cell::lifecycle::LifecycleLogs,
     pub heads: Arc<rtdb_adapter_server::heads::route::NodeHeads>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     pub standing: watch::Receiver<Standing>,
@@ -271,7 +271,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // before the commit is acknowledged (`cell::timers::TimerSink`).
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
-        let own_log = settings.logs.of(&pool)?;
+        let own_log = settings.logs.pools.of(&pool)?;
         let storage = domain_storage(&storage_configuration, &settings.identity.scope(), &settings.memory, server.disk_cache(), settings.runtime_clock).await?;
         let domain = storage_configuration.domain_storage.as_ref().ok_or_else(||
             Anomaly::incorrect("rtdb.multi/domain-storage", "A node needs its pool's domain storage"))?;
@@ -284,7 +284,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), storage.clone()));
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
-            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, Arc::clone(&membership),
+            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots.clone(), own_log, Arc::clone(&membership),
         ))
     }.await;
     let databases = match opened {

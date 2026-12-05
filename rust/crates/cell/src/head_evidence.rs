@@ -257,7 +257,7 @@ pub struct ConfirmedHead {
 }
 
 pub async fn read(
-    logs: &dyn crate::Logs, registers: &Registers, cell: &Cell, pool: &rtdb_store::directory::Pool, db: Db,
+    logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::directory::Pool, db: Db,
     writer_epoch: Option<u64>, history: Option<&SealHistory>,
 ) -> Result<ConfirmedHead> {
     let log = logs.of(pool)?;
