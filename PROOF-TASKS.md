@@ -1017,7 +1017,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## W2b Bind the shared database record scan
 
-- status: todo
+- status: claimed: codex-rtdb 2026-12-05T09:35:18+01:00
 - files: `rust/crates/log/src/segment_log/scan.rs`, `verification/verus/fold/journal_pages.rs`, and `verification/rtdb/shells/{multi-replay,adapter-erase,suspension}.json`.
 - obligation: `records_from` supplies only the next requested LSN within the observed page bounds and ends at the inclusive target, and an error never certifies the missing suffix.
   Continued replay checks its overlap before applying another record, and an erase retry clears only after `find_tx` completely scans its range without a match.

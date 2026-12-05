@@ -1143,6 +1143,24 @@ class ShellTests(unittest.TestCase):
             ordered, ("if false {",),
         )
 
+    def test_record_scan_carries_the_admitted_next_position_and_preserves_unread_results(self):
+        cursor = "replay_order::PageProgress::Fetch(from) => Some(Lsn(from)),"
+        missing = "Err(FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed)) => Ok(None),"
+        for shell, law, original, replacement in (
+            ("multi-replay", "the shared scan validates each position against its page and selected end",
+             cursor, cursor.replace("Lsn(from)", "Lsn(from + 1)")),
+            ("multi-replay", "the continued replay checks the overlap and handles trim before applying a suffix",
+             "match replay_order::after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0) {",
+             "match replay_order::TrimProgress::RetainPrefix {"),
+            ("multi-replay", "resuming rechecks the applied record before extending the prefix",
+             "if let Some(at) = verify.take() {", "if let None = verify.take() {"),
+            ("suspension", "the scan rejects pruned records and gaps and returns the first matching position",
+             "let (at, bytes) = record.map_err(FindTxError::Scan)?;", "let Ok((at, bytes)) = record else { break };"),
+            ("adapter-erase", "the writer cannot clear a retry across a missing record",
+             missing, missing.replace("Ok(None)", "Ok(Some(false))")),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_mirror_rejects_ignoring_either_source_of_drift(self):
         journal = "!live.agrees_through(mirrored.committed_head)?"
         ledger = "!mirrored.ledgers_unchanged().await?"

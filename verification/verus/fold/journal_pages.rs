@@ -4,67 +4,81 @@ use vstd::prelude::*;
 verus! {
 
 fn admitted_page_extends_the_applied_prefix(
-    floor: u64,
-    page_head: u64,
     target: u64,
-    requested_from: u64,
     initial: u64,
-    positions: &[u64],
+    positions_and_bounds: &[(u64, u64, u64)],
 ) -> (out: Option<(u64, PageProgress)>)
     requires
         initial <= target,
     ensures
         out matches Some((last, progress)) ==> (
-            last as int == initial as int + positions@.len()
+            last as int == initial as int + positions_and_bounds@.len()
             && last <= target
-            && (forall|i: int| 0 <= i < positions@.len() ==> {
-                let at = #[trigger] positions@[i];
+            && (positions_and_bounds@.len() == 0 ==> initial == target)
+            && (forall|i: int| 0 <= i < positions_and_bounds@.len() ==> {
+                let (at, floor, page_head) = #[trigger] positions_and_bounds@[i];
                 at as int == initial as int + i + 1
                     && 0 < floor <= at <= page_head && at <= target
             })
             && ((progress is Complete) <==> (last == target))
+            && ((progress is Fetch) <==> (last < target))
             && (progress matches PageProgress::Fetch(from) ==> (
-                from as int == last as int + 1 && requested_from < from <= target
+                from as int == last as int + 1 && initial < from <= target
             ))
         ),
 {
+    if positions_and_bounds.len() == 0 {
+        return if initial == target { Some((initial, PageProgress::Complete)) } else { None };
+    }
+    if initial == target {
+        return None;
+    }
+    let Some(start) = following(initial) else { return None; };
+    let mut progress = PageProgress::Fetch(start);
     let mut applied = initial;
     let mut i = 0usize;
-    while i < positions.len()
+    while i < positions_and_bounds.len()
         invariant
-            i <= positions@.len(),
+            0 < positions_and_bounds@.len(),
+            i <= positions_and_bounds@.len(),
             applied as int == initial as int + i as int,
             applied <= target,
+            (progress is Complete) <==> (applied == target),
+            (progress is Fetch) <==> (applied < target),
+            progress matches PageProgress::Fetch(from) ==> (
+                from as int == applied as int + 1 && initial < from <= target
+            ),
             forall|j: int| 0 <= j < i as int ==> {
-                let at = #[trigger] positions@[j];
+                let (at, floor, page_head) = #[trigger] positions_and_bounds@[j];
                 at as int == initial as int + j + 1
                     && 0 < floor <= at <= page_head && at <= target
             },
-        decreases positions@.len() - i,
+        decreases positions_and_bounds@.len() - i,
     {
-        let Some(expected) = following(applied) else { return None; };
-        let at = positions[i];
+        let PageProgress::Fetch(expected) = progress else { return None; };
+        let (at, floor, page_head) = positions_and_bounds[i];
         if !admits_page_position(floor, page_head, target, expected, at) {
             return None;
         }
+        progress = after_page(expected, at, target);
         applied = at;
         i += 1;
     }
-    Some((applied, after_page(requested_from, applied, target)))
+    Some((applied, progress))
 }
 
 fn resumed_page_uses_only_the_captured_prefix() {
     let anchor = admits_page_position(38, 42, 44, 40, 40);
     let first = admits_page_position(38, 42, 44, 41, 41);
     let second = admits_page_position(38, 42, 44, 42, 42);
-    let continuation = after_page(40, 42, 44);
+    let continuation = after_page(42, 42, 44);
     assert(anchor && first && second);
     assert(continuation matches PageProgress::Fetch(43));
 
     let first_of_suffix = admits_page_position(38, 45, 44, 43, 43);
     let last = admits_page_position(38, 45, 44, 44, 44);
     let outside = admits_page_position(38, 45, 44, 45, 45);
-    let complete = after_page(43, 44, 44);
+    let complete = after_page(44, 44, 44);
     assert(first_of_suffix && last && !outside && complete is Complete);
 
     let skip = admits_page_position(38, 45, 44, 43, 44);
