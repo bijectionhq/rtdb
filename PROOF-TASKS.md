@@ -524,7 +524,8 @@ No prover runs until the final pass: a written task names its checker command in
   Preserve the existing endpoint lemma as the segment-roll projection.
   Add an admission theorem whose segment-roll case additionally requires the exact predecessor identifier, base and roster, a verified quorum for the same end and chain, and `reseals` for a held final batch.
   Give the parked-checkpoint case its own sealed-checkpoint premise and prove equality with the held end without inferring batch coverage from the fence.
-- status (unified segment continuity): claimed: codex-rtdb 2026-12-05T09:30:47+01:00
+- status (unified segment continuity): written 31a0c16ebd
+- claimed (unified segment continuity): codex-rtdb 2026-12-05T09:30:47+01:00
 - proof: The shared `SegmentGenesis::continuation_of` check binds the segment roll to its authenticated predecessor and to the final batch's signed span and root when a held batch is supplied.
   The checkpoint arm binds the sealed checkpoint to the held header, end and masking mark.
   The shells bind both fold recovery paths, seal history, both quarantine acceptance paths and the pool watch cursor to the shared decision.
