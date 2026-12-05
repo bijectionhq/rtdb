@@ -679,10 +679,6 @@ impl ObjectStore for UnitStore {
         Ok(())
     }
 
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-        self.inner.latest_ledger_revision(base).await
-    }
-
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
         let unit = self.sealer(name).await?.seal(name.clone(), form, &bytes).await?;
         match self.store(unit).await? {
@@ -729,7 +725,7 @@ mod tests {
 
     use super::*;
     use crate::storage::memory_store::MemoryStore;
-    use crate::storage::ledger::{CasOutcome, Ledger};
+    use crate::storage::ledger::{CasOutcome, Ledger, RevisionListing};
     use crate as rtdb_keys;
     rtdb_testkit::keyring_fixtures!();
 
@@ -774,19 +770,19 @@ mod tests {
     async fn ledger_registers_keep_create_only_control_objects_through_unit_storage() {
         let (raw, store, _) = store().await;
         let base = ObjectKey::new("data/erasures/ledger/domain").unwrap();
-        let ledger = Ledger::in_store(Arc::new(store.clone()), base.clone());
+        let ledger = Ledger::in_store(Arc::new(store.clone()), base.clone(), RevisionListing::Scan);
         let writer = ledger.read().await.unwrap();
         let stale = ledger.read().await.unwrap();
         let bytes = Bytes::from_static(b"ledger revision");
         assert_eq!(writer.cas(bytes.clone()).await.unwrap(), CasOutcome::Committed { revision: 1 });
         assert_eq!(stale.cas(bytes.clone()).await.unwrap(), CasOutcome::Conflict);
-        assert_eq!(store.latest_ledger_revision(&base).await.unwrap(), Some(1));
-        let snapshot = Ledger::in_store(raw.clone(), base).read().await.unwrap();
+        assert_eq!(ledger.read().await.unwrap().revision(), 1);
+        let snapshot = Ledger::in_store(raw.clone(), base, RevisionListing::Scan).read().await.unwrap();
         assert_eq!(snapshot.revision(), 1);
         assert_eq!(snapshot.bytes(), Some(&bytes));
 
         let unit_base = ObjectKey::new("~objects/ledger").unwrap();
-        let invalid = Ledger::in_store(Arc::new(store), unit_base.clone());
+        let invalid = Ledger::in_store(Arc::new(store), unit_base.clone(), RevisionListing::Scan);
         let error = invalid.read().await.unwrap().cas(bytes).await.unwrap_err();
         assert_eq!(error.code, "rtdb.storage/invalid-key");
         assert!(raw.list(Some(&unit_base)).await.unwrap().is_empty());

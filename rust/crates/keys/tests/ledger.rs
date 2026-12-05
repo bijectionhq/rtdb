@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use object_store::{ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path};
 use rtdb_keys::storage::ObjectStore as _;
-use rtdb_keys::storage::ledger::{CasOutcome, LEDGER_KEY, Ledger};
+use rtdb_keys::storage::ledger::{CasOutcome, LEDGER_KEY, Ledger, RevisionListing};
 use rtdb_store::ObjectStore as _;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::remote::RemoteStore;
@@ -98,7 +98,7 @@ async fn remote_ledger_rejects_stale_snapshots_across_opens() {
 async fn store_ledger_conflicts_on_identical_competing_revisions() {
     let provider = Arc::new(object_store::memory::InMemory::new());
     let store = Arc::new(RemoteStore::new(provider, None));
-    let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap());
+    let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap(), RevisionListing::Scan);
     let first = ledger.read().await.unwrap();
     let competing = ledger.read().await.unwrap();
     let payload = Bytes::from_static(b"revision one");
@@ -150,7 +150,7 @@ async fn store_ledger_finds_the_current_revision_after_legacy_pruning() {
     let listing = Arc::new(RevisionPages(provider.clone()));
     let store =
         Arc::new(RemoteStore::new(provider, None).with_ledger_listing(listing));
-    let ledger = Ledger::in_store(store.clone(), ObjectKey::new("ledger").unwrap());
+    let ledger = Ledger::in_store(store.clone(), ObjectKey::new("ledger").unwrap(), RevisionListing::Indexed(store.clone()));
     for revision in 1..=12_u64 {
         let snapshot = ledger.read().await.unwrap();
         assert_eq!(

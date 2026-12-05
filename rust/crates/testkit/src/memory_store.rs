@@ -11,7 +11,7 @@ macro_rules! memory_store_fixture {
         use rtdb_columnar::page_layout::ObjectForm;
         use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
         use rtdb_types::store::{Error, ObjectKey, Result};
-        use rtdb_keys::storage::{ObjectStore, ReservedReads, StoredUnit, ledger::{Ledger, StoreLedgerRevision}, object_store::checked_range};
+        use rtdb_keys::storage::{ObjectStore, ReservedReads, StoredUnit, ledger::Ledger, object_store::checked_range};
         use rtdb_keys::UnitName;
         use rtdb_types::kernel::Settled;
 
@@ -104,16 +104,6 @@ macro_rules! memory_store_fixture {
             fn reserved_reads(&self) -> &dyn ReservedReads { self }
             fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
-            async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-                let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
-                let last = ObjectKey::new(format!("{base}/ffffffffffffffff"))?;
-                Ok(self
-                    .objects
-                    .read()
-                    .range(first..=last)
-                    .rev()
-                    .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
-            }
             async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
             async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
         }

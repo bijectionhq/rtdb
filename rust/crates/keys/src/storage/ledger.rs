@@ -48,20 +48,30 @@ pub struct LedgerSnapshot {
 }
 
 /// A revision slot addressed by the append-only ledger backend.
-pub struct StoreLedgerRevision(ObjectKey);
+pub(crate) struct StoreLedgerRevision(ObjectKey);
 
 impl StoreLedgerRevision {
-    pub fn key(&self) -> &ObjectKey {
+    fn key(&self) -> &ObjectKey {
         &self.0
     }
 
-    pub fn parse(base: &str, path: &str) -> Option<u64> {
+    pub(crate) fn parse(base: &str, path: &str) -> Option<u64> {
         let name = path.strip_prefix(base)?.strip_prefix('/')?;
         if name.len() != 16 {
             return None;
         }
         u64::from_str_radix(name, 16).ok()
     }
+}
+
+#[async_trait]
+pub trait LedgerRevisionSource: Send + Sync {
+    async fn latest_ledger_revision(&self, base: &ObjectKey) -> rtdb_types::store::Result<Option<u64>>;
+}
+
+pub enum RevisionListing {
+    Scan,
+    Indexed(Arc<dyn LedgerRevisionSource>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -76,8 +86,8 @@ impl Ledger {
     }
 
     /// An append-only register under `base` that uses the store's exclusive revision create.
-    pub fn in_store(store: Arc<dyn crate::storage::ObjectStore>, base: ObjectKey) -> Self {
-        Self(Arc::new(StoreLedger { store, base }))
+    pub fn in_store(store: Arc<dyn rtdb_store::ObjectStore>, base: ObjectKey, listing: RevisionListing) -> Self {
+        Self(Arc::new(StoreLedger { store, base, listing }))
     }
 
     pub fn local(root: &Path, io: Arc<IoRegion>) -> Self {
@@ -352,8 +362,9 @@ impl Backend for LocalLedger {
 }
 
 struct StoreLedger {
-    store: Arc<dyn crate::storage::ObjectStore>,
+    store: Arc<dyn rtdb_store::ObjectStore>,
     base: ObjectKey,
+    listing: RevisionListing,
 }
 
 impl StoreLedger {
@@ -365,7 +376,13 @@ impl StoreLedger {
 #[async_trait]
 impl Backend for StoreLedger {
     async fn read(&self) -> Result<Option<ObservedEntry>> {
-        let Some(revision) = self.store.latest_ledger_revision(&self.base).await? else {
+        let revision = match &self.listing {
+            RevisionListing::Scan => self.store.list(Some(&self.base)).await?.into_iter()
+                .filter_map(|object| StoreLedgerRevision::parse(self.base.as_str(), object.key.as_str()))
+                .max(),
+            RevisionListing::Indexed(index) => index.latest_ledger_revision(&self.base).await?,
+        };
+        let Some(revision) = revision else {
             return Ok(None);
         };
         let entry = Entry::decode(self.store.read_object(&self.key(revision)?, ObjectRead::Fresh).await?)?;
@@ -442,7 +459,7 @@ mod tests {
     #[tokio::test]
     async fn store_ledger_never_reopens_a_revision_slot() {
         let store = Arc::new(crate::storage::memory_store::MemoryStore::default());
-        let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap());
+        let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap(), RevisionListing::Scan);
         let stale = ledger.read().await.unwrap();
         for revision in 1..=3 {
             let snapshot = ledger.read().await.unwrap();

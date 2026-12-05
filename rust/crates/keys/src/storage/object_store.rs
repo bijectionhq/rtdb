@@ -7,7 +7,7 @@ use crate::UnitName;
 use rtdb_store::ExpectedObject;
 use rtdb_types::store::{Error, ObjectKey, Result};
 
-use crate::storage::{ReservedReads, ledger::StoreLedgerRevision};
+use crate::storage::ReservedReads;
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
 /// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.
@@ -208,14 +208,6 @@ pub trait ObjectStore: rtdb_store::ObjectStore {
     /// This store's reads into memory the caller has already charged.
     fn reserved_reads(&self) -> &dyn ReservedReads;
     fn into_reserved_reads(self: Arc<Self>) -> Arc<dyn ReservedReads>;
-    async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
-        Ok(self
-            .list(Some(base))
-            .await?
-            .iter()
-            .filter_map(|object| StoreLedgerRevision::parse(base.as_str(), object.key.as_str()))
-            .max())
-    }
     /// Publishes the unit `name`: a data file, catalog page or derived artefact, laid out in pages as `form` declares.
     /// A sealing store seals it first; a leaf stores the bytes as given, through [`crate::storage::raw_unit`].
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit>;
