@@ -114,7 +114,7 @@ Repeat with a stale route, a failed trim authorization and an explicit older bas
 
 See [the fixed-ensemble recovery evidence](../../dev/doc/rtdb-recovery-properties.md).
 
-The source for this design includes [lease renewal](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/multi/src/lease.rs), [read fence](../../rust/crates/multi/src/agent.rs), [logkeeper client](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/logkeeper/src/client/mod.rs), and [journal state](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/logkeeper/src/server/state.rs).
+The source for this design includes [lease renewal](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/multi/src/lease.rs), [read fence](https://github.com/bijectionhq/rtdb/blob/f80cc064aa1590bc8c547d9390b0bb2db813c214/rust/crates/multi/src/agent.rs), [logkeeper client](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/logkeeper/src/client/mod.rs), and [journal state](https://github.com/bijectionhq/rtdb/blob/81585e97231ab4974b27d7a151fa4dc6a24ef4f2/rust/crates/logkeeper/src/server/state.rs).
 
 ## Recovery roots and upstream acknowledgement
 

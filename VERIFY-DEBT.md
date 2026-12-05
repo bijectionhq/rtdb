@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): move writer residency and placement into the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell agent; cargo test --locked -p rtdb-session serving::multi; cargo check --locked -p rtdb-multi.
+
 - `fix(lineage): let birth probes survive sketch retirement`. Built: no. Run `cargo test --locked -p rtdb-fold --lib a_reverse_birth_reference_can_find_files_after_its_sketch_is_collected` and `cargo test --locked -p rtdb-erasure --lib physical_erasure_prunes_a_sibling_without_a_sharing_edge`.
 
 - `docs(lineage): describe reverse-reference reclamation` (lineage-caps): built: no. Documentation only.

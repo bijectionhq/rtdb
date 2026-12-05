@@ -24,7 +24,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::agent::{Agent, AgentOptions, AgentParts, PoolActs};
+use rtdb_cell::agent::{AdapterWriter, Agent, AgentOptions, AgentParts, PoolActs};
 use crate::lifecycle_api::{LifecycleApi, LifecycleOptions, PoolLifecycle};
 use rtdb_cell::edge::Edge;
 use rtdb_edge::front::{FlightIngress, Front, Holdings};
@@ -124,6 +124,7 @@ pub struct RunningNode {
 #[derive(Debug)]
 struct PoolAdapter {
     pool: String,
+    memory: Arc<MemoryBudget>,
     agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
 }
 
@@ -142,14 +143,18 @@ impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
         use rtdb_session::auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
-        Ok(Arc::new(agent.adapter_reader(db_id).await?))
+        Ok(Arc::new(rtdb_session::serving::MultiServing::new(agent.adapter_reader(db_id).await?, Arc::clone(&self.memory))))
     }
 
     async fn writer(&self, name: &str, principal: &rtdb_session::auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
         use rtdb_session::auth::SessionIdentity;
         let agent = self.agent()?;
         let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
-        agent.adapter_writer(db_id, origin).await
+        use rtdb_adapter_server::WriterTarget;
+        Ok(match agent.adapter_writer(db_id, origin.certificate, origin.remote, origin.relayed).await? {
+            AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
+            AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
+        })
     }
 }
 
@@ -197,7 +202,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         &settings.identity, Arc::clone(&membership), settings.runtime_clock,
     )?));
-    let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), agent: Default::default() });
+    let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default() });
     let placed = PlacedOptions { adapter_ingress: Some(adapter.clone()), ..Default::default() };
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, settings.runtime_clock,
@@ -259,11 +264,11 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let agent = Agent::new(AgentParts {
         clock: settings.runtime_clock,
         identity: settings.identity.clone(), registers: settings.registers.clone(),
-        logs: settings.logs, databases, sources: settings.sources, node: server.node().clone(), addr, standing: settings.standing,
+        logs: settings.logs, databases, sources: settings.sources, node: Arc::new(server.node().clone()), addr, standing: settings.standing,
         options: agent_options,
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
-    let _ = lifecycle_acts.agent.set(Arc::downgrade(&agent));
+    lifecycle_acts.install(&agent);
     let expiry = Arc::clone(&lifecycle.api);
     let expiry_member = rtdb_store::directory::NodeId::new(settings.identity.node().to_string());
     let expiry_cancel = cancellation.clone();

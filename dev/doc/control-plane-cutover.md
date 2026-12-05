@@ -27,7 +27,7 @@ The following mechanisms are deleted outright, and nothing keeps them alive for 
 | P4 table (`name#`, `route#`, `member#`, `worker#`, `due#`) | `rtdb-directory` (`Table`, `FileTable`, `DynamoTable`, `names`) |
 | P5 key media | `rtdb-crypt::BucketKeyService` (versionless buckets, multi-Region KMS) |
 | P6 identity | `rtdb-identity` (`NodeIdentity`, `Trust`, `Renewal`, issuance function, fake authority) |
-| §5.1 activate | `multi/src/agent.rs` (`wake_verdict`, A5 to A9), `relay.rs`, `ingress.rs` |
+| §5.1 activate | `cell/src/agent.rs` (`wake_verdict`, A5 to A9), `relay.rs`, `ingress.rs` |
 | §5.5 to §5.6 move, drain, park | `Agent::{hand_off, drain, park}`, `agent/watch.rs` (watchdog, idle, certificate standing) |
 | §5.7 to §5.13 name lifecycle | `rtdb-lineage` (pure `plan`) and `multi/src/application/lifecycle.rs` (driven on a pool node) |
 | OD-SP10 RT reconciler | `multi/src/reconcile.rs` (`deadlines` and `drill` classes) |
@@ -78,7 +78,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (writer lane `8c45bf
 - **Fork children are writable.** They open through `writer_database` and `open_writer` like any database; the catalog re-incarnates the parent's pages under the child (`BoundedCatalog::reincarnate`, RTDB b9c4a5ed2f).
 - **Collection.** Nodes collect, never workers: a worker's task role may create and read, never delete (SPEC R5, OD-SP14).
   A node collects one database at a time, `Reclamation::collect_db`, on the events that retire its files: a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin released, a writer epoch ending and a disposal (`bounded-writer-cutover.md` §11.13).
-  `Agent::run` drives only `Reclamation::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`multi/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
+  `Agent::run` drives only `Reclamation::audit()` every `domainStorage.collectionInterval` (`AgentOptions::collection_every`, 10 minutes by default), jittered between 0.5 and 1.5 times, on the first node of the node's own pool by `rank` for the domain (`cell/src/agent/collect.rs`); the audit counts pending records, tags and disposals, names strays as incidents, and deletes nothing.
   Concurrent collectors of one database are safe: each re-reads the lineage's registries and manifests before each delete, and a delete of a missing object succeeds.
   The node reaches its domain through `WriterDatabases::storage()`, which returns the `DomainStorage` that `domain_storage` built (`DomainStorage` is `Clone`).
   `MemberItem` carries a `role` (`node` or `worker`) that the member writes from its certificate.
@@ -298,7 +298,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
   - The deadlines class maps all four to `Act::Activate` in `pool`, as it does detach, erase pull, flush and erase.
   - The writer owns the items, and the reconciler only fires them. A wake that fails leaves the item due, so it fires again.
   - The items are timeliness only (EA15). An item that fires early or twice wakes a database that owes nothing, and that writer clears it.
-  - The code is in `multi/src/agent/owed.rs`.
+  - The code is in `cell/src/agent/owed.rs`.
 - **Every route to idle arms them first.**
   - *Orderly park* (`Agent::park`): after `MultiServing::park()` returns `Parked`, the agent arms one item per `Parked.obligations` at its exact time, then routes `Parked` and releases.
     If an arm fails, the park is refused: the job loop restarts, nothing is released, and the holding keeps serving.
@@ -388,7 +388,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
   is the tail of the failover above it, and storage's epoch trim drops tail segments it passes.
 - `fence/<S>` (declared loss) carries the same subject and retries until the fence lands.
 
-**The agent** (`multi/src/agent.rs`).
+**The agent** (`cell/src/agent.rs`).
 - Wake, failover and redirect go through `CellLifecycle`.
 - A writer opens with storage's `open_writer(Won)`.
 - Park is `park_cold`, then the due timers it returns, then `seal_parked`. `rtdb/park-unsettled` fails over to a new
@@ -405,7 +405,7 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
   the database, calls `Won::reseal(log, store, db)` (`Storage::reseal_writer`) and opens a fresh database with
   `open_writer`; the node keeps serving at the new head version. It is checked when the writer tick visits the
   database, within `AgentOptions::reseal_every` (1 s) of an append or a use, most unflushed bytes first among the
-  databases due (`multi/src/agent/deadlines.rs`), and when a splice or call on the database ends with the writer
+  databases due (`cell/src/agent/deadlines.rs`), and when a splice or call on the database ends with the writer
   needing it (an append error).
 - A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
   head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after

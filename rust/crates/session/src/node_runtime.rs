@@ -394,3 +394,23 @@ mod query_owner_tests {
         assert!(run.query_owner().child_token().is_cancelled());
     }
 }
+
+#[async_trait::async_trait]
+impl rtdb_cell::agent::AgentNode for Node {
+    fn available_memory(&self) -> u64 { self.memory().available_bytes() as u64 }
+    fn reserve_open(&self) -> Result<Option<PlacedOpenPermit>> { self.try_reserve_placed_open() }
+    fn attached(&self, name: &str) -> bool { self.catalog().database(name).is_ok() }
+    fn reopen(&self, name: &str) -> Box<dyn Send> { Box::new(Node::reopen(self, name)) }
+
+    async fn attach(
+        &self, name: String, handle: Arc<rtdb_cell::database_handle::DatabaseHandle>, placement: PlacementAt, permit: PlacedOpenPermit,
+        access: Option<rtdb_types::tenant_access::TenantAccess>, pool: String, feed_key: Vec<u8>,
+    ) -> Result<()> {
+        let serving = crate::serving::MultiServing::new(handle, Arc::clone(self.memory()))
+            .with_tenant_access(access)
+            .with_capability_scope(pool, feed_key);
+        self.attach_multi(name, Arc::new(serving), placement, permit).await.map(drop)
+    }
+
+    async fn detach(&self, name: String) -> Result<()> { self.detach_local(name).await }
+}

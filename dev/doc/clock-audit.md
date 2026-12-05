@@ -91,5 +91,5 @@ The certificate checks are the only decisions on a clock, and they read the inje
 - `a_skewed_node_clock_cannot_delete_what_a_disposed_parents_live_fork_child_reads` (`db/src/multi/tests.rs`): a node clock far ahead deletes nothing a live fork child reads.
 - `an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no_record_written` (`db/src/multi/tests.rs`): a node clock past a pin's expiry expires nothing.
 - `a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_by_and_raised_past_it` and `a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_clock` (`db/src/multi/tests/erasure.rs`).
-- `a_spent_unwrap_pace_refills_on_the_runtime_clock` (`multi/src/agent/admission.rs`) and `a_cached_read_falls_due_on_the_runtime_clock` (`cell/src/format_gate.rs`) run the pacing on a paused runtime clock.
+- `a_spent_unwrap_pace_refills_on_the_runtime_clock` (`cell/src/agent/admission.rs`) and `a_cached_read_falls_due_on_the_runtime_clock` (`cell/src/format_gate.rs`) run the pacing on a paused runtime clock.
 - `a_provider_lease_expires_on_the_runtime_clock` (`storage/src/read_lease.rs`) and `an_answer_window_closes_on_the_runtime_clock` (`storage/src/sealing/delivery.rs`) expire a lease on a paused runtime clock, its wall half still open.

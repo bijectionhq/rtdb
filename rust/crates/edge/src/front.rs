@@ -210,3 +210,12 @@ mod tests {
         assert!(matches!(startup(&mut cancel.as_slice()).await.unwrap(), Startup::Cancel(bytes) if bytes == cancel));
     }
 }
+
+#[async_trait::async_trait]
+impl Holdings for rtdb_cell::agent::Agent {
+    async fn database(&self, name: &str) -> Result<Option<LineageDbId>> {
+        self.cell().serving_database(name).await
+    }
+
+    async fn wake(&self, db_id: LineageDbId) -> Result<Verdict> { self.wake_verdict(db_id).await }
+}

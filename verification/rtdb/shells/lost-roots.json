@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/agent.rs"
+        "rust/crates/cell/src/agent.rs"
       ],
       "require": {
         "the collector locates the declared predecessor and obtains its checked log witness": "checked\\(\\&log,\\s+\\&head\\)\\?;\\s+Ok\\(rtdb_types::lost_end::LostEnd::checked\\(db,\\s+\\&head\\)\\.ok\\(\\)\\)[\\s\\S]*?let\\s+Some\\(lost\\)\\s+=\\s+reclamation\\.lost_predecessor\\(db\\.0\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+let\\s+Some\\(ended\\)\\s+=\\s+agent\\.lost_end\\(lost\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\)\\s+\\};\\s+match\\s+reclamation\\.release_lost\\(ended\\)\\.await\\s+\\{"

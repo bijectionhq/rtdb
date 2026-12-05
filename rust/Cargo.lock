@@ -5045,6 +5045,7 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
+ "rtdb-erasure",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-identity",

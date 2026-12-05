@@ -513,7 +513,7 @@ Multi's disposal sweep reports `Gone` when the incarnation's registry and swept 
 The collector walks the lineage's retained roots and punctures pages of objects it retires.
 It retires a publication's keyring once its covered objects are gone. [Disposal collection](../rust/crates/erasure/src/passes/collection.rs)
 The Multi agent clears the due item on `Gone`.
-The G12 completion path still needs to join the exact unit seals, surviving fork roots and confirmed key-home settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
+The G12 completion path still needs to join the exact unit seals, surviving fork roots and confirmed key-home settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/cell/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
 The Multi erase entry records the subjects and legal deadline before acknowledgement, and a successor writer can recover a pending entry from the folded erasure.
 The pool's erase job writes replacement patches, registers scoped successors and punctures objects that its outside-scope reachability walk did not find.
@@ -550,7 +550,7 @@ The Lean count control and fresh estimate laws distinguish invalidating sketches
 The native case must compare two histories that differ by an erased row and check the same planning outputs after a sharing child reopens. [Count disclosure control](rtdb/evidence/W7-erased-catalog-counts.md) · [Fresh estimate laws](rtdb/evidence/W5-fresh-stats-landed.md)
 
 The holder arms durable control-plane work for a pending erase and hands over its obligations on park.
-The agent dispatches the erase job through domain storage. [Due items](../rust/crates/cell/src/due.rs) · [Due-item reconciler](../rust/crates/multi/src/agent.rs)
+The agent dispatches the erase job through domain storage. [Due items](../rust/crates/cell/src/due.rs) · [Due-item reconciler](../rust/crates/cell/src/agent.rs)
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.
 The ordered erasure model preserves a confirmed pending deadline when it applies a later record before the receipt.

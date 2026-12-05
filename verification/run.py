@@ -1382,7 +1382,7 @@ def main():
         "rust/crates/store/src/directory/mod.rs",
         "rust/crates/session/src/node_runtime.rs",
         "rust/crates/session/src/placed_receipts.rs",
-        "rust/crates/multi/src/agent.rs",
+        "rust/crates/cell/src/agent.rs",
         "rust/crates/multi/src/control.rs",
         "rust/crates/multi/src/process.rs",
         "rust/crates/query/src/context.rs",

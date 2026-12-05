@@ -54,7 +54,7 @@ pub enum AttachmentHealth {
     Failed(Anomaly),
 }
 
-/// The process root uses this placement owner to drive the writer seat and its workers.
+/// The placement owner uses this to drive the writer seat and its workers.
 pub struct DatabaseControl(Arc<Mutex<MultiDatabase>>);
 
 impl DatabaseHandle {

@@ -97,13 +97,10 @@ use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
 use rtdb_store::directory::registers::terminal::{TerminalCause, TerminalCut, TerminalDecision, TerminalEvidence};
-use rtdb_cell::control::{Acts, name_database};
+use rtdb_cell::control::{Acts, RETRY_FOR, name_database};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
 pub const RETRY_KEY_REUSED: &str = "rtdb.multi/retry-key-reused";
-
-/// How long a retry record answers its key.
-pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 
 /// How often pool nodes fire their retry prefixes.
 pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);

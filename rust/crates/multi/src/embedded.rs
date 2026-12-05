@@ -17,7 +17,7 @@ use crate::ServerHandle;
 use crate::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::agent::InUse;
+use rtdb_cell::agent::InUse;
 use crate::command::{Arguments, StartedNode, start_node};
 
 /// The cell lets another node write the database.

@@ -38,7 +38,7 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/agent.rs"
+        "rust/crates/cell/src/agent.rs"
       ],
       "require": {
         "the new writer uses its sampled admission": "database\\.seat_lifecycle\\(\\)\\.admit_writes\\(admission\\);\\s+database\\.seat_lifecycle\\(\\)\\.open_writer\\(won\\)\\.await\\?;"

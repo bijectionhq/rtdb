@@ -10,8 +10,6 @@
 #![recursion_limit = "256"]
 
 #[cfg(feature = "hosted")]
-pub mod agent;
-#[cfg(feature = "hosted")]
 pub mod command;
 #[cfg(feature = "hosted")]
 pub mod control;

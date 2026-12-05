@@ -1375,7 +1375,7 @@ rule NodeAdmitsByOneBudgetFunction {
     -- A wake refuses past its share of the activations, and a failover, being a recovery, queues there instead.
     -- A spent pace queues either kind.
     -- A queue is bounded in length and in wait, and a request past either refuses.
-    -- See: multi/src/agent/admission.rs (decide, Admission)
+    -- See: cell/src/agent/admission.rs (decide, Admission)
     when: ActivationRequested(node, database, kind)
 
     ensures: Admitted(node, database) or Queued(node, database) or Refused(node, database)
@@ -1408,7 +1408,7 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
     -- A cold wake defers job planning until writer progress and a published root give it work.
     -- A writer recovering fenced segments resumes job planning at its first available root.
     -- Once started, the loop plans at a new root, at most once per job interval, and retries twenty intervals after its last pass.
-    -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
+    -- See: cell/src/agent/watch.rs (run_writer_tick, plan_jobs), cell/src/agent/deadlines.rs, writer/src/domain/dispatch.rs (JobDispatcher::run)
     when: WriterDeadlineDue(node, database)
 
     ensures: VisitedDueDatabase(node, database)
@@ -1595,7 +1595,7 @@ rule SourceIsDeclaredThroughTheLifecycleApi {
 rule SourceLifecycleCommandsReachTheWriter {
     -- The control plane serves `bind_source` and `unbind_source` as it serves a history-window change: it resolves the database id to its name and pool, refusing a pool its caller may not act for, and sends the command as an act to a node of the pool, which follows `Redirect` to the writer and wakes a parked database there.
     -- The writer's answer is the position of the record that bound the source, and the pool records it under the request's retry key.
-    -- See: multi/src/lifecycle_api.rs (bind_source, unbind_source), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), multi/src/agent.rs (NodeWriter)
+    -- See: multi/src/lifecycle_api.rs (bind_source, unbind_source), cell/src/wire.rs (Act::BindSource, Act::UnbindSource), cell/src/lifecycle.rs (bind_source, unbind_source), cell/src/agent.rs (NodeWriter)
     when: SourceCommandRequested(database, command)
 
     requires: CallerMayActForPool(database)
@@ -1669,7 +1669,7 @@ rule DroppedDatabaseIsPagedBeforeItsDeadline {
     -- The first recorded drop is the earliest and stands; the `named/` hint carries none.
     -- Every pass a `dispose` timer runs that leaves the database's disposal unfinished, whether deferred on a resolution or a destroy, kept by a live reader, or failed, judges that deadline: within `DEADLINE_MARGIN` of it by the upper bound of a fresh keeper witness, with no witness to judge, or with the register unreadable, it raises `rtdb_erasure_drop_unreadable_late_total` and pages.
     -- The timer fires in the database's pool whether or not the database is ever woken, and the judgement wakes nothing and changes nothing the pass does.
-    -- See: cell/src/lifecycle/drop.rs (record_drop), directory/src/registers/dropped.rs, multi/src/agent.rs (dispose_until), erasure/src/passes/collector.rs (page_unfinished_drop)
+    -- See: cell/src/lifecycle/drop.rs (record_drop), directory/src/registers/dropped.rs, cell/src/agent.rs (dispose_until), erasure/src/passes/collector.rs (page_unfinished_drop)
     when: DisposalPassLeftUnfinished(database)
 
     requires: DropDeadlineRecorded(database)
@@ -1776,7 +1776,7 @@ rule PoolMoveStaysInsideOneDomain {
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.
     -- Leaving a domain is the planned cross-domain move (BoundedPreparedCutover), never a pool move.
     -- The successor pool's adopt arms there, before it adopts the head, every sweep, pin expiry, erasure and collect timer the database still has in the old pool, at the time each was due, since the old pool's runners settle a sweep or a pin expiry on the moved `End` without acting.
-    -- See: directory/src/registers.rs (bind_pool_domain), multi/src/agent/member.rs, multi/src/control.rs (same_domain), cell/src/lifecycle/pool_move.rs (adopt_moved)
+    -- See: directory/src/registers.rs (bind_pool_domain), cell/src/agent/member.rs, multi/src/control.rs (same_domain), cell/src/lifecycle/pool_move.rs (adopt_moved)
     when: PoolMoveRequested(database, from, to)
 
     requires: BoundDomain(from) = BoundDomain(to)

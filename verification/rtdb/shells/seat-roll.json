@@ -82,17 +82,17 @@
     },
     {
       "paths": [
-        "rust/crates/multi/src/agent.rs"
+        "rust/crates/cell/src/agent.rs"
       ],
       "require": {
         "the agent hands a reseal to the cell lifecycle": "match\\s+self\\.cell\\.reseal_reopening\\(db,\\s+\\|\\|\\s+self\\.node\\.reopen\\(\\&name\\)\\)\\.await\\s+\\{",
-        "the node roll invokes the database seat lifecycle": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.database\\(\\)\\.lock\\(\\)\\.await\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)",
+        "the node roll invokes the database seat lifecycle": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.serving\\.control\\(\\)\\.lock\\(\\)\\.await\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\s+\\}\\)",
         "an append error schedules the same reseal as the writer tick": "runtime\\.spawn\\(async\\s+move\\s+\\{\\s+agent\\.reseal\\(db\\)\\.await\\s+\\}\\);"
       }
     },
     {
       "paths": [
-        "rust/crates/multi/src/agent/watch.rs"
+        "rust/crates/cell/src/agent/watch.rs"
       ],
       "require": {
         "the writer tick requests reseal when the seat needs it": "if\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.needs_reseal\\(\\)\\)\\s+\\{\\s+self\\.reseal\\(db\\)\\.await;\\s+again\\s+\\|=\\s+self\\.cell\\.writer\\(db\\)\\.is_some_and\\(\\|writer\\|\\s+writer\\.needs_reseal\\(\\)\\);\\s+\\}"

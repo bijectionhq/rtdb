@@ -33,7 +33,7 @@ mod drop_record_tests {
     use rtdb_types::{Anomaly, Result, Timestamp};
 
     use crate::agent::{DISPOSAL_RETRY_MS, collect_drop_record, restore_drop_timer_page};
-    use crate::lifecycle_api::RETRY_FOR;
+    use crate::control::RETRY_FOR;
 
     struct Witness(Option<Timestamp>);
 
@@ -85,7 +85,7 @@ mod drop_record_tests {
             let timers = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
             assert_eq!(timers.len(), 1);
             assert_eq!(timers[0].kind, DueKind::Dispose);
-            assert_eq!(timers[0].at, 10 + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1);
+            assert_eq!(timers[0].at, 10 + crate::lifecycle::millis(RETRY_FOR) + 1);
         }
         assert!(registers.timers().markers_of(&other_pool, &other.to_string()).await.unwrap().is_empty());
     }
@@ -170,7 +170,7 @@ impl Agent {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
             // A writer busy under its lock is appending, and its append schedules the next visit.
-            let roll = tenancy.serving.database().try_lock().ok().and_then(|database| database.seat_status().roll_due());
+            let roll = tenancy.serving.control().try_lock().ok().and_then(|database| database.seat_status().roll_due());
             Left {
                 again,
                 roll,
@@ -195,7 +195,7 @@ impl Agent {
             .map(|tenancy| Arc::clone(&tenancy.serving));
         let Some(serving) = serving else { return false; };
         let root = {
-            let Ok(database) = serving.database().try_lock() else { return true; };
+            let Ok(database) = serving.control().try_lock() else { return true; };
             let Some(root) = database.flush_read().job_root() else { return false; };
             (root.through, root.digest)
         };
@@ -218,7 +218,7 @@ impl Agent {
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.
     fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
         self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.usage == super::Usage::Serving(0) && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.handle().source_quiet_for(after)
+            tenancy.usage == super::Usage::Serving(0) && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
         })
     }
 
@@ -229,7 +229,7 @@ impl Agent {
         let mut again = false;
         let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
         if let Some(serving) = serving
-            && let Err(error) = serving.database().lock().await.seat_status().observe_head().await
+            && let Err(error) = serving.control().lock().await.seat_status().observe_head().await
         {
             tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
         }
@@ -294,9 +294,9 @@ mod tests {
     use super::*;
     use logkeeper_contract::{CellId, NoRoots, NodeId, PoolId, Scope};
     use logkeeper_testkit::MemoryLog;
-    use rtdb_cell::decide::Outcome;
-    use rtdb_cell::seam::Fut;
-    use rtdb_cell::timers::{Requests, Runner, TimerSink};
+    use crate::decide::Outcome;
+    use crate::seam::Fut;
+    use crate::timers::{Requests, Runner, TimerSink};
     use rtdb_store::directory::log_ended::LogEnded;
     use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
     use rtdb_store::directory::registers::due::{DueKind, DueMarker};
@@ -344,7 +344,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(ErasesOnly::default());
         let runner = Runner {
-            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
         let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
@@ -368,7 +368,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         timers.arm(&first, "writer").await.unwrap();
         timers.arm(&second, "writer").await.unwrap();
         let runner = Runner {
-            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::new(ErasesOnly::default()), awake: Duration::from_secs(300), batch: 1,
         };
         runner.pass_prefix(shard.clone(), second.at).await.unwrap();
@@ -426,7 +426,7 @@ use rtdb_identity::{Clock as _, SystemClock};
             failure: db, first: Default::default(), rendezvous: tokio::sync::Barrier::new(2), inner: Default::default(),
         });
         let runner = Runner {
-            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
         let fired = tokio::time::timeout(Duration::from_secs(2), runner.pass_prefix(prefix.clone(), due)).await.unwrap().unwrap();
@@ -481,7 +481,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
         let requests = Arc::new(AlwaysUnfinished::default());
         let runner = Runner {
-            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached("runner"), log: pool_log(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
         for (pass, now) in [due, due + 5_000, due + 10_000].into_iter().enumerate() {
@@ -543,7 +543,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         assert_eq!(armed.len(), 1, "the End armed its disposal marker");
         let requests = Arc::new(DisposesOnceDischarged::default());
         let runner = Runner {
-            registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
+            registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
             requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
         };
         let prefix = armed[0].prefix();

@@ -19,7 +19,7 @@ use tokio::sync::watch;
 use tokio_rustls::rustls;
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{AgentOptions, admission::AdmissionOptions};
+use rtdb_cell::agent::{AgentOptions, admission::AdmissionOptions};
 use crate::process::{self, NodeSettings, RunningNode};
 
 pub const HELP: &str = "RTDB cell processes\n\n\

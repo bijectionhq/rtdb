@@ -30,7 +30,10 @@
 
 #![recursion_limit = "256"]
 
+pub const DEFAULT_EXECUTION_MEMORY_BYTES: usize = 512 * 1024 * 1024;
+
 pub mod admin;
+pub mod agent;
 pub mod control;
 pub mod grant_roots;
 pub mod custody_reads;

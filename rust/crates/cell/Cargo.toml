@@ -9,6 +9,7 @@ description = "RTDB cell: names, routes, members, timers and the database lifecy
 
 [dependencies]
 rtdb-observe.workspace = true
+rtdb-erasure.workspace = true
 rtdb-fold.workspace = true
 rtdb-format.workspace = true
 rtdb-reclaim = { path = "../reclaim" }

@@ -51,7 +51,7 @@ Every mutation goes through `FoldMeta::apply` (`fold/src/fold_meta.rs:720-734`),
 #### 4. Fork
 
 - One atomic decision: the parent's `Fork` record in its own log, which folds a pin on the child's basis root (`ForkPinsReleased`), then the child's `Cold{ForkRoot}` head created by `DatabaseLog::adopt_fork`.
-- Durable before acting: the `Fork` and `ForkEdge` timers are armed before the child head exists (pattern in `cell/src/lifecycle.rs:1087-1094`), and the birth root is put before `Log::adopt` (`multi/src/agent.rs:910-918`).
+- Durable before acting: the `Fork` and `ForkEdge` timers are armed before the child head exists (pattern in `cell/src/lifecycle.rs:1087-1094`), and the birth root is put before `Log::adopt` (`cell/src/agent.rs:910-918`).
 - Fence: the child is a distinct database id with its own head; the parent and child never write the same log.
   They share custody group keys under `lineage/<lineage>/custody/<origin>/<group>` (`CustodyKeysInTheKeyHome`), and the vault lets only the origin destroy one (`crypt/src/custody.rs:66-68`, `db/src/multi/reclaim.rs:146`).
 - Erasures reach the child by descent; revocations reach it through the parent's revocation records and a `Revoke` due item armed on every descendant (`db/src/multi/reclaim.rs:108-137`, walk in `db/src/domain/lineage.rs:216-231`), and the child revokes in its own fold (`db/src/multi/reclaim.rs:71-86`).
