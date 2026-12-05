@@ -423,7 +423,7 @@ impl PoolWatch {
             ChangeKind::Due => {
                 let due = DeadlineDue::decode(&change.detail).ok_or_else(incomplete)?;
                 Some(Detail::Due(proto::Due {
-                    slot: due.slot, at_millis: due.at, event_id: Bytes::copy_from_slice(due.token.as_bytes()),
+                    role: due.role, at_millis: due.at, event_id: Bytes::copy_from_slice(due.token.as_bytes()),
                     range_shard: change.shard.clone(), sequence: change.sequence, ticket: Bytes::new(),
                 }))
             }

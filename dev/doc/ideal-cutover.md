@@ -245,13 +245,16 @@ An open subscription owns no database residency or durable subscriber record.
 
 ## Named database deadlines
 
-A database can allocate four slot names, with one active deadline per name.
-A set activates a slot, a move replaces its deadline, and a cancellation clears its current generation.
-An edit's retry key identifies its durable receipt and, for a set or move, the generation of its future event.
+A caller chooses a case-sensitive role of 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
+A set arms a role, a move replaces an armed role's deadline, and a cancellation disarms a role if armed.
+A fire or cancellation frees the role for reuse.
+A database can have 32 armed roles, and a set for a new role at capacity receives the definite refusal `Unsupported` with feature `rtdb.cell/deadline-limit`.
+An edit's retry key identifies its durable outcome, including a refusal, and for a successful set or move it also identifies the generation of its future event.
+Retry a refused set with a fresh key to attempt a new set after capacity becomes available.
 The timer claims that generation before publishing a Due entry in the database's pool feed shard.
 The event keeps its id across redelivery, and the database keeps its existing residency.
 Each delivery carries a ticket from the pool's built-in root, for only the event's database and the client certificate, expiring in 30 seconds.
-A pool move transfers the slot state before adopting the destination head.
+A pool move transfers the armed roles before adopting the destination head.
 
 ## Placed-node idle footprint
 

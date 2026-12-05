@@ -1,7 +1,9 @@
 use rtdb_log::{DatabaseLog, head_feed::{DeadlineDue, HeadFeed}};
-use rtdb_store::directory::{Cell, Db, Pool, registers::{deadline::{DeadlineCommand, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineState}}};
+use rtdb_store::directory::{Cell, Db, Pool, registers::deadline::{
+    DeadlineCommand, DeadlineDecision, DeadlineEdit, DeadlinePending, DeadlineReceipt, DeadlineSchedule, DeadlineState,
+}};
 use crate::registers::{Registers, due::{DueKind, DueMarker}};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, deadline::valid_role};
 use uuid::Uuid;
 
 use super::CellLifecycle;
@@ -23,19 +25,48 @@ struct Deadlines<'a> {
 }
 
 impl Deadlines<'_> {
+    async fn clear_deadline(&self, db: Db, token: Uuid) -> Result<()> {
+        let id = timer(self.pool, db, token, 0, DueKind::Deadline).id;
+        let timers = self.registers.timers();
+        for marker in timers.markers_of(self.pool, &db.to_string()).await? {
+            if marker.kind == DueKind::Deadline && marker.id == id {
+                timers.clear(&marker).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn arm_deadline(&self, db: Db, role: &str, schedule: &DeadlineSchedule) -> Result<()> {
+        let marker = timer(self.pool, db, schedule.token, schedule.at, DueKind::Deadline);
+        self.registers.timers().arm(&marker, "deadline").await?;
+        // A concurrent helper can finish the edit and supersede this generation before this arm returns.
+        let observed = self.registers.shared().deadlines().state(self.pool, db).await?;
+        if !observed.is_some_and(|state| state.value.armed.get(role) == Some(schedule)
+            || matches!(&state.value.pending, Some(DeadlinePending::Due { schedule: due, .. }) if due == schedule))
+        {
+            self.clear_deadline(db, schedule.token).await?;
+        }
+        Ok(())
+    }
+
     async fn complete(&self, db: Db, pending: &DeadlinePending) -> Result<()> {
         match pending {
-            DeadlinePending::Edited(receipt) => {
-                if receipt.accepted && let DeadlineEdit::Set(at) | DeadlineEdit::Move(at) = receipt.command.edit {
-                    let marker = timer(self.pool, db, receipt.command.token, at, DueKind::Deadline);
-                    self.registers.timers().arm(&marker, "deadline").await?;
+            DeadlinePending::Edited { receipt, superseded } => {
+                if let Some(schedule) = superseded {
+                    self.clear_deadline(db, schedule.token).await?;
+                }
+                if receipt.decision == DeadlineDecision::Accepted
+                    && let DeadlineEdit::Set(at) | DeadlineEdit::Move(at) = receipt.command.edit
+                {
+                    let schedule = DeadlineSchedule { at, token: receipt.command.token };
+                    self.arm_deadline(db, &receipt.command.role, &schedule).await?;
                 }
                 self.registers.shared().deadlines().record_receipt(self.cell, db, receipt).await
             }
-            DeadlinePending::Due { slot, schedule } => {
+            DeadlinePending::Due { role, schedule } => {
                 let feed = self.feed.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable,
                     "rtdb.cell/deadline-feed", "The pool change feed is unavailable"))?;
-                feed.publish_due(&self.log.db, &DeadlineDue { slot: slot.clone(), at: schedule.at, token: schedule.token }).await
+                feed.publish_due(&self.log.db, &DeadlineDue { role: role.clone(), at: schedule.at, token: schedule.token }).await
                     .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.cell/deadline-feed", format!("{error:?}")))
             }
         }
@@ -81,9 +112,8 @@ impl CellLifecycle {
             Some(logkeeper_contract::Head::End { .. }) | None => return Ok(Outcome::Gone),
             _ => {}
         }
-        if command.slot.is_empty() || command.slot.len() > 64 || !command.slot.bytes().all(|byte|
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
-            return Err(invalid("A deadline slot uses 1–64 ASCII letters, digits, underscores or hyphens"));
+        if !valid_role(&command.role) {
+            return Err(invalid("A deadline role uses 1–64 ASCII letters, digits, underscores or hyphens"));
         }
         if matches!(command.edit, DeadlineEdit::Set(at) | DeadlineEdit::Move(at) if at < 0) {
             return Err(invalid("A deadline must be at or after the Unix epoch"));
@@ -108,8 +138,13 @@ impl CellLifecycle {
         };
         deadlines.registers.timers().clear(&marker).await?;
         if receipt.command != command { return Err(invalid("The deadline retry key records another edit")); }
-        if !receipt.accepted { return Err(invalid("The deadline action does not match the slot state or slot limit")); }
-        Ok(Outcome::Done)
+        match receipt.decision {
+            DeadlineDecision::Accepted => Ok(Outcome::Done),
+            DeadlineDecision::RoleConflict => Err(invalid("The edit requires an unarmed role for set or an armed role for move")),
+            DeadlineDecision::Limit => Err(Anomaly::incorrect(
+                "rtdb.cell/deadline-limit", "The database already has 32 armed deadlines",
+            )),
+        }
     }
 
     pub(super) async fn move_deadlines_out(&self, db: Db, to: &Pool) -> Result<()> {
@@ -132,7 +167,7 @@ impl CellLifecycle {
     pub(super) async fn adopt_deadlines(&self, db: Db, from: &Pool) -> Result<()> {
         let records = self.registers().shared().deadlines();
         let Some(old) = records.state(from, db).await? else { return Ok(()) };
-        if old.value.moved_to.as_ref() != Some(self.pool()) || old.value.slots.is_empty() { return Ok(()); }
+        if old.value.moved_to.as_ref() != Some(self.pool()) { return Ok(()); }
         let mut next = old.value;
         next.moved_to = None;
         loop {
@@ -140,9 +175,9 @@ impl CellLifecycle {
             if observed.as_ref().is_some_and(|state| state.value.moved_to.is_none()) { break; }
             if records.swap(self.pool(), db, observed.as_ref().map(|state| &state.tag), &next).await?.applied().is_some() { break; }
         }
-        for schedule in next.slots.values().flatten() {
-            let marker = timer(self.pool(), db, schedule.token, schedule.at, DueKind::Deadline);
-            self.registers().timers().arm(&marker, "deadline").await?;
+        let deadlines = self.deadlines(db);
+        for (role, schedule) in &next.armed {
+            deadlines.arm_deadline(db, role, schedule).await?;
         }
         Ok(())
     }

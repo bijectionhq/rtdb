@@ -1378,10 +1378,10 @@ async fn lifecycle(
             let request: proto::EditDeadlineRequest = decode_control(frame)?;
             validate::edit_deadline(&request)?;
             let database_id = request.database_id.clone();
-            let slot = request.slot.clone();
+            let role = request.role.clone();
             let outcome = match backend.edit_deadline(request).await {
-                Ok(edited) if edited.database_id == database_id && edited.slot == slot => Outcome::Edited(edited),
-                Ok(_) => return Err(Status::internal("adapter edit_deadline answered another database or slot")),
+                Ok(edited) if edited.database_id == database_id && edited.role == role => Outcome::Edited(edited),
+                Ok(_) => return Err(Status::internal("adapter edit_deadline answered another database or role")),
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
             encode_frame(proto::EditDeadlineReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)

@@ -1055,40 +1055,47 @@ message PoolWatchEnded {
   reserved 9 to 11;
 }
 
-// A named slot's elapsed deadline. Repeated delivery uses the same event id.
+// A named role's elapsed deadline. Repeated delivery uses the same event id.
 message Due {
-  string slot = 1;
+  reserved 1, 4;
+  reserved "slot", "shard";
   sint64 at_millis = 2;
   bytes event_id = 3;
-  reserved 4;
-  reserved "shard";
   uint64 sequence = 5;
   string range_shard = 6;
   // UTF-8 capability_chain JSON, issued to this feed connection's certificate.
   // The pool's built-in rtdb-due root signs one link for this database.
   // The chain names the root's activation version in the pool grant root set.
   bytes ticket = 7;
+  string role = 8;
 }
 
-// rtdb.adapter.v1.edit_deadline. Unary, with no rows. A database may assign four slot names.
-// A set opens an inactive slot, a move replaces an active deadline, and a cancel clears it.
-// The slot name remains allocated across fires and cancellations.
+// rtdb.adapter.v1.edit_deadline. Unary, with no rows.
+// A set arms an unused role, a move replaces an armed role's deadline, and a cancel disarms a role if armed.
+// A fire or cancel frees the role for a new set.
+// A set for a new role at 32 armed deadlines is refused with Unsupported feature rtdb.cell/deadline-limit.
+// Retrying an edit with the same retry key returns its original outcome, including a refusal.
 message EditDeadlineRequest {
+  reserved 2;
+  reserved "slot";
   bytes database_id = 1;
-  string slot = 2;
   bytes retry_key = 3;
   oneof edit {
     sint64 set_at_millis = 4;
     sint64 move_at_millis = 5;
     Empty cancel = 6;
   }
+  // Case-sensitive, 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
+  string role = 7;
 }
 
 message DeadlineEdited {
+  reserved 2;
+  reserved "slot";
   bytes database_id = 1;
-  string slot = 2;
   // Empty for a cancellation. A set or move supplies the id of the future Due entry.
   bytes event_id = 3;
+  string role = 4;
 }
 
 message EditDeadlineReply {

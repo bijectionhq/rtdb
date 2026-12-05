@@ -999,8 +999,7 @@ pub(super) fn edit_deadline(request: &proto::EditDeadlineRequest) -> Result<(), 
     use proto::edit_deadline_request::Edit;
     require(request.database_id.len() == 16, "adapter edit_deadline names a database")?;
     retry_key(&request.retry_key)?;
-    require(!request.slot.is_empty() && request.slot.len() <= 64 && request.slot.bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')), "adapter edit_deadline names a valid slot")?;
+    require(rtdb_types::deadline::valid_role(&request.role), "adapter edit_deadline names a valid role")?;
     require(match &request.edit {
         Some(Edit::SetAtMillis(at) | Edit::MoveAtMillis(at)) => *at >= 0,
         Some(Edit::Cancel(_)) => true,

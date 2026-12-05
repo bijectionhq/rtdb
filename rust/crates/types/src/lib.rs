@@ -146,3 +146,4 @@ pub mod lost_end;
 pub mod terminal_memo;
 
 pub mod feed_key;
+pub mod deadline;

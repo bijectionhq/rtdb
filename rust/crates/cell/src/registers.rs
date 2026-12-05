@@ -14,7 +14,7 @@
 //! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS |
 //! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
 //! | `grant-roots/<pool>/current` | trust roots | one per pool | control CAS through the head feed |
-//! | `deadline/<pool>/slots/<db>` | Named deadline slots and pending changes | a node of that pool | CAS |
+//! | `deadline/<pool>/slots/<db>` | Armed deadline roles and a pending change | a node of that pool | CAS |
 //! | `deadline-receipt/<cell>/<db>/<operation>` | An immutable deadline edit receipt | the cell's nodes | create only |
 //! | `source-watch/<pool>/streams/<source>` | A pool's upstream binding | a node of that pool | create only |
 //! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |

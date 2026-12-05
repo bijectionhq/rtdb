@@ -111,7 +111,7 @@ fn command(request: &Request) -> Command<'_> {
         Request::BindSource(request) => Command::BindSource { db: database_id(&request.database_id), source: source_binding(request) },
         Request::UnbindSource(request) => Command::UnbindSource { db: database_id(&request.database_id) },
         Request::EditDeadline(request) => Command::EditDeadline {
-            db: database_id(&request.database_id), slot: &request.slot, edit: deadline_edit(request),
+            db: database_id(&request.database_id), role: &request.role, edit: deadline_edit(request),
         },
         Request::SealTerminal(request) => Command::SealTerminal {
             db: database_id(&request.database_id), decision: terminal_decision(request), order: order(request.mode),
@@ -235,8 +235,8 @@ impl WireReplies<'_> {
             }
             Outcome::SourceBound { db, bound_at } => Done::SourceBound(proto::SourceBound { database_id: wire(*db), bound_at: *bound_at }),
             Outcome::SourceUnbound { db } => Done::SourceUnbound(proto::SourceUnbound { database_id: wire(*db) }),
-            Outcome::DeadlineEdited { db, slot, event } => Done::DeadlineEdited(proto::DeadlineEdited {
-                database_id: wire(*db), slot: slot.clone(), event_id: event.map_or_else(Bytes::new, |id| Bytes::copy_from_slice(id.as_bytes())),
+            Outcome::DeadlineEdited { db, role, event } => Done::DeadlineEdited(proto::DeadlineEdited {
+                database_id: wire(*db), role: role.clone(), event_id: event.map_or_else(Bytes::new, |id| Bytes::copy_from_slice(id.as_bytes())),
             }),
             Outcome::Terminal { db, answer } => return terminal_reply(*db, answer).map(|reply| reply.map(Done::TerminalSealed)),
             Outcome::Suspended { pool, cell, suspension } => {

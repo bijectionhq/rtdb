@@ -8,8 +8,8 @@ use super::{Db, Tagged, cas_at, component, read_at};
 use crate::directory::{Cell, Millis, Pool, RegisterObjects};
 use crate::{PutOutcome, Tag};
 
-const DEADLINE_FORMAT: u32 = 1;
-pub const DEADLINE_SLOTS: usize = 4;
+const DEADLINE_FORMAT: u32 = 2;
+const MAX_ARMED_DEADLINES: usize = 32;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,7 +22,7 @@ pub enum DeadlineEdit {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeadlineCommand {
-    pub slot: String,
+    pub role: String,
     pub token: Uuid,
     pub edit: DeadlineEdit,
 }
@@ -38,52 +38,58 @@ pub struct DeadlineSchedule {
 #[serde(deny_unknown_fields)]
 pub struct DeadlineReceipt {
     pub command: DeadlineCommand,
-    pub accepted: bool,
+    pub decision: DeadlineDecision,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeadlineDecision {
+    Accepted,
+    RoleConflict,
+    Limit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeadlinePending {
-    Edited(DeadlineReceipt),
-    Due { slot: String, schedule: DeadlineSchedule },
+    Edited { receipt: DeadlineReceipt, superseded: Option<DeadlineSchedule> },
+    Due { role: String, schedule: DeadlineSchedule },
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeadlineState {
-    pub slots: BTreeMap<String, Option<DeadlineSchedule>>,
+    pub armed: BTreeMap<String, DeadlineSchedule>,
     pub pending: Option<DeadlinePending>,
     pub moved_to: Option<Pool>,
 }
 
 impl DeadlineState {
     pub fn edit(&mut self, command: DeadlineCommand) {
-        let active = self.slots.get(&command.slot).is_some_and(Option::is_some);
-        let known = self.slots.contains_key(&command.slot);
-        let accepted = match command.edit {
-            DeadlineEdit::Set(_) => !active && (known || self.slots.len() < DEADLINE_SLOTS),
-            DeadlineEdit::Move(_) => active,
-            DeadlineEdit::Cancel => known,
+        use DeadlineDecision::{Accepted, Limit, RoleConflict};
+        let armed = self.armed.contains_key(&command.role);
+        let decision = match command.edit {
+            DeadlineEdit::Set(_) if armed => RoleConflict,
+            DeadlineEdit::Set(_) if self.armed.len() >= MAX_ARMED_DEADLINES => Limit,
+            DeadlineEdit::Move(_) if !armed => RoleConflict,
+            _ => Accepted,
         };
-        if accepted {
-            let schedule = match command.edit {
-                DeadlineEdit::Set(at) | DeadlineEdit::Move(at) => Some(DeadlineSchedule { at, token: command.token }),
-                DeadlineEdit::Cancel => None,
-            };
-            self.slots.insert(command.slot.clone(), schedule);
-        }
-        self.pending = Some(DeadlinePending::Edited(DeadlineReceipt { command, accepted }));
+        let superseded = match (decision, command.edit) {
+            (Accepted, DeadlineEdit::Set(at) | DeadlineEdit::Move(at)) => {
+                self.armed.insert(command.role.clone(), DeadlineSchedule { at, token: command.token })
+            }
+            (Accepted, DeadlineEdit::Cancel) => self.armed.remove(&command.role),
+            _ => None,
+        };
+        self.pending = Some(DeadlinePending::Edited { receipt: DeadlineReceipt { command, decision }, superseded });
     }
 
     pub fn claim(&mut self, token: Uuid) -> bool {
-        for (slot, deadline) in &mut self.slots {
-            if deadline.as_ref().is_some_and(|schedule| schedule.token == token) {
-                let schedule = deadline.take().expect("the matching slot is scheduled");
-                self.pending = Some(DeadlinePending::Due { slot: slot.clone(), schedule });
-                return true;
-            }
-        }
-        false
+        let Some(role) = self.armed.iter().find(|(_, schedule)| schedule.token == token).map(|(role, _)| role.clone())
+        else { return false };
+        let schedule = self.armed.remove(&role).expect("the matching role is armed");
+        self.pending = Some(DeadlinePending::Due { role, schedule });
+        true
     }
 }
 
@@ -125,30 +131,50 @@ mod tests {
     use super::*;
     use crate::{Condition, directory::{registers::encode_at, test_store::MemoryStore}};
 
+    fn edit(state: &mut DeadlineState, role: &str, generation: u128, edit: DeadlineEdit) -> DeadlineDecision {
+        state.edit(DeadlineCommand { role: role.to_owned(), token: Uuid::from_u128(generation), edit });
+        let Some(DeadlinePending::Edited { receipt, .. }) = state.pending.take() else { panic!("missing edit receipt") };
+        receipt.decision
+    }
+
     #[test]
-    fn slots_accept_only_four_names_and_moved_or_cancelled_generations_cannot_fire() {
+    fn deadline_roles_count_only_armed_generations() {
+        use DeadlineDecision::{Accepted, Limit, RoleConflict};
+        use DeadlineEdit::{Cancel, Move, Set};
         let mut state = DeadlineState::default();
-        for n in 1..=DEADLINE_SLOTS {
-            state.edit(DeadlineCommand { slot: n.to_string(), token: Uuid::from_u128(n as u128), edit: DeadlineEdit::Set(10) });
-            assert!(matches!(state.pending.take(), Some(DeadlinePending::Edited(DeadlineReceipt { accepted: true, .. }))));
+        for n in 1..=32 {
+            assert_eq!(edit(&mut state, &n.to_string(), n, Set(10)), Accepted);
         }
-        state.edit(DeadlineCommand { slot: "extra".into(), token: Uuid::from_u128(10), edit: DeadlineEdit::Set(10) });
-        assert!(matches!(state.pending.take(), Some(DeadlinePending::Edited(DeadlineReceipt { accepted: false, .. }))));
-        state.edit(DeadlineCommand { slot: "1".into(), token: Uuid::from_u128(11), edit: DeadlineEdit::Move(20) });
+        assert_eq!(edit(&mut state, "extra", 33, Set(10)), Limit);
+        assert_eq!(edit(&mut state, "1", 34, Set(10)), RoleConflict);
+        assert_eq!(edit(&mut state, "1", 35, Move(20)), Accepted);
         assert!(!state.claim(Uuid::from_u128(1)));
-        assert!(state.claim(Uuid::from_u128(11)));
-        assert!(matches!(state.pending.take(), Some(DeadlinePending::Due { schedule: DeadlineSchedule { at: 20, .. }, .. })));
-        state.edit(DeadlineCommand { slot: "2".into(), token: Uuid::from_u128(12), edit: DeadlineEdit::Cancel });
+        assert!(state.claim(Uuid::from_u128(35)));
+        assert!(matches!(state.pending.take(), Some(DeadlinePending::Due { role, schedule: DeadlineSchedule { at: 20, .. } }) if role == "1"));
+        assert_eq!(edit(&mut state, "1", 36, Move(20)), RoleConflict);
+        assert_eq!(edit(&mut state, "extra", 37, Set(10)), Accepted);
+        assert_eq!(edit(&mut state, "2", 38, Cancel), Accepted);
         assert!(!state.claim(Uuid::from_u128(2)));
+        assert_eq!(edit(&mut state, "2", 39, Set(10)), Accepted);
+        assert_eq!(state.armed.len(), 32);
     }
 
     #[tokio::test]
-    async fn deadline_slots_refuse_an_unknown_format() {
+    async fn named_deadline_registers_refuse_format_one_slots_and_receipts() {
         let store = RegisterObjects::new(std::sync::Arc::new(MemoryStore::default()));
         let db = Db(Uuid::from_u128(1));
+        let token = Uuid::from_u128(2);
         let pool = Pool::new("p");
-        store.put_if(&state_key(&pool, db).unwrap(), encode_at(DEADLINE_FORMAT + 1, &DeadlineState::default()).unwrap(), Condition::Absent)
-            .await.unwrap();
-        assert_eq!(DeadlineRegisters { store: &store }.state(&pool, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        let cell = Cell::new("c");
+        let old_slots = serde_json::json!({ "slots": { "expiry": null }, "pending": null, "moved_to": null });
+        let old_receipt = serde_json::json!({
+            "command": { "slot": "expiry", "token": token, "edit": "cancel" },
+            "accepted": true,
+        });
+        store.put_if(&state_key(&pool, db).unwrap(), encode_at(1, &old_slots).unwrap(), Condition::Absent).await.unwrap();
+        store.put_if(&receipt_key(&cell, db, token).unwrap(), encode_at(1, &old_receipt).unwrap(), Condition::Absent).await.unwrap();
+        let records = DeadlineRegisters { store: &store };
+        assert_eq!(records.state(&pool, db).await.unwrap_err().code, "rtdb.directory/format-unsupported");
+        assert_eq!(records.receipt(&cell, db, token).await.unwrap_err().code, "rtdb.directory/format-unsupported");
     }
 }

@@ -1627,16 +1627,23 @@ rule SnapshotOverAnEraseResurrectsNothing {
         DropSnapshotRowsAnUnsupersededEraseRemoved(database, batch)
 }
 
+rule NamedDeadlineEdited {
+    -- A caller chooses a case-sensitive role of 1 to 64 bytes of ASCII letters, digits, underscores or hyphens.
+    -- A set arms an unused role if fewer than 32 roles are armed, and a set for a new role at capacity is definitively refused.
+    -- A move replaces an armed role's deadline, and a cancel removes the role's deadline if armed.
+    -- A replay under the caller's retained retry key returns the first outcome, including a refusal.
+    when: NamedDeadlineEditRequested(database, role, edit, retry_key)
+    ensures: DeadlineEditRecorded(database, role, retry_key)
+}
+
 rule NamedDeadlineFires {
-    -- A database has four named slots, each with at most one scheduled deadline.
-    -- Setting, moving and cancelling a slot records the outcome under the caller's retry key.
-    -- While the retry key is retained, a replay returns the first acknowledgement even after its scheduled generation fires.
     -- A fire claims exactly the current scheduled generation and publishes a Due entry in the database's pool feed shard.
+    -- The claim frees the role for reuse.
     -- The Due entry carries a stable event identity for redelivery.
     -- Delivery carries a 30-second ticket from the pool's built-in root, bound to the feed client's certificate and scoped to the entry's database.
     -- The database's residency stays unchanged.
-    when: NamedDeadlineArrives(database, slot, generation)
-    ensures: PublishDue(database, slot, generation)
+    when: NamedDeadlineArrives(database, role, generation)
+    ensures: PublishDue(database, role, generation)
 }
 
 rule UpstreamAdvanceWakesParkedSource {

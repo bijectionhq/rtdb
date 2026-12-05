@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbId, DbRef, Head, PoolId, Refusal, Scope};
-use rtdb_types::feed_key::{FeedInterval, MAX_FEED_KEY};
+use rtdb_types::{deadline::valid_role, feed_key::{FeedInterval, MAX_FEED_KEY}};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -14,7 +14,7 @@ use crate::scoped_head::{HeadObservation, decode, read_error};
 const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v2\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
-const DUE_TAG: &[u8] = b"rtdb/due/v2\0";
+const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
 const RETAINED: u64 = 8192;
 const SPLIT_AT: u64 = 16_384;
 const MAX_SHARD_LEN: usize = 2 + 9 * MAX_FEED_KEY;
@@ -65,15 +65,16 @@ pub struct HeadChange {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeadlineDue {
-    pub slot: String,
+    pub role: String,
     pub at: i64,
     pub token: Uuid,
 }
 
 impl DeadlineDue {
     fn bytes(&self) -> Result<Vec<u8>, RegisterError> {
+        if !valid_role(&self.role) || self.at < 0 { return Err(corrupted()); }
         let mut bytes = DUE_TAG.to_vec();
-        field(&mut bytes, self.slot.as_bytes())?;
+        field(&mut bytes, self.role.as_bytes())?;
         bytes.extend_from_slice(self.token.as_bytes());
         bytes.extend_from_slice(&self.at.to_be_bytes());
         Ok(bytes)
@@ -81,15 +82,11 @@ impl DeadlineDue {
 
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut bytes = bytes.strip_prefix(DUE_TAG)?;
-        let slot = std::str::from_utf8(take_field(&mut bytes)?).ok()?.to_owned();
-        if slot.is_empty() || slot.len() > 64 || !slot.bytes().all(|byte|
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-        {
-            return None;
-        }
+        let role = std::str::from_utf8(take_field(&mut bytes)?).ok()?;
+        if !valid_role(role) { return None; }
         let token = Uuid::from_bytes(take_num(&mut bytes)?);
         let at = i64::from_be_bytes(take_num(&mut bytes)?);
-        (bytes.is_empty() && at >= 0).then_some(Self { slot, at, token })
+        (bytes.is_empty() && at >= 0).then(|| Self { role: role.to_owned(), at, token })
     }
 }
 
@@ -737,12 +734,20 @@ mod tests {
         let signal = feed.change_signal().notified();
         tokio::pin!(signal);
         signal.as_mut().enable();
-        let due = DeadlineDue { slot: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
         feed.publish_due(&db, &due).await.unwrap();
         assert!(futures::poll!(&mut signal).is_ready());
         let pages = feed.pages(&scope, &[FeedInterval { start: Vec::new(), end: None }], &BTreeMap::new(), 1).await.unwrap();
         assert_eq!(pages[0].through, 1);
         assert_eq!(DeadlineDue::decode(&pages[0].entries[0].detail), Some(due));
+    }
+
+    #[test]
+    fn refuses_a_due_entry_from_the_slot_format() {
+        let due = DeadlineDue { role: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        let mut bytes = due.bytes().unwrap();
+        bytes[..DUE_TAG.len()].copy_from_slice(b"rtdb/due/v2\0");
+        assert_eq!(DeadlineDue::decode(&bytes), None);
     }
 
     #[tokio::test]
