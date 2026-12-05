@@ -3,7 +3,8 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
-use rtdb_log::no_writer;
+use logkeeper_contract::{Head, Versioned};
+use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::{PublishRecord, db_log::Record};
@@ -675,9 +676,11 @@ impl FlushWriter<'_> {
 
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
         let roots = database.options.domain_storage.parent_roots();
+        let head = &head;
         let result = database.db_log.drop_covered(&coverage, roots.as_ref(), database.drop_limit(), |segment, end| async move {
-            database.write_view().keep_segment_evidence(writer_epoch, log, &segment, end).await?;
+            database.write_view().keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
             database.write_view().puncture_segment_records(log, &segment, end).await
         }).await;
         match result {
@@ -732,7 +735,7 @@ impl FlushWriter<'_> {
 }
 
 impl FlushRead<'_> {
-    pub(super) async fn advance_history_floor(&self, writer_epoch: WriterEpoch) -> Result<()> {
+    pub(super) async fn advance_history_floor(&self, writer_epoch: WriterEpoch) -> Result<Versioned<Head>> {
         let head = self.database.state().transactions.head();
         self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.retention().readable_window(), 0).await
     }
@@ -741,22 +744,25 @@ impl FlushRead<'_> {
     /// unrestorable. An interrupted advance leaves excess history for GC to reap.
     pub(super) async fn advance_restorable_floor(
         &self, writer_epoch: WriterEpoch, through: Timestamp, window: Duration, store_floor: u64,
-    ) -> Result<()> {
-        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+    ) -> Result<Versioned<Head>> {
+        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
+        let log = &seat.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0 {
+        if !matches!(&observed.head.value, Head::Hot { segment, .. } if *segment == seat.segment().id)
+            || (log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0)
+        {
             return Err(no_writer());
         }
         let floor = self.database.fork_history().project_floor(through, window, store_floor, None).await?;
-        log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
-        Ok(())
+        log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)
     }
 
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
     /// current in its lineage still reaches.
     pub(super) async fn collect(&self) -> Result<()> {
         let Some(seat) = self.database.db_log.seat() else { return Ok(()) };
-        self.database.options.domain_storage.collect(&seat.log).await
+        let head = self.advance_history_floor(self.database.authority()?).await?;
+        self.database.options.domain_storage.collect(&seat.log, &head).await
     }
 
     pub(super) async fn collect_or_warn(&self) {
@@ -931,7 +937,7 @@ impl FlushRead<'_> {
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
         let archive_floor = match self.database.db_log.seat() {
-            Some(seat) => rtdb_log::restorable_floor::RestorableFloor::from_head(&seat.log.head().await.map_err(rtdb_log::log_error)?)
+            Some(seat) => RestorableFloor::from_head(&seat.log.head().await.map_err(rtdb_log::log_error)?)
                 .map_err(rtdb_log::log_error)?.position,
             None => 0,
         };

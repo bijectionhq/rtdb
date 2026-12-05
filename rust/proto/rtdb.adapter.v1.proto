@@ -1096,8 +1096,11 @@ message HeadEvidence {
   Cut cut = 8;
   // 32 bytes when the cut names a frame in this database's log.
   optional bytes frame_digest = 9;
-  // The inclusive restore boundary from this same register version, on a parked head.
-  // Absent while a fork or a declared-loss successor only holds an inherited root.
+  // The inclusive restore boundary from this same register version, awake or parked.
+  // An awake floor can lie in the current segment, above cut.
+  // Absent on a refusal or for a fork or declared-loss successor with only an
+  // inherited restore basis and an empty annex. The first completed raise to a
+  // retained cut of its own supplies the floor, including during its first flush.
   RestorableFloor restorable_floor = 10;
 }
 

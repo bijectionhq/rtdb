@@ -168,7 +168,10 @@ pub trait Collection: Send + Sync {
     async fn dispose(&self, storage: &DomainStorage, ended: rtdb_store::directory::log_ended::LogEnded) -> Result<()>;
 
     /// Deletes what `db`'s roots retired that nothing current in its lineage still reaches.
-    async fn collect(&self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog) -> Result<()>;
+    async fn collect(
+        &self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog,
+        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes.
     async fn run_erasures(&self, storage: &DomainStorage, issuer: Uuid) -> Result<()>;
@@ -486,8 +489,10 @@ impl DomainStorage {
     }
 
     /// Asks the domain's [`Collection`] to collect the database of `log`.
-    pub(crate) async fn collect(&self, log: &rtdb_log::DatabaseLog) -> Result<()> {
-        self.collection.collect(self, log).await
+    pub(crate) async fn collect(
+        &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<()> {
+        self.collection.collect(self, log, head).await
     }
 
     /// Asks the domain's [`Collection`] to run the erase jobs `issuer`'s erase ledger owes.

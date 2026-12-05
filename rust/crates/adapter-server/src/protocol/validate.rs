@@ -667,16 +667,26 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         match &evidence.head {
             Some(Head::Awake(awake)) => {
                 let (genesis, seal) = awake.sealed.as_ref().and_then(|sealed| decode(sealed, None).ok()).ok_or_else(invalid)?;
-                if evidence.restorable_floor.is_some() || seal.is_some() || genesis.predecessor_end().0 != cut.position
+                if seal.is_some() || genesis.predecessor_end().0 != cut.position
                     || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
                 { return Err(invalid()); }
+                if let Some(floor) = &evidence.restorable_floor {
+                    restorable_floor(cut, floor, Some(&genesis))?;
+                } else {
+                    use logkeeper_contract::{Predecessor, RootBasis};
+                    match &genesis.predecessor {
+                        Predecessor::Root { basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, .. } => {}
+                        Predecessor::Segment { checkpoint: None, .. } => {}
+                        _ => return Err(invalid()),
+                    }
+                }
             }
             Some(Head::Parked(parked)) => {
                 if parked.chain.len() != 32 || parked.through != cut.position {
                     return Err(invalid());
                 }
                 if let Some(floor) = &evidence.restorable_floor {
-                    restorable_floor(cut, floor)?;
+                    restorable_floor(cut, floor, None)?;
                 } else if !matches!(logkeeper_contract::RootBasis::decode(&parked.basis),
                     Some(logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }))
                 {
@@ -694,10 +704,12 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
     Ok(())
 }
 
-fn restorable_floor(cut: &proto::Cut, floor: &proto::RestorableFloor) -> Result<(), Status> {
+fn restorable_floor(
+    cut: &proto::Cut, floor: &proto::RestorableFloor, awake: Option<&logkeeper_contract::SegmentGenesis>,
+) -> Result<(), Status> {
     use crate::protocol::seal_evidence::{decode, verify};
     let invalid = || Status::internal("invalid adapter restorable floor");
-    let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id && start.position <= cut.position)
+    let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
         .ok_or_else(invalid)?;
     use proto::restorable_floor::Evidence;
     match &floor.evidence {
@@ -706,13 +718,14 @@ fn restorable_floor(cut: &proto::Cut, floor: &proto::RestorableFloor) -> Result<
             let batch = batch.as_ref().and_then(|batch| verify(&genesis, batch).ok()).ok_or_else(invalid)?;
             if genesis.db.db.0.to_be_bytes().as_slice() != cut.database_id.as_ref()
                 || !batch.holds(logkeeper_contract::Lsn(start.position))
+                || (start.position > cut.position && awake != Some(&genesis))
             { return Err(invalid()); }
         }
         Some(Evidence::Genesis(genesis)) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
             match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
                 Ok(id) if genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
                     logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => {}
-                Err(_) if cut.position == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => {}
+                Err(_) if awake.is_none() && cut.position == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => {}
                 _ => return Err(invalid()),
             }
         }

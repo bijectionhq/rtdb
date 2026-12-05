@@ -217,6 +217,83 @@ async fn park_after_a_roll(after: bool) {
 }
 
 #[tokio::test]
+async fn awake_gc_keeps_restore_history_until_the_floor_raise_succeeds() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (_, cold) = born(&cell, &world).await;
+    let faults = Arc::new(FaultLog::new(world.handle(&cell, KEY)));
+    let log = DatabaseLog::open(Arc::clone(&faults), world.world().identities(), None, &scope(), DATABASE);
+    let mut writer = wake(&cell, &log, cold).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    cell.at(1_000_000);
+    let first = writer.writes().transact(&put(1, 1, "pinned")).await.unwrap();
+    writer.forks().pin_time("nightly", first.system_time, super::longest(first.system_time)).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let (mut writer, _) = resealed(&cell, &world, &log, writer).await;
+    cell.at(2_000_000);
+    let latest = writer.writes().transact(&put(2, 2, "kept")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+
+    let old = Lsn(first.basis.position());
+    let kept = || crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, old);
+    assert!(kept().await.unwrap().is_some());
+    let epoch = writer.authority().unwrap();
+    writer.writes().append_control(epoch, Record::HistoryPinReleased { name: "nightly".into() }).await.unwrap();
+    let before = log.head().await.unwrap();
+    assert!(matches!(before.value, Head::Hot { .. }));
+    faults.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    assert!(writer.flush_read().collect().await.is_err());
+    assert_eq!(faults.pending(LogCall::SetAnnex), 0);
+    assert_eq!(log.head().await.unwrap(), before);
+    assert!(kept().await.unwrap().is_some());
+
+    writer.flush_read().collect().await.unwrap();
+    let raised = log.head().await.unwrap();
+    assert!(raised.differs_only_by_annex(&before));
+    assert_eq!(RestorableFloor::from_head(&raised).unwrap().position, latest.basis.position());
+    assert!(kept().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn awake_restore_at_the_floor_survives_a_crash_between_raise_and_gc() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (log, cold) = born(&cell, &world).await;
+    let mut writer = wake(&cell, &log, cold).await;
+    cell.at(1_000_000);
+    let old = writer.writes().transact(&put(1, 1, "before the floor")).await.unwrap().basis.position();
+    writer.flush_writer().flush().await.unwrap();
+    let (mut writer, _) = resealed(&cell, &world, &log, writer).await;
+    cell.at(2_000_000);
+    let kept = writer.writes().transact(&put(2, 2, "floor")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    cell.at(3_000_000);
+    writer.writes().transact(&put(3, 3, "rewound")).await.unwrap();
+    let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    drop(writer);
+
+    assert!(matches!(raised.value, Head::Hot { .. }));
+    assert_eq!(log.head().await.unwrap(), raised);
+    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_some());
+    Reclamation::over(cell.passes.storage()).collect_db(&log).await.unwrap();
+    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_none());
+
+    let (hot, capability) = seal_hot(&log, raised.version).await;
+    assert_eq!(RestorableFloor::from_head(&hot), Ok(floor));
+    let won = Won::failover(log.clone(), capability, cell.store.as_ref(), hot).await.unwrap();
+    let mut recovered = writer_database(&cell).await;
+    recovered.seat_lifecycle().open_writer(won).await.unwrap();
+    let restored = recovered.forks().restore_to(kept.system_time, None).await.unwrap();
+    assert_eq!(restored.cap, kept.system_time);
+    assert_eq!(super::visible_docs(&recovered).await, 2);
+}
+
+#[tokio::test]
 async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_gc() {
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_store::directory::registers::terminal::TerminalCut;

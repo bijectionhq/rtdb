@@ -26,8 +26,9 @@ use rtdb_fold::placed_roots::{self, ColdRoot};
 /// is the key of `db`'s lineage.
 pub(crate) async fn retire_root_objects(
     store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>, db: Uuid, witnessed: Option<Timestamp>,
-    restorable: RestorableFloor,
+    head: &Versioned<Head>,
 ) -> Result<usize> {
+    let restorable = RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?;
     let Some(registry) = read_registry(store.as_ref(), db).await? else { return Ok(0) };
     let root_published: BTreeSet<(u64, Digest)> = registry.root_published().collect();
     let objects = placed_roots::root_objects(store.as_ref(), db).await?;
@@ -48,7 +49,9 @@ pub(crate) async fn retire_root_objects(
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
     let tagged: BTreeSet<ObjectKey> = rtdb_keys::storage::upload_tags::of(store.as_ref(), db).await?.into_keys().collect();
-    let retired = placed_roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
+    let retired = placed_roots::retired(
+        &objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor, restorable.position,
+    );
     if retired.is_empty() {
         return Ok(0);
     }

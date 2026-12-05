@@ -30,8 +30,11 @@ impl Collection for FixtureCollection {
         self.0.dispose(ended).await
     }
 
-    async fn collect(&self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog) -> Result<()> {
-        self.0.collect(log, storage.collection_clock()).await
+    async fn collect(
+        &self, storage: &DomainStorage, log: &rtdb_log::DatabaseLog,
+        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<()> {
+        self.0.collect(log, head, storage.collection_clock()).await
     }
 
     async fn run_erasures(&self, _: &DomainStorage, issuer: Uuid) -> Result<()> {

@@ -1372,10 +1372,11 @@ rule HeadsReadNeverWakes {
     -- Each authorized database in a batched heads read gets its serving scope, recorded cut, cut time and frame digest from one version of its head register.
     -- The cut time at a Restored marker is the restore cap, absent when the restore has no cap time.
     -- At other positions the cut time is the newest batch time through the cut, if any.
-    -- A parked Heads answer reads its inclusive restorable cut from the same observation.
-    -- A positive restorable cut carries its Exact batch seal with inline genesis from the retained segment pack.
+    -- An awake or parked Heads answer reads its inclusive restorable cut from the same head observation.
+    -- A positive restorable cut carries its Exact batch seal with inline genesis from the keeper or the retained segment pack.
     -- The zero cut carries GenesisStart, with an empty segment id and chain until the first genesis exists.
-    -- An awake head records the end preceding its current segment.
+    -- A fork or declared-loss successor with only an inherited restore basis and an empty annex omits the floor until the first completed raise to a retained cut of its own, including a raise during its first flush.
+    -- An awake head records the end preceding its current segment, and its floor can lie inside that segment.
     -- An ended head receives CutRetired.
     -- The read leaves every database's head, residency and attachments unchanged.
     -- Each database is authorized as a read of its name, and a refusal is reported in that database's own entry.
@@ -1393,10 +1394,11 @@ rule RestorableFloorPrecedesCollection {
     -- The head annex's floor can only rise.
     -- Pin placement requires a cut at or above the observed floor.
     -- The writer publishes a floor via annex CAS before a retention publication or purge can retire history below it.
-    -- Pin release recomputes the window's floor; a cold collector may advance it using a keeper witness of expiry and the parked root.
+    -- Pin release and awake writer collection recompute the window's floor from the writer's fold.
+    -- A parked collector may advance the floor using a keeper witness of expiry and the parked root.
     -- A raise that loses to a seal re-observes the head and reapplies the advance under the same writer authority.
     -- A new writer recomputes the candidate from its own fold before a raise can authorize collection.
-    -- Collection may delete history below a raised floor after the raise is durable.
+    -- A deletion of history below the floor requires the versioned head returned by the completed annex CAS or a linearizable head read confirming the committed floor.
     -- A crash after the CAS leaves excess history until the next collection pass.
     when: RestorableFloorRaised(database, cut)
 

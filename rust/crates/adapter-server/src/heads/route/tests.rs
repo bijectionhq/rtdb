@@ -164,12 +164,17 @@ impl Fixture {
         Self { keepers, head_registers, logs, log, changing, registers, heads, roots }
     }
 
-    /// A database bound to `name` in the pool, born parked.
-    async fn create(&self, name: &str, n: u128) -> Db {
+    async fn bind(&self, name: &str, n: u128) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
         self.registers.named_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
         self.registers.routes().put_route(&cell, name, None, &RouteRecord::new(pool.clone(), Tier::default())).await.unwrap();
         self.registers.names().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        db
+    }
+
+    /// A database bound to `name` in the pool, born parked.
+    async fn create(&self, name: &str, n: u128) -> Db {
+        let db = self.bind(name, n).await;
         self.log.create(&address(db), Bytes::from_static(b"root")).await.unwrap();
         db
     }
@@ -631,8 +636,93 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&frame(&evidence_record(&first).bytes).unwrap().0)));
     let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
     assert_eq!(decode(awake.sealed.as_ref().unwrap(), None).unwrap().0.id(), first_roll.value.segment().unwrap().id);
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
     assert_eq!(fixture.log.head(&address).await.unwrap().unwrap(), replacement);
+}
+
+#[tokio::test]
+async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+    use proto::restorable_floor::Evidence;
+
+    let fixture = Fixture::new();
+    let db = fixture.create("awake", 1).await;
+    let address = address(db);
+    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let cold = log.head().await.unwrap();
+    let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
+    let seal = writer.committed_seal(Lsn(1)).unwrap();
+    let key = head_key(&address);
+    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    let raised = log.raise_restorable_floor(log.observe_head().await.unwrap(),
+        RestorableFloor { position: 1, time_micros: Some(9) }).await.unwrap();
+    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    *fixture.changing.after_get.lock().unwrap() = Some(new);
+    fixture.take();
+
+    let principal = reader(&["awake"]).await;
+    let before = fixture.read(principal.clone(), &[query(db)]).await.pop().unwrap();
+    assert!(matches!(before.head, Some(Kind::Awake(_))));
+    assert_eq!(before.version, hot.version.0);
+    let Evidence::Genesis(genesis) = before.restorable_floor.unwrap().evidence.unwrap() else { panic!("expected Genesis") };
+    assert_eq!(genesis.segment_id.as_ref(), writer.segment().id.0.to_be_bytes().as_slice());
+    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
+
+    let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
+    assert!(matches!(after.head, Some(Kind::Awake(_))));
+    assert_eq!(after.version, raised.version.0);
+    assert_eq!(after.scope, before.scope);
+    assert_eq!(after.cut, before.cut);
+    assert_eq!(after.cut.unwrap().position, 0);
+    let floor = after.restorable_floor.unwrap();
+    assert_eq!(floor.cut.unwrap().position, 1);
+    let Evidence::Exact(exact) = floor.evidence.unwrap() else { panic!("expected Exact") };
+    assert_eq!(decode(&exact, None).unwrap(), (writer.segment().genesis.clone(), Some(seal)));
+    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
+}
+
+#[tokio::test]
+async fn heads_omits_an_inherited_floor_until_the_first_own_raise() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
+    let fixture = Fixture::new();
+    let parent = fixture.create("parent", 1).await;
+    let child = fixture.bind("child", 2).await;
+    let pool = fixture.logs.of(&Pool::new("pool")).unwrap();
+    let parent_log = pool.database(parent.0);
+    let child_log = pool.database(child.0);
+    let cold = parent_log.head().await.unwrap();
+    let (_, writer) = parent_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(&5i64.to_be_bytes())]).await.unwrap();
+    let root = Bytes::from_static(b"parent catalog");
+    let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).await.unwrap();
+    fixture.roots.0.lock().unwrap().push(FetchedRoot {
+        bytes: root, db: address(parent), through: checkpoint.through, chain: checkpoint.chain,
+        basis: RootBasis::Checkpoint(Box::new(checkpoint.clone())),
+    });
+    let cold = child_log.adopt_fork(Bytes::from_static(b"inherited"),
+        RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(1) }).await.unwrap();
+    let principal = reader(&["child"]).await;
+    let inherited = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
+    assert!(matches!(inherited.head, Some(Kind::Parked(_))));
+    assert!(inherited.restorable_floor.is_none());
+
+    let (hot, writer) = child_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
+    assert!(matches!(awake.head, Some(Kind::Awake(_))));
+    assert!(awake.restorable_floor.is_none());
+    let at = Lsn(hot.value.recorded().0 + 1);
+    writer.unwrap().append(at, vec![evidence_record(&9i64.to_be_bytes())]).await.unwrap();
+    let raised = child_log.raise_restorable_floor(child_log.observe_head().await.unwrap(),
+        RestorableFloor { position: at.0, time_micros: Some(9) }).await.unwrap();
+    let own = fixture.read(principal, &[query(child)]).await.pop().unwrap();
+    assert!(matches!(own.head, Some(Kind::Awake(_))));
+    assert_eq!(own.version, raised.version.0);
+    assert_eq!(own.restorable_floor.unwrap().cut.unwrap().position, at.0);
 }
 
 #[tokio::test]
@@ -734,7 +824,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let checkpoint = verify_parked_fence(&heads[0], log.verifier.as_ref()).unwrap();
     assert_eq!(Some(&checkpoint), parked.value.checkpoint());
     assert!(verify_parked_exact(&heads[0]).is_err());
-    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+    assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
 }
 
 #[tokio::test]

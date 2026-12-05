@@ -140,7 +140,8 @@ impl DatabaseLog {
     pub async fn observe_head(&self) -> ReadResult<HeadObservation> {
         if let Some(registers) = &self.scoped_heads { return registers.read(&self.db).await; }
         let head = self.head().await?;
-        Ok(HeadObservation { writer_epoch: head.version.0, last_seal: head.version, head, cut: RecordedCut::default() })
+        let version = head.version;
+        Ok(HeadObservation::from_parts(head, version.0, version, RecordedCut::default()))
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
@@ -243,12 +244,25 @@ impl DatabaseLog {
         }
     }
 
+    pub async fn seal_holding_from(&self, observed: &HeadObservation, at: Lsn) -> ReadResult<Option<(SegmentGenesis, BatchSeal)>> {
+        let Some(segment) = self.segment_holding_from(&observed.head.value, at).await? else { return Ok(None) };
+        match observed.read_seal(self.reads.as_ref(), &segment, at).await {
+            Ok(seal) => Ok(Some((segment.genesis, seal))),
+            Err(Refusal::NotFound | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::Unreachable) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The segment responsible for `at` on the current predecessor chain, including below the replay tail.
     pub async fn segment_holding(&self, at: Lsn) -> ReadResult<Option<SegmentRef>> {
+        self.segment_holding_from(&self.head().await?.value, at).await
+    }
+
+    pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<Option<SegmentRef>> {
         let gone = |refusal: &Refusal| matches!(refusal, Refusal::NotFound | Refusal::Punctured | Refusal::Trimmed { .. });
-        let mut segment = match self.head().await?.value {
-            Head::Hot { genesis, .. } => SegmentRef::new(genesis),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new(*last),
+        let mut segment = match head {
+            Head::Hot { genesis, .. } => SegmentRef::new(genesis.clone()),
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new((**last).clone()),
             parked => {
                 let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
                 let header = checkpoint.genesis();

@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
+use logkeeper_contract::{Head, Versioned};
 use rtdb_fold::{catalog::roots::FollowedSuccessors, pages::Successors, table_catalog::Limits};
 use rtdb_keys::{keyrings::UnitKeyrings, storage::{ObjectStore, unit_store::UnitStore}};
 use rtdb_log::{DatabaseLog, WitnessSource};
@@ -23,10 +24,10 @@ impl WriterCollectionStorage {
         ByReachability.dispose(&self.0, ended).await
     }
 
-    pub async fn collect(&self, log: &DatabaseLog, witnesses: Option<&Arc<dyn WitnessSource>>) -> Result<()> {
+    pub async fn collect(&self, log: &DatabaseLog, head: &Versioned<Head>, witnesses: Option<&Arc<dyn WitnessSource>>) -> Result<()> {
         match witnesses {
-            Some(witnesses) => ByReachability.collect(&self.0.clone().with_collection_witnesses(witnesses.clone()), log).await,
-            None => ByReachability.collect(&self.0, log).await,
+            Some(witnesses) => ByReachability.collect(&self.0.clone().with_collection_witnesses(witnesses.clone()), log, head).await,
+            None => ByReachability.collect(&self.0, log, head).await,
         }
     }
 

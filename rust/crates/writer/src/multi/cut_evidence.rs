@@ -1,7 +1,7 @@
-use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentRef};
+use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
 use rtdb_types::seal_pack::{self, malformed as invalid_evidence};
-use rtdb_log::{DatabaseLog, log_error};
+use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_types::writer_seal::WriterSeal;
 use rtdb_types::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
@@ -110,13 +110,16 @@ impl WriteView<'_> {
     }
 
     /// A retry uses the immutable pack even after the keepers discard the segment.
-    pub(super) async fn keep_segment_evidence(&self, epoch: super::WriterEpoch, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<()> {
+    pub(super) async fn keep_segment_evidence(
+        &self, epoch: super::WriterEpoch, log: &DatabaseLog, head: &Versioned<Head>, segment: &SegmentRef, through: Lsn,
+    ) -> Result<()> {
         if through < segment.genesis.base { return Ok(()); }
         let options = &self.database.options;
         let range = archive_range(segment, through);
         let archive = Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let birth = self.birth_segment(segment);
-        if (!birth && through.0 < archive.floor().await?) || archive.contains(range).await? { return Ok(()); }
+        let floor = RestorableFloor::from_head(head).map_err(log_error)?;
+        if (!birth && through.0 < floor.position) || archive.contains(range).await? { return Ok(()); }
         let mut after = segment.genesis.predecessor_end();
         let mut seals = Vec::new();
         let mut openings = Vec::new();

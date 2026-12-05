@@ -6,25 +6,26 @@ use crate::protocol::seal_evidence::{fence_backed, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
-    let (kind, floor) = match head.kind {
-        ConfirmedKind::Awake(genesis) => (Kind::Awake(proto::AwakeHead {
+    let kind = match head.kind {
+        ConfirmedKind::Awake(genesis) => Kind::Awake(proto::AwakeHead {
             sealed: Some(seal_evidence(&genesis, None, proto::SealKind::Covering)),
-        }), None),
-        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence, restorable_floor } => {
+        }),
+        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence } => {
             use proto::parked_head::Evidence;
-            (Kind::Parked(proto::ParkedHead {
+            Kind::Parked(proto::ParkedHead {
                 through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking,
                 evidence: evidence.map(|evidence| match evidence {
                     ParkedEvidence::Exact(kept) => Evidence::Exact(seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact)),
                     ParkedEvidence::FenceBacked(fenced) => Evidence::FenceBacked(fence_backed(fenced)),
                 }),
-            }), restorable_floor.map(|floor| floor_evidence(&database_id, floor)))
+            })
         }
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
     let scope = proto::ServingScope::placed(
         proto::ScopeRef { database_id: database_id.clone(), writer_epoch: head.writer_epoch }, pool, cell,
     );
+    let floor = head.restorable_floor.map(|floor| floor_evidence(&database_id, floor));
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),

@@ -1287,15 +1287,19 @@ A recovery using catalog evidence cannot replace a signed floor.
 
 **Failures.** A key rotation: the old signatures stay valid while the anchor's chain admits them (Logkeeper). A half-installed move: certification returns `Unavailable` until it completes. Quorum loss: no new cuts, but existing archives and cuts still verify.
 
-#### Cold Heads and the restore boundary
+#### Heads and the restore boundary
 
-A parked Heads reply carries the inclusive `restorable_floor` from the same register observation as the parked cut and serving scope.
-At a positive position its evidence is the original Exact batch seal with inline genesis from the retained segment pack.
+A successful awake or parked Heads reply carries the inclusive `restorable_floor` from the same register observation as the recorded cut and serving scope.
+An awake head's recorded cut is the end of its predecessor, so its floor may fall inside its current segment.
+At a positive position the evidence is the original Exact batch seal with inline genesis from the keeper or the retained segment pack.
 At zero it carries `GenesisStart`, with empty segment and chain fields until the first genesis exists.
+A fork or declared-loss successor with only an inherited restore basis and an empty annex omits the floor until its first completed raise to a retained cut of its own.
+The first flush that establishes the database's own retained floor performs that raise before publishing its root.
 
 The head annex is authoritative for Restore and Rewind.
 A pin can protect a cut at or above that boundary.
-A retention publication, Store purge, pin release or collection pass that advances the floor commits the annex CAS before reclaiming anything below the new floor.
+A retention publication, Store purge, pin release or collection pass that advances the floor waits for the annex CAS to complete before reclamation can use the new floor.
+Root and seal-pack deletion use the versioned head from that CAS or a linearizable head read that confirms the committed floor.
 If the process stops after that CAS, the next pass can collect the still-present prefix.
 The floor's own pack stays reachable.
 

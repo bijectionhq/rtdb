@@ -468,9 +468,7 @@ impl HeadFeed {
                 } else {
                     let (record, writer_epoch, cut, _, last_seal) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
                     if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
-                    Some(HeadObservation {
-                        head: record.into(), writer_epoch, cut, last_seal,
-                    })
+                    Some(HeadObservation::from_parts(record.into(), writer_epoch, last_seal, cut))
                 };
                 entries.push(HeadChange { shard: shard.clone(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head, detail: Bytes::copy_from_slice(detail) });
             }

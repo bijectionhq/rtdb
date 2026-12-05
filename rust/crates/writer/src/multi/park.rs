@@ -82,7 +82,8 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
-            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &seat.segment(), end).await?;
+            let head = seat.log.head().await.map_err(rtdb_log::log_error)?;
+            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &head, &seat.segment(), end).await?;
             Ok(ColdParked { owing, root, chain: recovered, recorded })
         }.await;
         self.end_parking(parked.is_ok());

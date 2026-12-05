@@ -309,7 +309,8 @@ rule RetireRootObject {
     -- Root objects are ranked by the roots the registry records as published: a root registered before its `RootPublish` is marked pending until a later registration.
     -- Below the oldest root the registry records, a root object counts as published once its upload tag is gone, which happens only once its root has landed; a tagged one is never retired here, nor chosen as the floor's root, and leaves through its tag.
     -- Pin release or a keeper-witnessed expiry can advance the restorable cut in the head annex.
-    -- Root collection is bounded by the committed annex's cut time, the published reader lease floor and the oldest live scoped hold and pin.
+    -- Awake and parked root collection receive a versioned head from the completed annex CAS or a linearizable read that confirms the floor.
+    -- Root collection is bounded by the committed annex's cut position and time, the published reader lease floor and the oldest live scoped hold and pin.
     -- A root object stays while it is the newest published root's or the one before it, because a writer cuts two roots per epoch trim and a failover opens from the newest.
     -- A root object above the newest published root stays, since its `RootPublish` may yet land; its writer epoch's tag removes one whose `RootPublish` never will.
     -- It stays while a registered or pinned root, a fork edge's root or a fork child's birth `ForkRoot` names it.

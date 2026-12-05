@@ -43,13 +43,13 @@ impl DatabaseLog {
     /// winning version, or use a boundary already raised by another caller.
     pub async fn raise_restorable_floor(
         &self, mut observed: HeadObservation, floor: RestorableFloor,
-    ) -> WriteResult<RestorableFloor> {
+    ) -> WriteResult<Versioned<Head>> {
         let epoch = observed.writer_epoch;
         let original = observed.head.clone();
         for _ in 0..8 {
             let head = observed.head;
             let current = RestorableFloor::from_head(&head)?;
-            if current.position >= floor.position { return Ok(current); }
+            if current.position >= floor.position { return Ok(head); }
             // A new writer can admit pins. A proposal from the previous
             // writer's fold must be recomputed under that writer's authority.
             let same_authority = if self.scoped_heads.is_some() {
@@ -67,7 +67,8 @@ impl DatabaseLog {
                 return Err(Refusal::InvalidBasis.into());
             }
             match self.heads.set_annex(&self.db, head.version, floor.encode()).await {
-                Ok(_) => return Ok(floor),
+                Ok(committed) if RestorableFloor::from_head(&committed)?.position >= floor.position => return Ok(committed),
+                Ok(_) => return Err(Refusal::Corrupted.into()),
                 Err(WriteError::Definite(Refusal::HeadMoved { .. })) => observed = self.observe_head().await?,
                 Err(error @ WriteError::Unknown(_)) => {
                     // A read-back of a committed raise is sufficient to retire its prefix.

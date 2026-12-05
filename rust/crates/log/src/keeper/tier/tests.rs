@@ -128,8 +128,9 @@ async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll(
     assert_eq!(rolled.annex, before_roll.head.annex);
     assert!(rolled.version > before_roll.head.version);
     let higher = RestorableFloor { position: 2, time_micros: Some(9) };
-    assert_eq!(log.raise_restorable_floor(before_roll, higher).await.unwrap(), higher);
+    let raised = log.raise_restorable_floor(before_roll, higher).await.unwrap();
     let current = log.observe_head().await.unwrap();
+    assert_eq!(raised, current.head);
     assert_eq!(current.head.value, rolled.value);
     assert_eq!(current.writer_epoch, hot.version.0);
     assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));

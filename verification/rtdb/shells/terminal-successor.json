@@ -137,7 +137,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "Heads delivers the cut time from the same head observation": "let\\s+position\\s+=\\s+observed\\.head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?Ok\\(ConfirmedHead\\s+\\{\\s+version:\\s+observed\\.head\\.version\\.0,\\s+writer_epoch:\\s+observed\\.writer_epoch,\\s+position,\\s+time_micros:\\s+observed\\.cut\\.time_micros,\\s+frame_digest:\\s+observed\\.cut\\.frame_digest,\\s+kind,\\s+\\}\\)"
+        "Heads delivers the cut time from the same head observation": "let\\s+position\\s+=\\s+observed\\.head\\.value\\.recorded\\(\\)\\.0;[\\s\\S]*?Ok\\(ConfirmedHead\\s+\\{\\s+version:\\s+observed\\.head\\.version\\.0,\\s+writer_epoch:\\s+observed\\.writer_epoch,\\s+position,\\s+time_micros:\\s+observed\\.cut\\.time_micros,\\s+frame_digest:\\s+observed\\.cut\\.frame_digest,\\s+kind,\\s+restorable_floor,\\s+\\}\\)"
       }
     }
   ]

@@ -160,7 +160,7 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "parking keeps the exact fenced segment before exposing the park": "if fenced != end \\{\\s*return Err\\(tail_moving\\(\\)\\);\\s*\\}\\s*self\\.database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, &seat\\.log, &seat\\.segment\\(\\), end\\)\\.await\\?;\\s*Ok\\(ColdParked"
+        "parking keeps the exact fenced segment before exposing the park": "if fenced != end \\{\\s*return Err\\(tail_moving\\(\\)\\);\\s*\\}\\s*let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*self\\.database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, &seat\\.log, &head, &seat\\.segment\\(\\), end\\)\\.await\\?;\\s*Ok\\(ColdParked"
       }
     },
     {

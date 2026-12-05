@@ -632,13 +632,13 @@ pub async fn root_objects(store: &dyn ObjectStore, db: Uuid) -> Result<Vec<(Obje
 /// - no root `protected` names by its published position and top digest: a registered or pinned root, a fork edge's,
 ///   or one a fork child's `ForkRoot` is born on;
 /// - none still `tagged` for its writer epoch, which leaves through that writer epoch's tags;
-/// - not published after `floor`, the database's read floor lowered by its holds and pins, nor the newest published
-///   root at or below it, from which a restore to the floor reads. Below the oldest root the registry records, a root
+/// - at or below both the restore position and the effective read floor, except for the newest such root, which
+///   supplies a restore basis at the boundary. Below the oldest root the registry records, a root
 ///   object counts as published once its tag is gone, which happens only once its root has landed.
 ///   A `ForkRoot` stands at or below every floor.
 pub fn retired(
     objects: &[(ObjectKey, ColdRoot)], root_published: &BTreeSet<(u64, Digest)>, protected: &BTreeSet<(u64, Digest)>,
-    tagged: &BTreeSet<ObjectKey>, floor: Timestamp,
+    tagged: &BTreeSet<ObjectKey>, floor: Timestamp, position: u64,
 ) -> Vec<ObjectKey> {
     let registered = |root: &ColdRoot| match root {
         ColdRoot::Root(root) => root_published.contains(&(root.root_publish.through.0, root.root_publish.root)),
@@ -652,7 +652,7 @@ pub fn retired(
     };
     let oldest = ranked[0];
     let below_floor = |root: &ColdRoot| match root {
-        ColdRoot::Root(root) => root.root_publish.t_through <= floor,
+        ColdRoot::Root(root) => root.through.0 <= position && root.root_publish.t_through <= floor,
         ColdRoot::Empty { .. } | ColdRoot::Fork(_) => true,
     };
     let floor_root = objects[..=newest].iter().enumerate().rev()
@@ -892,7 +892,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=8).map(|n| object(db, n * 10, n as i64 * 100)).collect();
         let pinned = match &objects[1].1 { ColdRoot::Root(root) => (root.root_publish.through.0, root.root_publish.root), _ => unreachable!() };
-        let retired = retired(&objects, &all_published(&objects), &BTreeSet::from([pinned]), &BTreeSet::new(), Timestamp(450));
+        let retired = retired(&objects, &all_published(&objects), &BTreeSet::from([pinned]), &BTreeSet::new(), Timestamp(450), u64::MAX);
         // 20 is pinned, 40 is the newest root at or below the floor, 50 and later are above it, 70 and 80 the newest.
         assert_eq!(retired, vec![objects[0].0.clone(), objects[2].0.clone()]);
     }
@@ -900,13 +900,11 @@ mod tests {
     #[test]
     fn a_restore_to_the_floor_still_finds_its_root() {
         let db = Uuid::from_u128(1);
-        let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
+        let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, if n == 4 { 300 } else { n as i64 * 100 })).collect();
         let floor = Timestamp(300);
-        let retired = retired(&objects, &all_published(&objects), &Default::default(), &BTreeSet::new(), floor);
+        let retired = retired(&objects, &all_published(&objects), &Default::default(), &BTreeSet::new(), floor, 30);
         let kept: Vec<_> = objects.iter().filter(|(key, _)| !retired.contains(key)).collect();
-        let at_or_below = kept.iter().filter_map(|(_, root)| match root { ColdRoot::Root(root) => Some(root.root_publish.t_through), _ => None })
-            .filter(|time| *time <= floor).max();
-        assert_eq!(at_or_below, Some(floor), "the newest root at or below the floor survives");
+        assert!(kept.iter().any(|(key, _)| key == &objects[2].0), "the root at the floor survives even when a later root has the same time");
         assert_eq!(retired, vec![objects[0].0.clone(), objects[1].0.clone()]);
     }
 
@@ -920,8 +918,8 @@ mod tests {
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
         let root_published = all_published(&objects);
-        assert!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(50)).is_empty(), "no root of its own is at or below the floor");
-        assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(100)), vec![objects[0].0.clone()]);
+        assert!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(50), u64::MAX).is_empty(), "no root of its own is at or below the floor");
+        assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(100), u64::MAX), vec![objects[0].0.clone()]);
     }
 
     #[test]
@@ -933,7 +931,7 @@ mod tests {
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
-        assert_eq!(retired(&objects, &all_published(&objects), &Default::default(), &BTreeSet::new(), Timestamp(1_000)),
+        assert_eq!(retired(&objects, &all_published(&objects), &Default::default(), &BTreeSet::new(), Timestamp(1_000), u64::MAX),
             vec![objects[0].0.clone(), objects[1].0.clone()], "the lineage manifests carry the loss link, so the birth root goes with the superseded root");
     }
 
@@ -942,7 +940,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
         let root_published = all_published(&objects[..4]);
-        let retired = retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(1_000));
+        let retired = retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(1_000), u64::MAX);
         for kept in &objects[2..] {
             assert!(!retired.contains(&kept.0), "{} survives: the newest published root, the one before it, or an orphan above them", kept.0);
         }
@@ -953,7 +951,7 @@ mod tests {
     fn no_root_object_is_retired_while_the_registry_records_none_as_published() {
         let db = Uuid::from_u128(1);
         let objects: Vec<_> = (1..=4).map(|n| object(db, n * 10, n as i64 * 100)).collect();
-        assert!(retired(&objects, &BTreeSet::new(), &Default::default(), &BTreeSet::new(), Timestamp(1_000)).is_empty());
+        assert!(retired(&objects, &BTreeSet::new(), &Default::default(), &BTreeSet::new(), Timestamp(1_000), u64::MAX).is_empty());
     }
 
     #[test]
@@ -962,9 +960,9 @@ mod tests {
         let objects: Vec<_> = (1..=6).map(|n| object(db, n * 10, n as i64 * 100)).collect();
         let root_published = all_published(&objects[3..]);
         let orphan = BTreeSet::from([objects[1].0.clone()]);
-        assert!(retired(&objects, &root_published, &Default::default(), &orphan, Timestamp(250)).is_empty(),
+        assert!(retired(&objects, &root_published, &Default::default(), &orphan, Timestamp(250), u64::MAX).is_empty(),
             "the untagged root below the floor is the floor root, and the orphan is left to its writer epoch's tags");
-        assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(250)), vec![objects[0].0.clone()],
+        assert_eq!(retired(&objects, &root_published, &Default::default(), &BTreeSet::new(), Timestamp(250), u64::MAX), vec![objects[0].0.clone()],
             "an untagged root below the registry's oldest counts as published");
     }
 

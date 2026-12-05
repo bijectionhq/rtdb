@@ -57,7 +57,7 @@ impl Forks<'_> {
             if self.live_pin(&self.database.state().transactions.head().meta, name).is_some() {
                 self.database.writes().append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await?;
             }
-            self.database.flush_read().advance_history_floor(writer_epoch).await
+            self.database.flush_read().advance_history_floor(writer_epoch).await.map(drop)
         }).await
     }
 

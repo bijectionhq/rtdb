@@ -3,7 +3,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, Log, RegisterError, RegisterStore, Tag, head_key};
-use logkeeper_contract::{BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, Refusal, SegmentId, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, BoxFuture, DbRef, Digest32, Head, HeadRecord, HeadVersion, Lsn, ReadResult, Reads, Refusal, SegmentId, SegmentRef, Versioned};
 
 use crate::head_feed::{ChangeKind, HeadFeed};
 
@@ -80,6 +80,7 @@ pub(crate) fn read_error(error: RegisterError) -> Refusal {
 tokio::task_local! {
     pub(crate) static ROLLING_FROM: SegmentId;
     pub(crate) static PARK_CUT: (DbRef, HeadVersion, Lsn, RecordedCut);
+    static SEAL_READ_HEAD: ObservedRegister;
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -101,6 +102,29 @@ pub struct HeadObservation {
     pub writer_epoch: u64,
     pub last_seal: HeadVersion,
     pub cut: RecordedCut,
+    register: Option<ObservedRegister>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ObservedRegister {
+    key: String,
+    raw: Bytes,
+    tag: Tag,
+}
+
+impl HeadObservation {
+    pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
+        Self { head, writer_epoch, last_seal, cut, register: None }
+    }
+
+    pub(crate) async fn read_seal(&self, reads: &dyn Reads, segment: &SegmentRef, at: Lsn) -> ReadResult<BatchSeal> {
+        let seal = reads.seal_holding(segment, at);
+        match &self.register {
+            // Logkeeper reads the head to bound the seal lookup at a fenced segment's recorded end.
+            Some(register) => SEAL_READ_HEAD.scope(register.clone(), seal).await,
+            None => seal.await,
+        }
+    }
 }
 
 pub enum FrameTime {
@@ -175,13 +199,14 @@ impl ScopedHeadRegisters {
 
     pub async fn read(&self, db: &DbRef) -> ReadResult<HeadObservation> {
         let key = head_key(db);
-        let (bytes, _) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-        let (record, writer_epoch, cut, _, last_seal) = visible(&bytes).map_err(|error| match error {
+        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let (record, writer_epoch, cut, raw, last_seal) = visible(&bytes).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
             _ => Refusal::Corrupted,
         })?;
         if record.db != *db { return Err(Refusal::Corrupted); }
-        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal })
+        let register = Some(ObservedRegister { key, raw: bytes.slice_ref(raw), tag });
+        Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register })
     }
 
     pub async fn restore_state(&self, db: &DbRef, retry: [u8; 32], predecessor_epoch: u64)
@@ -453,6 +478,11 @@ fn malformed() -> RegisterError { RegisterError::Failed("Invalid RTDB head regis
 impl RegisterStore for ScopedHeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
+            if let Ok(Some(head)) = SEAL_READ_HEAD.try_with(|head| {
+                (head.key == key).then(|| (head.raw.clone(), head.tag.clone()))
+            }) {
+                return Ok(Some(head));
+            }
             let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None) };
             let (_, _, _, raw, _) = visible(&bytes)?;
             Ok(Some((Bytes::copy_from_slice(raw), tag)))

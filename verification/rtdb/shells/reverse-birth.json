@@ -43,7 +43,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "the birth batch is archived with its original seal and opening": "let birth = self\\.birth_segment\\(segment\\);\\s*if \\(!birth && through\\.0 < archive\\.floor\\(\\)\\.await\\?\\) \\|\\| archive\\.contains\\(range\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?if birth != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;"
+        "the birth batch is archived with its original seal and opening": "let birth = self\\.birth_segment\\(segment\\);\\s*let floor = RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s*if \\(!birth && through\\.0 < floor\\.position\\) \\|\\| archive\\.contains\\(range\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?if birth != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;"
       }
     },
     {
@@ -59,7 +59,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the rolled segment archives evidence before its per-record punctures": "database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, log, &segment, end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end\\)\\.await"
+        "the rolled segment archives evidence before its per-record punctures": "database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, log, head, &segment, end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end\\)\\.await"
       }
     },
     {
