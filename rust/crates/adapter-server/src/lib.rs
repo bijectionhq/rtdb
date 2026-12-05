@@ -1,5 +1,6 @@
 //! Flight adapter protocol and its database routes.
 
+pub mod lifecycle;
 pub mod protocol;
 
 mod adapter;

@@ -181,10 +181,17 @@
     },
     {
       "paths": [
+        "rust/crates/adapter-server/src/lifecycle.rs"
+      ],
+      "require": {
+        "a retained outcome is decoded before it can answer the request": "fn\\s+recorded_reply\\(&self,\\s*encoded:\\s*&str\\)\\s*->\\s*Reply<Done>\\s*\\{\\s*let\\s+reply\\s*=\\s*unhex\\(encoded\\)\\.and_then\\(\\|bytes\\|\\s*decode_reply\\(self\\.verb\\(\\),\\s*&bytes\\)\\)\\.ok_or_else\\(unavailable\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/multi/src/lifecycle_api.rs"
       ],
       "require": {
-        "a retained outcome is decoded before it can answer the request": "fn\\s+recorded_reply\\(&self,\\s*encoded:\\s*&str\\)\\s*->\\s*Reply<Done>\\s*\\{\\s*let\\s+reply\\s*=\\s*unhex\\(encoded\\)\\.and_then\\(\\|bytes\\|\\s*decode_reply\\(self\\.verb\\(\\),\\s*&bytes\\)\\)\\.ok_or_else\\(unavailable\\)\\?;",
         "a retained retry outcome is returned before the lifecycle request drives again": "let\\s+id\\s+=\\s+RetryId::new\\(\\&caller\\.principal\\(principal\\),\\s+request\\.retry_key\\(\\)\\);[\\s\\S]*?self\\.decide\\(caller,\\s+\\&id,\\s+\\&request,\\s+planning\\)\\.await[\\s\\S]*?Ok\\(Begun::Recorded\\(outcome\\)\\)\\s+=>\\s+\\{\\s+return\\s+request\\.recorded_reply\\(\\&outcome\\);\\s+\\}[\\s\\S]*?let\\s+mut\\s+driven\\s+=\\s+self\\.drive\\(caller,\\s+id,\\s+request,\\s+planned,\\s+&record\\.value,\\s+again\\)\\.await;"
       }
     },

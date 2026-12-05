@@ -25,7 +25,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use rtdb_cell::agent::{AdapterWriter, Agent, AgentOptions, AgentParts, PoolActs};
-use crate::lifecycle_api::{LifecycleApi, LifecycleOptions, PoolLifecycle};
+use crate::lifecycle_api::{Caller, LifecycleApi, LifecycleOptions};
+use rtdb_adapter_server::lifecycle::PoolLifecycle;
 use rtdb_cell::edge::Edge;
 use rtdb_edge::front::{FlightIngress, Front, Holdings};
 use rtdb_edge::ingress::{Ingress, IngressOptions};
@@ -114,7 +115,7 @@ pub struct NodeSettings {
 pub struct RunningNode {
     pub server: ServerHandle,
     pub agent: Arc<Agent>,
-    pub lifecycle: Arc<PoolLifecycle>,
+    pub lifecycle: Arc<PoolLifecycle<LifecycleApi>>,
     pub peer_address: SocketAddr,
     pub client_address: SocketAddr,
     cancellation: CancellationToken,
@@ -188,16 +189,14 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let membership = Arc::new(rtdb_cell::membership::Membership::default());
     let lifecycle_acts = Arc::new(PoolActs::new(&settings.identity, settings.runtime_clock)?);
-    let lifecycle = Arc::new(PoolLifecycle {
-        pool: pool.clone(),
-        api: LifecycleApi::new(
-            settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
-            lifecycle_acts.clone(),
-            LifecycleOptions { pool: Some(pool.clone()), tier: settings.lifecycle_tier,
-                armed_by: settings.identity.node().to_string(), ..LifecycleOptions::default() },
-            settings.runtime_clock,
-        ),
-    });
+    let api = LifecycleApi::new(
+        settings.registers.clone(), rtdb_store::directory::Cell::new(settings.identity.scope().cell.to_string()),
+        lifecycle_acts.clone(),
+        LifecycleOptions { pool: Some(pool.clone()), tier: settings.lifecycle_tier,
+            armed_by: settings.identity.node().to_string(), ..LifecycleOptions::default() },
+        settings.runtime_clock,
+    );
+    let lifecycle = Arc::new(PoolLifecycle::new(Arc::clone(&api), Caller::Pool(pool.clone()), pool.to_string()));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(rtdb_cell::handoff::HandToSuccessor::new(
         &settings.identity, Arc::clone(&membership), settings.runtime_clock,
@@ -269,7 +268,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     })?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     lifecycle_acts.install(&agent);
-    let expiry = Arc::clone(&lifecycle.api);
+    let expiry = api;
     let expiry_member = rtdb_store::directory::NodeId::new(settings.identity.node().to_string());
     let expiry_cancel = cancellation.clone();
     tasks.spawn(async move {

@@ -16,7 +16,8 @@ use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_log::{PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_types::{Anomaly, Result};
 
-use crate::lifecycle_api::{gone_for, refusal};
+use crate::lifecycle_api::gone_for;
+use rtdb_adapter_server::lifecycle::refusal;
 
 mod pool_watch;
 mod seal_history;

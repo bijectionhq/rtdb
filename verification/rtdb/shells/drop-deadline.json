@@ -33,7 +33,15 @@
       ],
       "require": {
         "both successful drop admission and a gone retry read the deadline record": "if\\s+again\\s+&&\\s+let\\s+Some\\(pool\\)\\s*=\\s*self\\.routed_pool\\(db\\)\\.await\\?\\.filter\\(\\|pool\\|\\s*caller\\.admits\\(pool\\)\\)\\s+&&\\s+let\\s+Some\\(dropped\\)\\s*=\\s*self\\.dropped\\(\\&pool,\\s*db,\\s*\\&origin\\)\\.await\\?\\s*\\{[\\s\\S]*?return\\s+Ok\\(Ok\\(dropped\\)\\);[\\s\\S]*?Ok\\(_\\)\\s+=>\\s+self\\.dropped\\(\\&resolved\\.pool,\\s*resolved\\.db,\\s*\\&origin\\)\\.await\\?\\.ok_or_else\\(",
-        "the drop reply and the encoded erasure proof return the recorded deadline": "Ok\\(self\\.registers\\(\\)\\.drops\\(\\)\\.dropped\\(pool,\\s*db\\)\\.await\\?\\s*\\.filter\\(\\|record\\|\\s*record\\.origin\\s*==\\s*\\*origin\\)\\s*\\.map\\(\\|record\\|\\s*Done::Dropped\\(proto::Dropped\\s+\\{\\s*database_id:\\s*wire\\(db\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(record\\.origin\\.caller_label\\.into\\(\\)\\),\\s*\\}\\)\\)\\)[\\s\\S]*?admin::ErasureProof\\s+\\{\\s*deployment,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
+        "the drop reply returns the recorded deadline": "Ok\\(self\\.registers\\(\\)\\.drops\\(\\)\\.dropped\\(pool,\\s*db\\)\\.await\\?\\s*\\.filter\\(\\|record\\|\\s*record\\.origin\\s*==\\s*\\*origin\\)\\s*\\.map\\(\\|record\\|\\s*Done::Dropped\\(proto::Dropped\\s+\\{\\s*database_id:\\s*wire\\(db\\),\\s*unreadable_by_micros:\\s*record\\.unreadable_by_micros,\\s*caller_label:\\s*Some\\(record\\.origin\\.caller_label\\.into\\(\\)\\),\\s*\\}\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/lifecycle.rs"
+      ],
+      "require": {
+        "the erasure proof encodes the drop reply and preserves its deadline": "admin::ErasureProof\\s+\\{\\s*deployment,\\s*proof:\\s*dropped\\.encode_to_vec\\(\\),\\s*unreadable_by_micros:\\s*dropped\\.unreadable_by_micros\\s*\\}"
       }
     },
     {

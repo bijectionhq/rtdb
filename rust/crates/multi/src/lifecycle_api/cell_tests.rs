@@ -23,7 +23,8 @@ use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, N
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
-use crate::lifecycle_api::{self, Caller, Done, LifecycleApi, LifecycleOptions, RETRY_FOR};
+use crate::lifecycle_api::{self, Caller, LifecycleApi, LifecycleOptions, RETRY_FOR};
+use rtdb_adapter_server::lifecycle::{Done, Request, erasure_proof};
 use rtdb_cell::control::{Acts, LossClaim, declare_loss, drop_named};
 use prost::Message;
 use rtdb_native_api::admin::v1 as admin;
@@ -818,7 +819,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     let different_key = proto::DropRequest { retry_key: retry_key(4), ..request.clone() };
     for (principal, attempt) in [("bob", request.clone()), ("alice", different_key)] {
         let id = RetryId::new(principal, &attempt.retry_key);
-        api.retries.begin(&id, &super::Request::Drop(attempt.clone()).digest(), None, None).await.unwrap();
+        api.retries.begin(&id, &Request::Drop(attempt.clone()).digest(), None, None).await.unwrap();
         assert!(matches!(api.bind(principal).drop_database(attempt).await, Err(Reason::Gone(_))));
     }
     let replayed = backend.drop_database(request.clone()).await.unwrap();
@@ -1559,7 +1560,7 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     assert_eq!(dropped.unreadable_by_micros, recorded.unreadable_by_micros);
     assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Ok(Done::Dropped(dropped.clone())));
 
-    let proof = lifecycle_api::erasure_proof("ledger".into(), &dropped);
+    let proof = erasure_proof("ledger".into(), &dropped);
     assert_eq!(proof.unreadable_by_micros, dropped.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
 
@@ -1645,7 +1646,7 @@ async fn an_admin_drops_proof_deadline_is_the_one_its_drop_act_recorded() {
         panic!("expected the deployment dropped");
     };
     let recorded = registers.drops().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
-    let proof = lifecycle_api::erasure_proof("ledger".into(), &dropped);
+    let proof = erasure_proof("ledger".into(), &dropped);
     assert_eq!(proof.unreadable_by_micros, recorded.unreadable_by_micros);
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap().unreadable_by_micros, recorded.unreadable_by_micros);
 }
@@ -1700,7 +1701,7 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     api.retries.expire_due(0..=u8::MAX, SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
     let retry_key = super::admin_key(b"delete/id", db.0.as_bytes());
     let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry_key);
-    api.retries.begin(&id, &super::Request::Delete { db, retry_key }.digest(), None, None).await.unwrap();
+    api.retries.begin(&id, &Request::Delete { database_id: *db.0.as_bytes(), retry_key }.digest(), None, None).await.unwrap();
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
     local.node.lifecycle.end(db).await.unwrap();
     local.node.lifecycle.end_unbound(db, None).await.unwrap();
