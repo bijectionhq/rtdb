@@ -295,8 +295,8 @@ mod tests {
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::store::ObjectKey;
-    use rtdb_keys::storage::ObjectStore;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::ObjectStore;
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_types::{Iid, Interval, Timestamp};
 
     use crate::{

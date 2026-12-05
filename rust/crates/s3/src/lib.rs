@@ -13,9 +13,9 @@ pub use versions::{CreateAttemptPublication, NeverVersionedObject, NeverVersione
 use std::sync::Arc;
 use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
-use rtdb_keys::storage::layout::StorageRoot;
-use rtdb_keys::storage::{IoRegion, ObjectStore};
-use rtdb_keys::storage::remote::{CellPublication, CellWrites, PublicationMode, RemoteStore};
+use rtdb_unit_store::layout::StorageRoot;
+use rtdb_unit_store::{IoRegion, ObjectStore};
+use rtdb_unit_store::remote::{CellPublication, CellWrites, PublicationMode, RemoteStore};
 use versioning::S3Versioning;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
@@ -469,7 +469,7 @@ mod tests {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
 
-        use rtdb_keys::storage::provider_publication::ProviderPublication;
+        use rtdb_unit_store::provider_publication::ProviderPublication;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let mut config = S3Config::new("cell");

@@ -175,7 +175,7 @@ impl Fixture {
         let heads = NodeHeads::new(HeadAccess::new(
             registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), feed)), None, Cell::new("cell"),
         ));
-        let due_keys = rtdb_keys::storage::crypt::due_signing::DueSigningKeys::new(
+        let due_keys = rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(
             "domain", "cell", "pool", Arc::new(keyhome::MemoryKeyBucket::new("primary")),
             Arc::new(keyhome::MemoryKeyBucket::new("replica")), Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([2; 32]))),
         ).unwrap();
@@ -532,7 +532,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
 #[tokio::test]
 async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_retired_anchor() {
     use rtdb_cell::seal_history::{HistoryStart, SealHistory};
-    use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
+    use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_testkit::memory_store::MemoryStore;
 
@@ -945,7 +945,7 @@ async fn heads_reports_the_declared_loss_successors_surviving_basis() {
 #[tokio::test]
 async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     use rtdb_cell::seal_history::SealHistory;
-    use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
+    use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
     use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_testkit::memory_store::MemoryStore;
 

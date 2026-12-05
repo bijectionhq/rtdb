@@ -12,7 +12,7 @@ use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::{Anomaly, Interval, LogicalType, PgType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
 use tokio_util::sync::CancellationToken;

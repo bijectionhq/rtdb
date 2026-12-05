@@ -297,7 +297,7 @@ impl AdapterErase<'_> {
 
 impl AdapterErase<'_> {
     async fn has_fork_child(&self) -> Result<bool> {
-        Ok(!rtdb_keys::storage::crypt::lineage::children(self.site.store.as_ref(), self.site.database).await?.is_empty())
+        Ok(!rtdb_unit_store::crypt::lineage::children(self.site.store.as_ref(), self.site.database).await?.is_empty())
     }
 }
 
@@ -307,7 +307,7 @@ impl AdapterErase<'_> {
     async fn is_lineage_root(&self, meta: &rtdb_fold_persisted::meta::FoldMeta) -> Result<bool> {
         let ancestors: Vec<uuid::Uuid> = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
-        let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
+        let lost = rtdb_unit_store::crypt::lineage::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
         let mut successor = self.site.database;
         for ancestor in ancestors {
             if !lost.contains(&(ancestor, successor)) { return Ok(false); }

@@ -10,7 +10,7 @@ use rtdb_fold_persisted::{
     table_catalog::Admission,
 };
 use rtdb_format::data::{EventBatch, StoredEvent};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{
     Iid, MemoryBudget, Result, TableRef, Timestamp,
     applied_cut::Cut,

@@ -6,7 +6,7 @@ use object_store::{
     client::{HttpClient, HttpConnector, HttpError, HttpErrorKind, HttpRequest, HttpResponse, HttpService, ReqwestConnector},
     path::Path,
 };
-use rtdb_keys::storage::remote::{RemoteStore, TaggedDelete};
+use rtdb_unit_store::remote::{RemoteStore, TaggedDelete};
 use rtdb_store::{ObjectStore, Tag};
 use rtdb_types::{Anomaly, Result, store::Error};
 
@@ -62,7 +62,7 @@ struct S3TaggedDelete {
 impl TaggedDelete for S3TaggedDelete {
     async fn delete_tagged(&self, path: &Path, tag: &Tag) -> rtdb_types::store::Result<bool> {
         let etag = tag.entity_tag().ok_or_else(|| Error::Task("S3 conditional deletion requires an ETag".into()))?;
-        let key = rtdb_keys::storage::remote::decode_provider_key(path.as_ref())?;
+        let key = rtdb_unit_store::remote::decode_provider_key(path.as_ref())?;
         match self.client.delete_object().bucket(&self.bucket).key(key.as_str()).if_match(etag).send().await {
             Ok(_) => Ok(true),
             Err(error) => {

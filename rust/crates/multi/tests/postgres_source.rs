@@ -6,7 +6,7 @@ use prost::Message;
 use rtdb_types::MemoryBudget;
 use rtdb_types::source::CredentialRef;
 use rtdb_types::source::SourceBinding;
-use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_pg_source::PostgresCredential;
 use rtdb_host::source_factories;

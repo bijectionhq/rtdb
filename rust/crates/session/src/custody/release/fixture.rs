@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_persisted::table_catalog::Admission;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Result, Timestamp};
 
 pub(super) async fn apply_test_transaction(

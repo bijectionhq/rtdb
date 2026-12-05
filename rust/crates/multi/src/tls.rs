@@ -139,7 +139,7 @@ mod grant_rotation_tests {
     use std::sync::Arc;
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
     use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
-    use rtdb_keys::storage::crypt::due_signing::DueSigningKeys;
+    use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
     use rtdb_auth::grant_follower::RootFollower;
     use rtdb_store::directory::Pool;
     use rtdb_cell::registers::Registers;

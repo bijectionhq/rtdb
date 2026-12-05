@@ -1,7 +1,7 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store_fs::LocalStore;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};
+use rtdb_unit_store::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
 #[tokio::test]
@@ -36,7 +36,7 @@ async fn reading_a_catalog_registers_nothing_and_never_blocks_the_floor() -> rtd
     let open = || LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file);
     let reader: std::sync::Arc<dyn ObjectStore> = std::sync::Arc::new(open());
     let collector = open();
-    let pool = rtdb_keys::storage::cache::BufferPool::new(reader, 1 << 20, &rtdb_testkit::TestHostClock);
+    let pool = rtdb_unit_store::cache::BufferPool::new(reader, 1 << 20, &rtdb_testkit::TestHostClock);
     let key = ObjectKey::new("ordered-index/page")?;
     let contents = bytes::Bytes::from_static(b"page");
     collector.put(&key, contents.clone()).await?;

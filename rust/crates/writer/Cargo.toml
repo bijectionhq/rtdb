@@ -10,6 +10,7 @@ publish.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-observe.workspace = true
 rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
 arrow-array.workspace = true
 async-trait.workspace = true

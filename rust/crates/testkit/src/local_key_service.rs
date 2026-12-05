@@ -6,7 +6,7 @@ macro_rules! local_key_service_fixture {
 
         use async_trait::async_trait;
         use parking_lot::Mutex;
-        use rtdb_keys::storage::crypt::{
+        use rtdb_unit_store::crypt::{
             DataKey, Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceGeneration, key_state,
             random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
         };

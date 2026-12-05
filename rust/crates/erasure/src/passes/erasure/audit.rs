@@ -8,8 +8,8 @@ use rtdb_fold_persisted::pages::NoSuccessors;
 use rtdb_fold_persisted::io::SearchAudit;
 use rtdb_fold_core::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -268,7 +268,7 @@ impl<'a> ErasureAudit<'a> {
         let domain = self.storage.domain_name();
         let members = ErasePlan::over(&self.storage).members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(BTreeMap::new()) };
-        let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = rtdb_unit_store::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let mut audits = BTreeMap::new();
         for position in erase_ledger::listed(self.storage.store().as_ref(), domain, issuer).await? {

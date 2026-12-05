@@ -3,7 +3,7 @@ use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::UnitName;
-use rtdb_keys::storage::spill::SpilledFile;
+use rtdb_unit_store::spill::SpilledFile;
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_types::Result;
 use rtdb_types::kernel::ObjectName;

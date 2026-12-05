@@ -11,6 +11,7 @@ rtdb-fold-core.workspace = true
 arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 tokio-util.workspace = true
 rtdb-observe.workspace = true
 rtdb-store.workspace = true

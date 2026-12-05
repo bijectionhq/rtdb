@@ -1,5 +1,5 @@
 use arrow_array::ArrayRef;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_query::{PreparedQuery, QueryCursor, QueryOptions};
 use rtdb_testkit::snapshot::over_bare_snapshot;
 use rtdb_types::{EntityId, TransactionKey, TxId, transaction_api::submission::SubmitOptions};

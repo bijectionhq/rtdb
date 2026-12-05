@@ -97,7 +97,7 @@ With fix 12, `rtdb-storage` falls from depth 4 to the depth of its deepest base 
 Each slice carries its own tests and reruns `persisted.py --check`, `stalerefs.py --check` and `ideal.py --check`, lowering the stale-reference baseline if the count falls.
 Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive cut.
 
-1. `tidy(store)`: delete `store::gc` and every item of `store::objects` except `read_versioned_bytes`; name `rtdb_keys::storage::{ObjectStore, ObjectKey, MemoryStore, LocalStore, StoredObject, ObjectVersionHold}` directly in `db` and `node`.
+1. `tidy(store)`: delete `store::gc` and every item of `store::objects` except `read_versioned_bytes`; name `rtdb_unit_store::{ObjectStore, ObjectKey, MemoryStore, LocalStore, StoredObject, ObjectVersionHold}` directly in `db` and `node`.
 2. Landed (2026-12-04): `rtdb-crypt` owns `DatabaseKeys` and `StoredTokenKeys` with `read_versioned_bytes`.
    `rtdb-store` is retired.
    The ledger checks the committed grant and confirms the returned generation around a caller-supplied key destruction function, which removes the remaining production `storage → crypt` edge.

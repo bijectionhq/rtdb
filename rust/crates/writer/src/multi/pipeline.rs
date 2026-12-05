@@ -20,7 +20,7 @@ use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_log::segment_log::Epoch;
-use rtdb_keys::storage::crypt::tokens::{TokenAuthority, VerifiedClaims};
+use rtdb_unit_store::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, log_record::Record};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
@@ -35,7 +35,7 @@ use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet, prefetch};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_observe::diagnostic_trace::{self, StoreGate};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, TableRef, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
@@ -2436,7 +2436,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.
 async fn project_scoped_receipt(
-    head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
+    head: &rtdb_fold_persisted::head::HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_types::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_types::applied_cut::Cut { basis: receipt.basis, system_time: receipt.system_time };

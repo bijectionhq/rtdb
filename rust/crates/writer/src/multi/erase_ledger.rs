@@ -11,7 +11,7 @@ use rtdb_reclaim::erase::{
     arm::{LedgerEntry, ledger_entry},
     receipt::open_deadline,
 };
-use rtdb_keys::storage::ObjectStore;
+use rtdb_unit_store::ObjectStore;
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
@@ -87,7 +87,7 @@ impl ErasureView<'_> {
             None => None,
         };
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
-            .chain(rtdb_keys::storage::crypt::lineage::descendants(store, database).await?).collect();
+            .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications().publication();
         rtdb_fold_persisted::ledger::erase_ledger::write(

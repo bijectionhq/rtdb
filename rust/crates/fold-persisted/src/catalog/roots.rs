@@ -8,7 +8,7 @@ use crate::head::HeadState;
 use crate::live::LiveIndex;
 use rtdb_types::applied_cut::Cut;
 use crate::meta::{FoldMeta};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::pages::{PageCache, Successors, database_id};
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_keys::storage::ObjectStore;
+use rtdb_unit_store::ObjectStore;
 use rtdb_keys::UnitName;
 
 /// Where replay reads the catalog root it opens from.

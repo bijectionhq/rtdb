@@ -14,7 +14,7 @@ use super::{
 
 async fn checkpoint_file_bytes(
     context: &QueryContext,
-    storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
+    storage: &Arc<rtdb_unit_store::cache::BufferPool>,
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
     definition: &super::Definition,
     runtime: OrderedIndexRuntime,

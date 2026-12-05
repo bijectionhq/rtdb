@@ -53,6 +53,7 @@ rtdb-fold-persisted.workspace = true
 rtdb-log.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-adapter-server.workspace = true
 rtdb-simulation.workspace = true

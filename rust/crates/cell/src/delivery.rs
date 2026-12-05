@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc};
 
 use crate::read_capture::CapturedHead;
-use rtdb_keys::storage::{
+use rtdb_unit_store::{
     HeldView, IoRegion, ReadLease,
     sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView},
 };
@@ -13,7 +13,7 @@ pub fn protect_socket<S>(socket: S) -> impl tokio::io::AsyncRead + tokio::io::As
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin,
 {
-    rtdb_keys::storage::sealing::DeliveryIo::new(socket)
+    rtdb_unit_store::sealing::DeliveryIo::new(socket)
 }
 
 pub fn release_permit(started: Instant, hold: impl Send + Sync + 'static, clock: &'static dyn HostClock) -> ReleasePermit {
@@ -21,7 +21,7 @@ pub fn release_permit(started: Instant, hold: impl Send + Sync + 'static, clock:
 }
 
 pub fn current_answer_cutoff() -> Option<DeliveryCutoff> {
-    rtdb_keys::storage::sealing::current_delivery_deadline().map(DeliveryCutoff::from)
+    rtdb_unit_store::sealing::current_delivery_deadline().map(DeliveryCutoff::from)
 }
 
 /// A transport cutoff under both the cell's scheduling and wall clocks.

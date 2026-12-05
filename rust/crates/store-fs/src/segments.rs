@@ -18,8 +18,8 @@ use std::sync::{Arc, LazyLock, Weak};
 
 use bytes::Bytes;
 
-use rtdb_keys::storage::pack::{PackEntry, PackIndex, PackWriter};
-use rtdb_keys::storage::AppleSync;
+use rtdb_unit_store::pack::{PackEntry, PackIndex, PackWriter};
+use rtdb_unit_store::AppleSync;
 use rtdb_types::store::{Error, ObjectKey, Result};
 
 pub(crate) const SEGMENT_DIRECTORY: &str = "~segments";
@@ -284,10 +284,10 @@ fn rewrite(source: &Path, destination: &Path, survivors: &[(String, PackEntry)],
     }
     let (buffered, index) = writer.finish().map_err(|error| Error::io(destination, error))?;
     let upload = buffered.into_inner().map_err(|error| Error::io(destination, error.into_error()))?;
-    rtdb_keys::storage::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
+    rtdb_unit_store::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
     upload.persist(destination).map_err(|error| Error::io(destination, error.error))?;
     let directory = destination.parent().expect("a segment is in the segment directory");
-    rtdb_keys::storage::sync_directory(directory, apple_sync).map_err(|error| Error::io(directory, error))?;
+    rtdb_unit_store::sync_directory(directory, apple_sync).map_err(|error| Error::io(directory, error))?;
     Ok(index)
 }
 
@@ -334,7 +334,7 @@ pub(crate) fn read_index(path: &Path) -> Result<PackIndex> {
     let size = file.metadata().map_err(|error| Error::io(path, error))?.len();
     let name = ObjectKey::new(format!("{SEGMENT_DIRECTORY}/{}", path.file_name().and_then(|name| name.to_str()).unwrap_or("segment")))
         .unwrap_or_else(|_| ObjectKey::new(SEGMENT_DIRECTORY).expect("a valid key"));
-    let index = std::pin::pin!(rtdb_keys::storage::pack::read_pack_index_with(&name, size, MAXIMUM_INDEX_BYTES, |range| {
+    let index = std::pin::pin!(rtdb_unit_store::pack::read_pack_index_with(&name, size, MAXIMUM_INDEX_BYTES, |range| {
         let mut bytes = vec![0; (range.end - range.start) as usize];
         let read = read_exact_at(&file, &mut bytes, range.start).map(|()| Bytes::from(bytes)).map_err(|error| Error::io(path, error));
         std::future::ready(read)

@@ -2,7 +2,8 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
 use rtdb_fold_persisted::{catalog::roots::FollowedSuccessors, pages::Successors, table_catalog::Limits};
-use rtdb_keys::{keyrings::UnitKeyrings, storage::{ObjectStore, unit_store::UnitStore}};
+use rtdb_keys::keyrings::UnitKeyrings;
+use rtdb_unit_store::{ObjectStore, unit_store::UnitStore};
 use rtdb_log::{DatabaseLog, WitnessSource};
 use rtdb_store::directory::{Registers, log_ended::LogEnded};
 use rtdb_types::{LineageSecrets, MemoryBudget, Result, Timestamp};

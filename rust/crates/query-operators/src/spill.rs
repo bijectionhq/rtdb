@@ -17,7 +17,7 @@ use rtdb_format::ipc::RecordSpans;
 use rtdb_types::{LogicalType, Result};
 #[cfg(test)]
 use rtdb_types::AnomalyKind;
-use rtdb_keys::storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
+use rtdb_unit_store::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_query_columnar::{
@@ -80,7 +80,7 @@ impl Write for SpillSink {
 }
 
 /// A spill file as one of its readers sees it, decrypting what it reads when the file has a key.
-struct SpillSource { file: Box<dyn rtdb_keys::storage::spill::SpillReader>, cipher: Option<(SpillKey, SpillCipher)> }
+struct SpillSource { file: Box<dyn rtdb_unit_store::spill::SpillReader>, cipher: Option<(SpillKey, SpillCipher)> }
 
 impl Read for SpillSource {
     fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
@@ -106,9 +106,9 @@ impl SpillRegion {
         Self { storage, directory: std::sync::OnceLock::new(), limit, sealing, retained: AtomicU64::new(0), peak: AtomicU64::new(0) }
     }
     #[cfg(test)]
-    pub fn new(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, false, &rtdb_keys::storage::spill::LocalSpillStorage)) }
+    pub fn new(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, false, &rtdb_unit_store::spill::LocalSpillStorage)) }
     #[cfg(test)]
-    pub fn sealed(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, true, &rtdb_keys::storage::spill::LocalSpillStorage)) }
+    pub fn sealed(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, true, &rtdb_unit_store::spill::LocalSpillStorage)) }
     fn directory(&self) -> Result<&dyn SpillDirectory> {
         if let Some(directory) = self.directory.get() { return Ok(directory.as_ref()); }
         let created = self.storage.directory().map_err(io_error)?;
@@ -137,7 +137,7 @@ fn spill_limit(message: &str) -> rtdb_types::Anomaly {
     invalid("spill-limit", message).with_kind(rtdb_types::AnomalyKind::ConfigurationLimitExceeded)
 }
 
-pub struct SpillFile { handle: Box<dyn rtdb_keys::storage::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
+pub struct SpillFile { handle: Box<dyn rtdb_unit_store::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
 impl Drop for SpillFile {
     fn drop(&mut self) { self.region.retained.fetch_sub(self.bytes.load(Ordering::Relaxed), Ordering::AcqRel); }
 }

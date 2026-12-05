@@ -9,7 +9,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
     EntityId, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp,

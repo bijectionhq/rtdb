@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
 
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_keys::storage::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
+use rtdb_unit_store::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
 use rtdb_keys::Cipher;
 use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
 use super::{
@@ -1063,7 +1063,7 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore, retirement::Retirement};
+    use rtdb_unit_store::{HeldView, IoRegion, ObjectStore, retirement::Retirement};
     use crate::ledger::{
         allocate::{AllocationWriter, CompletedFile},
         deletion::ReclamationDeleter,
@@ -1681,7 +1681,7 @@ mod tests {
         #[cfg(feature = "remote")]
         let stores = {
             let mut stores = stores;
-            stores.push(Arc::new(rtdb_keys::storage::remote::RemoteStore::new(
+            stores.push(Arc::new(rtdb_unit_store::remote::RemoteStore::new(
                 Arc::new(object_store::memory::InMemory::new()),
                 None,
             )));
@@ -1928,7 +1928,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation() {
-        use rtdb_keys::storage::crypt::KeyService;
+        use rtdb_unit_store::crypt::KeyService;
         use rtdb_testkit::local_key_service::LocalKeyService;
 
         use crate::ledger::deletion::destroy_key_grant;
@@ -2057,7 +2057,7 @@ mod tests {
             ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path,
         };
 
-        use rtdb_keys::storage::remote::{ExactAllocationDeletion, RemoteStore};
+        use rtdb_unit_store::remote::{ExactAllocationDeletion, RemoteStore};
 
         struct Provider(Arc<dyn ProviderStore>);
 

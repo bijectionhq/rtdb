@@ -392,7 +392,7 @@ impl SearchFile {
         Self::open(source, columns)
     }
 
-    pub(crate) async fn open_remote(storage: &Arc<rtdb_keys::storage::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
+    pub(crate) async fn open_remote(storage: &Arc<rtdb_unit_store::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
         footer: &FooterLocator, columns: &[String]) -> Result<Self> {
         Self::open_reader(Reader::remote(storage, key, footer).await?, columns)
     }
@@ -884,7 +884,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
-    use rtdb_keys::storage::ReservedReads;
+    use rtdb_unit_store::ReservedReads;
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
     use rtdb_types::Interval;
     use crate::rank_windows::window_of;
@@ -1367,7 +1367,7 @@ mod tests {
     }
 
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::ObjectStore;
+    use rtdb_unit_store::ObjectStore;
     use rtdb_store::StoredObject;
 
     #[derive(Default)]
@@ -1401,8 +1401,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for Remote {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]
@@ -1414,8 +1414,8 @@ mod tests {
     #[tokio::test]
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {
         use rtdb_types::store::ObjectKey;
-        use rtdb_keys::storage::ObjectStore;
-        use rtdb_keys::storage::cache::BufferPool;
+        use rtdb_unit_store::ObjectStore;
+        use rtdb_unit_store::cache::BufferPool;
 
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
@@ -1436,7 +1436,7 @@ mod tests {
         let key = ObjectKey::new("search/docs").unwrap();
         source.put(&key, bytes.clone().into()).await.unwrap();
         let pool = Arc::new(BufferPool::new(source.clone(), 16 << 20, &rtdb_testkit::TestHostClock));
-        let runtime = crate::SearchRuntime::new(16 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::new(16 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let file = runtime.file_with_locator("db", &pool, &key, &columns, Some(&locator)).await.unwrap();
         let matching = Query::parse("invoice");
         let scorer = Arc::new(Scorer::new(matching.clone(), None)).for_ranking().unwrap();
@@ -1459,7 +1459,7 @@ mod tests {
     #[tokio::test]
     async fn tree_rank_and_visibility_read_only_authenticated_ranges() {
         use rtdb_types::store::ObjectKey;
-        use rtdb_keys::storage::cache::BufferPool;
+        use rtdb_unit_store::cache::BufferPool;
         use tree_file::{DOCUMENT, POSTING, TERM, VISIBILITY, event_key, ordinal, term_key};
 
         let columns = ["body".to_owned()];
@@ -1514,9 +1514,9 @@ mod tests {
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
         let budget = rtdb_types::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
-            rtdb_keys::storage::cache::CacheBudget::with_clock(budget.prepay(16 << 20).unwrap(), &rtdb_testkit::TestHostClock),
+            rtdb_unit_store::cache::CacheBudget::with_clock(budget.prepay(16 << 20).unwrap(), &rtdb_testkit::TestHostClock),
             budget.prepay(1 << 20).unwrap()));
-        let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let scoped_first = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();
         let scoped_second = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();
         assert!(!Arc::ptr_eq(&scoped_first, &scoped_second));

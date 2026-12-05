@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use crate::snapshot::ReadBasis;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 

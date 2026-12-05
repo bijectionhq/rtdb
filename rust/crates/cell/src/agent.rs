@@ -28,7 +28,7 @@ use parking_lot::Mutex;
 use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_log::FreshProbe;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
-use rtdb_keys::storage::crypt::lineage::ChildBirth;
+use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{JobDispatcher, JobPacing, RecordedRestore, Roll};
@@ -1254,7 +1254,7 @@ impl BirthStorage for NodeStorage {
 
     fn birth_origin(&self, db: Db) -> Fut<'_, Option<rtdb_log::scoped_head::BirthOrigin>> {
         Box::pin(async move {
-            use rtdb_keys::storage::crypt::lineage::{Birth, lineage};
+            use rtdb_unit_store::crypt::lineage::{Birth, lineage};
             use rtdb_log::scoped_head::BirthOrigin;
 
             let agent = self.agent()?;
@@ -1356,7 +1356,7 @@ impl ForkStorage for NodeStorage {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
-            rtdb_keys::storage::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
+            rtdb_unit_store::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
         })
     }
 

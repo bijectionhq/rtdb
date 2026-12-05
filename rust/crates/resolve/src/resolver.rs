@@ -14,7 +14,7 @@ use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, Interval, Result, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
@@ -757,7 +757,7 @@ mod tests {
 
 
     struct CapturingWriter {
-        store: Arc<dyn rtdb_keys::storage::catalog_authority::CatalogAuthority>,
+        store: Arc<dyn rtdb_unit_store::catalog_authority::CatalogAuthority>,
         proposed_floor: rtdb_types::CatalogCut,
         cursor: Option<Box<dyn WriteQueryCursor>>,
     }

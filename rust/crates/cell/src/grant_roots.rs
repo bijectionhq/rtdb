@@ -167,11 +167,11 @@ mod tests {
 pub struct GrantSource {
     registers: Registers,
     pool: Pool,
-    due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys,
+    due_keys: rtdb_unit_store::crypt::due_signing::DueSigningKeys,
 }
 
 impl GrantSource {
-    pub fn new(registers: Registers, pool: Pool, due_keys: rtdb_keys::storage::crypt::due_signing::DueSigningKeys) -> Self {
+    pub fn new(registers: Registers, pool: Pool, due_keys: rtdb_unit_store::crypt::due_signing::DueSigningKeys) -> Self {
         Self { registers, pool, due_keys }
     }
 }

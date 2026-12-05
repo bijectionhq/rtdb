@@ -29,7 +29,7 @@ impl<W: ScanEvaluator> Fragment<W> {
         if !matches!(self.state, FragmentState::Pending) { return; }
         let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
         let memory = Arc::clone(memory);
-        let work = rtdb_keys::storage::IoRegion::inherit_reading(async move { peer.dispatch_reply(&request, &memory).await });
+        let work = rtdb_unit_store::IoRegion::inherit_reading(async move { peer.dispatch_reply(&request, &memory).await });
         let work = Box::pin(rtdb_columnar::arrow_flow::traced(work));
         self.state = FragmentState::Dispatched(fragmenter.start(work));
     }

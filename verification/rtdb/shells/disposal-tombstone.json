@@ -16,7 +16,7 @@
       ],
       "require": {
         "the collector drives only the disposal authorized for the checked drop": "let\\s+stored\\s+=\\s+super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+ended\\.db\\(\\)\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(authorized\\)\\s+=\\s+authorize_disposal\\(ended,\\s+stored\\)\\s+\\{\\s+dispose\\(authorized,\\s+self\\)\\.await\\?;\\s+\\}",
-        "disposal effects bind to the retirement record and tombstone storage": "async\\s+fn\\s+record_retirement\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(\\&self\\.storage\\)\\.record_disposal\\(database\\)\\.await\\s+\\}\\s*async\\s+fn\\s+mark_disposed\\(\\&self,\\s+database:\\s+Uuid,\\s+parent:\\s+Option<Uuid>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rtdb_keys::storage::disposal::DisposalTombstone::write\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+database,\\s+parent\\)\\.await\\s+\\}",
+        "disposal effects bind to the retirement record and tombstone storage": "async\\s+fn\\s+record_retirement\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(\\&self\\.storage\\)\\.record_disposal\\(database\\)\\.await\\s+\\}\\s*async\\s+fn\\s+mark_disposed\\(\\&self,\\s+database:\\s+Uuid,\\s+parent:\\s+Option<Uuid>\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+rtdb_unit_store::disposal::DisposalTombstone::write\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+database,\\s+parent\\)\\.await\\s+\\}",
         "disposal resolves predicates from the checked end and resumes the same collection": "async\\s+fn\\s+resolve_predicates\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\s+\\}",
         "disposal invokes the collection pass for the database in its authorization": "async\\s+fn\\s+collect\\(\\&self,\\s+database:\\s+Uuid\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(\\&self\\.storage\\)\\.collect_disposed\\(database\\)\\.await\\.map\\(drop\\)\\s+\\}"
       }
@@ -26,7 +26,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "absence checks the tombstone root listing and loss release": "if\\s+rtdb_keys::storage::disposal::disposed\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*return\\s+Ok\\(Disposal::Disposing\\);\\s*\\}\\s*let\\s+rooted\\s+=\\s+!store\\.list\\(Some\\(\\&rtdb_fold_persisted::placed_roots::roots_prefix_key\\(db_id\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\);\\s*Ok\\(if\\s+rooted\\s+\\|\\|\\s+released\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*Disposal::Undisposed\\s*\\}\\s*else\\s*\\{\\s*Disposal::Absent\\s*\\}\\)",
+        "absence checks the tombstone root listing and loss release": "if\\s+rtdb_unit_store::disposal::disposed\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*return\\s+Ok\\(Disposal::Disposing\\);\\s*\\}\\s*let\\s+rooted\\s+=\\s+!store\\.list\\(Some\\(\\&rtdb_fold_persisted::placed_roots::roots_prefix_key\\(db_id\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\);\\s*Ok\\(if\\s+rooted\\s+\\|\\|\\s+released\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*Disposal::Undisposed\\s*\\}\\s*else\\s*\\{\\s*Disposal::Absent\\s*\\}\\)",
         "collection returns gone or empty for an absent disposal": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(Collected::default\\(\\)\\),[\\s\\S]*?Disposal::Disposing\\s+=>\\s+Ok\\(self\\.dispose_pass\\(db_id\\)\\.await\\?\\.1\\),\\s*Disposal::Absent\\s+=>\\s+Ok\\(DisposalProgress::Gone\\),",
         "the child retains the tombstone's parent through unlink and collection": "let\\s+tombstones\\s*=\\s*DisposalTombstone::read\\(store,\\s*db_id\\)\\.await\\?;\\s*let\\s+Some\\(tombstone\\)\\s*=\\s*tombstones\\.first\\(\\)\\s+else\\s*\\{\\s*return\\s+Ok\\(\\(0,\\s*DisposalProgress::Gone\\)\\)\\s*\\};[\\s\\S]*?let\\s+parent\\s*=\\s*tombstone\\.parent\\(\\);[\\s\\S]*?if\\s+let\\s+Some\\(parent\\)\\s*=\\s*parent\\s*\\{\\s*lineage::forget_child\\(store,\\s*parent,\\s*db_id\\)\\.await\\?;\\s*\\}\\s*lineage_secrets::forget_birth\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Some\\(parent\\)\\s*=\\s*parent\\s*&&\\s*\\(released\\(store,\\s*parent\\)\\.await\\?\\s*\\|\\|\\s*disposed\\(store,\\s*parent\\)\\.await\\?\\)\\s*\\{\\s*deleted\\s*\\+=\\s*Box::pin\\(self\\.collect_after_head\\(parent,\\s*true,\\s*None\\)\\)\\.await\\?\\.deleted;\\s*if\\s+lineage::children\\(store,\\s*parent\\)\\.await\\?\\.is_empty\\(\\)\\s*&&\\s*\\(released\\(store,\\s*parent\\)\\.await\\?\\s*\\|\\|\\s*disposed\\(store,\\s*parent\\)\\.await\\?\\)\\s*\\{\\s*return\\s+Ok\\(\\(deleted,\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*\\}\\s*lineage::remove\\(store,\\s*db_id\\)\\.await\\?;",
         "pin release intents survive deregistration and replay before deletion": "let\\s+prefix\\s*=\\s*format!\\(\\\"released-pins/\\{\\}\\\",\\s*db_id\\.simple\\(\\)\\);\\s*self\\.deregister_disposal_roots\\(db_id,\\s*&prefix\\)\\.await\\?;[\\s\\S]*?for\\s+intent\\s+in\\s+store\\.list\\(Some\\(&ObjectKey::new\\(format!\\(\\\"collection/\\{prefix\\}\\\"\\)\\)\\?\\)\\)\\.await\\?\\s*\\{[\\s\\S]*?if\\s+current\\.as_ref\\(\\)\\.is_some_and\\(\\|registry\\|\\s*registry\\.pins\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.child\\s*==\\s*child\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*forget_left_child\\(store,\\s*db_id,\\s*child\\)\\.await\\?;\\s*delete_missing_ok\\(store,\\s*&intent\\.key\\)\\.await\\?;[\\s\\S]*?Passthrough::collection\\(&format!\\(\\\"\\{prefix\\}/\\{\\}\\\",\\s*pin\\.child\\.simple\\(\\)\\)\\)\\?\\.write\\(store,\\s*Bytes::new\\(\\)\\)\\.await\\?;\\s*released\\.push\\(pin\\.clone\\(\\)\\);[\\s\\S]*?deregister_roots\\(store,\\s*db_id,\\s*&released\\)\\.await\\?;",
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/storage/disposal.rs"
+        "rust/crates/unit-store/src/disposal.rs"
       ],
       "require": {
         "only the observed immutable tombstone version is deleted": "let\\s+version\\s*=\\s*Passthrough::tombstone\\(db,\\s*Uuid::new_v4\\(\\)\\)\\?;\\s*store\\.put_if\\(version\\.key\\(\\),\\s*bytes::Bytes::copy_from_slice\\(parent\\.unwrap_or\\(db\\)\\.as_bytes\\(\\)\\),\\s*rtdb_store::Condition::Absent\\)\\.await\\?\\.publication\\(version\\.key\\(\\)\\)\\?;[\\s\\S]*?pub\\s+async\\s+fn\\s+delete\\(self,\\s*store:\\s*&dyn\\s+ObjectStore\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*versioned::delete_missing_ok\\(store,\\s*&self\\.key\\)\\.await\\s*\\}",
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/storage/crypt/lineage.rs"
+        "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
         "the reverse reference excludes a child whose birth has been forgotten": "for\\s+\\(child,\\s+root\\)\\s+in\\s+birth_root_references\\(store,\\s+parent\\)\\.await\\?\\s+\\{\\s+if\\s+super::lineage_secrets::has_birth\\(store,\\s+child\\)\\.await\\?\\s+\\{\\s+live\\.push\\(\\(child,\\s+root\\)\\);\\s+\\}\\s+\\}"

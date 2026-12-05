@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Refusal, SegmentGenesis, SegmentId, chain_base};
-use rtdb_keys::storage::{ObjectStore, seal_archive::Archive};
+use rtdb_unit_store::{ObjectStore, seal_archive::Archive};
 use rtdb_log::{DatabaseLog, log_error, segment_continuity::SegmentContinuation};
 use rtdb_types::{Anomaly, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::{VerifiedSeal, WriterSeal}};
 

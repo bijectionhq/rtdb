@@ -9,7 +9,7 @@ use rtdb_types::custody_release::erased_under_view;
 use crate::read_capture::CapturedHead;
 use rtdb_fold_persisted::{meta::FoldMeta, snapshot::Snapshot};
 use rtdb_format::protected_row::CustodyPayload;
-use rtdb_keys::storage::crypt::CustodyVault;
+use rtdb_unit_store::crypt::CustodyVault;
 use rtdb_types::{Anomaly, Result, StructFields, Value, custody_release::CustodyGroupId};
 
 /// Read authority for the custody keys of one database's fork family.

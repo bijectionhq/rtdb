@@ -21,7 +21,7 @@ import collections, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
-BIG = ['rtdb-writer', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-keys', 'rtdb-fold-core', 'rtdb-fold-persisted',
+BIG = ['rtdb-writer', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-fold-core', 'rtdb-fold-persisted',
        'rtdb-ordered-index', 'rtdb-host', 'rtdb-flight-sql']
 DEPTH2 = {'rtdb-writer': ('multi', 'domain')}
 

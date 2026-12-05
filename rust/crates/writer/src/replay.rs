@@ -1,7 +1,7 @@
 //! Schedule replay under the writer's I/O class and install or withdraw the applied prefix.
 
 use logkeeper_contract::Lsn;
-use rtdb_keys::storage::{IoClass, IoRegion};
+use rtdb_unit_store::{IoClass, IoRegion};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_types::{Anomaly, Result};
 

@@ -2,7 +2,7 @@ use std::{io::BufWriter, sync::Arc};
 
 use rtdb_format::entity_history::{HistoryRoot, HistoryWriter, forward_owner};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
-use rtdb_keys::storage::artefact_io::StagingFile;
+use rtdb_unit_store::artefact_io::StagingFile;
 
 use super::*;
 
@@ -70,7 +70,7 @@ impl super::SearchBuilder {
         let stager = self.runtime.stager;
         let directory = stager.directory("rtdb-search-").map_err(fault)?;
         let input = match source.local_input() {
-            Some((_, path)) => rtdb_keys::storage::artefact_io::open_file(path).map_err(fault)?,
+            Some((_, path)) => rtdb_unit_store::artefact_io::open_file(path).map_err(fault)?,
             None => {
                 let catalogued = snapshot.trie_catalog().trie(&definition.table, trie)
                     .ok_or_else(|| fault("Forward witness trie is not catalogued"))?;

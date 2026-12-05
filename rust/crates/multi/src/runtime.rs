@@ -35,11 +35,11 @@ pub struct ServerHandle {
     primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
     flight: Option<rtdb_flight_sql::ServerHandle>,
     cancellation: CancellationToken,
-    disk_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
+    disk_cache: Option<Arc<rtdb_unit_store::disk_cache::DiskCache>>,
 }
 impl ServerHandle {
     pub fn node(&self) -> &Node { &self.node }
-    pub fn disk_cache(&self) -> Option<&Arc<rtdb_keys::storage::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
+    pub fn disk_cache(&self) -> Option<&Arc<rtdb_unit_store::disk_cache::DiskCache>> { self.disk_cache.as_ref() }
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_session::custody::release::CustodyProviderInstallation,
     ) -> Result<rtdb_session::custody::release::CustodyProviderMount<rtdb_session::node_runtime::Database>> {

@@ -6,7 +6,7 @@ use rtdb_fold_persisted::persisted::{CountRange, ReadKey, prefetch};
 use rtdb_fold_persisted::meta::store_rows::StoreReads;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_types::applied_cut::Cut;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Value};
 
 /// The selected rows and total row count at one captured cut.

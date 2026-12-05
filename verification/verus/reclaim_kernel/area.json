@@ -53,7 +53,7 @@
     "proof::laws::the_first_source_coordinate_has_no_prior_trim": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::source_trim_keeps_the_first_required_coordinate": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::the_last_replica_position_has_no_suffix_anchor": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::provider_version::valid_object_version": "rust/crates/keys/src/storage/remote_version_step.rs",
+    "proof::provider_version::valid_object_version": "rust/crates/unit-store/src/remote_version_step.rs",
     "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
     "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs",
@@ -192,14 +192,14 @@
       "defect": "An empty provider header is counted as evidence of an immutable version.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
           "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "function": "valid_object_version",
           "category": "postcondition not satisfied"
         }
@@ -209,12 +209,12 @@
       "defect": "An empty provider header is counted as evidence of an immutable version.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
           "replace": "    !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')"
         },
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "find": "    ensures accepted <==> version@.len() > 0\n        && !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),",
           "replace": "    ensures accepted <==> !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),"
         }
@@ -231,14 +231,14 @@
       "defect": "A replaceable null version is counted as evidence of an immutable version.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
           "replace": "    !version.is_empty()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "function": "valid_object_version",
           "category": "postcondition not satisfied"
         }
@@ -248,12 +248,12 @@
       "defect": "A replaceable null version is counted as evidence of an immutable version.",
       "mutate": [
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "find": "    !version.is_empty() && !(version.len() == 4 && version[0] == b'n' && version[1] == b'u' && version[2] == b'l' && version[3] == b'l')",
           "replace": "    !version.is_empty()"
         },
         {
-          "file": "rust/crates/keys/src/storage/remote_version_step.rs",
+          "file": "rust/crates/unit-store/src/remote_version_step.rs",
           "find": "    ensures accepted <==> version@.len() > 0\n        && !(version@.len() == 4 && version@[0] == 110 && version@[1] == 117 && version@[2] == 108 && version@[3] == 108),",
           "replace": "    ensures accepted <==> version@.len() > 0"
         }

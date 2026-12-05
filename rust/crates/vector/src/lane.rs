@@ -9,7 +9,7 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
 use rtdb_fold_persisted::artefact_contracts::StagedDerived;
-use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
+use rtdb_unit_store::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_fold_persisted::artefact::ArtefactDatabase;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
@@ -89,7 +89,7 @@ impl Builder {
         let table = snapshot.table_catalog().entry(&definition.table).ok_or_else(|| fault("Unknown vector index relation"))?;
         let dir = self.stager.directory("rtdb-vector-").map_err(fault)?;
         let source = match source.local_input() {
-            Some((_, path)) => rtdb_keys::storage::artefact_io::open_file(path).map_err(fault)?,
+            Some((_, path)) => rtdb_unit_store::artefact_io::open_file(path).map_err(fault)?,
             None => {
                 let catalogued = snapshot.trie_catalog().trie(&definition.table, trie)
                     .ok_or_else(|| fault("A vector generation's source trie is not in the catalog"))?;
@@ -97,7 +97,7 @@ impl Builder {
                 if let Some(expected) = catalogued.data_object() {
                     self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                rtdb_keys::storage::artefact_io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
+                rtdb_unit_store::artefact_io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
             }
         };
         let output = dir.path().join("generation.arrow");
@@ -109,7 +109,7 @@ impl Builder {
         let (written, sha256) = stage_blocking(stager, move || {
             let writer = stager.create(&target).map_err(fault)?;
             let written = write_generation(source, &definition, &memory, &cancel, writer)?;
-            Ok::<_, Anomaly>((written, rtdb_keys::storage::artefact_io::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
+            Ok::<_, Anomaly>((written, rtdb_unit_store::artefact_io::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }
         Ok(Staged {

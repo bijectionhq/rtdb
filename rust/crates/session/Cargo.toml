@@ -54,6 +54,7 @@ rtdb-tx.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
 bytes.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

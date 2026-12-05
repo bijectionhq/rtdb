@@ -10,8 +10,8 @@ use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
 use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::spill::LocalSpillStorage;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::spill::LocalSpillStorage;
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
@@ -51,7 +51,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
     async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, value, cancellation).await?;
-        let sha256 = rtdb_keys::storage::artefact_io::staged_file_sha256(&staged.output)?;
+        let sha256 = rtdb_unit_store::artefact_io::staged_file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
         let entry = value.table_catalog().require_entry(&job.definition.table)?;
         rtdb_fold_persisted::io::publish_derived_file(rtdb_fold_persisted::io::DerivedOutput::Unit(self.store.as_ref()), publisher, &rtdb_fold_persisted::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
@@ -69,7 +69,7 @@ impl EntityHistoryBuilder {
         let table = value.table_catalog().entry(&job.definition.table).ok_or_else(|| crate::invalid("History table has no storage slug"))?;
         let temporary = Arc::new(tempfile::tempdir().map_err(crate::invalid)?);
         let input = match source.local_input() {
-            Some((_, path)) => PrimaryData::File(rtdb_keys::storage::artefact_io::open_file(path).map_err(crate::invalid)?),
+            Some((_, path)) => PrimaryData::File(rtdb_unit_store::artefact_io::open_file(path).map_err(crate::invalid)?),
             None => {
                 // A published trie's data file is named by its descriptor, which also records its stored digest and
                 // length, so this node's cache can take it from a zone peer.

@@ -3,7 +3,7 @@
 
 use rtdb_fold_persisted::table_catalog::Admission;
 use rtdb_fold_persisted::persisted::prefetch;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 
 use super::db_writer::{ReceiptRow, Reads};
 use super::*;

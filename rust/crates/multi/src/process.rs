@@ -15,10 +15,10 @@ use rtdb_tx::external_source::SourceFactories;
 use rtdb_cell::registers::Registers;
 use rtdb_identity::{NodeIdentity, Standing, admit_pool};
 use crate::{PlacedOptions, ServerDriver, ServerHandle, config::{CloudObjects, DomainObjects, NodeConfiguration, PeerCacheSettings}};
-use rtdb_keys::storage::{IoRegion, ObjectStore};
-use rtdb_keys::storage::disk_cache::DiskCache;
-use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
-use rtdb_keys::storage::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
+use rtdb_unit_store::{IoRegion, ObjectStore};
+use rtdb_unit_store::disk_cache::DiskCache;
+use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_unit_store::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
 use rtdb_erasure::ByReachability;
 use rtdb_fold_persisted::meta::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
 use rtdb_store_fs::LocalStore;
@@ -449,7 +449,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.clock);
     let client = peer.identity.client_config(admitted())?;
     if peer.settings.enabled {
-        rtdb_keys::storage::peer_cache::tls::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
+        rtdb_unit_store::peer_cache::tls::attach_peer_cache(peer.settings.timeout, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
     }
     let server = peer.identity.server_config(admitted())?;
     let listener = TcpListener::bind(peer.bind).await.map_err(peer_cache_io)?;
@@ -457,7 +457,7 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     if advertised.parse::<SocketAddr>().is_err() {
         tracing::warn!(%advertised, "The peer cache is advertised by name; zone peers reach only IP:PORT addresses");
     }
-    tasks.spawn(rtdb_keys::storage::peer_cache::tls::serve_peer_cache(listener, server, peer.cache, cancellation));
+    tasks.spawn(rtdb_unit_store::peer_cache::tls::serve_peer_cache(listener, server, peer.cache, cancellation));
     Ok(Some(advertised))
 }
 

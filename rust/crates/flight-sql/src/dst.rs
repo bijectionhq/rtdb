@@ -33,8 +33,8 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject};
 use rtdb_types::store::{Error as StorageError, ObjectKey};
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::ReservedReads;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::ReservedReads;
 use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -488,13 +488,13 @@ impl rtdb_store::ObjectStore for ScheduledObjects {
 #[async_trait]
 impl ObjectStore for ScheduledObjects {
 
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> {
         self.complete("object.put", Some(name.key())).await?;
         let stored = self.store.put_unit(name, form, bytes).await?;
         self.complete("object.put.reply", Some(name.key())).await?;
         Ok(stored)
     }
-    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
+    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> {
         Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 

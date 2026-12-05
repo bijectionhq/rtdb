@@ -5,7 +5,7 @@ macro_rules! writer_case_helpers {
 
         /// The names of the units in `cell`'s store.
         pub(super) async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
-            let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
+            let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
             raw.list(None).await.unwrap().into_iter()
                 .filter(|object| rtdb_keys::is_unit(&object.key))
                 .map(|object| object.key.as_str().to_owned()).collect()
@@ -13,8 +13,8 @@ macro_rules! writer_case_helpers {
 
         /// The units `cell`'s store holds that `before` did not, opened through the domain's keyrings.
         pub(super) async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
-            let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
-            let units = rtdb_keys::storage::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
+            let raw: Arc<dyn rtdb_unit_store::ObjectStore> = cell.store.clone();
+            let units = rtdb_unit_store::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
             let mut opened = Vec::new();
             for name in unit_names(cell).await.difference(before) {
                 let key = rtdb_types::store::ObjectKey::new(name.clone()).unwrap();

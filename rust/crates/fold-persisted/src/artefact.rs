@@ -17,8 +17,8 @@ impl SnapshotSource<PartitionValue> for PartitionState {
 /// What a kind of artefact is handed to build one database's artefacts.
 pub struct ArtefactDatabase {
     pub name: String,
-    pub store: Arc<dyn rtdb_keys::storage::ObjectStore>,
-    pub storage: Arc<rtdb_keys::storage::cache::BufferPool>,
+    pub store: Arc<dyn rtdb_unit_store::ObjectStore>,
+    pub storage: Arc<rtdb_unit_store::cache::BufferPool>,
     pub memory: Arc<rtdb_types::MemoryBudget>,
     pub history: Option<Arc<dyn crate::table_history::TableHistorySource>>,
     pub clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync>,

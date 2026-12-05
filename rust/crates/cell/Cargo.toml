@@ -14,7 +14,7 @@ rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-format.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
-rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net.workspace = true

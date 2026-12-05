@@ -374,7 +374,7 @@ mod reply_tests {
     use rtdb_columnar::EntityIdRef;
     use rtdb_types::MemoryBudget;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryCursor, QueryOptions};
-    use rtdb_keys::storage::sealing::PlaintextDelivery;
+    use rtdb_unit_store::sealing::PlaintextDelivery;
     use rtdb_types::{EntityId, Keyword, Result, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
 
@@ -382,7 +382,7 @@ mod reply_tests {
     use crate::nearest::MAX_NEAREST_K;
 
     fn context() -> Result<Arc<QueryContext>> {
-        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(
+        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::new(
                 Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
                 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false)?;

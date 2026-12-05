@@ -3,10 +3,10 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_keys::storage::crypt::{CustodyKeys, CustodyVault};
+use rtdb_unit_store::crypt::{CustodyKeys, CustodyVault};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 

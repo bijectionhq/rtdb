@@ -179,7 +179,7 @@ mod tests {
     use rtdb_types::MemoryBudget;
     use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
     use tokio::sync::oneshot;
     use tokio_util::sync::CancellationToken;

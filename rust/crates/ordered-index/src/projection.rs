@@ -509,7 +509,7 @@ mod tests {
     use rtdb_format::data::{StoredEvent, StoredOperation};
     use rtdb_fold_persisted::live::IndexBatch;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use crate::pack::PackPages;
     use rtdb_types::{StructFields, Value};
 

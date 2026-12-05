@@ -1,0 +1,463 @@
+//! P5 Key: destroyable key generations on two dedicated key buckets
+//! (SPEC §2 P5, OD-SP15, O8).
+//!
+//! One storage domain has one multi-Region KMS key and two key buckets: a
+//! primary in the serving region and a replica in the recovery region. A
+//! generation's master key is stored only as KMS ciphertext under the
+//! encryption context `{domain, database id, generation}`, as one object per
+//! generation, in both buckets. Wrapped generations never enter the log, the
+//! archive or catalog pages; those hold generation ids only.
+//!
+//! - `create` (P5 `generate`) returns after both buckets hold the generation.
+//! - `unwrap` needs KMS and the primary bucket, and caches the master key for
+//!   the life of the service, so a writer keeps working through an outage.
+//! - `destroy` replaces the generation's object with a tombstone in both
+//!   buckets and returns after both. The buckets are unversioned, with no
+//!   replication, no backup plan and no Object Lock, so a replaced object
+//!   leaves no readable copy (`A-destroy`). The tombstone keeps the generation
+//!   destroyed: a later `create` of the same id refuses.
+//! - `qualification()` reports the posture last read from both media.
+//!   `create` and `destroy` refuse while it shows drift; `unwrap` keeps
+//!   serving, because reading a key cannot weaken erasure.
+//!
+//! Every write here is create-only or a tombstone replace; nothing else in
+//! RTDB writes a key bucket.
+
+use std::{collections::BTreeMap, fmt, sync::Arc};
+
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use rtdb_types::{Anomaly, Result, kernel::RetirementGrant};
+use zeroize::Zeroizing;
+
+use crate::crypt::{
+    DataKey, ServiceGeneration, aead,
+    service::{
+        Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, RetirementBackend,
+        unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
+    },
+};
+
+#[cfg(feature = "aws")]
+pub mod aws;
+mod file;
+mod memory;
+
+pub use file::{FileBucket, FileDomainKey};
+pub use memory::{MemoryBucket, MemoryDomainKey};
+
+const LIVE: &[u8] = b"rtdb/key/v1\0";
+const TOMBSTONE: &[u8] = b"rtdb/key-destroyed/v1\0";
+
+/// The unit of object and key isolation. One KMS key, one pair of key buckets
+/// and the pool task roles' grants are scoped to it.
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct StorageDomain(String);
+
+impl StorageDomain {
+    /// 1 to 63 bytes of `[a-z0-9-]`, so the name is safe in object keys,
+    /// encryption contexts and IAM conditions.
+    pub fn new(name: impl Into<String>) -> Result<Self> {
+        let name = name.into();
+        let valid = !name.is_empty()
+            && name.len() <= 63
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+        if valid {
+            Ok(Self(name))
+        } else {
+            Err(Anomaly::incorrect(
+                "rtdb.crypt/storage-domain",
+                "A storage domain name is 1 to 63 bytes of lowercase letters, digits and '-'",
+            ))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for StorageDomain {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+/// What a provider reports about one key bucket.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BucketPosture {
+    pub region: String,
+    /// Versioning was never enabled. A suspended bucket may still hold old
+    /// versions, so it counts as drift. AWS Backup for S3 requires
+    /// versioning, so this also rules out a backup plan.
+    pub versioning_never_enabled: bool,
+    pub replication: bool,
+    pub object_lock: bool,
+}
+
+impl BucketPosture {
+    fn clean(&self) -> bool {
+        self.versioning_never_enabled && !self.replication && !self.object_lock
+    }
+}
+
+/// What a provider reports about one domain key in one region.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeyPosture {
+    /// Multi-Region keys share this id in every region.
+    pub key_id: String,
+    pub region: String,
+    pub multi_region: bool,
+    pub enabled: bool,
+    /// A symmetric `ENCRYPT_DECRYPT` key.
+    pub symmetric: bool,
+}
+
+/// KMS encryption context, bound to every stored generation.
+pub type EncryptionContext = BTreeMap<&'static str, String>;
+
+/// One key bucket. Object bytes never leave the bucket except through `get`.
+#[async_trait]
+pub trait KeyBucket: Send + Sync {
+    async fn posture(&self) -> Result<BucketPosture>;
+    async fn get(&self, name: &str) -> Result<Option<Vec<u8>>>;
+    /// Create-only. `false` if the name is already bound; its bytes are unchanged.
+    async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool>;
+    /// Unconditional replace. In an unversioned bucket the previous bytes
+    /// leave no readable copy.
+    async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()>;
+}
+
+/// A storage domain's KMS key in one region.
+#[async_trait]
+pub trait DomainKey: Send + Sync {
+    async fn posture(&self) -> Result<KeyPosture>;
+    async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>>;
+    async fn decrypt(
+        &self,
+        ciphertext: &[u8],
+        context: &EncryptionContext,
+    ) -> Result<Zeroizing<Vec<u8>>>;
+}
+
+/// A bucket and the domain key's replica in the same region.
+#[derive(Clone)]
+pub struct Medium {
+    pub bucket: Arc<dyn KeyBucket>,
+    pub key: Arc<dyn DomainKey>,
+}
+
+enum Stored {
+    Live(Vec<u8>),
+    Destroyed,
+}
+
+impl Stored {
+    fn decode(bytes: &[u8]) -> std::result::Result<Self, KeyFailure> {
+        if bytes == TOMBSTONE {
+            Ok(Self::Destroyed)
+        } else if let Some(ciphertext) = bytes.strip_prefix(LIVE) {
+            Ok(Self::Live(ciphertext.to_vec()))
+        } else {
+            Err(KeyFailure::InvalidEnvelope(Anomaly::fault(
+                "rtdb.crypt/key-object",
+                "A key bucket object is neither a generation nor a tombstone",
+            )))
+        }
+    }
+
+    fn live(ciphertext: &[u8]) -> Vec<u8> {
+        [LIVE, ciphertext].concat()
+    }
+}
+
+/// `KeyService` for one storage domain on a primary and a replica key bucket.
+pub struct BucketKeyService {
+    domain: StorageDomain,
+    primary: Medium,
+    replica: Medium,
+    /// What these media can guarantee while they show no drift.
+    ceiling: Qualification,
+    drifted: Mutex<bool>,
+    masters: Mutex<BTreeMap<ServiceGeneration, DataKey>>,
+}
+
+impl BucketKeyService {
+    pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
+        KeyRetirement::for_service(self)
+    }
+
+    /// Reads both media and refuses to open on drift. In the recovery region
+    /// the caller passes the recovery bucket as `primary`.
+    pub async fn open(domain: StorageDomain, primary: Medium, replica: Medium) -> Result<Self> {
+        Self::open_with_ceiling(
+            domain,
+            primary,
+            replica,
+            Qualification {
+                durable: true,
+                irreversible_destroy: true,
+                replica_in_step: true,
+            },
+        )
+        .await
+    }
+
+    async fn open_with_ceiling(
+        domain: StorageDomain,
+        primary: Medium,
+        replica: Medium,
+        ceiling: Qualification,
+    ) -> Result<Self> {
+        let service = Self {
+            domain,
+            primary,
+            replica,
+            ceiling,
+            drifted: Mutex::new(true),
+            masters: Mutex::new(BTreeMap::new()),
+        };
+        service.requalify().await?;
+        Ok(service)
+    }
+
+    pub fn domain(&self) -> &StorageDomain {
+        &self.domain
+    }
+
+    /// Re-reads both media. On drift the service stops creating and
+    /// destroying until a later check passes, and the drift is returned.
+    pub(crate) async fn requalify(&self) -> Result<Qualification> {
+        let checked = self.check().await;
+        *self.drifted.lock() = checked.is_err();
+        checked.map(|()| self.ceiling)
+    }
+
+    async fn check(&self) -> Result<()> {
+        let (primary, replica) = (
+            self.primary.bucket.posture().await?,
+            self.replica.bucket.posture().await?,
+        );
+        let (primary_key, replica_key) = (
+            self.primary.key.posture().await?,
+            self.replica.key.posture().await?,
+        );
+        let mut drift = Vec::new();
+        for (role, posture) in [("primary", &primary), ("replica", &replica)] {
+            if !posture.clean() {
+                drift.push(format!(
+                    "{role} key bucket is versioned, replicated or locked"
+                ));
+            }
+        }
+        if primary.region == replica.region {
+            drift.push("the replica key bucket is in the primary region".to_owned());
+        }
+        for (role, key, bucket) in [
+            ("primary", &primary_key, &primary),
+            ("replica", &replica_key, &replica),
+        ] {
+            if !(key.multi_region && key.enabled && key.symmetric) {
+                drift.push(format!(
+                    "{role} domain key is not an enabled symmetric multi-Region key"
+                ));
+            }
+            if key.region != bucket.region {
+                drift.push(format!("{role} domain key and bucket are in different regions"));
+            }
+        }
+        if primary_key.key_id != replica_key.key_id {
+            drift.push("the two domain keys are not replicas of one multi-Region key".to_owned());
+        }
+        if drift.is_empty() {
+            Ok(())
+        } else {
+            Err(Anomaly::incorrect("rtdb.crypt/key-media-drift", drift.join("; ")))
+        }
+    }
+
+    fn require_qualified(&self) -> Result<()> {
+        if *self.drifted.lock() {
+            return Err(Anomaly::incorrect(
+                "rtdb.crypt/key-media-drift",
+                "The key buckets or domain key drifted; creation and destruction are refused",
+            ));
+        }
+        Ok(())
+    }
+
+    fn object(&self, generation: ServiceGeneration) -> String {
+        format!(
+            "keys/{}/{}/{:020}",
+            self.domain,
+            hex(&generation.domain.0),
+            generation.generation
+        )
+    }
+
+    fn context(&self, generation: ServiceGeneration) -> EncryptionContext {
+        BTreeMap::from([
+            ("domain", self.domain.to_string()),
+            ("database_id", hex(&generation.domain.0)),
+            ("generation", generation.generation.to_string()),
+        ])
+    }
+
+    async fn read(
+        &self,
+        bucket: &dyn KeyBucket,
+        name: &str,
+    ) -> std::result::Result<Option<Stored>, KeyFailure> {
+        match bucket.get(name).await {
+            Ok(Some(bytes)) => Stored::decode(&bytes).map(Some),
+            Ok(None) => Ok(None),
+            Err(error) => Err(KeyFailure::Unavailable(error)),
+        }
+    }
+
+    async fn master(
+        &self,
+        generation: ServiceGeneration,
+    ) -> std::result::Result<DataKey, KeyFailure> {
+        if let Some(master) = self.masters.lock().get(&generation) {
+            return Ok(master.clone());
+        }
+        let ciphertext = match self
+            .read(self.primary.bucket.as_ref(), &self.object(generation))
+            .await?
+        {
+            Some(Stored::Live(ciphertext)) => ciphertext,
+            Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed),
+            None => return Err(KeyFailure::Unknown),
+        };
+        let plaintext = self
+            .primary
+            .key
+            .decrypt(&ciphertext, &self.context(generation))
+            .await
+            .map_err(KeyFailure::Unavailable)?;
+        let master: [u8; 32] = plaintext.as_slice().try_into().map_err(|_| {
+            KeyFailure::InvalidEnvelope(Anomaly::fault(
+                "rtdb.crypt/key-object",
+                "A stored generation does not decrypt to a 32-byte key",
+            ))
+        })?;
+        let master = DataKey::new(master);
+        self.masters.lock().insert(generation, master.clone());
+        Ok(master)
+    }
+
+    /// Binds `bytes` in the replica, or confirms it already holds them.
+    async fn mirror(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        if self.replica.bucket.create(name, bytes).await? {
+            return Ok(());
+        }
+        match self.replica.bucket.get(name).await? {
+            Some(existing) if existing == bytes => Ok(()),
+            Some(existing) if existing == TOMBSTONE => Err(KeyFailure::Destroyed.into()),
+            _ => Err(Anomaly::fault(
+                "rtdb.crypt/key-replica-diverged",
+                "The replica key bucket holds a different generation under this name",
+            )),
+        }
+    }
+}
+
+#[async_trait]
+impl KeyService for BucketKeyService {
+    fn qualification(&self) -> Qualification {
+        if *self.drifted.lock() {
+            Qualification::DRIFTED
+        } else {
+            self.ceiling
+        }
+    }
+
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        wrapped_data_key_size()
+    }
+
+    async fn create(&self, generation: ServiceGeneration) -> Result<()> {
+        self.require_qualified()?;
+        let name = self.object(generation);
+        loop {
+            match self
+                .read(self.primary.bucket.as_ref(), &name)
+                .await
+                .map_err(Anomaly::from)?
+            {
+                Some(Stored::Destroyed) => return Err(KeyFailure::Destroyed.into()),
+                Some(Stored::Live(ciphertext)) => {
+                    return self.mirror(&name, &Stored::live(&ciphertext)).await;
+                }
+                None => {
+                    let master = aead::random_key()?;
+                    let ciphertext = self
+                        .primary
+                        .key
+                        .encrypt(&*master, &self.context(generation))
+                        .await?;
+                    let bytes = Stored::live(&ciphertext);
+                    if !self.primary.bucket.create(&name, &bytes).await? {
+                        // Another creator bound the name first; adopt its generation.
+                        continue;
+                    }
+                    self.mirror(&name, &bytes).await?;
+                    self.masters.lock().insert(generation, master);
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    async fn wrap(
+        &self,
+        generation: ServiceGeneration,
+        key: &DataKey,
+        context: &[u8],
+    ) -> Result<Vec<u8>> {
+        let master = self.master(generation).await.map_err(Anomaly::from)?;
+        wrap_with_key(&master, key, context)
+    }
+
+    async fn unwrap(
+        &self,
+        generation: ServiceGeneration,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<DataKey, KeyFailure> {
+        let master = self.master(generation).await?;
+        unwrap_wrapped_key(&master, wrapped, context)
+    }
+
+    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
+        Ok(matches!(
+            self.read(self.primary.bucket.as_ref(), &self.object(generation))
+                .await
+                .map_err(Anomaly::from)?,
+            Some(Stored::Destroyed)
+        ))
+    }
+}
+
+#[async_trait]
+impl RetirementBackend for BucketKeyService {
+    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed> {
+        self.require_qualified()?;
+        let name = self.object(generation);
+        self.masters.lock().remove(&generation);
+        self.primary.bucket.replace(&name, TOMBSTONE).await?;
+        self.replica.bucket.replace(&name, TOMBSTONE).await?;
+        Ok(Destroyed { generation })
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
+}

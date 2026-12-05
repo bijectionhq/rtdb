@@ -24,7 +24,7 @@ Every recent real defect was compositional: cross-node reader stranding with eve
 ## State on main (2026-11-21)
 
 - The replica admission witness and its compile-fail controls exist.
-- Storage reads already pass through one admission point (`IoRegion::admit` in `rust/crates/keys/src/storage/io_region.rs`), where today's read lease is checked; that is the natural place for the held-view capability.
+- Storage reads already pass through one admission point (`IoRegion::admit` in `rust/crates/unit-store/src/io_region.rs`), where today's read lease is checked; that is the natural place for the held-view capability.
 - Peers recently reserved stack for nested page cursors and recursive column pruning (`4ffa2cf02`, `ea739f696`).
 - The bounded placed serving, custody and key enrollment models cover target transitions.
 - The first composed authority model covers snapshot, checkpoint, replay, fork and storage retirement. Production trace validation and the remaining authority domains are open.

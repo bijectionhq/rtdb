@@ -38,7 +38,7 @@ impl Cipher {
     }
 
     /// Prepends bytes to the returned envelope. Bind any authenticated prefix fields through `associated`.
-    pub fn seal_prefixed(
+    pub(crate) fn seal_prefixed(
         &self,
         associated: &str,
         prefix: &[u8],

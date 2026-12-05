@@ -81,7 +81,7 @@ Part 4a3, unverified:
 - A job request records its `LedgerMark`; compactions drop the chain's erases by system time (`CompactionJob::scoped_erases`), and `accept_job` and the dispatcher refuse a result the ledgers have overtaken.
 - A root holding versions masked under an older ledger state is covered by its own writer at publish (`MultiDatabase::cover_unrooted`), in place of re-arming the issuer's timer.
 - `LineageSuccessors::of`, and so `Catalogs::following`, follows declared losses.
-- keyhome's `LineageKeys` is `LineageSecrets`; `rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets` resolves a database directly to its fork family's founder from its create-only `family/<db>` birth record and reads that family's secret from the key home.
+- keyhome's `LineageKeys` is `LineageSecrets`; `rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets` resolves a database directly to its fork family's founder from its create-only `family/<db>` birth record and reads that family's secret from the key home.
 
 Still open:
 

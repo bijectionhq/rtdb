@@ -11,12 +11,12 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::inventory::TrieCatalog;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::StagedDerived;
-use rtdb_keys::storage::artefact_io::{StagingDirectory, stage_blocking};
+use rtdb_unit_store::artefact_io::{StagingDirectory, stage_blocking};
 use rtdb_fold_persisted::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactPublisher, SnapshotSource};
 use rtdb_fold_persisted::artefact_contracts::ArtefactDefinition;
-use rtdb_keys::storage::artefact_io::download;
-use rtdb_keys::storage::{HeldView, IoRegion};
+use rtdb_unit_store::artefact_io::download;
+use rtdb_unit_store::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
 use rtdb_types::AnomalyKind;
@@ -1085,8 +1085,8 @@ mod tests {
     use rtdb_fold_persisted::table_catalog::{TableCatalog, TableMeta};
     use rtdb_fold_persisted::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::ObjectStore;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::ObjectStore;
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
@@ -1537,9 +1537,9 @@ mod tests {
     use object_store::{ClientOptions, StaticCredentialProvider, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder,
         client::{HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService},
         gcp::{GcpCredential, GoogleCloudStorageBuilder}};
-    use rtdb_keys::storage::search_staging::SearchStaging;
-    use rtdb_keys::storage::disk_cache::DiskCache;
-    use rtdb_keys::storage::remote::RemoteStore;
+    use rtdb_unit_store::search_staging::SearchStaging;
+    use rtdb_unit_store::disk_cache::DiskCache;
+    use rtdb_unit_store::remote::RemoteStore;
 
     #[derive(Clone, Copy, Debug)]
     struct NoProviderRequests;
@@ -1558,7 +1558,7 @@ mod tests {
     fn builder(store: Arc<dyn ObjectStore>, staging: SearchStaging) -> SearchBuilder {
         let budget = rtdb_types::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)), budget,
-            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager), staging)
+            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager), staging)
     }
 
     async fn write_run(builder: &SearchBuilder, index: &LogicalIndex, slug: &TableSlug, source: i64) -> Result<PreparedLogicalRun> {
@@ -1630,7 +1630,7 @@ mod tests {
             _owned: rtdb_columnar::OwnedBatch::new(batch, &memory)?, with_identity: false,
             seal: None, mode: BuildMode::Postings };
         let owner = [9; 32];
-        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager, owner, &memory)?));
+        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_unit_store::artefact_io::LocalArtefactStager, owner, &memory)?));
         let mut posting = PostingPage { page, number: 3, columns: columns.len(), forward: &forward,
             revisions: Vec::new(), _scratch: Some(memory.reserve(4096)?) };
         let indexed = posting.row(0, &columns)?;

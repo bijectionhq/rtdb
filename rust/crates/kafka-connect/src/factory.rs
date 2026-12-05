@@ -4,7 +4,7 @@ use prost::Message;
 use prost_types::Any;
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_types::source::{SourceBinding, SourceCursor};
-use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
 use rtdb_types::source::KafkaClusterConfig;
 use crate::transport::BrokerTransport;

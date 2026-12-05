@@ -199,7 +199,7 @@ entity UploadTag {
 rule WriterRegistersRoots {
     -- A writer registers a root before it publishes it, and again after every trim, park or fork that changes what it retains.
     -- A registration from an earlier writer epoch than the one stored is dropped, so a superseded writer can never shrink its successor's roots.
-    -- See: keys/src/storage/root_registry.rs (register_roots), writer/src/multi/flush.rs (publish_root)
+    -- See: unit-store/src/root_registry.rs (register_roots), writer/src/multi/flush.rs (publish_root)
     when: WriterRegistersRoots(database id, epoch, roots)
 
     let registration = RootRegistration{database id}
@@ -226,7 +226,7 @@ rule CollectionPass {
     -- No pass reads the domain: an idle database with no event costs nothing.
     -- The pass starts from the database's own roots.
     -- For each candidate object it follows a reverse reference only if the birth catalog on that edge reaches the candidate.
-    -- See: reclaim/src/collection.rs (reach, BranchWalk), keys/src/storage/crypt/lineage.rs (incoming_birth_catalog, live_birth_catalogs).
+    -- See: reclaim/src/collection.rs (reach, BranchWalk), unit-store/src/crypt/lineage.rs (incoming_birth_catalog, live_birth_catalogs).
     -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
     -- It walks the current roots it finds one at a time and stops when one reaches the candidate.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member, and a lost one whose roots were released, keeps only its pins and edges.

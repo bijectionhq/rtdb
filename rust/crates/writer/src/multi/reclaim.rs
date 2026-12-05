@@ -190,7 +190,7 @@ impl ErasureView<'_> {
         }
         let Some(sink) = self.database.options.obligation_sink.clone() else { return Ok(()) };
         let set = ObligationSet { through: 0, obligations: vec![Obligation { at: meta.head().system_time, reason: ObligationReason::Revoke }] };
-        for descendant in rtdb_keys::storage::crypt::lineage::descendants(self.database.store.as_ref(), self.database.options.database).await? {
+        for descendant in rtdb_unit_store::crypt::lineage::descendants(self.database.store.as_ref(), self.database.options.database).await? {
             sink.arm(descendant, &set).await?;
         }
         Ok(())

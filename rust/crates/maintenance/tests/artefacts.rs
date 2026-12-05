@@ -17,7 +17,7 @@ use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, SnapshotSource};
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};
+use rtdb_unit_store::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{DatabaseId, Pos}};
 use tokio_util::sync::CancellationToken;

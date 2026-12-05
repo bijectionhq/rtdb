@@ -7,7 +7,7 @@ use object_store::{
     azure::{AzureAuthorizer, AzureCredentialProvider},
     client::{HttpClient, HttpConnector, HttpError, HttpErrorKind, HttpRequest, HttpRequestBody, HttpResponse, HttpService, ReqwestConnector},
 };
-use rtdb_keys::storage::remote::CopyOutcomeUnknown;
+use rtdb_unit_store::remote::CopyOutcomeUnknown;
 
 #[derive(Clone)]
 pub(super) struct CopyConnector {

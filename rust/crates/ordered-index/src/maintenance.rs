@@ -23,9 +23,9 @@ use rtdb_fold_persisted::artefact_contracts::StagedDerived;
 use rtdb_fold_persisted::io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::{ObjectStore, ReadReservation};
-use rtdb_keys::storage::cache::BufferPool;
-use rtdb_keys::storage::artefact_io::{ArtefactStager, staged_reader_sha256};
+use rtdb_unit_store::{ObjectStore, ReadReservation};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::artefact_io::{ArtefactStager, staged_reader_sha256};
 use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};
@@ -935,7 +935,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_store::{ObjectRead, ObservedRead};
-    use rtdb_keys::storage::ReservedReads;
+    use rtdb_unit_store::ReservedReads;
     use rtdb_format::data::{StoredEvent, StoredOperation, build_event_batch};
     use rtdb_types::Interval;
 
@@ -1124,8 +1124,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for ReplayStore {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ReplayStore {

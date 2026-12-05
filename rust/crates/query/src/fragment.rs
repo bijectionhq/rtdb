@@ -4,7 +4,7 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Scan, TemporalFilter};
 use rtdb_query_columnar::{FragmentBytes, encode_batch};
 use rtdb_query_scan::ScanFragment;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, TimeUnit, TransactionKey, Value};
 
 use crate::context::{Execution, QueryContext, cancelled};

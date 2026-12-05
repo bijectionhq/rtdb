@@ -16,8 +16,8 @@ use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relati
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, Iid, Interval, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use tokio_util::sync::CancellationToken;
@@ -116,7 +116,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
     persist(&state, &store).await;
     let snapshot = state.snapshot();
     let run = async |answer| {
-        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn rtdb_keys::storage::ObjectStore>, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
+        let database = DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<dyn rtdb_unit_store::ObjectStore>, 1 << 26, &rtdb_testkit::TestHostClock)), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
             .with_fragmenter(Some(Arc::new(Peer(answer))), None);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -353,7 +353,7 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
 async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain() {
     use rtdb_query_scan::{ScanFragment, TriePrefix};
     use rtdb_query::evaluate_fragment;
-    use rtdb_keys::storage::{IoRegion, ReservedReads};
+    use rtdb_unit_store::{IoRegion, ReservedReads};
     use rtdb_store::StoredObject;
     use std::{path::Path, sync::{Mutex, mpsc}, time::Duration};
     use tokio::sync::oneshot;
@@ -394,8 +394,8 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
 
     #[async_trait::async_trait]
     impl ObjectStore for PausedStore {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]

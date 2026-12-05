@@ -128,19 +128,19 @@ fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_store::ObjectStore as _;
-    use rtdb_keys::storage::crypt::CustodyVault;
+    use rtdb_unit_store::crypt::CustodyVault;
     use rtdb_fold_persisted::meta::FoldMeta;
     use std::collections::{BTreeMap, BTreeSet};
 
     use rtdb_fold_persisted::head::HeadState;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_tx::transact::TransactState;
     use rtdb_types::{MemoryBudget, Timestamp, rtdb_v1::ClaimSealer};
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use rtdb_keys::storage::crypt::{KeyRetirement, ServiceGeneration};
+    use rtdb_unit_store::crypt::{KeyRetirement, ServiceGeneration};
     use rtdb_reclaim::erase::clip::CondemnedKey;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use sha2::{Digest, Sha256};
@@ -310,7 +310,7 @@ mod tests {
         let (keys, retirement) = LocalKeyService::default().with_retirement();
         let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), keys);
         vault.create(GROUP).await.unwrap();
-        let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let head = HeadState::empty(
             rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
             rtdb_fold_persisted::pages::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),

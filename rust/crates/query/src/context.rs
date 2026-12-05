@@ -13,8 +13,8 @@ use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_fold_persisted::read::Read;
 use rtdb_fold_core::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
-use rtdb_keys::storage::cache::BufferPool;
-use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_unit_store::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, Timestamp, Value};
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -186,8 +186,8 @@ pub struct CatalogSnapshot {
     pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
-    read_lease: Option<Arc<rtdb_keys::storage::ReadLease>>,
-    read_view: Arc<async_lock::OnceCell<Arc<rtdb_keys::storage::HeldView>>>,
+    read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
+    read_view: Arc<async_lock::OnceCell<Arc<rtdb_unit_store::HeldView>>>,
     delivery_owner: Option<(Arc<dyn Send + Sync>, Instant)>,
     statement_residency: Option<Arc<dyn StatementResidency>>,
 }
@@ -245,18 +245,18 @@ impl CatalogSnapshot {
         self
     }
     /// Provider requests for this catalog's files begin only while the lease admits them.
-    pub fn with_read_lease(mut self, lease: Arc<rtdb_keys::storage::ReadLease>) -> Self { self.read_lease = Some(lease); self }
+    pub fn with_read_lease(mut self, lease: Arc<rtdb_unit_store::ReadLease>) -> Self { self.read_lease = Some(lease); self }
     pub(crate) fn host_clock(&self) -> &'static dyn rtdb_types::HostClock {
         self.databases[&self.default_database].snapshot().storage.host_clock()
     }
-    pub fn read_lease(&self) -> Option<Arc<rtdb_keys::storage::ReadLease>> {
+    pub fn read_lease(&self) -> Option<Arc<rtdb_unit_store::ReadLease>> {
         let cutoff = self.databases.values().flat_map(|database| &database.snapshot().partitions)
             .filter_map(|snapshot| snapshot.read_custody_deadline())
             .chain(self.delivery_owner.as_ref().map(|(_, cutoff)| *cutoff)).min();
         match (self.read_lease.clone(), cutoff) {
             (lease, None) => lease,
-            (Some(lease), Some(cutoff)) => Some(lease.earlier(Arc::new(rtdb_keys::storage::ReadLease::until(cutoff, self.host_clock())))),
-            (None, Some(cutoff)) => Some(Arc::new(rtdb_keys::storage::ReadLease::until(cutoff, self.host_clock()))),
+            (Some(lease), Some(cutoff)) => Some(lease.earlier(Arc::new(rtdb_unit_store::ReadLease::until(cutoff, self.host_clock())))),
+            (None, Some(cutoff)) => Some(Arc::new(rtdb_unit_store::ReadLease::until(cutoff, self.host_clock()))),
         }
     }
     pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
@@ -296,7 +296,7 @@ impl CatalogSnapshot {
         Ok(Arc::ptr_eq(&captured.storage, current))
     }
 
-    pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_keys::storage::HeldView>> {
+    pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_unit_store::HeldView>> {
         self.check_view_lease()?;
         self.read_view.get_or_try_init(|| async {
             let storage_and_custody: Vec<_> = self.databases.values().map(DatabaseCapture::snapshot).map(|database| {
@@ -304,7 +304,7 @@ impl CatalogSnapshot {
                 (Arc::clone(&database.storage), custody)
             }).collect();
             let owners = Arc::new((storage_and_custody, self.delivery_owner.clone()));
-            Ok(rtdb_keys::storage::HeldView::new(owners))
+            Ok(rtdb_unit_store::HeldView::new(owners))
         }).await.map(Arc::clone)
     }
     pub(crate) fn check_view_lease(&self) -> Result<()> {
@@ -745,7 +745,7 @@ impl QueryContext {
             self.cancellation.run_until_cancelled(self.catalog.held_view()),
         ).await.flatten().ok_or_else(cancelled)??;
         let lease = self.catalog.read_lease();
-        let work = rtdb_keys::storage::IoRegion::retaining(self.clone(), rtdb_keys::storage::IoRegion::leased(lease.clone(), work));
+        let work = rtdb_unit_store::IoRegion::retaining(self.clone(), rtdb_unit_store::IoRegion::leased(lease.clone(), work));
         let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.catalog.host_clock()));
         let work = plaintext.reading(async {
             for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
@@ -762,11 +762,11 @@ impl QueryContext {
             self.grant_delivery(&plaintext).await?;
             Ok(answer)
         });
-        rtdb_keys::storage::IoRegion::reading(view, work).await
+        rtdb_unit_store::IoRegion::reading(view, work).await
     }
 
     /// Attach the exact catalog used by a read-only action to its answer transport.
-    pub async fn retain_delivery_cut(&self, cutoff: Arc<rtdb_keys::storage::ReadLease>) -> Result<()> {
+    pub async fn retain_delivery_cut(&self, cutoff: Arc<rtdb_unit_store::ReadLease>) -> Result<()> {
         self.check_cancelled()?;
         let catalog = self.catalog.read_lease().ok_or_else(|| Anomaly::new(
             AnomalyCategory::Unavailable, "rtdb.query/no-delivery-lease", "The answer has no protected catalog lease",
@@ -821,8 +821,8 @@ impl QueryContext {
         let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory), self.catalog.host_clock()));
         let view = self.catalog.held_view().await?;
         let lease = self.catalog.read_lease();
-        let work = rtdb_keys::storage::IoRegion::leased(lease.clone(), self.grant_delivery(&plaintext));
-        let grant = rtdb_keys::storage::IoRegion::reading(view.clone(), work).await?;
+        let work = rtdb_unit_store::IoRegion::leased(lease.clone(), self.grant_delivery(&plaintext));
+        let grant = rtdb_unit_store::IoRegion::reading(view.clone(), work).await?;
         Ok(grant.holding(view, lease))
     }
 
@@ -1329,7 +1329,7 @@ mod accelerator_tests {
 #[test]
 fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use std::collections::BTreeMap;
 
     assert_eq!(crate::QueryOptions::default().spill_limit_bytes, crate::QueryOptions::UNLIMITED_SPILL);

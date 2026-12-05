@@ -16,8 +16,8 @@ use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, Comp
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::StoredObject;
 use rtdb_types::store::{Error as StorageError, ObjectKey};
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::ReservedReads;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::ReservedReads;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, TableRef, Timestamp, Value,
     kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
@@ -326,8 +326,8 @@ impl rtdb_store::ObjectStore for DenyUpload {
 
 #[async_trait]
 impl ObjectStore for DenyUpload {
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> {
         let key = name.key();
         self.uploads.lock().unwrap().push(key.clone());
         if matches!(form, rtdb_columnar::page_layout::ObjectForm::Opaque) {
@@ -337,7 +337,7 @@ impl ObjectStore for DenyUpload {
                 StorageError::PermissionDenied { key: key.to_string(), message: "secret endpoint token".into() }
             });
         }
-        rtdb_keys::storage::raw_unit::put_file(self, name, source).await
+        rtdb_unit_store::raw_unit::put_file(self, name, source).await
     }
 }
 

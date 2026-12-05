@@ -12,7 +12,7 @@ use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
-use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
+use rtdb_unit_store::{HeldView, IoRegion, ObjectStore};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, StorageVersion, TableRef};
 use tokio::sync::{Semaphore, mpsc, oneshot};

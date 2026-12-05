@@ -22,9 +22,9 @@ pub enum SearchFileFormat {
 /// history when any of them reads it.
 pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>> {
     let mut kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>> = default_search(format).artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager, ordered_index_runtime::RUNTIME)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager, ordered_index_runtime::RUNTIME)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
         kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
@@ -35,12 +35,12 @@ pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_fold
 fn default_search(format: SearchFileFormat) -> SearchServices {
     let bytes = 256 << 20;
     let runtime = match format {
-        SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-        SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-        SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
-        SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Paged => rtdb_search::SearchRuntime::new(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Tree => rtdb_search::SearchRuntime::with_tree_files(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
+        SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_unit_store::artefact_io::LocalArtefactStager),
     };
-    SearchServices { artefact_kinds: vec![runtime.artefacts(rtdb_keys::storage::search_staging::SearchStaging::Unavailable)], indexes: vec![runtime.accelerator()] }
+    SearchServices { artefact_kinds: vec![runtime.artefacts(rtdb_unit_store::search_staging::SearchStaging::Unavailable)], indexes: vec![runtime.accelerator()] }
 }
 struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_types::HostClock) -> NodeServices {
@@ -58,8 +58,8 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
 ) -> (NodeServices, Vec<Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>>) {
     let search = default_search(format);
     let artefact_kinds: Vec<_> = search.artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
-        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_unit_store::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold_persisted::artefact_contracts::ArtefactKind<PartitionValue>>,
     ]).collect();
     let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,

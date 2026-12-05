@@ -53,7 +53,7 @@ async fn bind_failure_drops_previously_opened_listeners_without_starting_node_ta
     let config = NodeConfiguration::from_yaml_with_environment(&format!("server: {{port: 0}}\nflightSql: null\nhealthz: {{port: {port}}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display()), &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     assert!(open(config).await.is_err());
     assert!(TcpStream::connect(occupied.local_addr().unwrap()).await.is_ok());
-    let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 12345, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock).unwrap(); cache.close_and_wait().await;
+    let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path(), 12345, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock).unwrap(); cache.close_and_wait().await;
 }
 
 #[tokio::test]
@@ -65,7 +65,7 @@ async fn closing_without_run_releases_bound_listeners_and_resource_owners() {
     driver.close_without_run().await.unwrap(); assert!(server.node().cancellation().is_cancelled());
     for address in [addresses.pgwire, addresses.flight_sql].into_iter().flatten() { assert!(TcpStream::connect(address).await.is_err()); }
     drop(server);
-    let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 12345, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock).unwrap(); cache.close_and_wait().await;
+    let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path(), 12345, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock).unwrap(); cache.close_and_wait().await;
 }
 
 #[tokio::test]

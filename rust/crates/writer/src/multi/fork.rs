@@ -103,7 +103,7 @@ impl Forks<'_> {
         let mut catalog = empty.with_fold(head.catalog.fold().clone()).step(through, &CatalogEvent::Advance)
             .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
         // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
-        let tag = rtdb_keys::storage::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
+        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
         let memory = &self.database.catalogs.memory;
         for table in head.catalog.tables() {
             if *table == rtdb_fold_core::temporal::time_map::receipts_table() || table.stores_expiring_transaction_metadata() {
@@ -204,7 +204,7 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
-            if rtdb_keys::storage::disposal::disposed(self.database.store.as_ref(), child.0).await? {
+            if rtdb_unit_store::disposal::disposed(self.database.store.as_ref(), child.0).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(child.0.as_bytes()) {
@@ -230,7 +230,7 @@ impl Forks<'_> {
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
-            if rtdb_keys::storage::disposal::disposed(store, child).await? || rtdb_keys::storage::root_registry::has_registered_root(store, child).await? {
+            if rtdb_unit_store::disposal::disposed(store, child).await? || rtdb_unit_store::root_registry::has_registered_root(store, child).await? {
                 self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
                 released.push(child);
             }
@@ -238,7 +238,7 @@ impl Forks<'_> {
         if !released.is_empty() {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             for child in released {
-                rtdb_keys::storage::disposal::forget_left_child(self.database.store.as_ref(), self.database.options.database, child).await?;
+                rtdb_unit_store::disposal::forget_left_child(self.database.store.as_ref(), self.database.options.database, child).await?;
             }
             self.database.flush_read().collect_or_warn().await;
         }
@@ -346,7 +346,7 @@ impl Forks<'_> {
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
             let newest = self.database.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root));
-            rtdb_keys::storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, newest).await?;
+            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, newest).await?;
             let reaching = self.database.fork_history().newest_retained(None)
                 .filter(|(_, root_publish)| cap.is_some_and(|cap| cap <= root_publish.t_through))
                 .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
@@ -358,7 +358,7 @@ impl Forks<'_> {
                 .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
-            rtdb_keys::storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
+            rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
             let parent = self.root_checkpoint(self.database.state().coordinates.lsn(at)?).await?;
             let window = self.database.state().transactions.head().meta.readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
@@ -431,8 +431,8 @@ impl Forks<'_> {
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::meta::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
-        rtdb_keys::storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
-        rtdb_keys::storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
+        rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
         let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
         self.database.install_committed(state);
         let cap = self.fork_cap(from).await?;

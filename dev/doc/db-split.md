@@ -22,7 +22,7 @@ The writer dissolution used existing crates throughout.
 | 4 · fold | `multi/roots.rs` root image codec, checkpoint reads, and birth, loss-successor and tagged root writes | `rtdb-fold-persisted::placed_roots` and its `publication` adapter |
 | 4 · fold | `multi/seat.rs` won and withdrawn capabilities, root recovery, verified predecessor walk and reseal | `rtdb-fold-persisted::placed_roots::recovery` |
 | 5 · writer | Parent-root fetching for fork and recovery checks | `rtdb-writer::parent_roots` |
-| 3 · keys | Root registry, disposal tombstones and retained lineage pins | `rtdb-keys::storage` |
+| 3 · keys | Root registry, disposal tombstones and retained lineage pins | `rtdb-unit-store` |
 | 4 · fold | `domain/erase_ledger.rs` cached erase and revocation reads, masking leases and record I/O | `rtdb-index-ledger::erase_ledger` |
 | 4 · fold | `domain/erase_predicate.rs`, erase ledger mark and source-read contracts | `rtdb-index-mask::erase_predicate` and `rtdb-index-mask` |
 | 5 · writer | Store lease admission, expiry and recovery grace | `rtdb-writer::multi::store_hold` |

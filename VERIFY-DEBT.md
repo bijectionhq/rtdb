@@ -1902,3 +1902,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(log): bypass the head feed for annex raises` (eg-s8/s4s5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib an_annex_only_cas_preserves_the_scope_and_publishes_no_head_change`.
 
 - `fix(adapter): drain pool-watch changes to a byte budget` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-cell --lib drain_preserves_the_first_entry_that_does_not_fit` and `cargo test --locked -p rtdb-adapter-server --lib page_budget_counts_accumulated_lifecycle_and_preserves_the_previous_change`.
+- `refactor(storage): split unit storage from lineage keys` (w3c5b). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --lib`, `cargo test --locked -p rtdb-unit-store --features remote --test remote_lifetime`, `cargo test --locked -p rtdb-unit-store --test read_tiers`, and `cargo check --locked --tests --all-features`.

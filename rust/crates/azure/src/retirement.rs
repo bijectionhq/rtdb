@@ -11,7 +11,7 @@ use object_store::{
     path::Path,
 };
 use rtdb_types::store::{ObjectKey, Error, Result};
-use rtdb_keys::storage::remote::ExactAllocationDeletion;
+use rtdb_unit_store::remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;
 

@@ -1,5 +1,5 @@
 use object_store::{Attribute, Attributes, path::Path};
-use rtdb_keys::storage::remote::ProviderVersioning;
+use rtdb_unit_store::remote::ProviderVersioning;
 use rtdb_types::S3ObjectNamespace;
 use uuid::Uuid;
 

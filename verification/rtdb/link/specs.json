@@ -81,7 +81,7 @@
     }
   },
   "key_state": {
-    "rust/crates/keys/src/storage/crypt/key_state.rs": {
+    "rust/crates/unit-store/src/crypt/key_state.rs": {
       "creation_tag": "RTDB.Erase.Keys.creation_tag",
       "destruction_tag": "RTDB.Erase.Keys.destruction_tag"
     }

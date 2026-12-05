@@ -7,7 +7,7 @@ use rtdb_fold_persisted::read::Read;
 use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_query::ClaimReads;
 use rtdb_fold_persisted::table_catalog::Admission;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, TransactionKey, TxId, rtdb_v1::{ClaimEvidence, claim_scope}};
 
 use super::{OpenTransaction, SqlResolve};

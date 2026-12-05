@@ -12,7 +12,7 @@ use async_lock::OnceCell;
 use parking_lot::Mutex;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result};
 use rtdb_types::AnomalyKind;
 
@@ -579,7 +579,7 @@ mod tests {
     use super::*;
     use super::super::{TREE_FORMAT_VERSION, tree_file::ordinal};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::{ObjectStore};
+    use rtdb_unit_store::{ObjectStore};
 
     #[cfg(feature = "experiments")]
     #[test]

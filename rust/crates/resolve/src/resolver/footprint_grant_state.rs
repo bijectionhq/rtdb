@@ -864,7 +864,7 @@ mod tests {
 
     fn grant_test_context(memory: &Arc<MemoryBudget>) -> super::super::ResolveContext {
         use rtdb_query::QueryOptions;
-        use rtdb_keys::storage::cache::BufferPool;
+        use rtdb_unit_store::cache::BufferPool;
         use tokio_util::sync::CancellationToken;
 
         struct AllowRoles;

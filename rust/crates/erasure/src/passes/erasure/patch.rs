@@ -10,7 +10,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_fold_persisted::inventory::CatalogTrie;
 use rtdb_fold_core::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
+use rtdb_unit_store::ObjectStore;
 use rtdb_keys::UnitName;
 use rtdb_types::store::page_view::PatchPage;
 use rtdb_keys::{keyrings::Successor, unit::UnitHeader};

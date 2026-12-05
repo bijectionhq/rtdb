@@ -1,4 +1,4 @@
-use rtdb_keys::storage::crypt::tokens::{TokenAuthority, TokenIssuer};
+use rtdb_unit_store::crypt::tokens::{TokenAuthority, TokenIssuer};
 use rtdb_types::{
     Result, Timestamp,
     read_tokens::{CustodyReadProof, PageToken},

@@ -13,14 +13,16 @@ use rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_types::store::{Error, ObjectKey};
 use zeroize::Zeroizing;
 
-use crate::storage::crypt::random_key;
+use ring::rand::{SecureRandom, SystemRandom};
 use crate::unit::{self, SealingKeyring};
 
 pub struct RecordPayload(Zeroizing<Vec<u8>>);
 
 impl RecordPayload {
     pub fn new(plaintext: &[u8]) -> Result<Self> {
-        let salt = random_key()?;
+        let mut salt = Zeroizing::new([0; 32]);
+        SystemRandom::new().fill(&mut *salt)
+            .map_err(|_| Anomaly::fault("rtdb.crypt/randomness", "System randomness unavailable"))?;
         Ok(Self::with_salt(&salt, plaintext))
     }
 

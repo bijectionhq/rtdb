@@ -9,7 +9,7 @@ use rtdb_fold_persisted::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
 use rtdb_log::segment_log::Epoch;

@@ -26,7 +26,7 @@ rtdb-format.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
-rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-types.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -37,6 +37,7 @@ tracing.workspace = true
 parking_lot.workspace = true
 tokio.workspace = true
 rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-testkit.workspace = true
 rtdb-expr.workspace = true
 

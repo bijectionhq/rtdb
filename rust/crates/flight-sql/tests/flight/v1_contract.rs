@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 
 #[tokio::test]
 async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission() {
@@ -732,7 +732,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 
 #[tokio::test]
 async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
-    use rtdb_keys::storage::crypt::KeyService;
+    use rtdb_unit_store::crypt::KeyService;
     use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
     use rtdb_session::serving::Attachment;
@@ -746,16 +746,16 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let token_gen = fixture_generation(database, 0);
     let data_gen = fixture_generation(database, 1);
     let successor_gen = fixture_generation(database, 2);
-    let token_key = rtdb_keys::storage::crypt::tokens::TokenKey::create(keys.as_ref(), token_gen).await.unwrap();
+    let token_key = rtdb_unit_store::crypt::tokens::TokenKey::create(keys.as_ref(), token_gen).await.unwrap();
     keys.create(data_gen).await.unwrap();
     keys.create(successor_gen).await.unwrap();
 
-    let tokens = rtdb_keys::storage::crypt::tokens::TokenAuthority::new(database, Arc::clone(&keys), token_gen.domain, Arc::new(FixtureTokenKeys(token_key)));
+    let tokens = rtdb_unit_store::crypt::tokens::TokenAuthority::new(database, Arc::clone(&keys), token_gen.domain, Arc::new(FixtureTokenKeys(token_key)));
 
     /// The Multi writer's reads, under page tokens from `tokens` and the key generation the test names active.
     struct FencedExactDriver {
         inner: Arc<Attachment>,
-        tokens: rtdb_keys::storage::crypt::tokens::TokenAuthority,
+        tokens: rtdb_unit_store::crypt::tokens::TokenAuthority,
         keys: Arc<dyn KeyService>,
         database: uuid::Uuid,
         active_generation: AtomicU64,
@@ -2539,13 +2539,13 @@ async fn rtdb_v1_remote_consumer() {
     assert!(trailer.basis.is_some());
 }
 
-struct FixtureTokenKeys(rtdb_keys::storage::crypt::tokens::TokenKey);
+struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
-fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_keys::storage::crypt::ServiceGeneration {
-    rtdb_keys::storage::crypt::ServiceGeneration { domain: rtdb_types::object_keys::legacy_database_id(database), generation }
+fn fixture_generation(database: uuid::Uuid, generation: u64) -> rtdb_unit_store::crypt::ServiceGeneration {
+    rtdb_unit_store::crypt::ServiceGeneration { domain: rtdb_types::object_keys::legacy_database_id(database), generation }
 }
 
-fn condemn(generation: rtdb_keys::storage::crypt::ServiceGeneration) -> rtdb_reclaim::erase::clip::CondemnedKey {
+fn condemn(generation: rtdb_unit_store::crypt::ServiceGeneration) -> rtdb_reclaim::erase::clip::CondemnedKey {
     use rtdb_reclaim::{
         EdgeSet, Edges, Name, Position, SourcePosition, SourceWatermarks, Src, State, grant, install, release_allocation,
     };
@@ -2570,10 +2570,10 @@ fn condemn(generation: rtdb_keys::storage::crypt::ServiceGeneration) -> rtdb_rec
 }
 
 #[async_trait]
-impl rtdb_keys::storage::crypt::tokens::TokenKeys for FixtureTokenKeys {
-    async fn current(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenKey> { Ok(self.0.clone()) }
+impl rtdb_unit_store::crypt::tokens::TokenKeys for FixtureTokenKeys {
+    async fn current(&self) -> Result<rtdb_unit_store::crypt::tokens::TokenKey> { Ok(self.0.clone()) }
 
-    async fn get(&self, number: u64) -> Result<Option<rtdb_keys::storage::crypt::tokens::TokenKey>> {
+    async fn get(&self, number: u64) -> Result<Option<rtdb_unit_store::crypt::tokens::TokenKey>> {
         Ok((number == self.0.generation().generation).then(|| self.0.clone()))
     }
 }

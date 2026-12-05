@@ -11,7 +11,7 @@ use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_fold_persisted::meta::FoldMeta;
 use rtdb_query::StatementResidency;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::{ObjectStore};
+use rtdb_unit_store::{ObjectStore};
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
     EntityId, Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId, Value,

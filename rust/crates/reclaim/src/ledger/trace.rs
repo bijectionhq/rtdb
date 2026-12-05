@@ -160,7 +160,7 @@ fn observe_cas(
     });
 }
 
-impl rtdb_keys::storage::ledger::CasObserver for CasObservation {
+impl rtdb_unit_store::ledger::CasObserver for CasObservation {
     fn finished(&self, expected: u64, replacement: u64, result: &Result<bool>) {
         observe_cas(Some(self), expected, replacement, result);
     }

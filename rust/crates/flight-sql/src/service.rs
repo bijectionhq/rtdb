@@ -1159,7 +1159,7 @@ mod tests {
     #[tokio::test]
     async fn routed_streaming_deadline_is_capped_before_loading_encrypted_batches() {
         use std::time::Duration;
-        use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
+        use rtdb_unit_store::{HeldView, ReadLease, sealing::PlaintextView};
 
         let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
         let long = plaintext.grant().await.unwrap().holding(HeldView::new(Arc::new(())),

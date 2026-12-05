@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32Array, cast::AsArray, types::{Int32Type, Int64Type, UInt32Type}};
 use arrow_buffer::{Buffer, MutableBuffer};
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{EventHeader, Iid, Interval, MemoryBudget, MemoryReservation, Result, Timestamp};
 use sha2::{Digest, Sha256};
 use crate::rank_windows::{document_range, window_of};
@@ -866,7 +866,7 @@ mod tests {
     use rtdb_format::log::proto::SearchRun;
     use rtdb_types::object_keys::TableSlug;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::{ObjectStore};
+    use rtdb_unit_store::{ObjectStore};
     use rtdb_text::{Query, Scorer};
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
     use rtdb_types::{EntityId, EventOp, Interval, TemporalBounds, Timestamp};
@@ -915,7 +915,7 @@ mod tests {
         let columns = ["body".to_owned()];
         let (slug, mut run, _, _) = logical_run(&columns)?;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
-        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
 
         let opened = runtime.logical_file(&storage, &slug, &run, &columns).await?;
         let warm = runtime.logical_file(&storage, &slug, &run, &columns).await?;
@@ -932,7 +932,7 @@ mod tests {
         let (slug, run, bytes, range) = logical_run(&columns)?;
         let store = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20, &rtdb_testkit::TestHostClock));
-        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let key = ObjectKey::new(run.object_key()?)?;
 
         let mut corrupted = bytes.clone();
@@ -944,7 +944,7 @@ mod tests {
         store.put(&key, bytes.clone().into()).await?;
         runtime.open_logical(&storage, &slug, &run, &columns, true).await?;
 
-        let constrained = crate::SearchRuntime::with_logical_search(0, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let constrained = crate::SearchRuntime::with_logical_search(0, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         constrained.logical_file(&storage, &slug, &run, &columns).await?;
         Ok(())
     }

@@ -4,7 +4,7 @@ use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
 use rtdb_types::Result;
-use rtdb_keys::storage::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
+use rtdb_unit_store::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
 
 /// Upstream's `RemoteBufferPool` counters and the bytes the disk cache fetched without keeping, in the order `traffic_totals` lists them.
 const TRAFFIC: [&str; 4] = ["disk-cache-misses", "buffer-pool.network.read", "buffer-pool.network.write", "disk-cache-unkept-bytes"];
@@ -120,7 +120,7 @@ mod tests {
         let store = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let key = rtdb_types::store::ObjectKey::new("object").unwrap();
         rtdb_store::ObjectStore::put(store.as_ref(), &key, bytes::Bytes::from_static(b"bytes")).await.unwrap();
-        let pool = rtdb_keys::storage::cache::BufferPool::with_budget(store, Arc::clone(&budget));
+        let pool = rtdb_unit_store::cache::BufferPool::with_budget(store, Arc::clone(&budget));
         drop(pool.get(&key).await.unwrap());
         drop(pool.get(&key).await.unwrap());
         let counter = |rows: &CatalogRows<CatalogMetric>, expected: &str| rows.rows().iter().find_map(|row| match row { CatalogMetric::Counter { name, count, .. } if name == expected => Some(*count), _ => None });

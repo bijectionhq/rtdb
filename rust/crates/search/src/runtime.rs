@@ -1,6 +1,6 @@
 //! A node's shared search state: what scans and the lane reuse across queries, jobs and databases.
 
-use rtdb_keys::storage::artefact_io::{ArtefactStager, stage_blocking};
+use rtdb_unit_store::artefact_io::{ArtefactStager, stage_blocking};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
@@ -18,7 +18,7 @@ use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_fold_persisted::snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::Instant;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
@@ -904,7 +904,7 @@ impl SearchRuntime {
     }
 
     pub fn accelerator(self: &Arc<Self>) -> Arc<SearchAccelerator> { Arc::new(SearchAccelerator::with_runtime(Arc::clone(self))) }
-    pub fn artefacts(self: &Arc<Self>, staging: rtdb_keys::storage::search_staging::SearchStaging) -> Arc<SearchArtefacts> {
+    pub fn artefacts(self: &Arc<Self>, staging: rtdb_unit_store::search_staging::SearchStaging) -> Arc<SearchArtefacts> {
         Arc::new(SearchArtefacts::new(Arc::clone(self), staging))
     }
 
@@ -1382,7 +1382,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
-        use rtdb_keys::storage::ObjectStore;
+        use rtdb_unit_store::ObjectStore;
         use rtdb_types::store::ObjectKey;
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
@@ -1391,7 +1391,7 @@ mod tests {
         let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a2f3-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &rows, "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let file = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         assert_eq!(pool.retained_bytes(), 0, "nothing was read through the buffer pool");
         store.delete(&key).await.unwrap();
@@ -1406,7 +1406,7 @@ mod tests {
     async fn query_built_files_coalesce_and_keep_residency_through_eviction() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_keys::storage::ObjectStore;
+        use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         let (memory, cancellation) = (rtdb_types::MemoryBudget::new(1 << 30), CancellationToken::new());
@@ -1419,7 +1419,7 @@ mod tests {
         };
         store.put(&data, data_file()).await.unwrap();
         let columns = vec!["body".to_string()];
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let trie: rtdb_types::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
         let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
         let (first, second) = tokio::join!(
@@ -1450,7 +1450,7 @@ mod tests {
         drop(matches);
         assert_eq!(runtime.built.lock().residency.used_bytes(), 0);
 
-        let small = SearchRuntime::new(2, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let small = SearchRuntime::new(2, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let refused = MemoryBudget::new(1);
         assert!(matches!(small.built("xtdb", &pool, build(), &refused, &cancellation).await,
             Err(error) if error.code == "rtdb/memory-budget-exceeded"));
@@ -1477,14 +1477,14 @@ mod tests {
     async fn kept_files_give_way_to_a_buffer_pool_they_have_filled() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_keys::storage::ObjectStore;
+        use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
         let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put,
             values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} another{} overdue", index * 7)))] }).collect();
         let bytes = crate::build_search_file(&columns, &rows, "job").unwrap();
         let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2, &rtdb_testkit::TestHostClock));
-        let runtime = SearchRuntime::new(1 << 30, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 30, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let keys: Vec<_> = (0..4).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
         for key in &keys { store.put(key, bytes.clone().into()).await.unwrap(); }
         for key in &keys { assert!(runtime.file("xtdb", &pool, key, &columns).await.is_ok(), "{key}"); }
@@ -1494,13 +1494,13 @@ mod tests {
     async fn an_opened_search_file_is_read_once_and_reopened_only_after_it_is_forgotten() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_keys::storage::ObjectStore;
+        use rtdb_unit_store::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24, &rtdb_testkit::TestHostClock));
         let columns = vec!["body".to_string()];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a1f1-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &[], "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let first = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         store.delete(&key).await.unwrap();
         pool.invalidate(&key).await.unwrap();
@@ -1526,7 +1526,7 @@ mod live_coverage_tests {
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
         use rtdb_query_scan::LiveSearchTerms;
         let memory = MemoryBudget::new(8 << 20);
-        let runtime = SearchRuntime::new(4 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(4 << 20, &rtdb_unit_store::artefact_io::LocalArtefactStager);
         let token = CancellationToken::new();
         let root = LiveTable::new(TableRef::new("public", "docs"), Default::default());
         let append = |table: &LiveTable, id: i64, body: &str| {

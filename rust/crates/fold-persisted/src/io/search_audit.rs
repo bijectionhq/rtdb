@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::log::proto::{ArtefactRecord, SearchRun};
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Iid, MemoryBudget, Result, Timestamp, object_keys::TableSlug};
 
 /// Content inspection of persisted search files during erasure.

@@ -1,6 +1,4 @@
-//! Lineage keyrings, authenticated units and storage I/O.
-
-pub mod storage;
+//! Lineage keyrings, unit sealing and unit names.
 
 mod cipher;
 pub mod keyrings;

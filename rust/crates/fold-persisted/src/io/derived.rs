@@ -4,7 +4,7 @@
 use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
 use rtdb_types::object_keys::{TrieKey, published_object_key};
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::{ObjectStore, allocation::ObjectAllocator};
+use rtdb_unit_store::{ObjectStore, allocation::ObjectAllocator};
 use rtdb_keys::UnitName;
 use rtdb_types::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
@@ -79,7 +79,7 @@ pub async fn publish_derived_run(output: DerivedOutput<'_>, publisher: &dyn Deri
             if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
                 return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
             }
-            (version, rtdb_keys::storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
+            (version, rtdb_unit_store::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
         }
     };
     let file = publication::DerivedFile {
@@ -120,7 +120,7 @@ pub fn any_published(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[Tr
 mod tests {
     use rtdb_store::ObjectStore as _;
 
-    use rtdb_keys::storage::artefact_io::staged_file_sha256;
+    use rtdb_unit_store::artefact_io::staged_file_sha256;
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use rtdb_format::PublishRecord;

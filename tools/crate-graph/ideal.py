@@ -17,7 +17,7 @@ TARGET = REPO / 'dev/doc/crate-graph-target.md'
 
 BANDS = {
     'Foundation': 'columnar format java-date observe pg-codec text types',
-    'Storage and log': 'azure gcs identity keys log s3 store store-fs tls',
+    'Storage and log': 'azure gcs identity keys log s3 store store-fs tls unit-store',
     'Index': 'fold-core fold-persisted',
     'Write path': 'erasure maintenance reclaim tx writer',
     'Query engine': 'expr ordered-index plan query query-aggregate query-columnar query-functions '
@@ -63,11 +63,11 @@ LOWER_LAYERS = {
 USES = {
     'fold-persisted': 'fold-core',
     'log': 'identity',
-    'keys': 'store',
-    'azure': 'keys store',
-    'gcs': 'keys store',
-    's3': 'keys store',
-    'store-fs': 'keys store',
+    'unit-store': 'keys store',
+    'azure': 'keys store unit-store',
+    'gcs': 'keys store unit-store',
+    's3': 'keys store unit-store',
+    'store-fs': 'keys store unit-store',
     'kafka': 'tls',
     'kafka-connect': 'tx',
     'pg-source': 'tx',
@@ -80,8 +80,8 @@ USES = {
     'query-columnar': 'plan',
     'query-functions': 'expr plan query-columnar',
     'query-aggregate': 'expr plan query-columnar query-functions',
-    'query-operators': 'expr keys plan query-aggregate query-columnar query-functions store',
-    'query-scan': 'expr keys plan query-columnar query-functions store',
+    'query-operators': 'expr keys unit-store plan query-aggregate query-columnar query-functions store',
+    'query-scan': 'expr keys unit-store plan query-columnar query-functions store',
     'resolve': 'sql tx',
     'edge': 'cell identity',
     'auth': 'plan',
@@ -127,7 +127,7 @@ def permits(src_crate, dst_crate, kind):
         return target in {'Foundation', 'Storage and log'}
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
-            return dst in QUERY_CORE | {'keys', 'store'} or target in LOWER_LAYERS[source]
+            return dst in QUERY_CORE | {'keys', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
         if src in {'query-scan', 'query-operators'}:
             return target in LOWER_LAYERS[source]
         return target == 'Foundation'

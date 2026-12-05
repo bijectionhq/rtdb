@@ -40,7 +40,7 @@ for label, m in zip(('today', 'hygiene', 'moves'), M):
           f"{sum(1 for n in C for d in m.G[n] if any(d in m.closure(x) for x in m.G[n] if x != d))}")
     print("  critical path:", ' -> '.join(x.replace('rtdb-', '') for x in m.path(t)))
 print(f"\n{'crate':22} {'depth':>12} {'closure':>12} {'pulled prod lines':>26}")
-for n in ['rtdb-log', 'rtdb-keys', 'rtdb-java-date', 'rtdb-metrics', 'rtdb-kafka', 'rtdb-kafka-connect', 'rtdb-query',
+for n in ['rtdb-log', 'rtdb-keys', 'rtdb-unit-store', 'rtdb-java-date', 'rtdb-metrics', 'rtdb-kafka', 'rtdb-kafka-connect', 'rtdb-query',
           'rtdb-search', 'rtdb-tx', 'rtdb-writer', 'rtdb-session', 'rtdb-node', 'rtdb-pgwire', 'rtdb-cell', 'rtdb-edge', 'rtdb-multi', 'rtdb-host']:
     d = [m.depth(n) for m in M]; c = [len(m.closure(n)) for m in M]; p = [prod[n] + sum(prod[x] for x in m.closure(n)) for m in M]
     print(f"{n:22} {d[0]:3}->{d[1]:3}->{d[2]:3} {c[0]:3}->{c[1]:3}->{c[2]:3} {p[0]:8}->{p[1]:8}->{p[2]:8}")

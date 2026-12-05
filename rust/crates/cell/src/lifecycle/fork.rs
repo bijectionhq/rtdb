@@ -137,7 +137,7 @@ impl CellLifecycle {
                     && fork.filtered.is_none()
             } else {
                 matches!(self.storage.forks.child_birth(parent, child).await?,
-                    rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
+                    rtdb_unit_store::crypt::lineage::ChildBirth::Forked { at, as_of } if at == cut.position
                         && as_of.is_none_or(|time| Some(time) == cut.time_micros))
             };
             return if same_birth { Ok(Outcome::Created { db: child }) } else {

@@ -13,8 +13,8 @@ use object_store::path::Path;
 use rtdb_types::kernel::Settled;
 use rtdb_store::strong_entity_tag;
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_keys::storage::{IoRegion, valid_object_version};
-use rtdb_keys::storage::remote::{ClassicUploadInventory, ExactAllocationDeletion, PublicationResult, PublicationUploads, provider_path};
+use rtdb_unit_store::{IoRegion, valid_object_version};
+use rtdb_unit_store::remote::{ClassicUploadInventory, ExactAllocationDeletion, PublicationResult, PublicationUploads, provider_path};
 use rtdb_types::{
     Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace,
     S3TombstoneCondition, S3TombstoneTarget,
@@ -274,7 +274,7 @@ impl VersionedInventory {
                 for entry in page.versions() {
                     let path = entry.key().filter(|key| key.starts_with(&scope))
                         .ok_or_else(|| unavailable("S3 returned a version outside its directory"))?;
-                    let key = rtdb_keys::storage::remote::decode_provider_key(path.strip_prefix(&base)
+                    let key = rtdb_unit_store::remote::decode_provider_key(path.strip_prefix(&base)
                         .ok_or_else(|| unavailable("S3 returned a version outside the storage root"))?)?;
                     let id = entry.version_id().filter(|id| valid_object_version(id.as_bytes()))
                         .ok_or_else(|| unavailable("S3 returned a version with no immutable identity"))?;
@@ -865,7 +865,7 @@ mod tests {
     use object_store::path::Path;
 
     use super::*;
-    use rtdb_keys::storage::ObjectStore;
+    use rtdb_unit_store::ObjectStore;
     use crate::{S3Config, S3Credentials};
 
     #[tokio::test]
@@ -1175,7 +1175,7 @@ mod tests {
 
     #[tokio::test]
     async fn versions_delete_markers_and_pending_uploads_are_purged_under_the_encoded_deployment_prefix() {
-        use rtdb_keys::storage::provider_publication::ProviderPublication;
+        use rtdb_unit_store::provider_publication::ProviderPublication;
         let Ok(endpoint) = std::env::var("RTDB_S3_ENDPOINT") else { return };
         let endpoint_url = url::Url::parse(&endpoint).unwrap();
         if !matches!(endpoint_url.host(), Some(url::Host::Ipv4(host)) if host.is_loopback()) { return; }
@@ -1194,7 +1194,7 @@ mod tests {
             .versioning_configuration(VersioningConfiguration::builder().status(BucketVersioningStatus::Enabled).build())
             .send().await.unwrap();
 
-        let cell = config.open_cell(&root, &remotes, rtdb_keys::storage::IoRegion::new()).await.unwrap();
+        let cell = config.open_cell(&root, &remotes, rtdb_unit_store::IoRegion::new()).await.unwrap();
         let observed_key = ObjectKey::new("observed/logical ~file").unwrap();
         let physical_key = Path::from(format!("{}/{observed_key}", inventory.root)).to_string();
         assert_eq!(cell.retirement_version(&observed_key).await.unwrap(), None);

@@ -8,7 +8,7 @@ use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::{KeptFork, Record};
 use rtdb_fold_persisted::meta::{FoldMetaEffect, FoldMetaView, PinnedRoot, Restore};
-use rtdb_keys::storage::receipt_seals;
+use rtdb_unit_store::receipt_seals;
 use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::sealed_frame::SealedBirth;
 use rtdb_types::writer_seal::WriterSeal;
@@ -307,7 +307,7 @@ impl Forks<'_> {
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
-        let archive = rtdb_keys::storage::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
         let range = archive_range(&segment, at);
         if !archive.contains(range).await? {
             let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
@@ -558,7 +558,7 @@ impl ForkHistory<'_> {
     async fn fork_birth_proof(&self, log: &DatabaseLog, observed: &HeadObservation, basis: u64) -> Result<Option<SealedBirth>> {
         let birth = observed.fork_birth(&log.db).map_err(log_anomaly)?;
         if birth.is_some() || log.scoped_heads.is_some() { return Ok(birth); }
-        use rtdb_keys::storage::seal_archive::Archive;
+        use rtdb_unit_store::seal_archive::Archive;
         let options = &self.database.options;
         if let Some((frame, witness)) = Archive::new(self.database.store.as_ref(), &options.domain, options.database).birth().await? {
             let birth = SealedBirth { witness, frame };

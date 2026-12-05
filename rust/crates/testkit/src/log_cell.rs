@@ -20,7 +20,7 @@ macro_rules! log_cell_fixture {
         };
         use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
         use rtdb_log::{DatabaseLog, LogLimits};
-        use rtdb_keys::storage::ObjectStore;
+        use rtdb_unit_store::ObjectStore;
         use rtdb_types::{Anomaly, AnomalyCategory, Result};
         use uuid::Uuid;
 

@@ -30,7 +30,7 @@ use logkeeper_contract::{
     Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
-use rtdb_keys::storage::crypt::lineage::ChildBirth;
+use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_fold_persisted::meta::Restore;
 use rtdb_types::applied_cut::{RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
@@ -720,7 +720,7 @@ impl ForkStorage for FakeStorage {
     }
 
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
-        Box::pin(async move { rtdb_keys::storage::crypt::lineage::child_birth(self.objects.as_ref(), parent.0, child.0).await })
+        Box::pin(async move { rtdb_unit_store::crypt::lineage::child_birth(self.objects.as_ref(), parent.0, child.0).await })
     }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {

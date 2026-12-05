@@ -4,7 +4,7 @@ use crate::{Grant, DatabaseId, erase::clip::CondemnedKey};
 use rtdb_types::{Anomaly, kernel::{KeyName, Settled}};
 
 use rtdb_types::store::{Error, Result};
-use rtdb_keys::storage::retirement::Retirement;
+use rtdb_unit_store::retirement::Retirement;
 
 use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};
 

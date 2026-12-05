@@ -6,7 +6,7 @@ macro_rules! writer_cell_fixture {
         use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
         use logkeeper_contract::Lsn;
-        use rtdb_keys::storage::crypt::StorageDomain;
+        use rtdb_unit_store::crypt::StorageDomain;
         use rtdb_fold_persisted::table_catalog::Limits;
         use rtdb_keys::keyrings::UnitKeyrings;
         use $crate::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
@@ -119,8 +119,8 @@ macro_rules! writer_cell_fixture {
             }
 
             /// The cell's store as a node reads it: its units opened under their keyrings.
-            pub fn units(&self) -> Arc<dyn rtdb_keys::storage::ObjectStore> {
-                Arc::new(rtdb_keys::storage::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+            pub fn units(&self) -> Arc<dyn rtdb_unit_store::ObjectStore> {
+                Arc::new(rtdb_unit_store::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
             }
 
             pub fn new() -> Self {

@@ -11,7 +11,7 @@ macro_rules! memory_store_fixture {
         use rtdb_columnar::page_layout::ObjectForm;
         use rtdb_store::{ObjectRead, Condition, PutOutcome, Tag, StoredObject, digest_mismatch, sha256, wrong_size};
         use rtdb_types::store::{Error, ObjectKey, Result};
-        use rtdb_keys::storage::{ObjectStore, ReservedReads, StoredUnit, ledger::Ledger, object_store::checked_range};
+        use rtdb_unit_store::{ObjectStore, ReservedReads, StoredUnit, ledger::Ledger, object_store::checked_range};
         use rtdb_keys::UnitName;
         use rtdb_types::kernel::Settled;
 
@@ -102,8 +102,8 @@ macro_rules! memory_store_fixture {
         #[async_trait]
         impl ObjectStore for MemoryStore {
 
-            async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-            async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+            async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+            async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
         }
 
         impl ReservedReads for MemoryStore {
@@ -112,12 +112,12 @@ macro_rules! memory_store_fixture {
         }
 
         #[async_trait]
-        impl rtdb_keys::storage::retirement::Retirement for MemoryStore {
+        impl rtdb_unit_store::retirement::Retirement for MemoryStore {
             fn ledger(&self) -> rtdb_types::Result<Ledger> {
                 Ok(self.reclamation.get_or_init(Ledger::memory).clone())
             }
 
-            async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_keys::storage::retirement::DeletionObserver) -> Result<Settled> {
+            async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_unit_store::retirement::DeletionObserver) -> Result<Settled> {
                 let outcome = if self.objects.write().remove(key).is_some() {
                     Settled::Deleted
                 } else {

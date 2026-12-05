@@ -49,7 +49,7 @@ use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Catalog, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::cache::{BufferPool};
+use rtdb_unit_store::cache::{BufferPool};
 #[cfg(test)]
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow};
 #[cfg(test)]
@@ -850,7 +850,7 @@ mod tests {
 
     use rtdb_types::StructFields;
     use super::*;
-    use rtdb_keys::storage::ReservedReads;
+    use rtdb_unit_store::ReservedReads;
     use std::ops::Range;
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
@@ -866,7 +866,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::{ObjectRead, StoredObject};
     use rtdb_types::store::Result as StorageResult;
-    use rtdb_keys::storage::ObjectStore;
+    use rtdb_unit_store::ObjectStore;
     use rtdb_format::trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
@@ -1523,7 +1523,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let cursor_open = memory.used_bytes();
         let candidate_extent = if files_used == 0 { 0 } else { std::mem::size_of::<&CatalogTrie>() + 256 };
         let selected_extent = if files_used == 0 { 0 } else { std::mem::size_of::<usize>() + 256 };
-        let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<(PageReader, (ObjectKey, rtdb_keys::storage::cache::View))>() + 256 };
+        let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<(PageReader, (ObjectKey, rtdb_unit_store::cache::View))>() + 256 };
         let stack_extent = if files_used == 0 { 0 } else { 4 * std::mem::size_of::<MetadataVisit>() + 256 };
         if files_used != 0 {
             let pressure = memory.reserve(memory.limit_bytes() - cursor_open - (candidate_extent - 1)).unwrap();
@@ -1999,8 +1999,8 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[async_trait]
     impl ObjectStore for ScanStore {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {
@@ -2159,7 +2159,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
-            let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_testkit::TestHostClock).unwrap();
+            let cache = rtdb_unit_store::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_testkit::TestHostClock).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20, &rtdb_testkit::TestHostClock));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
@@ -2771,7 +2771,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             let (left, mut execution, memory) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
             let context = Arc::get_mut(&mut execution.context).unwrap();
             context.options.join_build_rows = 1;
-            context.spill = Arc::new(rtdb_query_operators::spill::SpillRegion::for_storage(spill_limit, false, &rtdb_keys::storage::spill::LocalSpillStorage));
+            context.spill = Arc::new(rtdb_query_operators::spill::SpillRegion::for_storage(spill_limit, false, &rtdb_unit_store::spill::LocalSpillStorage));
             let mut right = left.clone();
             right.columns[0].id = ColumnId(10);
             let condition = Expr::binary(BinaryOp::Eq, left.columns[0].expression(), right.columns[0].expression());
@@ -3639,7 +3639,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
-        let budget = rtdb_keys::storage::cache::CacheBudget::new(64, &rtdb_testkit::TestHostClock);
+        let budget = rtdb_unit_store::cache::CacheBudget::new(64, &rtdb_testkit::TestHostClock);
         let mut fixtures = Vec::new();
         for _ in 0..2 {
             let (state, table, _, store, _) = persisted_page_fixture().await;

@@ -1,6 +1,6 @@
 # ObjectStore reads
 
-`rtdb_keys::storage::ObjectStore` reads an object's bytes through two methods.
+`rtdb_unit_store::ObjectStore` reads an object's bytes through two methods.
 `read_object(key, ObjectRead)` returns the bytes; `observe_object(key, ObservedRead)` returns them with the physical version of the response that supplied them.
 The variant says which tiers may serve the read and what the store checks, so a caller names one read rather than picking among near-synonyms.
 

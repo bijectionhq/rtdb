@@ -1,0 +1,654 @@
+//! Native trie files use fixed, independently authenticated frames.
+//! An authenticated header binds the length and digest of the entire plaintext.
+//! Each frame binds that identity, the logical object key and its frame index.
+
+use std::{
+    fs::File,
+    io::{self, Read, Seek},
+    ops::Range,
+    path::PathBuf,
+};
+
+use rtdb_types::store::{Error, ObjectKey, Result};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use bytes::Bytes;
+use ring::digest::{Context, SHA256, digest};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+use rtdb_keys::{Cipher, SEALED_OVERHEAD};
+
+pub const FRAME_BYTES: usize = 64 * 1024;
+const FRAME_STRIDE: usize = FRAME_BYTES + SEALED_OVERHEAD;
+const HEADER_BYTES: usize = 8 + 32;
+pub const SEALED_HEADER_BYTES: usize = HEADER_BYTES + SEALED_OVERHEAD;
+
+pub fn framed(key: &ObjectKey) -> bool {
+    let key = key.as_str();
+    primary_data(key)
+        || run_index(key)
+        || key.parse::<rtdb_types::object_keys::PhysicalObjectName>().is_ok()
+        || rtdb_types::object_keys::is_ranged_artefact(key)
+        || rtdb_types::object_keys::is_ranged_spatial_artefact(key)
+        || rtdb_types::object_keys::table_page_digest(key, rtdb_types::object_keys::TERM_DIRECTORY_PAGE_OWNER).is_some()
+}
+
+pub(crate) fn primary_data(key: &str) -> bool {
+    key.starts_with("tables/") && key.contains("/data/") && key.ends_with(".arrow")
+}
+
+pub fn run_index(key: &str) -> bool {
+    key.starts_with("tables/") && key.contains("/meta/") && key.ends_with(".arrow")
+}
+
+pub(crate) fn sealed_prefix_end(key: &ObjectKey, length: usize, prefix_length: usize) -> Result<usize> {
+    sealed_size(key, length)?;
+    let frames = prefix_length.div_ceil(FRAME_BYTES);
+    Ok(frame_boundary(length, frames))
+}
+
+fn frame_boundary(length: usize, index: usize) -> usize {
+    SEALED_HEADER_BYTES + index * SEALED_OVERHEAD + length.min(index.saturating_mul(FRAME_BYTES))
+}
+
+fn invalid(key: &ObjectKey) -> Error {
+    Error::ConflictingObject(key.to_string())
+}
+
+pub(crate) fn sealed_size(key: &ObjectKey, length: usize) -> Result<usize> {
+    let overhead = if framed(key) {
+        length
+            .div_ceil(FRAME_BYTES)
+            .checked_mul(SEALED_OVERHEAD)
+            .and_then(|frames| frames.checked_add(SEALED_HEADER_BYTES))
+    } else {
+        Some(SEALED_OVERHEAD)
+    };
+    overhead
+        .and_then(|overhead| length.checked_add(overhead))
+        .ok_or_else(|| Error::Task("Encrypted object length overflow".into()))
+}
+
+pub(crate) fn plaintext_size(key: &ObjectKey, length: u64) -> Result<u64> {
+    if !framed(key) {
+        return Ok(length.saturating_sub(SEALED_OVERHEAD as u64));
+    }
+    let frames = length
+        .checked_sub(SEALED_HEADER_BYTES as u64)
+        .ok_or_else(|| invalid(key))?;
+    let tail = frames % FRAME_STRIDE as u64;
+    let tail = if tail == 0 {
+        0
+    } else {
+        tail.checked_sub(SEALED_OVERHEAD as u64)
+            .filter(|length| *length > 0)
+            .ok_or_else(|| invalid(key))?
+    };
+    Ok(frames / FRAME_STRIDE as u64 * FRAME_BYTES as u64 + tail)
+}
+
+#[derive(Clone, Copy)]
+pub struct FramedObject {
+    length: usize,
+    identity: [u8; 32],
+}
+
+impl FramedObject {
+    fn new(plaintext: &[u8]) -> Self {
+        let mut identity = [0; 32];
+        identity.copy_from_slice(digest(&SHA256, plaintext).as_ref());
+        Self {
+            length: plaintext.len(),
+            identity,
+        }
+    }
+
+    pub fn length(&self) -> usize {
+        self.length
+    }
+    fn frame_count(&self) -> usize {
+        self.length.div_ceil(FRAME_BYTES)
+    }
+
+    fn header_associated(key: &ObjectKey) -> String {
+        format!("\0rtdb-frame-header/v1/{}", key.as_str())
+    }
+
+    fn frame_associated(&self, key: &ObjectKey, index: usize) -> String {
+        format!(
+            "\0rtdb-frame/v1/{}/{index}/{}/{}",
+            self.length,
+            URL_SAFE_NO_PAD.encode(self.identity),
+            key.as_str()
+        )
+    }
+
+    pub fn seal_header(&self, cipher: &Cipher, key: &ObjectKey) -> Result<Bytes> {
+        let mut sealed = Vec::with_capacity(SEALED_HEADER_BYTES);
+        self.append_header(cipher, key, &mut sealed)?;
+        Ok(sealed.into())
+    }
+
+    fn append_header(&self, cipher: &Cipher, key: &ObjectKey, sealed: &mut Vec<u8>) -> Result<()> {
+        let mut header = [0; HEADER_BYTES];
+        header[..8].copy_from_slice(&(self.length as u64).to_be_bytes());
+        header[8..].copy_from_slice(&self.identity);
+        cipher.append_deterministic(&Self::header_associated(key), &header, sealed)
+    }
+
+    pub(crate) fn open_header(cipher: &Cipher, key: &ObjectKey, sealed: &[u8]) -> Result<Self> {
+        if sealed.len() != SEALED_HEADER_BYTES {
+            return Err(invalid(key));
+        }
+        let header = cipher.open(&Self::header_associated(key), sealed)?;
+        if header.len() != HEADER_BYTES {
+            return Err(invalid(key));
+        }
+        let length = u64::from_be_bytes(header[..8].try_into().map_err(|_| invalid(key))?);
+        let length = usize::try_from(length).map_err(|_| invalid(key))?;
+        sealed_size(key, length)?;
+        Ok(Self {
+            length,
+            identity: header[8..].try_into().map_err(|_| invalid(key))?,
+        })
+    }
+
+    pub(crate) fn covering_frames(&self, key: &ObjectKey, range: &Range<u64>) -> Result<Range<usize>> {
+        if range.start > range.end || range.end > self.length as u64 {
+            return Err(Error::InvalidRange {
+                key: key.to_string(),
+                start: range.start,
+                end: range.end,
+                length: self.length as u64,
+            });
+        }
+        if range.is_empty() {
+            return Ok(0..0);
+        }
+        Ok(range.start as usize / FRAME_BYTES..(range.end as usize).div_ceil(FRAME_BYTES))
+    }
+
+    fn boundary(&self, index: usize) -> usize {
+        frame_boundary(self.length, index)
+    }
+
+    pub(crate) fn physical_range(&self, frames: &Range<usize>) -> Range<u64> {
+        self.boundary(frames.start) as u64..self.boundary(frames.end) as u64
+    }
+
+    pub(crate) fn seal_frames(
+        &self,
+        cipher: &Cipher,
+        key: &ObjectKey,
+        first: usize,
+        plaintext: &[u8],
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        for (offset, frame) in plaintext.chunks(FRAME_BYTES).enumerate() {
+            cipher.append_deterministic(&self.frame_associated(key, first + offset), frame, out)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn open_frames(
+        &self,
+        cipher: &Cipher,
+        key: &ObjectKey,
+        frames: Range<usize>,
+        sealed: &[u8],
+    ) -> Result<Bytes> {
+        if frames.start > frames.end || frames.end > self.frame_count() {
+            return Err(invalid(key));
+        }
+        let expected = self.physical_range(&frames);
+        if sealed.len() as u64 != expected.end - expected.start {
+            return Err(invalid(key));
+        }
+        let mut plaintext = Vec::with_capacity(sealed.len() - frames.len() * SEALED_OVERHEAD);
+        let mut offset = 0;
+        for index in frames {
+            let length = self.boundary(index + 1) - self.boundary(index);
+            cipher.append_opened(
+                &self.frame_associated(key, index),
+                &sealed[offset..offset + length],
+                &mut plaintext,
+            )?;
+            offset += length;
+        }
+        Ok(plaintext.into())
+    }
+}
+
+pub struct FramedFile {
+    source: PathBuf,
+    file: File,
+    layout: FramedObject,
+}
+
+pub(in crate::sealing) enum PreparedFile {
+    Framed(FramedFile),
+    Buffered(Bytes),
+}
+
+pub(in crate::sealing) fn prepare_file(source: PathBuf) -> Result<PreparedFile> {
+    let read_error = |error| file_error(&source, error);
+    let file = File::open(&source).map_err(read_error)?;
+    prepare_file_handle(source, file)
+}
+
+pub(in crate::sealing) fn prepare_file_handle(source: PathBuf, mut file: File) -> Result<PreparedFile> {
+    let read_error = |error| file_error(&source, error);
+    if !file.metadata().map_err(read_error)?.is_file() || file.rewind().is_err() {
+        let mut body = Vec::new();
+        file.read_to_end(&mut body).map_err(read_error)?;
+        return Ok(PreparedFile::Buffered(body.into()));
+    }
+
+    let mut hash = Context::new(&SHA256);
+    let mut length = 0usize;
+    let mut frame = [0; FRAME_BYTES];
+    loop {
+        let count = read(&mut file, &mut frame).map_err(read_error)?;
+        if count == 0 {
+            break;
+        }
+        length = length
+            .checked_add(count)
+            .ok_or_else(|| Error::Task("Encrypted object length overflow".into()))?;
+        hash.update(&frame[..count]);
+    }
+    file.rewind().map_err(read_error)?;
+    let identity = hash.finish().as_ref().try_into().expect("SHA-256 width");
+    Ok(PreparedFile::Framed(FramedFile {
+        source,
+        file,
+        layout: FramedObject { length, identity },
+    }))
+}
+
+fn file_error(source: &std::path::Path, error: io::Error) -> Error {
+    Error::Task(format!("cannot read {}: {error}", source.display()))
+}
+
+fn read(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
+    loop {
+        match file.read(buffer) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => return result,
+        }
+    }
+}
+
+impl FramedFile {
+    pub(in crate::sealing) async fn matches(self, existing: &[u8]) -> Result<bool> {
+        let mut file = tokio::fs::File::from_std(self.file);
+        let mut frame = vec![0; FRAME_BYTES];
+        let mut remaining = Some(existing);
+        loop {
+            let count = file
+                .read(&mut frame)
+                .await
+                .map_err(|error| file_error(&self.source, error))?;
+            if count == 0 {
+                return Ok(remaining == Some(&[]));
+            }
+            remaining = remaining.and_then(|bytes| bytes.strip_prefix(&frame[..count]));
+        }
+    }
+
+    pub(in crate::sealing) fn seal(
+        self,
+        cipher: &Cipher,
+        key: &ObjectKey,
+        prefix: &[u8],
+    ) -> Result<Bytes> {
+        let Self {
+            source,
+            mut file,
+            layout,
+        } = self;
+        let read_error = |error| file_error(&source, error);
+        let mut output = FileSealer::new(cipher, key, layout, prefix)?;
+        let mut frame = [0; FRAME_BYTES];
+        for index in 0..layout.frame_count() {
+            let count = (layout.length - index * FRAME_BYTES).min(FRAME_BYTES);
+            match file.read_exact(&mut frame[..count]) {
+                Ok(()) => output.append(index, &frame[..count])?,
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(read_error(error)),
+            }
+        }
+        let is_at_end = read(&mut file, &mut frame[..1]).map_err(read_error)? == 0;
+        if let (true, Some(sealed)) = (is_at_end, output.finish()) {
+            return Ok(sealed);
+        }
+        // A same-length edit can invalidate the digest already written to the header.
+        file.rewind().map_err(read_error)?;
+        let mut body = Vec::new();
+        file.read_to_end(&mut body).map_err(read_error)?;
+        seal_object_prefixed(cipher, key, prefix, &body)
+    }
+
+    pub(in crate::sealing) async fn seal_async(
+        self,
+        cipher: &Cipher,
+        key: &ObjectKey,
+        prefix: &[u8],
+    ) -> Result<Bytes> {
+        let Self {
+            source,
+            file,
+            layout,
+        } = self;
+        let mut file = tokio::fs::File::from_std(file);
+        let read_error = |error| file_error(&source, error);
+        let mut output = FileSealer::new(cipher, key, layout, prefix)?;
+        let mut frame = vec![0; FRAME_BYTES];
+        for index in 0..layout.frame_count() {
+            let count = (layout.length - index * FRAME_BYTES).min(FRAME_BYTES);
+            match file.read_exact(&mut frame[..count]).await {
+                Ok(_) => output.append(index, &frame[..count])?,
+                Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(read_error(error)),
+            }
+        }
+        let is_at_end = file.read(&mut frame[..1]).await.map_err(read_error)? == 0;
+        if let (true, Some(sealed)) = (is_at_end, output.finish()) {
+            return Ok(sealed);
+        }
+        file.rewind().await.map_err(read_error)?;
+        let mut body = Vec::new();
+        file.read_to_end(&mut body).await.map_err(read_error)?;
+        seal_object_prefixed(cipher, key, prefix, &body)
+    }
+}
+
+struct FileSealer<'a> {
+    key: &'a ObjectKey,
+    cipher: &'a Cipher,
+    layout: FramedObject,
+    sealed: Vec<u8>,
+    expected_length: usize,
+    hash: Context,
+}
+
+impl<'a> FileSealer<'a> {
+    fn new(
+        cipher: &'a Cipher,
+        key: &'a ObjectKey,
+        layout: FramedObject,
+        prefix: &[u8],
+    ) -> Result<Self> {
+        let expected_length = prefixed_size(key, layout.length, prefix.len())?;
+        let mut sealed = Vec::with_capacity(expected_length);
+        sealed.extend_from_slice(prefix);
+        layout.append_header(cipher, key, &mut sealed)?;
+        Ok(Self {
+            key,
+            cipher,
+            layout,
+            sealed,
+            expected_length,
+            hash: Context::new(&SHA256),
+        })
+    }
+
+    fn append(&mut self, index: usize, frame: &[u8]) -> Result<()> {
+        self.hash.update(frame);
+        self.layout
+            .seal_frames(self.cipher, self.key, index, frame, &mut self.sealed)
+    }
+
+    fn finish(self) -> Option<Bytes> {
+        (self.sealed.len() == self.expected_length
+            && self.hash.finish().as_ref() == self.layout.identity)
+            .then(|| self.sealed.into())
+    }
+}
+
+fn prefixed_size(key: &ObjectKey, length: usize, prefix: usize) -> Result<usize> {
+    sealed_size(key, length)?
+        .checked_add(prefix)
+        .ok_or_else(|| Error::Task("Sealed publication length overflow".into()))
+}
+
+pub(super) fn seal_object(cipher: &Cipher, key: &ObjectKey, plaintext: &[u8]) -> Result<Bytes> {
+    seal_object_prefixed(cipher, key, &[], plaintext)
+}
+
+pub(super) fn seal_object_prefixed(
+    cipher: &Cipher,
+    key: &ObjectKey,
+    prefix: &[u8],
+    plaintext: &[u8],
+) -> Result<Bytes> {
+    if !framed(key) {
+        return cipher.seal_deterministic_prefixed(key.as_str(), prefix, plaintext);
+    }
+    let header = FramedObject::new(plaintext);
+    let mut sealed = Vec::with_capacity(prefixed_size(key, plaintext.len(), prefix.len())?);
+    sealed.extend_from_slice(prefix);
+    header.append_header(cipher, key, &mut sealed)?;
+    header.seal_frames(cipher, key, 0, plaintext, &mut sealed)?;
+    Ok(sealed.into())
+}
+
+pub(super) fn open_object(cipher: &Cipher, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
+    if !framed(key) {
+        return cipher.open(key.as_str(), sealed);
+    }
+    let head = sealed
+        .get(..SEALED_HEADER_BYTES)
+        .ok_or_else(|| invalid(key))?;
+    let header = FramedObject::open_header(cipher, key, head)?;
+    open_framed_object(cipher, key, sealed, header)
+}
+
+fn open_framed_object(
+    cipher: &Cipher,
+    key: &ObjectKey,
+    sealed: &[u8],
+    header: FramedObject,
+) -> Result<Bytes> {
+    let plaintext = header.open_frames(
+        cipher,
+        key,
+        0..header.frame_count(),
+        &sealed[SEALED_HEADER_BYTES..],
+    )?;
+    if FramedObject::new(&plaintext).identity != header.identity {
+        return Err(invalid(key));
+    }
+    Ok(plaintext)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shared_history_and_allocated_search_runs_admit_framed_ranges() {
+        use super::framed;
+        use rtdb_types::store::ObjectKey;
+
+        let key = |name: &str| ObjectKey::new(format!("tables/public$docs/{name}")).unwrap();
+        assert!(framed(&key(
+            "artefacts/l00-rc-b00/entity-history/headers-2-v2.bin"
+        )));
+        assert!(framed(&key(
+            "artefacts/l00-rc-b00/search/docs_body~a1f16w-v1.bin"
+        )));
+    }
+
+    use super::*;
+
+    #[test]
+    fn ranged_spatial_postings_use_authenticated_frames() {
+        use rtdb_types::object_keys::{ArtefactId, SPATIAL_ARTEFACT_KIND, TableSlug, spatial_posting_id};
+
+        let table = TableSlug::for_oid(16_384);
+        let trie = "l00-rc-b00".parse().unwrap();
+        let key = |id: &ArtefactId| ObjectKey::new(table.artefact_key(&trie, SPATIAL_ARTEFACT_KIND, id, 1).unwrap()).unwrap();
+        assert!(framed(&key(&spatial_posting_id(16_390))));
+        assert!(!framed(&key(&ArtefactId::new(16_390, "f2"))));
+    }
+
+    #[test]
+    fn an_allocated_file_is_bound_to_its_fresh_frame_address() {
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let first = ObjectKey::new("~objects/00000000000040008000000000000001/00").unwrap();
+        let second = ObjectKey::new("~objects/00000000000040008000000000000001/01").unwrap();
+        let data = vec![3; FRAME_BYTES + 1];
+        assert!(framed(&first));
+        let encoded = seal_object(&cipher, &first, &data).unwrap();
+        assert_eq!(
+            open_object(&cipher, &first, &encoded).unwrap().as_ref(),
+            &data
+        );
+        assert!(open_object(&cipher, &second, &encoded).is_err());
+    }
+
+    #[tokio::test]
+    async fn arrow_byte_path_framed_file_matches_the_original_authenticated_object_bytes() {
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let name = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
+        let temp = tempfile::NamedTempFile::new().unwrap();
+        for size in [0, 1, FRAME_BYTES, FRAME_BYTES * 2 + 19] {
+            let plaintext: Vec<_> = (0..size).map(|index| (index % 251) as u8).collect();
+            std::fs::write(temp.path(), &plaintext).unwrap();
+            let layout = FramedObject::new(&plaintext);
+            let mut old = layout.seal_header(&cipher, &name).unwrap().to_vec();
+            for (index, frame) in plaintext.chunks(FRAME_BYTES).enumerate() {
+                old.extend_from_slice(&cipher.seal_deterministic(&layout.frame_associated(&name, index), frame).unwrap());
+            }
+            let PreparedFile::Framed(file) = prepare_file(temp.path().to_path_buf()).unwrap() else { panic!("expected a regular file") };
+            let sealed = file.seal_async(&cipher, &name, &[]).await.unwrap();
+            assert_eq!(sealed.as_ref(), old);
+            assert_eq!(open_object(&cipher, &name, &sealed).unwrap().as_ref(), plaintext);
+        }
+    }
+
+    #[test]
+    fn sealing_byte_path_frames_match_individually_sealed_bytes() {
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let name = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
+        for length in [0, 1, FRAME_BYTES, FRAME_BYTES * 2 + 13] {
+            let body: Vec<_> = (0..length).map(|index| (index % 251) as u8).collect();
+            let layout = FramedObject::new(&body);
+            let mut header = (length as u64).to_be_bytes().to_vec();
+            header.extend_from_slice(&layout.identity);
+            let mut expected = cipher
+                .seal_deterministic(&FramedObject::header_associated(&name), &header)
+                .unwrap()
+                .to_vec();
+            for (index, frame) in body.chunks(FRAME_BYTES).enumerate() {
+                expected.extend_from_slice(
+                    &cipher
+                        .seal_deterministic(&layout.frame_associated(&name, index), frame)
+                        .unwrap(),
+                );
+            }
+            let sealed = seal_object(&cipher, &name, &body).unwrap();
+            assert_eq!(sealed.as_ref(), expected);
+            assert_eq!(open_object(&cipher, &name, &sealed).unwrap().as_ref(), body);
+            if length > FRAME_BYTES {
+                let frames = 1..layout.frame_count();
+                let physical = layout.physical_range(&frames);
+                assert_eq!(
+                    layout
+                        .open_frames(
+                            &cipher,
+                            &name,
+                            frames,
+                            &sealed[physical.start as usize..physical.end as usize]
+                        )
+                        .unwrap()
+                        .as_ref(),
+                    &body[FRAME_BYTES..],
+                );
+                let mut damaged = sealed.to_vec();
+                *damaged.last_mut().unwrap() ^= 1;
+                assert!(open_object(&cipher, &name, &damaged).is_err());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn sealing_byte_path_reseals_a_changed_source_with_its_observed_digest() {
+        let source = tempfile::NamedTempFile::new().unwrap();
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
+        for is_async in [false, true] {
+            for replacement in [
+                vec![4; FRAME_BYTES + 7],
+                vec![8; 3],
+                vec![9; FRAME_BYTES * 2 + 1],
+            ] {
+                std::fs::write(source.path(), vec![3; FRAME_BYTES + 7]).unwrap();
+                let PreparedFile::Framed(file) = prepare_file(source.path().to_path_buf()).unwrap()
+                else {
+                    panic!("a regular file must use framed sealing");
+                };
+                std::fs::write(source.path(), &replacement).unwrap();
+                let sealed = if is_async {
+                    file.seal_async(&cipher, &key, &[]).await.unwrap()
+                } else {
+                    file.seal(&cipher, &key, &[]).unwrap()
+                };
+                assert_eq!(sealed, seal_object(&cipher, &key, &replacement).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn framed_objects_require_the_framed_encoding_and_complete_body() {
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let name = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
+        let other = ObjectKey::new("tables/orders/data/l00-rc-b01.arrow").unwrap();
+        let data = vec![3; FRAME_BYTES + 1];
+        let unframed = cipher.seal_deterministic(name.as_str(), &data).unwrap();
+        assert!(open_object(&cipher, &name, &unframed).is_err());
+        let framed = seal_object(&cipher, &name, &data).unwrap();
+        assert_eq!(open_object(&cipher, &name, &framed).unwrap().as_ref(), data.as_slice());
+        assert!(open_object(&cipher, &other, &framed).is_err());
+        assert!(open_object(&cipher, &name, &framed[..framed.len() - 1]).is_err());
+        let mut corrupt = framed.to_vec();
+        corrupt[SEALED_HEADER_BYTES] ^= 1;
+        assert!(open_object(&cipher, &name, &corrupt).is_err());
+    }
+
+    #[test]
+    fn a_frame_cannot_move_between_files_contents_or_positions() {
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let key = ObjectKey::new("tables/t/data/l00-rc-b00.arrow").unwrap();
+        let other = ObjectKey::new("tables/t/data/l00-rc-b01.arrow").unwrap();
+        let bytes = vec![3; FRAME_BYTES * 2 + 19];
+        let sealed = seal_object(&cipher, &key, &bytes).unwrap();
+        assert_eq!(
+            plaintext_size(&key, sealed.len() as u64).unwrap(),
+            bytes.len() as u64
+        );
+        assert_eq!(
+            open_object(&cipher, &key, &sealed).unwrap().as_ref(),
+            bytes.as_slice()
+        );
+        assert!(open_object(&cipher, &other, &sealed).is_err());
+
+        let layout =
+            FramedObject::open_header(&cipher, &key, &sealed[..SEALED_HEADER_BYTES]).unwrap();
+        let window = FRAME_BYTES as u64 - 7..FRAME_BYTES as u64 + 10;
+        assert_eq!(layout.covering_frames(&key, &window).unwrap(), 0..2);
+        let first = layout.physical_range(&(0..1));
+        let second = layout.physical_range(&(1..2));
+        let first = first.start as usize..first.end as usize;
+        let second = second.start as usize..second.end as usize;
+
+        let mut changed = bytes.clone();
+        changed[0] ^= 1;
+        let changed = seal_object(&cipher, &key, &changed).unwrap();
+        let mut spliced = sealed.to_vec();
+        spliced[first.clone()].copy_from_slice(&changed[first.clone()]);
+        assert!(open_object(&cipher, &key, &spliced).is_err());
+
+        let mut reordered = sealed.to_vec();
+        reordered[first].copy_from_slice(&sealed[second]);
+        assert!(open_object(&cipher, &key, &reordered).is_err());
+    }
+}

@@ -17,7 +17,8 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 | [`rtdb-kafka`](../../rust/crates/kafka/README.adoc) | log | Provides the Kafka log backend and its client transport. |
 | [`rtdb-log`](../../rust/crates/log/README.adoc) | log | Owns database log framing, fencing, witnessed time and Logkeeper integration. |
 | [`rtdb-store`](../../rust/crates/store/README.adoc) | store | Defines byte transport and conditional register operations. |
-| [`rtdb-keys`](../../rust/crates/keys/README.adoc) | keys | Owns lineage keyrings, sealing, admitted byte access and caches. |
+| [`rtdb-keys`](../../rust/crates/keys/README.adoc) | keys | Owns lineage keyrings, unit sealing and unit names. |
+| [`rtdb-unit-store`](../../rust/crates/unit-store/README.adoc) | storage | Owns admitted byte access, unit storage and caches. |
 | [`rtdb-expr`](../../rust/crates/expr/README.adoc) | fold | Evaluates typed scalar expressions and SQL values. |
 | [`rtdb-fold-core`](../../rust/crates/fold-core/README.adoc) | fold | Decides log application, temporal visibility, erase masks and writer fences. |
 | [`rtdb-fold-persisted`](../../rust/crates/fold-persisted/README.adoc) | fold | Owns the installed index, catalog folds, held snapshots and persisted reads. |
@@ -72,7 +73,7 @@ The current rules are in [RTDB crate architecture](crate-graph-target.md).
 - `rtdb-observe` lets the storage and fold bands use observation ports without bringing in the concrete metrics runtime.
 - `rtdb-pg-codec` lets the PostgreSQL source and server use the same encoding without depending on each other.
 - `rtdb-types` owns the Store scope shared by the grant verifier and the Store protocol.
-- `rtdb-keys` supplies the passive staging and read adapters used by fold and maintenance.
+- `rtdb-unit-store` supplies the passive staging and read adapters used by fold and maintenance.
 - `rtdb-reclaim` supplies reclaim decisions and evidence below the erasure driver.
 - The cloud and local storage providers, Kafka and PostgreSQL source are separate packages.
 - The KMS implementations remain available through KeyHome and the host AWS feature.

@@ -4,7 +4,7 @@ use rtdb_types::MemoryBudget;
 use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, LogicalType, Timestamp, Value};
 use serde::Deserialize;
 use serde_json::json;

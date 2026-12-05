@@ -12,7 +12,7 @@ use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr:
 use rtdb_format::{data::PutText, metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_keys::storage::cache::{BufferPool, CacheLease};
+use rtdb_unit_store::cache::{BufferPool, CacheLease};
 use rtdb_plan::{Expr, Field, OwnedPage, PageBuilder, QualifiedTable, Scan, ScanCounts, Schema, TemporalFilter};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, Anomaly, EventHeader, EventOp, Iid, Interval, Result, StatsSeed, TableRef, TemporalBounds, Timestamp, Value};

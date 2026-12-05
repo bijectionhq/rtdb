@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_types::MemoryBudget;
 use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer};
 use rtdb_format::trie::TrieConfig;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_plan::{Expr, RelationNode};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;

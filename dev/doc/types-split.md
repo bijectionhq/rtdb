@@ -163,7 +163,7 @@ Keep the pure `ForkFilter` and `LineageDbId` values in Foundation, with ancestor
 Move the pure shared rendezvous score, rank and golden vectors into `rtdb-value`.
 The cell keeps its own candidate filtering and placement policy.
 Delete the unused generic candidate walk, pressure and reservation API once the cut confirms it still has only crate-local test callers.
-The peer cache in keys still consumes only rank and owns its cache target selection. [Peer cache selection](../../rust/crates/keys/src/storage/peer_cache/mod.rs)
+The peer cache in keys still consumes only rank and owns its cache target selection. [Peer cache selection](../../rust/crates/unit-store/src/peer_cache/mod.rs)
 
 ## Log, Store and identity
 

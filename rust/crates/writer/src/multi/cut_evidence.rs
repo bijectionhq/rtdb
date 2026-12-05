@@ -1,6 +1,6 @@
 use rtdb_fold_persisted::meta::FoldMetaView;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
-use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
+use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 use rtdb_types::seal_pack::{self, malformed as invalid_evidence};
 use rtdb_log::{DatabaseLog, log_error, restorable_floor::RestorableFloor};
 use rtdb_types::writer_seal::WriterSeal;
@@ -13,7 +13,7 @@ const ARCHIVE_PAGE: usize = 128;
 
 /// Reads an Exact cut from its segment pack.
 pub async fn read_kept_cut(
-    store: &dyn rtdb_keys::storage::ObjectStore, domain: &str, database: Uuid, at: Lsn,
+    store: &dyn rtdb_unit_store::ObjectStore, domain: &str, database: Uuid, at: Lsn,
 ) -> Result<Option<([u8; 32], WriterSeal)>> {
     Archive::new(store, domain, database).cut(at.0).await
 }

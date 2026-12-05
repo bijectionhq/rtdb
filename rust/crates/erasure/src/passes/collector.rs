@@ -56,7 +56,7 @@ impl DisposalEffects for Collector {
     }
 
     async fn parent(&self, database: Uuid) -> Result<Option<Uuid>> {
-        Ok(rtdb_keys::storage::crypt::lineage::lineage(self.storage.store().as_ref(), database).await?.parent())
+        Ok(rtdb_unit_store::crypt::lineage::lineage(self.storage.store().as_ref(), database).await?.parent())
     }
 
     async fn record_retirement(&self, database: Uuid) -> Result<()> {
@@ -64,7 +64,7 @@ impl DisposalEffects for Collector {
     }
 
     async fn mark_disposed(&self, database: Uuid, parent: Option<Uuid>) -> Result<()> {
-        rtdb_keys::storage::disposal::DisposalTombstone::write(self.storage.store().as_ref(), database, parent).await
+        rtdb_unit_store::disposal::DisposalTombstone::write(self.storage.store().as_ref(), database, parent).await
     }
 
     async fn collect(&self, database: Uuid) -> Result<()> {

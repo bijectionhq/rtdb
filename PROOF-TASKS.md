@@ -384,7 +384,7 @@ No prover runs until the final pass: a written task names its checker command in
   An existing decision remains recoverable or replayable through the terminal register.
 - mutation control (already-ended order): In `rust/crates/cell/src/lifecycle/terminal.rs`, replace `Place::Ended { moved: None } => TerminalMode::Recover` with `Place::Ended { moved: None } => TerminalMode::Order` to route the ended head through `Begin::Decide`.
   `a_plain_drop_refuses_a_terminal_seal_without_creating_a_register` must fail its absent-register assertion.
-- files (successor and expected-time checks): `rust/crates/cell/src/decide.rs` (`successor_fork`, `expected_time_holds`), `rust/crates/keys/src/storage/crypt/lineage.rs` (`child_birth`, `record_child`), `rust/crates/fold-persisted/src/persisted/batch_times.rs` (`recorded_time`); callers for context: `rust/crates/cell/src/lifecycle/terminal.rs` (`CellLifecycle::{seal_terminal, not_forked_at}`), `rust/crates/cell/src/lifecycle/terminal/order.rs` (`seal_terminal`), `rust/crates/fold-persisted/src/placed_roots.rs` (`put_birth_root`).
+- files (successor and expected-time checks): `rust/crates/cell/src/decide.rs` (`successor_fork`, `expected_time_holds`), `rust/crates/unit-store/src/crypt/lineage.rs` (`child_birth`, `record_child`), `rust/crates/fold-persisted/src/persisted/batch_times.rs` (`recorded_time`); callers for context: `rust/crates/cell/src/lifecycle/terminal.rs` (`CellLifecycle::{seal_terminal, not_forked_at}`), `rust/crates/cell/src/lifecycle/terminal/order.rs` (`seal_terminal`), `rust/crates/fold-persisted/src/placed_roots.rs` (`put_birth_root`).
 - obligation (already-ended order): An order from `Place::Ended { moved: None }` cannot take `Begin::Decide`.
   An absent register yields `Gone` without a write, and an existing decision can be recovered or replayed.
 - obligation (successor): (1) `child_birth(parent, child)` is `Forked { at, as_of }` exactly when `parent`'s manifest lists `child` and `child`'s manifest records `born_of = Parent { parent, Fork { at, as_of } }`, `NotForked` when `parent` does not list it or `child` records another parent or a `DeclaredLoss` birth, and `Unrecorded` exactly when `parent` lists it and `child` records no parent; (2) since `put_birth_root` records the child's side before the parent's, and the fork's `at` and `as_of` are those of the `ForkRoot` it writes, `Forked` names the cut the child was born at; (3) `successor_fork` is `At` exactly on `Forked { at, as_of }` with `at = expected.position` and `as_of` absent, or not before the expected time where that is present; `NotAt` carries the fork's own cut for any other `Forked`, none for `NotForked`; `Unrecorded` maps to the retryable refusal and never to `At`; (4) a successor order can take `Begin::Decide` only after `successor_fork` answered `At`, and reads no head of the successor, so the answer is independent of the successor's pool and of whether it is awake.
@@ -913,18 +913,18 @@ No prover runs until the final pass: a written task names its checker command in
 - status: written 53c94d6852
 - claimed: codex-rtdb 2026-12-04T20:13:38+0100
 - proof: The mounted sources, Verus mutation controls and the key-state link now follow the keys crate.
-- Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/keys/src/storage/crypt/` with their harness bindings.
-- In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/keys/src/storage/crypt/aad.rs`.
-- In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/keys/src/storage/crypt/key_state.rs`.
-- Remove the explicit path attributes in `rust/crates/keys/src/storage/crypt/mod.rs` when the mounted files move.
+- Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/unit-store/src/crypt/` with their harness bindings.
+- In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/unit-store/src/crypt/aad.rs`.
+- In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/unit-store/src/crypt/key_state.rs`.
+- Remove the explicit path attributes in `rust/crates/unit-store/src/crypt/mod.rs` when the mounted files move.
 
 ## Rebind the provider version step to keys
 
 - status: written 5f668492d6
 - claimed: codex-rtdb 2026-12-04T20:13:59+0100
 - proof: The provider version source and all active reclaim bindings follow keys.
-- In `verification/verus/reclaim_kernel/proof.rs`, find `../../../rust/crates/storage/src/remote_version_step.rs` and replace it with `../../../rust/crates/keys/src/storage/remote_version_step.rs`.
-- In `verification/verus/reclaim_kernel/area.json`, replace every `rust/crates/storage/src/remote_version_step.rs` with `rust/crates/keys/src/storage/remote_version_step.rs`.
+- In `verification/verus/reclaim_kernel/proof.rs`, find `../../../rust/crates/storage/src/remote_version_step.rs` and replace it with `../../../rust/crates/unit-store/src/remote_version_step.rs`.
+- In `verification/verus/reclaim_kernel/area.json`, replace every `rust/crates/storage/src/remote_version_step.rs` with `rust/crates/unit-store/src/remote_version_step.rs`.
 - Move the mounted source with those replacements and remove the explicit module path and workspace exclusion.
 
 ## Rebind the Store scope prefix under session
@@ -986,7 +986,7 @@ No prover runs until the final pass: a written task names its checker command in
   Outside-erasure discovery uses the same path in either direction.
   A declared-loss successor of an unflushed filtered fork registers the inherited projection under its catalog owner.
   History retirement and disposal both preserve the archived singleton birth batch while it is still needed.
-- files: `rust/crates/erasure/src/passes/collection.rs` (`Reachability::reader`, `BranchProbes`, `forget_ended`), `rust/crates/erasure/src/passes/erasure/plan.rs` (`outside_reach`), `rust/crates/writer/src/multi/cut_evidence.rs` (`keep_segment_evidence`), and `rust/crates/keys/src/storage/seal_archive.rs` (`retired`, `birth`).
+- files: `rust/crates/erasure/src/passes/collection.rs` (`Reachability::reader`, `BranchProbes`, `forget_ended`), `rust/crates/erasure/src/passes/erasure/plan.rs` (`outside_reach`), `rust/crates/writer/src/multi/cut_evidence.rs` (`keep_segment_evidence`), and `rust/crates/unit-store/src/seal_archive.rs` (`retired`, `birth`).
 - Find P32’s family-refresh correspondence, `Family::refresh` revalidates the parent link after reading the tombstone.
   Replace that correspondence with the reverse-reference rule: `BranchProbes::outgoing` uses the child’s birth record to check liveness, and `forget_ended` drops that record and releases the reverse reference only after child edges are absent.
 - Show that a current root in another database can share a candidate only through an edge whose birth catalog reaches the candidate or its erasure predecessor.
@@ -1052,7 +1052,7 @@ No prover runs until the final pass: a written task names its checker command in
 - claimed: codex-rtdb 2026-12-05T09:37:46+01:00
 - status (masking mark before a recovered `EraseRecorded`): blocked (the ledger-listed retry bypasses marking)
 - status (authenticated generation ledger projection): blocked (the placed records lack certified ranges and intake watermarks)
-- files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/keys/src/storage/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
+- files: `rust/crates/reclaim/src/collection.rs`, `rust/crates/reclaim/src/collection/disposal.rs`, `rust/crates/reclaim/src/erase/{arm,receipt,rotation,inherit}.rs`, `rust/crates/erasure/src/passes/{collection,collector,erasure/plan}.rs`, `rust/crates/unit-store/src/crypt/lineage.rs`, `rust/crates/writer/src/multi/{erase_ledger,erasure,reclaim}.rs`, `rust/crates/tx/src/transact/erase_apply.rs`.
 - obligation: In the ReverseBirth binding, replace the traversal in `Reachability::reader` and `ErasePlan::outside_reach` with `reclaim::collection::reach` and `BranchWalk::follow`.
   Bind incoming and outgoing edges to `lineage::{incoming_birth_catalog,live_birth_catalogs}` and bind catalog membership to the current catalog reads, the historical successor reads at the birth cut, and the birth index page walk.
   Prove that the refreshed retirement, orphan and disposal paths execute deletion or puncture only after the required reclaim reach check and their existing root, generation and keyring checks.

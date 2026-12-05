@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_keys::storage::crypt::lineage::ChildBirth;
+use rtdb_unit_store::crypt::lineage::ChildBirth;
 use rtdb_fold_persisted::placed_roots::recovery::Withdrawn;
 use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_types::source::CredentialRef;
@@ -357,7 +357,7 @@ pub trait ForkStorage: Send + Sync {
     fn prepared_filtered_fork<'a>(&'a self, parent: Db, child: Db, selection: &'a ForkSelection) -> Fut<'a, Option<ForkPoint>>;
 
     /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
-    /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).
+    /// placed and whether or not either is awake (`rtdb_unit_store::crypt::lineage::child_birth`).
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
 
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.

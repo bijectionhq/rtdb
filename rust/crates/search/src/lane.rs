@@ -13,21 +13,21 @@ use rtdb_fold_persisted::{PartitionValue, read::Read};
 use rtdb_fold_persisted::table_catalog::Decision;
 use rtdb_fold_persisted::artefact_contracts::DerivedPublisher;
 use rtdb_fold_persisted::artefact_contracts::StagedDerived;
-use rtdb_keys::storage::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking, staged_reader_sha256};
+use rtdb_unit_store::artefact_io::{ArtefactStager, StagingDirectory, stage_blocking, staged_reader_sha256};
 use rtdb_fold_persisted::artefact_contracts::ArtefactBuilder;
 use rtdb_fold_persisted::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
 use rtdb_fold_persisted::io::read_page;
-use rtdb_keys::storage::artefact_io::download;
+use rtdb_unit_store::artefact_io::download;
 
-use rtdb_keys::storage::search_staging::SearchStaging;
+use rtdb_unit_store::search_staging::SearchStaging;
 
 mod logical;
 mod forward;
@@ -329,7 +329,7 @@ impl SearchBuilder {
                 if !matches!(job.owner, ArtefactOwner::Trie(_)) {
                     return Err(fault("A local compaction output covers one trie"));
                 }
-                (vec![rtdb_keys::storage::artefact_io::open_file(path).map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
+                (vec![rtdb_unit_store::artefact_io::open_file(path).map_err(fault)?], i64::try_from(size).unwrap_or(i64::MAX))
             }
             None => {
                 let tries = job.tries();

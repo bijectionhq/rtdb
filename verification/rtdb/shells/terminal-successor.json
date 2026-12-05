@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/keys/src/storage/crypt/lineage.rs"
+        "rust/crates/unit-store/src/crypt/lineage.rs"
       ],
       "require": {
         "the child\u2019s manifest precedes its entry in the parent\u2019s child index": "edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+match\\s+lineage\\.born_of\\s+\\{\\s+Some\\(recorded\\)\\s+if\\s+recorded\\s+==\\s+born\\s+=>\\s+false,\\s+Some\\(_\\)\\s+=>\\s+\\{\\s+other\\s+=\\s+true;\\s+false\\s+\\}\\s+None\\s+=>\\s+\\{\\s+lineage\\.born_of\\s+=\\s+Some\\(born\\);\\s+true\\s+\\}\\s+\\}\\)\\.await\\?;[\\s\\S]*?child_entry\\(parent,\\s*\"children\",\\s*child\\)\\?\\.write\\(store,\\s*framed\\(FORMAT,\\s*b\"\"\\)\\)\\.await\\?;",
@@ -14,7 +14,7 @@
         "rust/crates/fold-persisted/src/placed_roots.rs"
       ],
       "require": {
-        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+\\(at,\\s+as_of\\)\\s+=\\s+fork\\.filtered\\.as_ref\\(\\)\\.map_or\\(\\(fork\\.at,\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\),\\s+\\|image\\|\\s+\\(image\\.position,\\s+Some\\(image\\.time\\.0\\)\\)\\);\\s+let\\s+birth\\s+=\\s+rtdb_keys::storage::crypt::lineage::Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\};\\s+rtdb_keys::storage::crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+let\\s+ColdRoot::Fork\\(fork\\)\\s+=\\s+\\&root\\s+\\&\\&\\s+fork\\.catalog_owner\\(\\)\\s+!=\\s+child\\s+\\{\\s+rtdb_keys::storage::crypt::lineage::reference_birth_root\\(\\s+store,\\s+fork\\.catalog_owner\\(\\),\\s+child,\\s+fork\\.at,\\s+fork\\.catalog_root\\(\\)\\.digest,\\s+\\)\\.await\\?;\\s+\\}\\s*root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
+        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+\\(at,\\s+as_of\\)\\s+=\\s+fork\\.filtered\\.as_ref\\(\\)\\.map_or\\(\\(fork\\.at,\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\),\\s+\\|image\\|\\s+\\(image\\.position,\\s+Some\\(image\\.time\\.0\\)\\)\\);\\s+let\\s+birth\\s+=\\s+rtdb_unit_store::crypt::lineage::Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\};\\s+rtdb_unit_store::crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+if\\s+let\\s+ColdRoot::Fork\\(fork\\)\\s+=\\s+\\&root\\s+\\&\\&\\s+fork\\.catalog_owner\\(\\)\\s+!=\\s+child\\s+\\{\\s+rtdb_unit_store::crypt::lineage::reference_birth_root\\(\\s+store,\\s+fork\\.catalog_owner\\(\\),\\s+child,\\s+fork\\.at,\\s+fork\\.catalog_root\\(\\)\\.digest,\\s+\\)\\.await\\?;\\s+\\}\\s*root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
       }
     },
     {
@@ -59,7 +59,7 @@
         "rust/crates/cell/src/agent.rs"
       ],
       "require": {
-        "the successor birth reads the domain store with no placement lookup": "fn child_birth\\(&self, parent: Db, child: Db\\) -> Fut<'_, ChildBirth> \\{\\s*Box::pin\\(async move \\{\\s*let agent = self\\.agent\\(\\)\\?;\\s*let buffers = agent\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*rtdb_keys::storage::crypt::lineage::child_birth\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), parent\\.0, child\\.0\\)\\.await\\s*\\}\\)\\s*\\}",
+        "the successor birth reads the domain store with no placement lookup": "fn child_birth\\(&self, parent: Db, child: Db\\) -> Fut<'_, ChildBirth> \\{\\s*Box::pin\\(async move \\{\\s*let agent = self\\.agent\\(\\)\\?;\\s*let buffers = agent\\.databases\\.storage\\(\\)\\.buffers\\(\\);\\s*rtdb_unit_store::crypt::lineage::child_birth\\(buffers\\.object_store\\(\\)\\.as_ref\\(\\), parent\\.0, child\\.0\\)\\.await\\s*\\}\\)\\s*\\}",
         "a parked cut resolves its time over the newest stored root": "fn cold_cut_time\\(&self, db: Db, position: u64\\) -> Fut<'_, Option<i64>> \\{\\s*Box::pin\\(async move \\{\\s*let mut database = self\\.agent\\(\\)\\?\\.databases\\.reader_database\\(LineageDbId\\(db\\.0\\)\\)\\.await\\?;\\s*database\\.forks\\(\\)\\.load_newest_root\\(\\)\\.await\\?;\\s*Ok\\(database\\.fork_history\\(\\)\\.restore_cap_time\\(position\\)\\.await\\?\\.map\\(\\|time\\| time\\.0\\)\\)\\s*\\}\\)\\s*\\}"
       }
     },

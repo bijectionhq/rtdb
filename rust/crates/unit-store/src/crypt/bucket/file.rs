@@ -1,0 +1,314 @@
+//! Filesystem key media, for a single node and development only.
+//!
+//! Both key "buckets" are directories on local disk, and the domain key is a
+//! 32-byte local file created with mode 0600. Its bytes are never logged and
+//! never appear in an error. A service on these media reports a
+//! `qualification()` with no guarantee: one host's disk does not survive the
+//! loss of that host, two directories on it are not an independent replica,
+//! and a filesystem gives no assurance that an unlinked file leaves no
+//! readable copy. Never use it in production.
+//!
+//! Every write goes to a temp file that is fsynced, bound under its name, and
+//! then the directory is fsynced. A create binds with a hard link, so it stays
+//! create-only; a replace binds with a rename. A destroy is a replace with the
+//! tombstone in both directories, which unlinks the generation's file.
+
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::{Component, Path, PathBuf},
+    sync::Arc,
+};
+
+use async_trait::async_trait;
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use zeroize::Zeroizing;
+
+use super::{
+    BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
+    StorageDomain, memory::bind,
+};
+use crate::crypt::{DataKey, aead, service::Qualification};
+
+const FILE_KMS: &[u8] = b"rtdb/file-kms/v1\0";
+const PRIMARY_REGION: &str = "local-primary";
+const REPLICA_REGION: &str = "local-replica";
+const KEY_FILE: &str = "domain.key";
+
+/// What filesystem media guarantee: durability on this one disk (every write is
+/// fsynced and bound atomically), but no independent replica and no
+/// irreversible destroy. A durable single-node database qualifies; anything
+/// that needs `ErasureRequirement::Irreversible` or a replica in step does not.
+const UNQUALIFIED: Qualification = Qualification {
+    durable: true,
+    irreversible_destroy: false,
+    replica_in_step: false,
+};
+
+impl BucketKeyService {
+    /// Single node and development only. Generations live under
+    /// `root/primary` and `root/replica`, and the wrapping key in
+    /// `root/domain.key`, created with mode 0600 if absent. `qualification()`
+    /// reports durable only, so `qualify_key_service` accepts it for a durable
+    /// single-node database and refuses it for `ErasureRequirement::Irreversible`
+    /// and anything that needs a replica in step.
+    pub async fn files(domain: StorageDomain, root: impl Into<PathBuf>) -> Result<Self> {
+        let root = root.into();
+        let (primary, replica) = tokio::task::spawn_blocking(move || -> Result<(Medium, Medium)> {
+            fs::create_dir_all(&root).map_err(|error| io_failure("create the key directory", &error))?;
+            let key = root.join(KEY_FILE);
+            let medium = |directory: &str, region: &str| -> Result<Medium> {
+                Ok(Medium {
+                    bucket: Arc::new(FileBucket::open(root.join(directory), region)?),
+                    key: Arc::new(FileDomainKey::open(&key, region)?),
+                })
+            };
+            Ok((medium("primary", PRIMARY_REGION)?, medium("replica", REPLICA_REGION)?))
+        })
+        .await
+        .map_err(|_| task_failure())??;
+        Self::open_with_ceiling(domain, primary, replica, UNQUALIFIED).await
+    }
+}
+
+/// A key bucket on a local directory.
+pub struct FileBucket {
+    root: PathBuf,
+    region: String,
+}
+
+impl FileBucket {
+    /// Creates `root` if it does not exist.
+    pub fn open(root: impl Into<PathBuf>, region: impl Into<String>) -> Result<Self> {
+        let root = root.into();
+        ensure_directory(&root, &root).map_err(|error| io_failure("create the key directory", &error))?;
+        Ok(Self {
+            root,
+            region: region.into(),
+        })
+    }
+
+    fn path(&self, name: &str) -> Result<PathBuf> {
+        let relative = Path::new(name);
+        if name.is_empty()
+            || !relative
+                .components()
+                .all(|component| matches!(component, Component::Normal(_)))
+        {
+            return Err(Anomaly::incorrect(
+                "rtdb.crypt/key-object-name",
+                "A key object name is a relative path of plain components",
+            ));
+        }
+        Ok(self.root.join(relative))
+    }
+}
+
+#[async_trait]
+impl KeyBucket for FileBucket {
+    async fn posture(&self) -> Result<BucketPosture> {
+        Ok(BucketPosture {
+            region: self.region.clone(),
+            versioning_never_enabled: true,
+            replication: false,
+            object_lock: false,
+        })
+    }
+
+    async fn get(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        let path = self.path(name)?;
+        blocking("read a key object", move || match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        })
+        .await
+    }
+
+    async fn create(&self, name: &str, bytes: &[u8]) -> Result<bool> {
+        let (root, path, bytes) = (self.root.clone(), self.path(name)?, bytes.to_vec());
+        blocking("create a key object", move || create_file(&root, &path, &bytes)).await
+    }
+
+    async fn replace(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        let (root, path, bytes) = (self.root.clone(), self.path(name)?, bytes.to_vec());
+        blocking("replace a key object", move || replace_file(&root, &path, &bytes)).await
+    }
+}
+
+/// The domain key as a local 32-byte file. Every region label opened on the
+/// same file shares its material, as a multi-Region KMS key does.
+pub struct FileDomainKey {
+    key_id: String,
+    region: String,
+    material: DataKey,
+}
+
+impl FileDomainKey {
+    /// Reads the key file, or creates it with mode 0600 if absent. Refuses a
+    /// file of the wrong size or, on Unix, one readable by group or others.
+    pub fn open(path: &Path, region: impl Into<String>) -> Result<Self> {
+        let material = match read_key(path) {
+            Ok(material) => material,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                let created = aead::random_key()?;
+                let directory = parent(path).map_err(|error| io_failure("create the domain key", &error))?;
+                if !create_file(directory, path, &*created)
+                    .map_err(|error| io_failure("create the domain key", &error))?
+                {
+                    // Another opener created it first; adopt that key.
+                    read_key(path).map_err(|error| io_failure("read the domain key", &error))?
+                } else {
+                    created
+                }
+            }
+            Err(error) => return Err(io_failure("read the domain key", &error)),
+        };
+        Ok(Self {
+            key_id: format!("file:{}", path.display()),
+            region: region.into(),
+            material,
+        })
+    }
+}
+
+#[async_trait]
+impl DomainKey for FileDomainKey {
+    async fn posture(&self) -> Result<KeyPosture> {
+        Ok(KeyPosture {
+            key_id: self.key_id.clone(),
+            region: self.region.clone(),
+            multi_region: true,
+            enabled: true,
+            symmetric: true,
+        })
+    }
+
+    async fn encrypt(&self, plaintext: &[u8], context: &EncryptionContext) -> Result<Vec<u8>> {
+        aead::seal(&self.material, &bind(FILE_KMS, context), plaintext)
+    }
+
+    async fn decrypt(
+        &self,
+        ciphertext: &[u8],
+        context: &EncryptionContext,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        aead::open(&self.material, &bind(FILE_KMS, context), ciphertext)
+    }
+}
+
+fn read_key(path: &Path) -> io::Result<DataKey> {
+    let mut file = fs::File::open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if file.metadata()?.permissions().mode() & 0o077 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the domain key file is readable by group or others",
+            ));
+        }
+    }
+    let mut bytes = Zeroizing::new(Vec::with_capacity(33));
+    Read::take(&mut file, 33).read_to_end(&mut bytes)?;
+    let material: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidData, "the domain key file is not 32 bytes")
+    })?;
+    Ok(DataKey::new(material))
+}
+
+/// Binds `bytes` at `path` only if nothing is bound there. `false` if taken.
+fn create_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<bool> {
+    let directory = parent(path)?;
+    ensure_directory(root, directory)?;
+    let temp = write_temp(directory, bytes)?;
+    let bound = match fs::hard_link(&temp, path) {
+        Ok(()) => true,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+        Err(error) => {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+    };
+    fs::remove_file(&temp)?;
+    sync_directory(directory)?;
+    Ok(bound)
+}
+
+/// Replaces whatever is bound at `path`; the previous file is unlinked.
+fn replace_file(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let directory = parent(path)?;
+    ensure_directory(root, directory)?;
+    let temp = write_temp(directory, bytes)?;
+    if let Err(error) = fs::rename(&temp, path) {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    sync_directory(directory)
+}
+
+fn write_temp(directory: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let temp = directory.join(format!(".tmp-{}", uuid::Uuid::new_v4()));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&temp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(error);
+    }
+    Ok(temp)
+}
+
+/// Creates `directory` and fsyncs each new entry's parent up to `root`.
+fn ensure_directory(root: &Path, directory: &Path) -> io::Result<()> {
+    if directory.is_dir() {
+        return Ok(());
+    }
+    fs::create_dir_all(directory)?;
+    for ancestor in directory.ancestors().skip(1) {
+        sync_directory(ancestor)?;
+        if ancestor == root || !ancestor.starts_with(root) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn sync_directory(directory: &Path) -> io::Result<()> {
+    fs::File::open(directory)?.sync_all()
+}
+
+fn parent(path: &Path) -> io::Result<&Path> {
+    path.parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "a key file needs a directory"))
+}
+
+async fn blocking<T: Send + 'static>(
+    action: &'static str,
+    operation: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T> {
+    tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|_| task_failure())?
+        .map_err(|error| io_failure(action, &error))
+}
+
+fn io_failure(action: &str, error: &io::Error) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Unavailable,
+        "rtdb.crypt/key-file",
+        format!("Could not {action}: {error}"),
+    )
+}
+
+fn task_failure() -> Anomaly {
+    Anomaly::fault("rtdb.crypt/key-file", "A key file task did not complete")
+}

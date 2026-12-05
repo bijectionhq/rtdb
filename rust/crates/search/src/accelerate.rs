@@ -37,7 +37,7 @@ pub struct SearchAccelerator {
 impl SearchAccelerator {
     pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { max_candidates: 100_000, max_unindexed_bytes: 64 * 1024 * 1024, runtime } }
 
-    pub fn new(stager: &'static dyn rtdb_keys::storage::artefact_io::ArtefactStager) -> Self {
+    pub fn new(stager: &'static dyn rtdb_unit_store::artefact_io::ArtefactStager) -> Self {
         Self::with_runtime(crate::SearchRuntime::new(256 << 20, stager))
     }
 }
@@ -445,7 +445,7 @@ impl SearchAccelerator {
         }))
     }
 
-    async fn open_recorded(runtime: &crate::SearchRuntime, database: &str, storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
+    async fn open_recorded(runtime: &crate::SearchRuntime, database: &str, storage: &Arc<rtdb_unit_store::cache::BufferPool>,
         source: RecordedSearch<'_>, column: &str, queries: &[&Query], load: LoadSearch,
     ) -> std::result::Result<Arc<SearchFile>, crate::runtime::FileError> {
         let RecordedSearch { recorded, definition, identity } = source;

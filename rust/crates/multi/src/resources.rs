@@ -2,7 +2,7 @@ use std::sync::Arc;
 use rtdb_types::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_types::Result;
-use rtdb_keys::storage::disk_cache::DiskCache;
+use rtdb_unit_store::disk_cache::DiskCache;
 
 use crate::config::NodeConfiguration;
 
@@ -24,7 +24,7 @@ pub(crate) fn open_disk_cache(
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_keys::storage::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_unit_store::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
     #[cfg(not(feature = "kafka-connect"))]
     let _ = clock;
     #[allow(unused_mut)]
@@ -68,32 +68,32 @@ impl rtdb_java_date::DateClock for ConnectDateClock {
 
 /// The source credentials kept in the key home of `settings`' storage domain.
 #[cfg(feature = "multi")]
-pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_keys::storage::crypt::source_credentials::KeyHomeSourceCredentials> {
+pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_unit_store::crypt::source_credentials::KeyHomeSourceCredentials> {
     let (primary, secondary, kms) = domain_key_media(settings).await?;
-    rtdb_keys::storage::crypt::source_credentials::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
+    rtdb_unit_store::crypt::source_credentials::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
 }
 
 #[cfg(feature = "hosted")]
 pub(crate) async fn domain_due_signing_keys(
     settings: &crate::config::DomainStorageSettings, cell: &str, pool: &str,
-) -> Result<rtdb_keys::storage::crypt::due_signing::DueSigningKeys> {
+) -> Result<rtdb_unit_store::crypt::due_signing::DueSigningKeys> {
     let (primary, replica, kms) = domain_key_media(settings).await?;
-    rtdb_keys::storage::crypt::due_signing::DueSigningKeys::new(settings.domain.as_str(), cell, pool, primary, replica, kms)
+    rtdb_unit_store::crypt::due_signing::DueSigningKeys::new(settings.domain.as_str(), cell, pool, primary, replica, kms)
         .map_err(key_home_error)
 }
 
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.
 #[cfg(feature = "multi")]
-pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_keys::storage::crypt::BucketKeyService> {
+pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_unit_store::crypt::BucketKeyService> {
     use crate::config::KeyServiceSettings;
-    use rtdb_keys::storage::crypt::BucketKeyService;
+    use rtdb_unit_store::crypt::BucketKeyService;
 
     match &settings.key_service {
         KeyServiceSettings::Files(path) => BucketKeyService::files(settings.domain.clone(), path.clone()).await,
         #[cfg(feature = "s3")]
         KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
-            use rtdb_keys::storage::crypt::{Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
+            use rtdb_unit_store::crypt::{Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
 
             async fn medium(bucket: &str, key: &crate::config::KmsKeyArn) -> Medium {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())
@@ -120,7 +120,7 @@ pub(crate) async fn domain_keyrings(
     settings: &crate::config::DomainStorageSettings, scope: &rtdb_identity::Scope,
 ) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
     let (primary, replica, kms) = domain_key_media(settings).await?;
-    let lineages = rtdb_keys::storage::crypt::pool_lineage::PoolLineageKms::open(
+    let lineages = rtdb_unit_store::crypt::pool_lineage::PoolLineageKms::open(
         settings.domain.as_str(), scope.to_string(), primary, replica, kms,
     ).await.map_err(key_home_error)?;
     Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages)))

@@ -22,9 +22,9 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::upload_tags::UploadTag;
-use rtdb_keys::storage::unit_store::LineageStore;
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::upload_tags::UploadTag;
+use rtdb_unit_store::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use rtdb_types::{
@@ -35,8 +35,8 @@ use rtdb_types::{
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{WriterEpoch, MultiDatabase};
-use rtdb_keys::storage::root_registry::RegisteredPin;
-use rtdb_keys::storage::retirements::{self, Retirement};
+use rtdb_unit_store::root_registry::RegisteredPin;
+use rtdb_unit_store::retirements::{self, Retirement};
 use rtdb_fold_persisted::placed_roots::RootRef;
 use rtdb_log::segment_log::next;
 
@@ -208,7 +208,7 @@ impl CutUpload {
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            rtdb_keys::storage::unrooted::record(self.store.as_ref(), self.database, self.through, &keys).await?;
+            rtdb_unit_store::unrooted::record(self.store.as_ref(), self.database, self.through, &keys).await?;
             records.into_iter().map(Record::Publish).collect()
         };
         Ok(UploadedCut { through: self.through, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
@@ -582,7 +582,7 @@ impl FlushWriter<'_> {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             let record = carry_ordered_packs(state.transactions.head(), record).await?;
-            rtdb_keys::storage::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
+            rtdb_unit_store::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
@@ -801,7 +801,7 @@ impl FlushRead<'_> {
         let head = self.database.state().transactions.head();
         let lease = rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, reader_lease_floor).await?;
         let pins = meta.fork_pins().map(|(_, pin)| pin.at).min();
-        let edges = rtdb_keys::storage::crypt::lineage::lineage(store, db).await?;
+        let edges = rtdb_unit_store::crypt::lineage::lineage(store, db).await?;
         let edge_pin = edges.edges.values().flat_map(|edge| edge.pinned().map(|(at, _)| *at)).min();
         let oldest_root = rtdb_fold_persisted::placed_roots::oldest_root_position(store, db).await?;
         Ok([oldest_root, pins, edge_pin, meta.oldest_scoped_hold_basis(), Some(lease), Some(through.0)]
@@ -914,7 +914,7 @@ impl FlushRead<'_> {
     }
 
     fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
-        let tag = rtdb_keys::storage::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
+        let tag = rtdb_unit_store::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
         Publications { units: self.database.options.units.clone(), tag }
     }
 
@@ -943,7 +943,7 @@ impl FlushRead<'_> {
                 .map_err(rtdb_log::log_error)?.position,
             None => 0,
         };
-        rtdb_keys::storage::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins, archive_floor).await
+        rtdb_unit_store::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins, archive_floor).await
     }
 }
 

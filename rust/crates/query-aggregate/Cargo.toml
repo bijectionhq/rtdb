@@ -24,7 +24,7 @@ rtdb-types.workspace = true
 [dev-dependencies]
 tokio-util.workspace = true
 tokio.workspace = true
-rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-query-operators.workspace = true
 rtdb-testkit.workspace = true

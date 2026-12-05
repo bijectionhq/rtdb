@@ -5,7 +5,7 @@ use rtdb_metrics::{MetricRegistration, Registry, step::ObservedCounter, wall_tim
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{MemoryBudget, MemoryReservation, Result};
 
-use rtdb_keys::storage::sealing_metrics::refused_retries;
+use rtdb_unit_store::sealing_metrics::refused_retries;
 
 struct RefusedRetryMetrics { memory: Arc<MemoryBudget>, counters: Mutex<[ObservedCounter; 2]>, _reservation: Arc<MemoryReservation> }
 /// Publishes [`refused_retries::NAME`], tagged by incident, for every sealing store in the process.

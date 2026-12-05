@@ -130,7 +130,7 @@ mod tests {
     use rtdb_fold_persisted::head::HeadState;
     use rtdb_fold_persisted::meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::{ObjectStore};
+    use rtdb_unit_store::{ObjectStore};
     use rtdb_types::object_keys::legacy_database_id;
 
 

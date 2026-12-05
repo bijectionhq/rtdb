@@ -25,7 +25,7 @@ use rtdb_cell::seam::ChildWindow;
 use rtdb_cell::wire::{self, Act};
 use rtdb_cell::peer::Verdict;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::ObjectStore;
+use rtdb_unit_store::ObjectStore;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
     rows.iter().map(|(id, v)| (*id, (*v).to_owned())).collect()
@@ -632,7 +632,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
         assert_eq!(forked.docs(at).await.unwrap(), docs(&[(2, "kept")]), "the fork child as of {at:?}");
     }
 
-    let copies = rtdb_keys::storage::unit_store::UnitStore::new(backup, Arc::clone(node.keyrings()));
+    let copies = rtdb_unit_store::unit_store::UnitStore::new(backup, Arc::clone(node.keyrings()));
     let mut unreadable = 0;
     for key in &units {
         if let Err(error) = copies.read_object(key, ObjectRead::Whole).await {
@@ -2094,7 +2094,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     node.park(child).await.unwrap();
     assert!(node.storage().open_fork_filter(&log).await.unwrap().is_none());
-    let archive = rtdb_keys::storage::seal_archive::Archive::new(
+    let archive = rtdb_unit_store::seal_archive::Archive::new(
         node.storage().buffers().object_store().as_ref(), node.storage().domain_name(), child.0,
     );
     let (frame, witness) = archive.birth().await.unwrap().unwrap();

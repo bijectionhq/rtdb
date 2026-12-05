@@ -14,7 +14,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_types::store::ObjectKey;
-use rtdb_keys::storage::{ObjectStore, StoredUnit};
+use rtdb_unit_store::{ObjectStore, StoredUnit};
 use rtdb_keys::UnitName;
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_fold_core::temporal::time_map::{
@@ -222,7 +222,7 @@ pub(crate) async fn write_l0(
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
         .finish()?;
     let directory = PageDirectory::capture(&mut file, memory)?;
-    rtdb_keys::storage::sync_file(&file, rtdb_keys::storage::AppleSync::Full).map_err(io_error)?;
+    rtdb_unit_store::sync_file(&file, rtdb_unit_store::AppleSync::Full).map_err(io_error)?;
     drop(file);
     let data_name = names.next();
     let data = store

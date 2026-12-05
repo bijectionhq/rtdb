@@ -118,7 +118,7 @@ impl CellLifecycle {
                         Err(error) => return Err(rtdb_log::log_error(error)),
                     };
                     if !matches!(self.storage.forks.child_birth(db, *child).await?,
-                        rtdb_keys::storage::crypt::lineage::ChildBirth::Forked { .. })
+                        rtdb_unit_store::crypt::lineage::ChildBirth::Forked { .. })
                     {
                         return Ok(refused(SplitChildRefusal::NotReserved));
                     }

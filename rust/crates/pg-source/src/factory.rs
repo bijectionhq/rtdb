@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use prost_types::Any;
 use rtdb_types::MemoryBudget;
 use rtdb_types::source::{SourceBinding, SourceCursor};
-use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_unit_store::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::SourceFactory;
 use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE};
 use rtdb_types::{Anomaly, Result};

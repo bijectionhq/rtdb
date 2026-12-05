@@ -894,7 +894,7 @@ mod tests {
     use super::sketch_images::SketchImage;
     use crate::meta::FoldMeta;
     use crate::table_catalog::TableMeta;
-    use rtdb_keys::storage::{ObjectStore, ReservedReads};
+    use rtdb_unit_store::{ObjectStore, ReservedReads};
 
     fn database_id() -> DatabaseId { DatabaseId([3; 32]) }
     fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -1965,16 +1965,16 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for Sealing {
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> {
             let key = name.key();
             let secret = sha256(&[key.to_string().as_bytes(), b"secret"].concat());
             self.sealed.lock().insert(key.clone(), secret);
             let stored = Bytes::from([secret.as_slice(), &bytes].concat());
             let sha256 = sha256(&stored);
             self.inner.put(key, stored).await?;
-            Ok(rtdb_keys::storage::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
+            Ok(rtdb_unit_store::StoredUnit { sha256, length: bytes.len() as u64, sealed: None })
         }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_unit_store::StoredUnit> { rtdb_unit_store::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for Sealing {}

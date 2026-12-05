@@ -9,6 +9,7 @@ description = "RTDB Multi on Logkeeper, end to end in one process"
 
 [dev-dependencies]
 rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-store.workspace = true
 rtdb-fold-persisted.workspace = true
 bytes.workspace = true

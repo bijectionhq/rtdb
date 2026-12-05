@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use object_store::{ObjectStore as Provider, RetryConfig};
-use rtdb_keys::storage::remote::RemoteStore;
+use rtdb_unit_store::remote::RemoteStore;
 use rtdb_store::{Condition, ObjectStore, PutOutcome};
 use rtdb_types::store::ObjectKey;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};

@@ -6,8 +6,8 @@ use bytes::Bytes;
 use rtdb_types::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_keys::storage::ObjectStore;
-use rtdb_keys::storage::{cache::BufferPool, disk_cache::DiskCache};
+use rtdb_unit_store::ObjectStore;
+use rtdb_unit_store::{cache::BufferPool, disk_cache::DiskCache};
 use serde_json::{Value, json};
 
 fn record(case: &str, observation: Value) {

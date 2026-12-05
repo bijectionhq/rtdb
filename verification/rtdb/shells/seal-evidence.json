@@ -103,10 +103,10 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/storage/receipt_seals.rs"
+        "rust/crates/unit-store/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = crate::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "a restore retry receipt remains create only": "keep\\(store,\\s*restore_key\\(domain,\\s*database,\\s*retry\\)\\?,\\s*receipt\\)\\.await[\\s\\S]*?let name = rtdb_keys::UnitName::new\\(key\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -189,7 +189,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal sweeps the database kept seal prefix": "rtdb_keys::storage::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\),\\s+db_id\\),"
+        "disposal sweeps the database kept seal prefix": "rtdb_unit_store::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\),\\s+db_id\\),"
       }
     },
     {
@@ -287,7 +287,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/storage/seal_archive.rs"
+        "rust/crates/unit-store/src/seal_archive.rs"
       ],
       "require": {
         "collection retires packs strictly below the published floor": "range\\.last < floor"

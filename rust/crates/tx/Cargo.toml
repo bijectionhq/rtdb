@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 rtdb-reclaim = { path = "../reclaim" }
-rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-types.workspace = true
@@ -40,5 +40,5 @@ store_judge = { package = "bijection-store-judge", path = "../../vendor/bijectio
 
 [dev-dependencies]
 rtdb-store.workspace = true
-rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 rtdb-testkit.workspace = true

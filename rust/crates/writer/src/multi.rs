@@ -3,7 +3,7 @@ use rtdb_log::no_writer;
 use rtdb_fold_persisted::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
-use rtdb_keys::storage::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
+use rtdb_unit_store::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::table_catalog::{Limits, UnpublishedBudget};
@@ -11,7 +11,7 @@ use rtdb_types::store::read::KeyRange;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold_persisted::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
-use rtdb_keys::storage::ObjectStore;
+use rtdb_unit_store::ObjectStore;
 use rtdb_tx::transact::{
     Decision, Frame, TransactPipeline, TransactState, TransactionRecord,
 };
@@ -98,14 +98,14 @@ pub struct MultiOptions {
     /// The node budget the flush and the prefetched read sets charge.
     pub memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
-    pub buffer_budget: Arc<rtdb_keys::storage::cache::CacheBudget>,
+    pub buffer_budget: Arc<rtdb_unit_store::cache::CacheBudget>,
     /// Replaces the keeper-witnessed interval timed and funded writes are decided on, for a simulation that drives
     /// time itself.
     pub time_witnesses: Option<Arc<dyn rtdb_log::WitnessSource>>,
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// This database's custody group keys, in the key home under its fork family's lineage.
-    pub custody_keys: Arc<dyn rtdb_keys::storage::crypt::CustodyKeys>,
+    pub custody_keys: Arc<dyn rtdb_unit_store::crypt::CustodyKeys>,
     /// The most erases of this database that may wait for their erase job before a new one is refused
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,
@@ -122,7 +122,7 @@ pub struct MultiOptions {
     pub erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight,
     /// The domain's units confined to the database's fork family, which every read the database makes goes through
     /// and a writer seals its publications under.
-    pub units: rtdb_keys::storage::unit_store::LineageStore,
+    pub units: rtdb_unit_store::unit_store::LineageStore,
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
@@ -236,7 +236,7 @@ pub struct MultiDatabase {
     /// `options.units`, as an object store.
     store: Arc<dyn ObjectStore>,
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
-    buffers: Arc<rtdb_keys::storage::cache::BufferPool>,
+    buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     seat: seat::Seat,
     custody: custody::Custody,
@@ -265,7 +265,7 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/invalid-clock-drift", "The clock drift bound is negative"));
         }
         let store = options.units.store();
-        let buffers = Arc::new(rtdb_keys::storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));
         let token_keys = Arc::new(StoredTokenKeys::new(
             Arc::clone(&store), options.database.simple().to_string(), options.token_key_service.domain(), 1,
         ));
@@ -356,7 +356,7 @@ impl MultiDatabase {
     }
 
     /// The pool serving reads the database's files through, confined to its fork family.
-    pub fn buffers(&self) -> Arc<rtdb_keys::storage::cache::BufferPool> {
+    pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> {
         Arc::clone(&self.buffers)
     }
 
@@ -418,7 +418,7 @@ impl MultiDatabase {
                 }
             }
             self.flush_read().register_roots(writer_epoch, None).await?;
-            if rtdb_keys::storage::upload_tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
+            if rtdb_unit_store::upload_tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().raise_format_floor(writer_epoch).await?;
@@ -628,7 +628,7 @@ struct ForkBatchTimes;
 #[async_trait::async_trait]
 impl rtdb_fold_persisted::catalog::roots::ForkBatchTime for ForkBatchTimes {
     async fn batch_at(
-        &self, head: &HeadState, storage: &Arc<rtdb_keys::storage::cache::BufferPool>, time: Timestamp,
+        &self, head: &HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, time: Timestamp,
     ) -> Result<u64> {
         rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
     }

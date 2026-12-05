@@ -374,7 +374,7 @@ mod tests {
         },
     };
 
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use rtdb_cell::read_files::DatabaseFiles;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
@@ -391,7 +391,7 @@ mod tests {
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];
 
-    fn head(store: &Arc<dyn rtdb_keys::storage::ObjectStore>) -> HeadState {
+    fn head(store: &Arc<dyn rtdb_unit_store::ObjectStore>) -> HeadState {
         HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
             rtdb_fold_persisted::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
@@ -544,7 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn response_terminal_recovers_after_fence_lost_reply_and_registry_removal() {
-        let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store: Arc<dyn rtdb_unit_store::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let memory = MemoryBudget::new(1 << 27);
         let driver = Driver {
             state: Mutex::new(TransactState::new(head(&store), Arc::clone(&memory))),

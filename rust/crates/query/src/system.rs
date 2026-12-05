@@ -595,7 +595,7 @@ mod tests {
     use super::*;
     use crate::context::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_keys::storage::cache::BufferPool;
+    use rtdb_unit_store::cache::BufferPool;
     use tokio_util::sync::CancellationToken;
 
     fn test_context(batch_rows: usize, memory: usize) -> Arc<QueryContext> {

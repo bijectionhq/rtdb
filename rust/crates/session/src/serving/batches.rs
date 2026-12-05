@@ -3,7 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_types::applied_cut::Cut;
-use rtdb_keys::storage::cache::BufferPool;
+use rtdb_unit_store::cache::BufferPool;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 
@@ -25,7 +25,7 @@ mod tests {
         use rtdb_fold_persisted::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_keys::storage::ObjectStore;
+        use rtdb_unit_store::ObjectStore;
         use rtdb_format::trie::TrieConfig;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};
 

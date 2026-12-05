@@ -120,7 +120,7 @@ The rebuild selected the persisted anchor under the original journal lock.
 The archived Verus proof checks monotone same-journal anchor replacement, exact receipt comparison and synchronized collection. [Local anchor evidence](../rtdb/evidence/W9-local-repair-anchor.md)
 The archived replication proof checks exact roots, single-journal replay and its exclusive end. [Archived replay proof](../rtdb/evidence/W9-checkpoint-repair-coverage.md)
 The historical native replay rejected a persisted boundary that disagreed with the checked base export.
-The current prune decision takes the through-position of the oldest retained root. [Storage prune interface](../../rust/crates/keys/src/storage/object_store.rs)
+The current prune decision takes the through-position of the oldest retained root. [Storage prune interface](../../rust/crates/unit-store/src/object_store.rs)
 
 Coordinated native local startup holds a shared filesystem recovery gate while it discovers its checkpoint, loads table metadata and admits its replica cursor.
 Trie deletion grants and collection of old local checkpoint files or detached payloads require exclusive use of the gate through provider completion.

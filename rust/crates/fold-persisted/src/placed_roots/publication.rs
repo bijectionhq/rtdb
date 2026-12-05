@@ -3,7 +3,7 @@
 use logkeeper_contract::{Checkpoint, Lsn, RootBasis, root_digest};
 use super::{ColdImage, ColdRoot, RootRef, malformed, root_key, root_object};
 use rtdb_store::ObjectRead;
-use rtdb_keys::storage::ObjectStore;
+use rtdb_unit_store::ObjectStore;
 use rtdb_types::Result;
 use uuid::Uuid;
 
@@ -43,7 +43,7 @@ pub async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch: u64, 
 
 async fn put_object(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     let root = root_object(db, image.through)?;
-    rtdb_keys::storage::upload_tags::tag(store, db, epoch, root.key()).await?;
+    rtdb_unit_store::upload_tags::tag(store, db, epoch, root.key()).await?;
     root.write(store, image.object().encode()?).await?;
     Ok(())
 }
