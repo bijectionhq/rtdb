@@ -112,6 +112,7 @@ impl Subscriber {
                 intervals: vec![self.interval.clone()],
                 position: self.resume.position.clone(),
                 databases: self.resume.database.iter().cloned().collect(),
+                wait_millis: 0,
             };
             let page = match watch.poll_interval(&node, &self.principal, request, Some(self.database)).await {
                 Ok(page) => page,

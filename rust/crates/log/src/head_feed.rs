@@ -6,6 +6,7 @@ use bytes::Bytes;
 use logkeeper::{Condition, RegisterError, RegisterStore, Tag, head_key};
 use logkeeper_contract::{BoxFuture, DbId, DbRef, Head, PoolId, Refusal, Scope};
 use rtdb_types::feed_key::{FeedInterval, MAX_FEED_KEY};
+use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
@@ -23,7 +24,7 @@ pub trait FeedRegisters: RegisterStore {
     fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>>;
 }
 
-pub struct HeadFeed(Arc<dyn FeedRegisters>);
+pub struct HeadFeed(Arc<dyn FeedRegisters>, Notify);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -238,7 +239,11 @@ fn decode_entry(mut bytes: &[u8]) -> Option<(DbId, &[u8], ChangeKind, &[u8], &[u
 }
 
 impl HeadFeed {
-    pub fn new(store: Arc<dyn FeedRegisters>) -> Self { Self(store) }
+    pub fn new(store: Arc<dyn FeedRegisters>) -> Self { Self(store, Notify::new()) }
+
+    pub fn change_signal(&self) -> &Notify { &self.1 }
+
+    pub(crate) fn signal_change(&self) { self.1.notify_waiters(); }
 
     pub async fn feed_key(&self, db: &DbRef) -> Result<Vec<u8>, RegisterError> {
         let key = self.0.feed_key(db).await?;
@@ -398,7 +403,10 @@ impl HeadFeed {
             next.split = next.tail >= SPLIT_AT && next.distinct && shard.len() < MAX_SHARD_LEN;
         }
         match self.0.put(state_key, next.bytes()?, expected).await {
-            Ok(_) => Ok(applied),
+            Ok(_) => {
+                if next.tail != state.tail { self.signal_change(); }
+                Ok(applied)
+            }
             Err(RegisterError::Lost) if applied.is_some() => Ok(applied),
             Err(RegisterError::Lost) => Err(RegisterError::Ambiguous),
             Err(error) => Err(error),
@@ -638,6 +646,22 @@ mod tests {
         let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), SPLIT_AT)]), 1).await.unwrap();
         let event = child.iter().flat_map(|page| &page.entries).next().unwrap();
         assert_eq!((event.db.db, event.sequence), (DbId(2), 1));
+    }
+
+    #[tokio::test]
+    async fn publishing_a_due_deadline_signals_waiters_after_the_tail_moves() {
+        let feed = HeadFeed::new(Arc::new(Registers::default()));
+        let scope = scope();
+        let db = head(&scope, 1, b"a", 1).db;
+        let signal = feed.change_signal().notified();
+        tokio::pin!(signal);
+        signal.as_mut().enable();
+        let due = DeadlineDue { slot: "expiry".into(), at: 3, token: Uuid::from_u128(4) };
+        feed.publish_due(&db, &due).await.unwrap();
+        assert!(futures::poll!(&mut signal).is_ready());
+        let pages = feed.pages(&scope, &[FeedInterval { start: Vec::new(), end: None }], &BTreeMap::new(), 1).await.unwrap();
+        assert_eq!(pages[0].through, 1);
+        assert_eq!(DeadlineDue::decode(&pages[0].entries[0].detail), Some(due));
     }
 
     #[tokio::test]

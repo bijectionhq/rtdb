@@ -1954,6 +1954,7 @@ impl HeadsBackend for ParkedHeads {
 
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> {
         assert_eq!(request.pool, "p");
+        assert_eq!(request.wait_millis, 90_000);
         Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
     }
 }
@@ -2001,7 +2002,7 @@ async fn pool_watch_uses_the_directory_exchange_and_rejects_duplicate_cursors() 
         pool: "p".into(), position: Some(proto::PoolWatchPosition {
             head_shards: vec![proto::HeadFeedCursor { shard: "610".into(), sequence: 3, through: 8 }],
             intervals: intervals.clone(), cell: "c".into(), pool: "p".into(), ..Default::default()
-        }), intervals, databases: Vec::new(),
+        }), intervals, databases: Vec::new(), wait_millis: 90_000,
     };
     let command = || schema("rtdb.adapter.v1.pool_watch");
     assert_eq!(exchange(BOUND, TestBackend::new(), command(), stream::empty()).err().unwrap().code(), tonic::Code::Unimplemented);

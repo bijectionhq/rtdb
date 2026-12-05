@@ -1,4 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, time::Duration};
+
+use tokio::sync::Notify;
 
 use logkeeper_contract::{
     BatchSeal, CheckpointEvidence, DbId, DbRef, EndCause, HeadVersion, Lsn, PoolId, Predecessor, RootBasis, SegmentGenesis,
@@ -20,6 +22,8 @@ use super::*;
 
 const PER_SOURCE: usize = 8;
 const PAGE_LIMIT: usize = 32;
+const MAX_WAIT_MILLIS: u32 = 30_000;
+const REMOTE_RECHECK: Duration = Duration::from_millis(250);
 
 pub(super) struct PoolWatch {
     pub(super) pool: Pool,
@@ -149,7 +153,21 @@ impl PoolWatch {
     }
 
     pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
-        self.poll_interval(node, principal, request, None).await
+        if request.wait_millis == 0 {
+            return self.poll_interval(node, principal, request, None).await;
+        }
+        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
+        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+        let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
+        let feed = node.logs.pool_head_feed(&self.pool).ok_or(Reason::Unavailable(Empty {}))?;
+        let page = wait_for_page(feed.change_signal(), request.wait_millis, request.position.clone(), |position| {
+            let request = proto::PoolWatchRequest { position, ..request.clone() };
+            self.poll_interval(node, principal, request, None)
+        }).await?;
+        let now = (&self.clock).now();
+        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), &ranges, now).map_err(|error| refusal(&error))?;
+        capability.check(now).map_err(|error| refusal(&error))?;
+        Ok(page)
     }
 
     async fn poll_interval(
@@ -442,6 +460,39 @@ impl PoolWatch {
     }
 }
 
+async fn wait_for_page<Fut>(
+    signal: &Notify, wait_millis: u32, mut position: Option<proto::PoolWatchPosition>,
+    mut read: impl FnMut(Option<proto::PoolWatchPosition>) -> Fut,
+) -> Reply<proto::PoolWatchPage>
+where
+    Fut: Future<Output = Reply<proto::PoolWatchPage>>,
+{
+    let cap = tokio::time::sleep(Duration::from_millis(u64::from(wait_millis.min(MAX_WAIT_MILLIS))));
+    tokio::pin!(cap);
+    let mut latest = None;
+    loop {
+        let notified = signal.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        let page = tokio::select! {
+            biased;
+            _ = &mut cap => return latest.ok_or(Reason::Unavailable(Empty {})),
+            page = read(position.take()) => page?,
+        };
+        if !page.changes.is_empty() || !page.pool_lifecycle.is_empty() {
+            return Ok(page);
+        }
+        position = page.position.clone();
+        latest = Some(page);
+        tokio::select! {
+            biased;
+            _ = &mut cap => return latest.ok_or(Reason::Unavailable(Empty {})),
+            _ = &mut notified => {}
+            _ = tokio::time::sleep(REMOTE_RECHECK) => {}
+        }
+    }
+}
+
 pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> Reply<proto::PoolWatchHead> {
     use proto::{pool_watch_head::Head as WireHead, pool_watch_ended::{Cause, Destination, Loss, Split, Terminal, split}};
     let genesis_only = |genesis| seal_evidence(genesis, None, proto::SealKind::Covering);
@@ -701,3 +752,58 @@ fn head_feed_refusal(error: HeadFeedError) -> Reason {
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
 mod subscription;
+
+#[cfg(test)]
+mod wait_tests {
+    use std::{cell::Cell, future::ready};
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_pool_watch_returns_on_a_due_signal_and_keeps_its_progress() {
+        let signal = Notify::new();
+        let due = Cell::new(false);
+        let cursor = proto::PoolWatchPosition { root_set_version: 12, ..Default::default() };
+        let request = wait_for_page(&signal, MAX_WAIT_MILLIS, None, |prior| {
+            let changes = if due.get() {
+                assert_eq!(prior.as_ref(), Some(&cursor));
+                vec![proto::PoolWatchChange {
+                    lifecycle: vec![proto::PoolWatchLifecycle {
+                        kind: ChangeKind::Due as i32,
+                        detail: Some(proto::pool_watch_lifecycle::Detail::Due(proto::Due::default())),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }]
+            } else {
+                Vec::new()
+            };
+            ready(Ok(proto::PoolWatchPage { changes, position: Some(cursor.clone()), pool_lifecycle: Vec::new() }))
+        });
+        tokio::pin!(request);
+        assert!(futures::poll!(&mut request).is_pending());
+        due.set(true);
+        signal.notify_waiters();
+        let page = match futures::poll!(&mut request) {
+            std::task::Poll::Ready(page) => page.unwrap(),
+            std::task::Poll::Pending => panic!("a due signal wakes the watch without waiting for the remote recheck"),
+        };
+        assert_eq!(page.changes[0].lifecycle[0].kind, ChangeKind::Due as i32);
+        assert_eq!(page.position, Some(cursor));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_pool_watch_returns_its_empty_position_at_the_thirty_second_cap() {
+        let signal = Notify::new();
+        let expected = proto::PoolWatchPosition { root_set_version: 14, ..Default::default() };
+        let request = wait_for_page(&signal, u32::MAX, None, |_| {
+            ready(Ok(proto::PoolWatchPage { position: Some(expected.clone()), ..Default::default() }))
+        });
+        tokio::pin!(request);
+        assert!(futures::poll!(&mut request).is_pending());
+        tokio::time::advance(Duration::from_millis(29_999)).await;
+        assert!(futures::poll!(&mut request).is_pending());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert_eq!(request.await.unwrap().position, Some(expected));
+    }
+}

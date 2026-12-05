@@ -45,7 +45,12 @@ Use `rtdb.adapter.v1.feed_position` with the pool and the authorized intervals t
 The exchange reads source metadata and leaves databases detached.
 Each source has its own observation point.
 Reconcile the affected interval from trusted per-database evidence and resume from the sampled vector.
-An empty page can advance source positions when it crosses filtered entries. Record its position even when it contains no changes.
+An empty page can advance source positions when it crosses filtered entries.
+Record its position even when it contains no changes.
+Set `wait_millis` to hold the exchange for a matching change or a published Due event, up to 30 seconds.
+Local publication wakes pending reads, and a 250 ms recheck observes changes published on other nodes or keepers.
+The wait holds its source position in memory and leaves databases eligible to park.
+A zero wait reads immediately.
 
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
 

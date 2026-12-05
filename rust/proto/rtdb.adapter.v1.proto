@@ -811,6 +811,8 @@ message PoolWatchRequest {
   // Echo the last database cursor returned for each relevant database.
   repeated PoolWatchDatabaseCursor databases = 5;
   repeated FeedKeyInterval intervals = 6;
+  // Zero reads immediately. A positive wait is capped at 30,000 milliseconds.
+  uint32 wait_millis = 7;
 }
 
 message FeedKeyInterval {
