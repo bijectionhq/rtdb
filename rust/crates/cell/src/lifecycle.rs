@@ -148,6 +148,7 @@ impl CellLifecycle {
 
     pub fn pool(&self) -> &Pool { &self.options.pool }
     pub fn cell(&self) -> &Cell { &self.options.cell }
+    pub(crate) fn head_feed(&self) -> Option<&rtdb_log::head_feed::HeadFeed> { self.logs.head_feed.as_deref() }
     pub fn me(&self) -> KeyDigest { self.options.me }
     pub fn registers(&self) -> &Registers { &self.registers }
     pub fn log(&self) -> &PoolLog { &self.own }

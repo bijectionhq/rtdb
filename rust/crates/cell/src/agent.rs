@@ -504,8 +504,61 @@ impl Agent {
             Arc::clone(&self).run_standing(cancellation.clone()),
             Arc::clone(&self).run_timers(cancellation.clone()),
             Arc::clone(&self).run_writer_tick(cancellation.clone()),
+            self.run_head_publication(cancellation.clone()),
             Arc::clone(&self).run_audit(cancellation),
         );
+    }
+
+    async fn run_head_publication(&self, cancellation: CancellationToken) {
+        use futures::{StreamExt, stream};
+        use rtdb_log::head_feed::{REPAIR_LANES, repair_prefix};
+
+        let Some(feed) = self.cell.head_feed() else { return; };
+        let objects = self.registers.shared().objects();
+        let scope = &self.log.scope;
+        let node = self.presence.node();
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                _ = tick.tick() => {}
+            }
+            let Some(members) = self.presence.membership().pool(&self.pool) else { continue; };
+            let now = self.clock.unix_millis();
+            let mut visit = (0..REPAIR_LANES).map(|lane| repair_prefix(&scope.pool, lane))
+                .filter(|prefix| members.ranks_first(node, prefix, now))
+                .map(|prefix| (prefix, None::<String>)).collect::<Vec<_>>();
+            while !visit.is_empty() {
+                let listings = stream::iter(visit.drain(..).map(|(prefix, after)| async move {
+                    let page = objects.list(&prefix, after.as_deref(), 64).await;
+                    (prefix, page)
+                })).buffer_unordered(8).collect::<Vec<_>>();
+                let pages = tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = self.exit.cancelled() => return,
+                    pages = listings => pages,
+                };
+                let mut keys = Vec::new();
+                for (prefix, page) in pages {
+                    match page {
+                        Ok(page) => {
+                            if page.len() == 64 { visit.push((prefix, page.last().cloned())); }
+                            keys.extend(page);
+                        }
+                        Err(error) => tracing::warn!(code = %error.code, "Could not list pending head publications"),
+                    }
+                }
+                tokio::select! {
+                    _ = cancellation.cancelled() => return,
+                    _ = self.exit.cancelled() => return,
+                    result = feed.repair(scope, &keys, u64::try_from(self.clock.unix_millis() / 1000).unwrap_or_default()) => if let Err(error) = result {
+                        tracing::warn!(?error, "Could not repair pending head publications");
+                    },
+                }
+            }
+        }
     }
 
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {

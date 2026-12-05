@@ -4,7 +4,8 @@
 #   head/<pool>/<hh>/<db>           Hot | Cold | End and writer epoch  that pool's nodes; create-only or if-match
 #   headfeed/<pool>/<range>/<seq>     evidence of a head transition      that pool's nodes; create-only, then delete
 #   grant-roots/<pool>/current      grant trust roots                   control; CAS through the head feed
-#   headfeed-state/<pool>/<range>     tail and unfinished head CAS       that pool's nodes; create-only or if-match
+#   headfeed-state/<pool>/<range>     tail and in-flight feed batch       that pool's nodes; create-only or if-match
+#   headfeed-pending/<pool>/<lane>/   pending head publications           that pool's nodes; CAS until published, then delete
 #   name/<pool>/v2/<hh>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
 #   membership/<pool>/snapshot     versioned pool membership          that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
@@ -74,7 +75,7 @@ locals {
   multi_registers_arn            = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix             = local.multi_services ? "route/${local.multi_config.cell}/v2/" : null
   multi_keeper_prefix            = local.multi_services ? "hint/${local.multi_config.cell}/" : null
-  multi_pool_registers           = ["head", "member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"]
+  multi_pool_registers           = ["head", "member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state", "headfeed-pending"]
   multi_node_register_principals = [for key in keys(local.multi_node_units) : aws_iam_role.multi[key].arn]
   multi_node_protected_registers = local.multi_services ? [
     for prefix in [local.multi_route_prefix, local.multi_named_prefix] : "${local.multi_registers_arn}/${prefix}*"
@@ -97,14 +98,14 @@ locals {
     unit.role == "node" ? {
       read = concat(
         flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/v2/", "due/${pool}/by-db/", "fork-attachment/${pool}/"]]),
-        [for kind in ["member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"] : "${kind}/${unit.pool}/"],
+        [for kind in ["member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state", "headfeed-pending"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/", "grant-roots/${unit.pool}/"],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
       )
       create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", local.multi_route_prefix, local.multi_named_prefix, "fork-attachment/${unit.pool}/", "retry/${unit.pool}/v3/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
-      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v3/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
-      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/"]
+      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state", "headfeed-pending"] : "${kind}/${unit.pool}/"], ["retry/${unit.pool}/v3/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
+      delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/", "headfeed-pending/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/", "membership/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
@@ -200,7 +201,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-attachment", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-pending", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-attachment", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
       {

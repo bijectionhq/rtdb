@@ -3,7 +3,8 @@
 //! | Key | Value | Only writer | Write |
 //! | --- | --- | --- | --- |
 //! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
-//! | `headfeed-state/<pool>/<range>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
+//! | `headfeed-state/<pool>/<range>` | The feed tail and an in-flight batch | that pool's nodes | create-only, then CAS |
+//! | `headfeed-pending/<pool>/<lane>/<id>` | Unpublished head transition | that pool's nodes | create-only, then CAS and delete on publication |
 //! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | pool nodes and operators | nodes create-only, operators CAS or delete |
 //! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
 //! | `membership/<pool>/snapshot` | One versioned view of pool members | a node of that pool | CAS |

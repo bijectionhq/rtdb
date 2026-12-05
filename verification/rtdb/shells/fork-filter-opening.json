@@ -32,7 +32,7 @@
       ],
       "require": {
         "retained births decode under the same database and verified seal": "fn\\s+decode_birth\\(db: &DbRef, bytes: &\\[u8\\]\\) -> ReadResult<Option<SealedBirth>> \\{\\s*if bytes\\.is_empty\\(\\) \\{ return Ok\\(None\\); \\}\\s*let birth = SealedBirth::decode\\(bytes\\)\\.map_err\\(\\|_\\| Refusal::Corrupted\\)\\?;\\s*if !birth\\.witness\\.genesis\\.db\\.same_database\\(db\\) \\{ return Err\\(Refusal::Corrupted\\); \\}\\s*Ok\\(Some\\(birth\\)\\)",
-        "the forked feed event carries the encoded signed birth": "let\\s+evidence\\s+=\\s+birth\\.encode\\(\\)\\.map_err\\(\\|_\\|\\s+Refusal::Corrupted\\)\\?;[\\s\\S]*?match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+bytes,\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\(ChangeKind::Forked,\\s+\\&evidence\\)\\)\\)\\.await\\s+\\{"
+        "the forked feed event carries the encoded signed birth": "let\\s+evidence\\s+=\\s+birth\\.encode\\(\\)\\.map_err\\(\\|_\\|\\s+Refusal::Corrupted\\)\\?;[\\s\\S]*?match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+next,\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\&bytes\\),\\s+Some\\(\\(ChangeKind::Forked,\\s+\\&evidence\\)\\)\\)\\.await\\s+\\{"
       }
     },
     {

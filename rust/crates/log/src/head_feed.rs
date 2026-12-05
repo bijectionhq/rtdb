@@ -11,12 +11,17 @@ use uuid::Uuid;
 
 use crate::scoped_head::{HeadObservation, decode, read_error};
 
-const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v2\0";
+mod publication;
+
+pub use publication::{REPAIR_LANES, repair_prefix};
+use publication::{BATCH_SIZE, Batch};
+
+const STATE_TAG: &[u8] = b"rtdb/headfeed-state/v3\0";
 const ROOTS_SHARD: &str = "roots";
 const ROOTS_TAG: &[u8] = b"rtdb/roots-rotated/v1\0";
 const DUE_TAG: &[u8] = b"rtdb/due/v3\0";
 const RETAINED: u64 = 8192;
-const SPLIT_AT: u64 = 16_384;
+const SPLIT_RATE: u32 = 128;
 const MAX_SHARD_LEN: usize = 2 + 9 * MAX_FEED_KEY;
 
 pub trait FeedRegisters: RegisterStore {
@@ -142,11 +147,20 @@ fn intersects(shard: &str, ranges: &[(String, Option<String>)]) -> bool {
 #[derive(Default)]
 struct State {
     tail: u64,
-    sample: Bytes,
-    distinct: bool,
+    activity: Activity,
     split: bool,
     pending: Option<Transition>,
+    batch: Option<Batch>,
 }
+
+#[derive(Clone, Default)]
+struct Activity {
+    second: u64,
+    count: u32,
+    sample: Bytes,
+    distinct: bool,
+}
+
 
 #[derive(Clone)]
 struct Transition {
@@ -179,14 +193,27 @@ fn field(out: &mut Vec<u8>, value: &[u8]) -> Result<(), RegisterError> {
 }
 
 impl State {
+    fn record_at(&mut self, shard: &str, key: &[u8], now: u64) {
+        if shard == ROOTS_SHARD { return; }
+        if now > self.activity.second || self.activity.count == 0 {
+            self.activity = Activity { second: now, sample: Bytes::copy_from_slice(key), ..Activity::default() };
+        }
+        self.activity.distinct |= self.activity.sample.as_ref() != key;
+        self.activity.count = self.activity.count.saturating_add(1);
+        self.split |= self.activity.count >= SPLIT_RATE && self.activity.distinct && shard.len() < MAX_SHARD_LEN;
+    }
+
     fn bytes(&self) -> Result<Bytes, RegisterError> {
         let mut bytes = STATE_TAG.to_vec();
         // A losing authority CAS can leave the tail unchanged. A helper must still lose the old state tag.
         bytes.extend_from_slice(Uuid::new_v4().as_bytes());
         bytes.extend_from_slice(&self.tail.to_be_bytes());
-        bytes.push(u8::from(self.distinct) | (u8::from(self.split) << 1));
-        field(&mut bytes, &self.sample)?;
+        bytes.extend_from_slice(&self.activity.second.to_be_bytes());
+        bytes.extend_from_slice(&self.activity.count.to_be_bytes());
+        bytes.push(u8::from(self.activity.distinct) | (u8::from(self.split) << 1));
+        field(&mut bytes, &self.activity.sample)?;
         if let Some(pending) = &self.pending {
+            bytes.push(1);
             let expected = match &pending.condition {
                 Condition::Absent => "",
                 Condition::Matches(tag) if !tag.0.is_empty() => tag.0.as_str(),
@@ -196,6 +223,10 @@ impl State {
             field(&mut bytes, pending.authority.as_bytes())?;
             field(&mut bytes, &pending.value)?;
             bytes.extend_from_slice(&pending.entry);
+        } else if let Some(batch) = &self.batch {
+            bytes.push(if batch.visible { 3 } else { 2 });
+            bytes.extend_from_slice(&batch.second.to_be_bytes());
+            for id in &batch.ids { bytes.extend_from_slice(id.as_bytes()); }
         }
         Ok(bytes.into())
     }
@@ -204,22 +235,37 @@ impl State {
         let mut input = bytes.strip_prefix(STATE_TAG)?;
         take(&mut input, 16)?;
         let tail = u64::from_be_bytes(take_num(&mut input)?);
+        let second = u64::from_be_bytes(take_num(&mut input)?);
+        let count = u32::from_be_bytes(take_num(&mut input)?);
         let [flags] = take_num(&mut input)?;
         if flags > 3 { return None; }
         let split = flags & 2 != 0;
         let sample = Bytes::copy_from_slice(take_field(&mut input)?);
-        let pending = if input.is_empty() {
-            None
-        } else {
-            if split { return None; }
-            let expected = std::str::from_utf8(take_field(&mut input)?).ok()?;
-            let condition = if expected.is_empty() { Condition::Absent } else { Condition::Matches(Tag(expected.to_owned())) };
-            let authority = std::str::from_utf8(take_field(&mut input)?).ok()?.to_owned();
-            let value = Bytes::copy_from_slice(take_field(&mut input)?);
-            let entry = Bytes::copy_from_slice(input);
-            Some(Transition { condition, authority, value, entry })
-        };
-        Some(Self { tail, sample, distinct: flags & 1 != 0, split, pending })
+        let activity = Activity { second, count, sample, distinct: flags & 1 != 0 };
+        let mut state = Self { tail, activity, split, ..Self::default() };
+        if let Some((&turn, rest)) = input.split_first() {
+            input = rest;
+            match turn {
+                1 if !split => {
+                    let expected = std::str::from_utf8(take_field(&mut input)?).ok()?;
+                    let condition = if expected.is_empty() { Condition::Absent } else { Condition::Matches(Tag(expected.to_owned())) };
+                    let authority = std::str::from_utf8(take_field(&mut input)?).ok()?.to_owned();
+                    let value = Bytes::copy_from_slice(take_field(&mut input)?);
+                    let entry = Bytes::copy_from_slice(input);
+                    state.pending = Some(Transition { condition, authority, value, entry });
+                }
+                2 | 3 => {
+                    let second = u64::from_be_bytes(take_num(&mut input)?);
+                    let (ids, rest) = input.as_chunks::<16>();
+                    if ids.is_empty() || ids.len() > BATCH_SIZE || !rest.is_empty() || (turn == 3 && tail < ids.len() as u64) {
+                        return None;
+                    }
+                    state.batch = Some(Batch { ids: ids.iter().copied().map(Uuid::from_bytes).collect(), visible: turn == 3, second });
+                }
+                _ => return None,
+            }
+        }
+        Some(state)
     }
 }
 
@@ -253,12 +299,6 @@ impl HeadFeed {
             Some((bytes, tag)) => Ok((State::decode(&bytes).ok_or_else(corrupted)?, Condition::Matches(tag))),
             None => Ok((State::default(), Condition::Absent)),
         }
-    }
-
-    pub(crate) async fn put_head(
-        &self, db: &DbRef, feed_key: &[u8], bytes: Bytes, condition: Condition, event: Option<(ChangeKind, &[u8])>,
-    ) -> Result<Tag, RegisterError> {
-        self.put(db, feed_key, head_key(db), bytes.clone(), condition, event.map(|(kind, detail)| (kind, bytes, detail))).await
     }
 
     pub async fn put_lifecycle(
@@ -329,6 +369,10 @@ impl HeadFeed {
         loop {
             let key = state_key(pool, &shard);
             let (mut state, expected) = self.state(&key).await?;
+            if state.batch.is_some() {
+                self.finish_batch(pool, &shard, &key, state, expected).await?;
+                continue;
+            }
             if state.pending.is_some() {
                 let same = pending.authority.is_empty() && state.pending.as_ref()
                     .is_some_and(|before| before.entry == pending.entry);
@@ -377,27 +421,16 @@ impl HeadFeed {
         mut applied: Option<Tag>, decision_already_durable: bool,
     ) -> Result<Option<Tag>, RegisterError> {
         let turn = state.pending.as_ref().ok_or_else(corrupted)?;
-        let mut next = State { tail: state.tail, sample: state.sample.clone(), distinct: state.distinct, ..State::default() };
+        let mut next = State { tail: state.tail, activity: state.activity.clone(), ..State::default() };
         if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {
-            let (_, key, _, _, _) = decode_entry(&turn.entry).ok_or_else(corrupted)?;
+            decode_entry(&turn.entry).ok_or_else(corrupted)?;
             next.tail = next.tail.checked_add(1).ok_or_else(corrupted)?;
             let entry = entry_key(pool, shard, next.tail);
-            let published = match self.0.put(&entry, turn.entry.clone(), Condition::Absent).await {
-                Ok(tag) => tag,
-                Err(RegisterError::Lost) => self.0.get(&entry).await?
-                    .and_then(|(body, tag)| (body == turn.entry).then_some(tag)).ok_or_else(corrupted)?,
-                Err(error) => return Err(error),
-            };
+            let published = self.write_entry(&entry, turn.entry.clone()).await?;
             if decision_already_durable { applied = Some(published); }
             if next.tail > RETAINED {
                 self.0.delete(&entry_key(pool, shard, next.tail - RETAINED)).await?;
             }
-            if next.sample.is_empty() {
-                next.sample = Bytes::copy_from_slice(key);
-            } else {
-                next.distinct |= next.sample.as_ref() != key;
-            }
-            next.split = next.tail >= SPLIT_AT && next.distinct && shard.len() < MAX_SHARD_LEN;
         }
         match self.0.put(state_key, next.bytes()?, expected).await {
             Ok(_) => {
@@ -406,6 +439,15 @@ impl HeadFeed {
             }
             Err(RegisterError::Lost) if applied.is_some() => Ok(applied),
             Err(RegisterError::Lost) => Err(RegisterError::Ambiguous),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn write_entry(&self, key: &str, value: Bytes) -> Result<Tag, RegisterError> {
+        match self.0.put(key, value.clone(), Condition::Absent).await {
+            Ok(tag) => Ok(tag),
+            Err(RegisterError::Lost) => self.0.get(key).await?
+                .and_then(|(body, tag)| (body == value).then_some(tag)).ok_or_else(corrupted),
             Err(error) => Err(error),
         }
     }
@@ -502,6 +544,7 @@ mod tests {
         objects: Mutex<BTreeMap<String, (Bytes, Tag)>>,
         reads: Mutex<Vec<String>>,
         fail_append: AtomicBool,
+        fail_head: AtomicBool,
     }
 
     impl RegisterStore for Registers {
@@ -514,6 +557,9 @@ mod tests {
 
         fn put<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
             Box::pin(async move {
+                if key.starts_with("head/") && self.fail_head.swap(false, Ordering::SeqCst) {
+                    return Err(RegisterError::Ambiguous);
+                }
                 if key.starts_with("headfeed/") && self.fail_append.swap(false, Ordering::SeqCst) {
                     return Err(RegisterError::Busy);
                 }
@@ -535,6 +581,12 @@ mod tests {
         fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>> {
             Box::pin(async move { Ok(db.db.0.to_be_bytes().to_vec()) })
         }
+    }
+
+    async fn repair(feed: &HeadFeed, raw: &Registers, scope: &Scope) -> Result<(), RegisterError> {
+        let prefix = format!("headfeed-pending/{}/", scope.pool);
+        let keys = raw.objects.lock().unwrap().keys().filter(|key| key.starts_with(&prefix)).cloned().collect::<Vec<_>>();
+        feed.repair(scope, &keys, 1000).await
     }
 
     fn scope() -> Scope {
@@ -566,6 +618,7 @@ mod tests {
         let tag = registers.put(&key, created.bytes().into(), Condition::Absent).await.unwrap();
         let intervals = [span(b"a", b"b")];
         let before = feed.tails(&scope, &intervals).await.unwrap();
+        assert!(before.is_empty());
         let before_state = raw.get(&state_key(&scope.pool, "61")).await.unwrap();
         raw.reads.lock().unwrap().clear();
         let raised = HeadRecord { version: HeadVersion(2), annex: Bytes::from_static(b"floor"), ..created.clone() };
@@ -577,10 +630,14 @@ mod tests {
         assert!(raw.reads.lock().unwrap().iter().all(|read| read == &key));
         assert_eq!(raw.get(&state_key(&scope.pool, "61")).await.unwrap(), before_state);
         assert_eq!(feed.tails(&scope, &intervals).await.unwrap(), before);
+        repair(&feed, &raw, &scope).await.unwrap();
+        let pages = feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap();
+        assert_eq!(pages[0].entries.len(), 1);
+        assert_eq!(pages[0].entries[0].kind, ChangeKind::Created);
     }
 
     #[tokio::test]
-    async fn a_watch_repairs_an_interrupted_publication_and_idle_heads_cost_no_reads() {
+    async fn a_repair_pass_publishes_an_interrupted_batch_without_reading_idle_heads() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
         let mut registers = ScopedHeadRegisters::new(raw.clone());
@@ -591,9 +648,15 @@ mod tests {
         let key = head_key(&initial.db);
         let idle_key = head_key(&idle.db);
         registers.put(&idle_key, idle.bytes().into(), Condition::Absent).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         raw.reads.lock().unwrap().clear();
         raw.fail_append.store(true, Ordering::SeqCst);
-        assert_eq!(registers.put(&key, initial.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
+        registers.put(&key, initial.bytes().into(), Condition::Absent).await.unwrap();
+        assert_eq!(registers.read(&initial.db).await.unwrap().head.version, HeadVersion(1));
+        assert_eq!(repair(&feed, &raw, &scope).await, Err(RegisterError::Busy));
+        assert!(feed.tails(&scope, &[span(b"a", b"b")]).await.unwrap().iter().all(|(_, tail)| *tail == 0));
+        let recovered = HeadFeed::new(raw.clone());
+        repair(&recovered, &raw, &scope).await.unwrap();
 
         let intervals = [span(b"a", b"b")];
         let first = feed.pages(&scope, &intervals, &BTreeMap::new(), 1).await.unwrap();
@@ -606,6 +669,7 @@ mod tests {
         let next = head(&scope, 1, b"a", 2);
         assert_eq!(registers.put(&key, next.bytes().into(), Condition::Absent).await, Err(RegisterError::Lost));
         registers.put(&key, next.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         let positions = BTreeMap::from([(first[0].shard.clone(), 1)]);
         let second = feed.pages(&scope, &intervals, &positions, 1).await.unwrap();
         assert_eq!(second[0].entries[0].sequence, 2);
@@ -617,13 +681,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn repair_resolves_an_ambiguous_head_cas_and_preserves_transition_order() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
+        registers.feed = Some(feed.clone());
+        let scope = scope();
+        let initial = head(&scope, 1, b"a", 1);
+        let key = head_key(&initial.db);
+        raw.fail_head.store(true, Ordering::SeqCst);
+        assert_eq!(registers.put(&key, initial.bytes().into(), Condition::Absent).await, Err(RegisterError::Ambiguous));
+        assert!(raw.get(&key).await.unwrap().is_none());
+        repair(&feed, &raw, &scope).await.unwrap();
+        let (_, tag) = registers.get(&key).await.unwrap().unwrap();
+
+        let next = head(&scope, 1, b"a", 2);
+        let tag = registers.put(&key, next.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        let last = head(&scope, 1, b"a", 3);
+        registers.put(&key, last.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
+        let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 4).await.unwrap();
+        let versions = pages[0].entries.iter().map(|event| event.head.as_ref().unwrap().head.version.0).collect::<Vec<_>>();
+        assert_eq!(versions, [1, 2, 3]);
+    }
+
+    #[test]
+    fn shards_split_on_recent_rate_instead_of_lifetime_tail() {
+        let mut shard = State { tail: 1_000_000, ..State::default() };
+        for second in 1..=1000 {
+            shard.record_at("61", b"a", second);
+            shard.record_at("61", b"aa", second);
+        }
+        assert!(!shard.split);
+        for _ in 2..SPLIT_RATE {
+            shard.record_at("61", b"a", 1000);
+        }
+        assert!(shard.split);
+        assert!(State::decode(b"rtdb/headfeed-state/v2\0").is_none());
+    }
+
+    #[tokio::test]
     async fn a_fork_enters_the_feed_only_after_its_singleton_birth_seal() {
         use logkeeper_contract::{BatchSeal, Checkpoint, CheckpointEvidence, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor, SegmentGenesis, Signer, chain_base, plain_root};
         use rtdb_types::{frame_header::{ForkBirth, ForkBirthCut, FrameHeader, FrameKind, FrameOpening}, sealed_frame::{SealedBirth, SealedFrames}, writer_seal::WriterSeal};
 
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
-        let mut registers = ScopedHeadRegisters::new(raw);
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
         registers.feed = Some(Arc::clone(&feed));
         let scope = scope();
         let parent = head(&scope, 1, b"b", 1);
@@ -643,6 +748,7 @@ mod tests {
         let key = head_key(&child.db);
         let intervals = [span(b"a", b"b")];
         let tag = registers.put(&key, child.bytes().into(), Condition::Absent).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         assert!(registers.fork_birth(&child.db).await.unwrap().is_none());
         assert!(feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap().iter().all(|page| page.entries.is_empty()));
 
@@ -652,6 +758,7 @@ mod tests {
         child.version = HeadVersion(2);
         child.head = Head::hot(genesis.clone());
         registers.put(&key, child.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         assert!(registers.fork_birth(&child.db).await.unwrap().is_none());
         assert!(feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap().iter()
             .flat_map(|page| &page.entries).all(|event| event.kind != ChangeKind::Forked));
@@ -668,6 +775,7 @@ mod tests {
         let birth = SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap();
         registers.publish_fork_birth(&birth).await.unwrap();
         registers.publish_fork_birth(&birth).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         let pages = feed.pages(&scope, &intervals, &BTreeMap::new(), 4).await.unwrap();
         let events = pages.iter().flat_map(|page| &page.entries).filter(|event| event.kind == ChangeKind::Forked).collect::<Vec<_>>();
         assert_eq!(events.len(), 1);
@@ -681,7 +789,7 @@ mod tests {
 
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
-        let mut registers = ScopedHeadRegisters::new(raw);
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
         registers.feed = Some(Arc::clone(&feed));
         let scope = scope();
         let initial = head(&scope, 1, b"a", 1);
@@ -696,6 +804,8 @@ mod tests {
             ..head(&scope, 1, b"a", 2)
         };
         registers.put(&key, terminal.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         let pages = feed.pages(&scope, &[span(b"a", b"b")], &BTreeMap::new(), 2).await.unwrap();
         let entry = &pages[0].entries[1];
         assert_eq!(entry.kind, ChangeKind::Split);
@@ -709,19 +819,26 @@ mod tests {
         let mut registers = ScopedHeadRegisters::new(raw.clone());
         registers.feed = Some(Arc::clone(&feed));
         let scope = scope();
-        let parent = State { tail: SPLIT_AT - 1, sample: Bytes::from_static(b"a"), distinct: true, ..State::default() };
+        let tail = u64::from(SPLIT_RATE);
+        let parent = State {
+            tail: tail - 1,
+            activity: Activity { second: 1000, count: SPLIT_RATE - 1, sample: Bytes::from_static(b"aa"), distinct: true },
+            ..State::default()
+        };
         raw.put(&state_key(&scope.pool, "61"), parent.bytes().unwrap(), Condition::Absent).await.unwrap();
         let final_parent = head(&scope, 1, b"a", 1);
         registers.put(&head_key(&final_parent.db), final_parent.bytes().into(), Condition::Absent).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         let first_child = head(&scope, 2, b"aa", 1);
         registers.put(&head_key(&first_child.db), first_child.bytes().into(), Condition::Absent).await.unwrap();
+        repair(&feed, &raw, &scope).await.unwrap();
         let interval = [span(b"a", b"b")];
 
-        let parent = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), SPLIT_AT - 1)]), 1).await.unwrap();
-        assert_eq!(parent[0].entries[0].sequence, SPLIT_AT);
+        let parent = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), tail - 1)]), 1).await.unwrap();
+        assert_eq!(parent[0].entries[0].sequence, tail);
         assert_eq!(parent.len(), 1);
 
-        let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), SPLIT_AT)]), 1).await.unwrap();
+        let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), tail)]), 1).await.unwrap();
         let event = child.iter().flat_map(|page| &page.entries).next().unwrap();
         assert_eq!((event.db.db, event.sequence), (DbId(2), 1));
     }

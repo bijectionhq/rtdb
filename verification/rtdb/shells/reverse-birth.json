@@ -104,7 +104,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the scoped birth proof is installed independently of the archive": "let\\s+bytes\\s+=\\s+encode_with_birth\\(epoch,\\s+cut,\\s+raw,\\s+BirthEvidence\\s+\\{\\s+fork:\\s+\\&evidence,\\s+\\.\\.prior\\s+\\},\\s+last_seal\\);\\s+match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+bytes,\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\(ChangeKind::Forked,\\s+\\&evidence\\)\\)\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Err\\(RegisterError::Lost\\)\\s+=>\\s+continue,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(read_error\\(error\\)\\),\\s+\\}"
+        "the scoped birth proof is installed independently of the archive": "let\\s+next\\s+=\\s+encode_with_birth\\(epoch,\\s+cut,\\s+raw,\\s+BirthEvidence\\s+\\{\\s+fork:\\s+\\&evidence,\\s+\\.\\.prior\\s+\\},\\s+last_seal\\);\\s+match\\s+self\\.write_head\\(\\&head,\\s+\\&key,\\s+next,\\s+Condition::Matches\\(tag\\),\\s+Some\\(\\&bytes\\),\\s+Some\\(\\(ChangeKind::Forked,\\s+\\&evidence\\)\\)\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Err\\(RegisterError::Lost\\)\\s+=>\\s+continue,\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(read_error\\(error\\)\\),\\s+\\}"
       }
     }
   ]

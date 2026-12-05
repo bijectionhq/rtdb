@@ -1251,7 +1251,11 @@ rule DisposeNativeApplication {
 -- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
 -- Each birth fixes a feed key in the birth register and Logkeeper copies it into every segment genesis.
 -- Pool nodes publish public head changes and completed suspension and resume decisions through the feed range containing the key.
--- Raising a head annex updates the database register directly and leaves feed positions unchanged.
+-- A public head CAS records the identifier of its pending publication in the database register.
+-- The pool repairs pending publications in batches by feed shard and publishes a database's changes in CAS order.
+-- Repair discovers pending work through the pool's publication lanes.
+-- Raising a head annex updates the database register directly, preserving the publication identifier and leaving feed positions unchanged.
+-- A shard splits when its measured append rate crosses the split threshold across distinct keys.
 -- A recoverable range intent precedes each authority CAS and any publisher or watcher can finish it.
 -- Only a winning CAS creates the next numbered entry, with no gaps.
 -- An annex-only CAS advances the register version and preserves the writer epoch, cut and lifecycle state.

@@ -85,7 +85,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "an annex only cas reuses the cut epoch and last seal without an event": "if\\s+let\\s+Some\\(\\(current,\\s+epoch,\\s+cut,\\s+last_seal\\)\\)\\s+=\\s+\\&before\\s+\\&\\&\\s+current\\.nonce\\s+==\\s+next\\.nonce\\s+\\&\\&\\s+Versioned::from\\(current\\.clone\\(\\)\\)\\.differs_only_by_annex\\(\\&Versioned::from\\(next\\.clone\\(\\)\\)\\)\\s+\\{\\s+if\\s+prior\\.as_deref\\(\\)\\.is_some_and\\(\\|prior\\|\\s+prior\\.starts_with\\(RESTORE_TAG\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\);\\s+\\}\\s+let\\s+annex\\s+=\\s+encode_with_birth\\(\\*epoch,\\s+\\*cut,\\s+\\&bytes,\\s+birth,\\s+\\*last_seal\\);\\s+return\\s+self\\.write_head\\(\\&next,\\s+key,\\s+annex,\\s+condition,\\s+None\\)\\.await;\\s+\\}"
+        "an annex only cas reuses the cut epoch and last seal without an event": "if\\s+let\\s+Some\\(\\(current,\\s+epoch,\\s+cut,\\s+last_seal\\)\\)\\s+=\\s+\\&before\\s+\\&\\&\\s+current\\.nonce\\s+==\\s+next\\.nonce\\s+\\&\\&\\s+Versioned::from\\(current\\.clone\\(\\)\\)\\.differs_only_by_annex\\(\\&Versioned::from\\(next\\.clone\\(\\)\\)\\)\\s+\\{\\s+if\\s+prior\\.as_deref\\(\\)\\.is_some_and\\(\\|prior\\|\\s+prior\\.starts_with\\(RESTORE_TAG\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\);\\s+\\}\\s+let\\s+annex\\s+=\\s+encode_with_birth\\(\\*epoch,\\s+\\*cut,\\s+\\&bytes,\\s+birth,\\s+\\*last_seal\\);\\s+return\\s+self\\.write_head\\(\\&next,\\s+key,\\s+annex,\\s+condition,\\s+prior\\.as_deref\\(\\),\\s+None\\)\\.await;\\s+\\}"
       }
     },
     {
@@ -93,7 +93,7 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "writes without events go directly to the per-database register": "match\\s+\\(\\&self\\.feed,\\s+event\\)\\s+\\{\\s+\\(Some\\(feed\\),\\s+Some\\(event\\)\\)\\s+=>\\s+feed\\.put_head\\(\\&record\\.db,\\s+record\\.feed_key\\.as_bytes\\(\\),\\s+bytes,\\s+condition,\\s+Some\\(event\\)\\)\\.await,\\s+_\\s+=>\\s+self\\.store\\.put\\(key,\\s+bytes,\\s+condition\\)\\.await,\\s+\\}"
+        "writes without events go directly to the per-database register": "let\\s+pending\\s+=\\s+prior\\.map\\(publication_id\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s+match\\s+\\(\\&self\\.feed,\\s+event\\)\\s+\\{\\s+\\(Some\\(feed\\),\\s+Some\\(event\\)\\)\\s+=>\\s+feed\\.put_head\\(\\&record\\.db,\\s+record\\.feed_key\\.as_bytes\\(\\),\\s+bytes,\\s+condition,\\s+pending,\\s+event\\)\\.await,\\s+_\\s+=>\\s+self\\.store\\.put\\(key,\\s+with_publication\\(bytes,\\s+pending\\)\\?,\\s+condition\\)\\.await,\\s+\\}"
       }
     },
     {
