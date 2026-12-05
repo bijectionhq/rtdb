@@ -1088,7 +1088,7 @@ impl BatchApplyPlan {
                     page.validate_readable(context)?;
                     if !many && (pages.len() != before || page.len > 1) { return Err(rtdb_query_operators::cardinality_violation()); }
                     pages.end_after(page.len)?;
-                    let doc = page.apply_document(&positions, &schema, memory, rtdb_query_columnar::result::column_batch)?;
+                    let doc = rtdb_query_columnar::apply::document_batch(&page, &positions, &schema, memory)?;
                     pages.push(row, Some(doc))?;
                 }
                 if let Some((key, cache)) = cached {
@@ -1107,7 +1107,7 @@ impl BatchApplyPlan {
         context.check_cancelled()?;
         let mut batch = Arc::try_unwrap(batch).map_err(|_| invalid("apply-input", "Apply document input remains borrowed"))?;
         if let Some((offsets, valid, reservation)) = list {
-            batch.append_apply_lists(&pages, offsets, valid, output, reservation, memory)?;
+            pages.append_lists(&mut batch, offsets, valid, output, reservation, memory)?;
         } else {
             let (column, charge) = pages.dependent_column(0, memory)?;
             batch.append_column(column, charge, memory)?;

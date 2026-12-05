@@ -25,7 +25,7 @@ mod tests {
             id: rtdb_plan::ColumnId(0), name: "values".into(), data_type: logical,
             qualifier: None, qualified_only: false, unnamed: false,
         }]).unwrap();
-        let document = source.apply_document(&[0], &schema, &memory, crate::result::column_batch).unwrap();
+        let document = crate::apply::document_batch(&source, &[0], &schema, &memory).unwrap();
         drop(source);
         let [Column::Arrow { array, .. }] = document.columns.as_slice() else { panic!("Expected a document array"); };
         let lists = array.as_struct().column(0).as_list::<i32>();
@@ -64,7 +64,7 @@ mod tests {
                 qualifier: None, qualified_only: false, unnamed: false,
             }).collect()).unwrap();
 
-        let document = source.apply_document(&[1, 0], &schema, &memory, crate::result::column_batch).unwrap();
+        let document = crate::apply::document_batch(&source, &[1, 0], &schema, &memory).unwrap();
         drop(source);
         let [Column::Arrow { array, .. }] = document.columns.as_slice() else { panic!("Expected a document array"); };
         let record = array.as_struct();
@@ -101,7 +101,7 @@ mod tests {
             qualifier: None, qualified_only: false, unnamed: false,
         };
         let mut result = ColumnBatch::settled(Vec::new(), 1, memory.reserve(256).unwrap()).unwrap();
-        result.append_apply_lists(&pages, vec![0, 2], vec![true], &output, memory.reserve(512).unwrap(), &memory).unwrap();
+        pages.append_lists(&mut result, vec![0, 2], vec![true], &output, memory.reserve(512).unwrap(), &memory).unwrap();
         drop(pages);
         let [Column::Arrow { array, .. }] = result.columns.as_slice() else { panic!("Expected a document list"); };
         let list = array.as_list::<i32>();
@@ -127,7 +127,7 @@ mod tests {
             id: rtdb_plan::ColumnId(0), name: "value".into(), data_type: logical,
             qualifier: None, qualified_only: false, unnamed: false,
         }]).unwrap();
-        let document = source.apply_document(&[0], &schema, &memory, crate::result::column_batch).unwrap();
+        let document = crate::apply::document_batch(&source, &[0], &schema, &memory).unwrap();
         drop(source);
         let [Column::Arrow { array, .. }] = document.columns.as_slice() else { panic!("Expected a document array"); };
         let array = array.as_any().downcast_ref::<StructArray>().unwrap();

@@ -16,7 +16,7 @@ pub fn size_error() -> rtdb_types::Anomaly {
     invalid("column-size", "Column page exceeds addressable memory")
 }
 
-mod apply;
+pub mod apply;
 mod batch;
 mod join_positions;
 pub mod spans;

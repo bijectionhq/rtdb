@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-columnar): own document assembly in Apply` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib apply_contract and cargo test --locked -p rtdb-query --lib apply_argument_tests.
+
 - `fix(query): resolve imports at the moved kernel boundaries` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib fragment and cargo test --locked -p rtdb-query-columnar --lib batch_contract and cargo test --locked -p rtdb-query-operators --lib join_filters.
 
 - `refactor(query-columnar): expose funded gather separately from the batch` (eg-s8/w4e-columnar). Built: no. cargo test --locked -p rtdb-query-columnar --lib batch_contract and cargo test --locked -p rtdb-query-columnar --lib result and cargo test --locked -p rtdb-query --lib materialized.
