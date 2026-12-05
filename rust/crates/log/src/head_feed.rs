@@ -561,7 +561,7 @@ mod tests {
     async fn an_annex_only_cas_preserves_the_scope_and_publishes_no_head_change() {
         let raw = Arc::new(Registers::default());
         let feed = Arc::new(HeadFeed::new(raw.clone()));
-        let mut registers = ScopedHeadRegisters::new(raw);
+        let mut registers = ScopedHeadRegisters::new(raw.clone());
         registers.feed = Some(Arc::clone(&feed));
         let scope = scope();
         let created = head(&scope, 1, b"a", 1);
@@ -569,12 +569,16 @@ mod tests {
         let tag = registers.put(&key, created.bytes().into(), Condition::Absent).await.unwrap();
         let intervals = [span(b"a", b"b")];
         let before = feed.tails(&scope, &intervals).await.unwrap();
+        let before_state = raw.get(&state_key(&scope.pool, "61")).await.unwrap();
+        raw.reads.lock().unwrap().clear();
         let raised = HeadRecord { version: HeadVersion(2), annex: Bytes::from_static(b"floor"), ..created.clone() };
         registers.put(&key, raised.bytes().into(), Condition::Matches(tag)).await.unwrap();
         let observed = registers.read(&created.db).await.unwrap();
         assert_eq!(observed.head, raised.into());
         assert_eq!(observed.writer_epoch, 1);
         assert_eq!(observed.last_seal, HeadVersion(1));
+        assert!(raw.reads.lock().unwrap().iter().all(|read| read == &key));
+        assert_eq!(raw.get(&state_key(&scope.pool, "61")).await.unwrap(), before_state);
         assert_eq!(feed.tails(&scope, &intervals).await.unwrap(), before);
     }
 

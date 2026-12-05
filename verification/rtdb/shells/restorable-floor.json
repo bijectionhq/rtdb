@@ -90,10 +90,10 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/head_feed.rs"
+        "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "the annex only update has no feed entry to advance": "let\\s+mut\\s+entry\\s+=\\s+Vec::new\\(\\);\\s+if\\s+let\\s+Some\\(\\(kind,\\s+head,\\s+detail\\)\\)\\s+=\\s+event\\s+\\{[\\s\\S]*?let\\s+pending\\s+=\\s+Transition\\s+\\{\\s+condition,\\s+authority,\\s+value,\\s+entry:\\s+entry\\.into\\(\\)\\s+\\};[\\s\\S]*?let\\s+mut\\s+next\\s+=\\s+State\\s+\\{\\s+tail:\\s+state\\.tail,\\s+sample:\\s+state\\.sample\\.clone\\(\\),\\s+distinct:\\s+state\\.distinct,\\s+\\.\\.State::default\\(\\)\\s+\\};\\s+if\\s+\\(applied\\.is_some\\(\\)\\s+\\|\\|\\s+decision_already_durable\\)\\s+\\&\\&\\s+!turn\\.entry\\.is_empty\\(\\)\\s+\\{\\s+let\\s+\\(_,\\s+key,\\s+_,\\s+_,\\s+_\\)\\s+=\\s+decode_entry\\(\\&turn\\.entry\\)\\.ok_or_else\\(corrupted\\)\\?;\\s+next\\.tail\\s+=\\s+next\\.tail\\.checked_add\\(1\\)\\.ok_or_else\\(corrupted\\)\\?;"
+        "writes without events go directly to the per-database register": "match\\s+\\(\\&self\\.feed,\\s+event\\)\\s+\\{\\s+\\(Some\\(feed\\),\\s+Some\\(event\\)\\)\\s+=>\\s+feed\\.put_head\\(\\&record\\.db,\\s+record\\.feed_key\\.as_bytes\\(\\),\\s+bytes,\\s+condition,\\s+Some\\(event\\)\\)\\.await,\\s+_\\s+=>\\s+self\\.store\\.put\\(key,\\s+bytes,\\s+condition\\)\\.await,\\s+\\}"
       }
     },
     {

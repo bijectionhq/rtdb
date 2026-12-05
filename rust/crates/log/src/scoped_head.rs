@@ -243,9 +243,9 @@ impl ScopedHeadRegisters {
     }
 
     async fn write_head(&self, record: &HeadRecord, key: &str, bytes: Bytes, condition: Condition, event: Option<(ChangeKind, &[u8])>) -> Result<Tag, RegisterError> {
-        match &self.feed {
-            Some(feed) => feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, event).await,
-            None => self.store.put(key, bytes, condition).await,
+        match (&self.feed, event) {
+            (Some(feed), Some(event)) => feed.put_head(&record.db, record.feed_key.as_bytes(), bytes, condition, Some(event)).await,
+            _ => self.store.put(key, bytes, condition).await,
         }
     }
 

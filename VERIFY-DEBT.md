@@ -1897,3 +1897,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): wire writer ports by lifecycle verb` (eg-s8/w3e). Built: no. Run `cargo test --locked -p rtdb-testkit cell::tests`, `cargo test --locked -p rtdb-cell agent`, `cargo test --locked -p rtdb-adapter-server lifecycle::hosted`, and `cargo check --locked -p rtdb-host -p rtdb-e2e --all-targets`.
 - `refactor(storage): keep unit writes and reserved reads on separate ports` (w3c5b). Built: no. From `rust/`, run `cargo test --locked -p rtdb-keys --test disk_cache published_reads_use_the_scheduler_selected_at_assembly`, `cargo test --locked -p rtdb-store-fs --test storage reserved_reads_reject_a_different_range_length`, and `cargo check --locked --tests --all-features`.
+- `fix(log): bypass the head feed for annex raises` (eg-s8/s4s5). Built: no. From `rust/`, run `cargo test --locked -p rtdb-log --lib an_annex_only_cas_preserves_the_scope_and_publishes_no_head_change`.
