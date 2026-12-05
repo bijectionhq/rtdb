@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `docs(lineage): describe reverse-reference reclamation` (lineage-caps): built: no. Documentation only.
 - `refactor(cell): move operator decisions and loss coordination into the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell control::tests; cargo test --locked -p rtdb-host --features hosted lifecycle_api.
+- `refactor(keys): prepare erasable plaintext evidence` (frame-headers). Built: no. Run `cargo test --locked -p rtdb-types --lib frame_header` and `cargo test --locked -p rtdb-keys --lib record_payload`.
 
 - `refactor(cell): place handoff successors in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell a_handoff_asks; cargo check --locked -p rtdb-multi.
 

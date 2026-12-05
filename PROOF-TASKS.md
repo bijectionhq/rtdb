@@ -911,3 +911,13 @@ No prover runs until the final pass: a written task names its checker command in
   Prove the same edge criterion for an outside reader protecting an original against puncture.
 - Extend the seal-evidence correspondence at the call to `seal_pack::encode_with_birth`: the child’s first singleton batch survives the segment key drop, history retirement preserves its pack, and disposal preserves it until the final child edge leaves.
 - Mutations: delete a reverse reference at the first child publish, ignore an open edge during disposal, skip a sharing sibling, retire the first pack below the history floor, or release a disposed child’s pack while a descendant lives.
+
+## H3/H5 RTDB plaintext frame commitment and erasure
+- status: todo
+- files: `rust/crates/types/src/frame_header.rs` (`FrameHeader::commitment`, `record_leaf`, `hiding_digest`), `rust/crates/keys/src/record_payload.rs` (`RecordPayload::seal`, `RecordPayload::open`).
+- obligation: Every honest writer's commitment recomputes from the authenticated header and decrypted payload at its original position, and every decrypting reader checks it against the stored commitment under the signed batch root before returning content.
+  A page successor preserves every survivor's commitment by copying the random salt verbatim with the plaintext into its newly encrypted payload.
+  An erased record's commitment hides its content because the salt lives inside the payload encrypted under the erasable per-record key K_rec.
+  Puncturing K_rec makes that payload and salt unreadable at once under the punctured key view, even while Logkeeper retains ciphertext under K_S until segment drop.
+  The disclosed header contains no subject or user identifier, and its salted digest is hiding, so recorded time can remain public write metadata.
+- mutation-controls: skip the reader check; a successor that regenerates a survivor's salt.

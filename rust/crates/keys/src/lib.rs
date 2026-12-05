@@ -4,6 +4,7 @@ pub mod storage;
 
 mod cipher;
 pub mod keyrings;
+pub mod record_payload;
 pub mod unit;
 mod unit_name;
 
