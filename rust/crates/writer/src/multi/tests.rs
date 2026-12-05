@@ -1207,8 +1207,13 @@ async fn pinned_past_the_window(cell: &Cell) -> (MultiDatabase, Timestamp) {
 
 #[tokio::test]
 async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+
     let cell = Cell::new();
     let (mut writer, time) = pinned_past_the_window(&cell).await;
+    let log = cell.logs.observer(DATABASE);
+    let held = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    assert_eq!(held.time_micros, Some(time.0));
     assert!(writer.history_floor() <= time, "the pin holds the floor at its time");
     assert!(writer.state().compaction_horizon() <= time, "and the horizon");
     assert_eq!(writer.head().meta.pin("nightly").map(|pin| pin.time), Some(time));
@@ -1216,6 +1221,12 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
 
     writer.forks().release_pin("nightly").await.unwrap();
     writer.forks().release_pin("nightly").await.unwrap();
+    let raised = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+    assert!(raised.position > held.position);
+    assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code, "rtdb/basis-retired");
+    writer.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&log.head().await.unwrap()).unwrap(), raised);
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
     cell.at(4_000_000);
     writer.writes().transact(&put(4, 4, "after the release")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
@@ -1243,8 +1254,32 @@ async fn parked_with_a_pin(cell: &Cell) -> (Timestamp, Timestamp) {
     }
     compact_all(&cell, DATABASE, &mut writer).await;
     writer.flush_writer().flush().await.unwrap();
-    writer.flush_writer().park().await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     (first.system_time, expires)
+}
+
+#[tokio::test]
+async fn restorable_floor_gc_keeps_roots_when_the_raise_is_refused() {
+    use logkeeper_contract::{Refusal, WriteError};
+    use logkeeper_testkit::{FaultLog, LogCall};
+
+    let cell = Cell::new();
+    let (_, expires) = parked_with_a_pin(&cell).await;
+    cell.time_witnesses.sign(&[(expires.0, expires.0 + 1_000)]);
+    let fault = Arc::new(FaultLog::new(cell.logs.handle(1)));
+    let log = cell.logs.database_log(Arc::clone(&fault), DATABASE);
+    let before = log.head().await.unwrap();
+    let roots = root_objects(&cell, DATABASE).await;
+    let reclaim = Reclamation::over(cell.passes.storage());
+    fault.inject(LogCall::SetAnnex, WriteError::Definite(Refusal::Busy));
+    assert!(reclaim.collect_db(&log).await.is_err());
+    assert_eq!(fault.pending(LogCall::SetAnnex), 0);
+    assert_eq!(log.head().await.unwrap(), before);
+    assert_eq!(root_objects(&cell, DATABASE).await, roots);
+    reclaim.collect_db(&log).await.unwrap();
+    assert_ne!(log.head().await.unwrap().annex, before.annex);
+    assert!(root_objects(&cell, DATABASE).await.len() < roots.len());
 }
 
 #[tokio::test]

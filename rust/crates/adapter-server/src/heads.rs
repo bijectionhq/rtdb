@@ -1,24 +1,24 @@
 use bytes::Bytes;
-use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
+use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, FloorEvidence, NameGone, ParkedEvidence};
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Reason, Rescope}}};
 use crate::protocol::seal_evidence::{fence_backed, seal_evidence};
 
 pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead) -> Outcome<proto::HeadEvidence> {
     let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
-    let kind = match head.kind {
-        ConfirmedKind::Awake(genesis) => Kind::Awake(proto::AwakeHead {
+    let (kind, floor) = match head.kind {
+        ConfirmedKind::Awake(genesis) => (Kind::Awake(proto::AwakeHead {
             sealed: Some(seal_evidence(&genesis, None, proto::SealKind::Covering)),
-        }),
-        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence } => {
+        }), None),
+        ConfirmedKind::Parked { through, chain, root, basis, last_masking, evidence, restorable_floor } => {
             use proto::parked_head::Evidence;
-            Kind::Parked(proto::ParkedHead {
+            (Kind::Parked(proto::ParkedHead {
                 through, chain: Bytes::copy_from_slice(&chain), root, basis: basis_bytes(&basis), last_masking,
                 evidence: evidence.map(|evidence| match evidence {
                     ParkedEvidence::Exact(kept) => Evidence::Exact(seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact)),
                     ParkedEvidence::FenceBacked(fenced) => Evidence::FenceBacked(fence_backed(fenced)),
                 }),
-            })
+            }), restorable_floor.map(|floor| floor_evidence(&database_id, floor)))
         }
         ConfirmedKind::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
     };
@@ -28,7 +28,26 @@ pub fn confirmed(database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead
     Ok(proto::HeadEvidence {
         database_id, version: head.version, head: Some(kind), scope: Some(scope), cut: Some(cut),
         frame_digest: head.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
+        restorable_floor: floor,
     })
+}
+
+fn floor_evidence(database_id: &Bytes, floor: FloorEvidence) -> proto::RestorableFloor {
+    use proto::restorable_floor::Evidence;
+    let (position, time_micros, evidence) = match floor {
+        FloorEvidence::Exact { floor, witness } => (
+            floor.position, floor.time_micros, Evidence::Exact(seal_evidence(&witness.genesis, witness.seal.as_ref(), proto::SealKind::Exact)),
+        ),
+        FloorEvidence::Genesis(segment) => {
+            let genesis = segment.map_or_else(proto::GenesisStart::default, |id| proto::GenesisStart {
+                segment_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
+                chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(id)),
+                position: 0,
+            });
+            (0, None, Evidence::Genesis(genesis))
+        }
+    };
+    proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence) }
 }
 
 pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {

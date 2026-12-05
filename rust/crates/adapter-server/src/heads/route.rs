@@ -52,7 +52,7 @@ impl NodeHeads {
 
     async fn answer_one(&self, principal: &Principal, query: &proto::HeadQuery, writer_epoch: Option<u64>) -> std::result::Result<proto::HeadEvidence, Reason> {
         let Binding { database: db, pool, .. } = self.resolve(principal, &query.database_id, None).await.map_err(|error| refusal(&error))??;
-        let confirmed = self.access.read(&pool, db, writer_epoch)
+        let confirmed = self.access.read(&pool, db, writer_epoch, self.seal_history.get())
             .await.map_err(|error| refusal(&error))?;
         super::confirmed(query.database_id.clone(), &pool, self.access.cell(), confirmed)
     }

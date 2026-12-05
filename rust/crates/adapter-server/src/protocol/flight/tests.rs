@@ -1883,7 +1883,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
     proto::HeadEvidence {
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 1 }, "p", "c")),
         cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
-        database_id,
+        database_id: database_id.clone(),
         version: 1,
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
             through: 0,
@@ -1891,6 +1891,10 @@ fn parked(byte: u8) -> proto::HeadEvidence {
             ..Default::default()
         })),
         frame_digest: None,
+        restorable_floor: Some(proto::RestorableFloor {
+            cut: Some(proto::Cut { database_id, position: 0, time_micros: None }),
+            evidence: Some(proto::restorable_floor::Evidence::Genesis(proto::GenesisStart::default())),
+        }),
     }
 }
 
@@ -1904,6 +1908,16 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     assert!(validate::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
     assert!(validate::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");
     assert!(validate::head_evidence(&asked, &[parked(1)]).is_err(), "one evidence per query");
+}
+
+#[test]
+fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_version() {
+    let request = proto::HeadsRequest { databases: vec![head_query(1)] };
+    let mut evidence = parked(1);
+    evidence.version = 2;
+    assert!(validate::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    evidence.restorable_floor = None;
+    assert!(validate::head_evidence(&request, &[evidence]).is_err());
 }
 
 #[test]

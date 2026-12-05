@@ -53,8 +53,8 @@ impl HeadAccess {
         Ok(observed.and_then(|held| held.value.serving()).map(|db| db.0))
     }
 
-    pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>) -> Result<ConfirmedHead> {
-        head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &Pool::new(pool), Db(database), writer_epoch).await
+    pub async fn read(&self, pool: &str, database: Uuid, writer_epoch: Option<u64>, history: Option<&SealHistory>) -> Result<ConfirmedHead> {
+        head_evidence::read(self.logs.as_ref(), &self.registers, &self.cell, &Pool::new(pool), Db(database), writer_epoch, history).await
     }
 
     pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {

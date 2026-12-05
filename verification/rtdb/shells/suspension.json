@@ -23,7 +23,7 @@
         "rust/crates/cell/src/lifecycle/wake.rs"
       ],
       "require": {
-        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_with_admission[\\s\\S]*?let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+require\\(admission,\\s*&self\\.db_log\\(db\\)\\.db\\)\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
+        "wake reads admission after the head and before the seal": "pub\\(super\\)\\s+async\\s+fn\\s+wake_with_admission[\\s\\S]*?let\\s+Some\\(\\(current, epoch\\)\\)\\s+=\\s+self\\.scoped_head\\(db\\)\\.await\\?[\\s\\S]*?let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+require\\(admission,\\s*&self\\.db_log\\(db\\)\\.db\\)\\?;\\s+match\\s+self\\.seal_me\\(db,\\s+\\&current\\)\\.await\\?\\s+\\{\\s+Ok\\(sealed\\)\\s+=>\\s+return\\s+self\\.install\\(db,\\s+sealed,\\s+current\\.value,\\s+admission\\)\\.await,",
         "teardown passes the admission sampled after withdrawal": "let\\s+Some\\(withdrawn\\)\\s+=\\s+withdrawn\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+let\\s+admission\\s+=\\s+self\\.admission\\(db\\)\\.await\\?;\\s+let\\s+\\(version,\\s+writer\\)\\s+=\\s+self\\.storage\\.reseal_writer\\(db,\\s+withdrawn,\\s+admission\\)\\.await\\?;",
         "both the writer tick and a won in place roll read the rolled segment": "let\\s+Some\\(writer\\)\\s+=\\s+self\\.writer\\(db\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+self\\.read_rolled_or_warn\\(db,\\s+\\&\\*writer\\)\\.await;[\\s\\S]*?Roll::InPlace\\(_\\)\\s+=>\\s+\\{\\s+self\\.read_rolled_or_warn\\(db,\\s+\\&\\*writer\\)\\.await;"
       }
@@ -152,7 +152,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?if\\s+base\\.version\\s+!=\\s+expected\\s*\\{\\s*return\\s+Err\\(head_moved\\(\\)\\);\\s*\\}[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame\\)\\.await\\?,[\\s\\S]*?log\\.heads\\.seal\\(&log\\.db,\\s+working\\.version,\\s+Next::Hot"
+        "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(&log\\.db, expected, retry, scope\\.predecessor_epoch\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame\\)\\.await\\?,[\\s\\S]*?log\\.seal\\(working\\.version,\\s+Next::Hot"
       }
     },
     {
@@ -200,7 +200,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;[\\s\\S]*?log\\.heads\\.seal\\(\\&log\\.db,\\s+head\\.version,\\s+next\\)"
+        "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+\\(head, epoch\\)\\s+=\\s+log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;[\\s\\S]*?log\\.seal\\(head\\.version,\\s+next\\)"
       }
     },
     {
@@ -216,7 +216,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*replayed\\(decision,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head\\)\\.await\\?;\\s+\\}\\s*let\\s+ending\\s*=\\s*ending\\(registers,\\s*cell,\\s*log,\\s*decision\\)\\.await\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(ending\\.clone\\(\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"
+        "a terminal seal checks admission after rereading the head": "let\\s+\\(head, epoch\\)\\s*=\\s*log\\.head_with_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*replayed\\(decision,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head,\\s+epoch\\)\\.await\\?;\\s+\\}\\s*let\\s+ending\\s*=\\s*ending\\(registers,\\s*cell,\\s*log,\\s*decision\\)\\.await\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(ending\\.clone\\(\\)\\);\\s*match\\s+log\\.seal\\(head\\.version,\\s*next\\)\\.await"
       }
     }
   ]

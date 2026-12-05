@@ -8,6 +8,7 @@ pub mod database_log;
 pub mod db_log;
 pub mod limits;
 pub mod refusal;
+pub mod restorable_floor;
 pub mod scoped_head;
 pub mod head_feed;
 pub mod seat_writer;

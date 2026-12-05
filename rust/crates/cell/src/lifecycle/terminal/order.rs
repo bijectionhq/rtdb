@@ -210,8 +210,7 @@ async fn keep_seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decisi
             match registers.parked_seals().parked_seal(cell, db).await? {
                 Some(ParkedSeal::FenceBacked(parked)) => {
                     let Head::End { chain, .. } = &head.value else { return Err(undecided()) };
-                    // The Cold-to-End CAS advances the parked epoch by one.
-                    let writer_epoch = head.version.0.checked_sub(1).ok_or_else(undecided)?;
+                    let writer_epoch = parked.writer_epoch;
                     Some(TerminalEvidence::FenceBacked { writer_epoch, chain: *chain, parked })
                 }
                 _ => None,
@@ -236,7 +235,7 @@ fn fence_matches(
 ) -> bool {
     let Head::End { end, chain: settled_chain, cause, .. } = &head.value else { return false };
     matches!(cause, EndCause::Terminal { last: None, .. } | EndCause::Split { .. })
-        && *end == at && *settled_chain == chain && head.version.0.checked_sub(1) == Some(writer_epoch)
+        && *end == at && *settled_chain == chain && writer_epoch > 0 && writer_epoch < head.version.0
         && fence_only(&head.value, at).is_some_and(|checkpoint|
             parked.verify(log.db.db, writer_epoch, at, chain, log.verifier.as_ref()).as_ref() == Some(checkpoint))
 }
@@ -288,18 +287,18 @@ fn refused(decision: &TerminalDecision, refusal: Refusal) -> Option<Answer> {
 async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, decision: &TerminalDecision) -> Result<Answer> {
     let expected_end = Lsn(decision.expected.position);
     for _ in 0..SEAL_ATTEMPTS {
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        let (head, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
         if let Some(answer) = replayed(decision, &head.value) {
             return Ok(answer);
         }
         log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
         registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended(&log.db)?;
         if fence_only(&head.value, expected_end).is_some() {
-            super::super::keep_parked_fence(registers, cell, log, &head).await?;
+            super::super::keep_parked_fence(registers, cell, log, &head, epoch).await?;
         }
         let ending = ending(registers, cell, log, decision).await?;
         let next = Next::End(ending.clone());
-        match log.heads.seal(&log.db, head.version, next).await {
+        match log.seal(head.version, next).await {
             Ok(sealed) => {
                 let sealed = sealed.into_head();
                 if ending.settled_by(&sealed.value) {

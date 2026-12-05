@@ -2880,6 +2880,8 @@ rule ParkSealsColdRoot {
 
 rule ColdRestore {
     -- The lifecycle supplies the exact surviving cut and its predecessor scope, parking an awake writer under the same turn.
+    -- The private restore claim fixes the predecessor's recorded restorable floor and its register version.
+    -- A cut at the floor is eligible; a cut below it receives CutRetired.
     -- The restore installs a private successor segment at the position after the parked root's through.
     -- Its first batch commits a masking Restored record that binds the predecessor scope, the cut and its receipt, the retry key and the successor scope.
     -- Recovery fences the private segment and reads its committed record, or replaces an empty segment.
@@ -2891,6 +2893,7 @@ rule ColdRestore {
     when: ColdRestoreRequested(database, c)
 
     requires: database.head is Cold
+    requires: c >= database.head.annex.restorable_floor
 
     ensures: database.head = Cold(restored_root(c), database.head.through + 1, chain_at(database.head.through + 1))
 }

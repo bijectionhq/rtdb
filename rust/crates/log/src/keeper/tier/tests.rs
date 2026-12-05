@@ -106,6 +106,35 @@ async fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
+    use crate::{PoolLog, restorable_floor::RestorableFloor, scoped_head::ROLLING_FROM};
+
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = PoolLog::new(tier.log(&pool).unwrap(), keepers.identities(), None, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let hot = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let before_raise = log.observe_head().await.unwrap();
+    let floor = RestorableFloor { position: 1, time_micros: Some(5) };
+    log.raise_restorable_floor(before_raise, floor).await.unwrap();
+
+    let from = hot.value.segment().unwrap().id;
+    let before_roll = log.observe_head().await.unwrap();
+    let rolled = ROLLING_FROM.scope(from, log.seal(hot.version, Next::Hot { checkpoint: None })).await.unwrap().into_head();
+    assert_eq!(rolled.annex, before_roll.head.annex);
+    assert!(rolled.version > before_roll.head.version);
+    let higher = RestorableFloor { position: 2, time_micros: Some(9) };
+    assert_eq!(log.raise_restorable_floor(before_roll, higher).await.unwrap(), higher);
+    let current = log.observe_head().await.unwrap();
+    assert_eq!(current.head.value, rolled.value);
+    assert_eq!(current.writer_epoch, hot.version.0);
+    assert_eq!(RestorableFloor::from_head(&current.head), Ok(higher));
+}
+
 fn now_ms() -> u64 {
     u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()).unwrap()
 }

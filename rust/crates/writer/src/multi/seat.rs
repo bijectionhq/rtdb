@@ -178,9 +178,9 @@ impl SeatLifecycle<'_> {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
                 "An active writer reopens only through a fresh database"));
         }
-        let head = won.log.head().await.map_err(log_anomaly)?;
-        match head.value {
-            Head::Hot { segment, .. } if segment == won.segment().id && head.version == won.version => {}
+        let observed = won.log.observe_head().await.map_err(log_anomaly)?;
+        match observed.head.value {
+            Head::Hot { segment, .. } if segment == won.segment().id && observed.writer_epoch == won.version.0 => {}
             _ => return Err(rtdb_log::no_writer()),
         }
         let cold = won.root.decode()?;

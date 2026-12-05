@@ -69,7 +69,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
     let reclamation = Reclamation::over(cell.storage());
-    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost)).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), RestorableFloor::default()).await.unwrap(), Collected::default());
     assert_eq!(retirements::pending(store, CHILD).await.unwrap().len(), 2);
     assert!(store.head_fresh(object.key()).await.is_ok());
 }
@@ -156,7 +156,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     upload.write(store.as_ref(), Bytes::new()).await.unwrap();
     let record = Retirement::new(1, [0; 32], BTreeSet::from([upload.key().clone()]), BTreeSet::new());
     retirements::record(store.as_ref(), CHILD, &record).await.unwrap();
-    let result = Reclamation::over(cell.storage()).collect_after_head(CHILD, false).await.unwrap();
+    let result = Reclamation::over(cell.storage()).collect_after_head(CHILD, false, RestorableFloor::default()).await.unwrap();
     assert_eq!(result.pending, 0);
     assert!(matches!(store.head_fresh(upload.key()).await, Err(rtdb_types::store::Error::MissingObject(_))));
 }

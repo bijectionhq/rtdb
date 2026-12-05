@@ -471,8 +471,10 @@ No prover runs until the final pass: a written task names its checker command in
   See SEALREC-v1 for the public post-drop replay blocker.
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
-- proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the monotone published floor, or on disposal`.
+- proof follow-up: Replace the SEALREC receipt-hour sweep obligation in the P29 kept-retry proof with `an archived segment is collectable exactly when its last batch ends strictly below the restorable floor committed by the head annex CAS, or on disposal`.
   Replace the per-retry object winner premise with `the authenticated folded receipt supplies the original batch position, and the keeper or immutable pack yields that position's original signed span`.
+  Replace `the head version changes only on a seal` in the head-publication model with `a seal carries the annex forward, and an annex-only CAS advances the version while preserving the writer epoch, cut and feed tail`.
+  Replace `the parked epoch is the terminal head version minus one` in the terminal evidence obligation with `the kept parked receipt names an earlier epoch and verifies the exact checkpoint carried by the terminal head`.
 - question: `validate::custody_seal` checks an inline seal's kind, decoding, span and cut, but does not call `seal_evidence::verify`; changing only the signature bytes can leave validation successful.
   Is clause (5) conditioned on a receipt produced by the writer, with cryptographic verification at the consumer, or must the adapter validator reject a bad signature itself?
 - answered: `validate::custody_seal` calls `seal_evidence::verify` on the inlined genesis and batch seal and checks that the verified batch holds the cut before an erase, terminal seal or fork receipt can carry it.

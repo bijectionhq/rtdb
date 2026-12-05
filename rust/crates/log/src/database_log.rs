@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use logkeeper_contract::{
     BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FeedKey, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, KeyedHeads, Lsn, Maintenance, Next, ReadResult, Reads,
-    Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, Versioned, WriteResult, fork_chain,
+    Refusal, RootBasis, Scope, Sealed, SegmentGenesis, SegmentRef, Versioned, WriteError, WriteResult, fork_chain,
 };
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
@@ -140,12 +140,43 @@ impl DatabaseLog {
     pub async fn observe_head(&self) -> ReadResult<HeadObservation> {
         if let Some(registers) = &self.scoped_heads { return registers.read(&self.db).await; }
         let head = self.head().await?;
-        Ok(HeadObservation { writer_epoch: head.version.0, head, cut: RecordedCut::default() })
+        Ok(HeadObservation { writer_epoch: head.version.0, last_seal: head.version, head, cut: RecordedCut::default() })
     }
 
     pub async fn seal_parked(&self, version: HeadVersion, next: Next, cut: RecordedCut) -> WriteResult<Versioned<Head>> {
-        let Next::Park { through, .. } = &next else { return Err(Refusal::InvalidBasis.into()); };
-        PARK_CUT.scope((self.db.clone(), version, *through, cut), self.heads.seal(&self.db, version, next)).await.map(|sealed| sealed.into_head())
+        if !matches!(next, Next::Park { .. }) { return Err(Refusal::InvalidBasis.into()); }
+        self.seal_with_cut(version, next, Some(cut)).await.map(Sealed::into_head)
+    }
+
+    pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+        self.seal_with_cut(version, next, None).await
+    }
+
+    /// Retry a seal across floor raises. Each attempt uses the current
+    /// register version so the seal's CAS carries the latest annex forward.
+    async fn seal_with_cut(&self, version: HeadVersion, next: Next, cut: Option<RecordedCut>) -> WriteResult<Sealed> {
+        let mut observed = self.observe_head().await?;
+        if version < observed.last_seal || version > observed.head.version {
+            return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+        }
+        loop {
+            let expected = observed.head.version;
+            let seal = self.heads.seal(&self.db, expected, next.clone());
+            let result = match (&next, cut) {
+                (Next::Park { through, .. }, Some(cut)) => PARK_CUT.scope((self.db.clone(), expected, *through, cut), seal).await,
+                _ => seal.await,
+            };
+            match result {
+                Err(WriteError::Definite(Refusal::HeadMoved { current })) if current.differs_only_by_annex(&observed.head) => {
+                    let moved = self.observe_head().await?;
+                    if moved.last_seal != observed.last_seal {
+                        return Err(Refusal::HeadMoved { current: Box::new(moved.head) }.into());
+                    }
+                    observed = moved;
+                }
+                result => return result,
+            }
+        }
     }
 
     async fn birth_feed_key(&self) -> WriteResult<FeedKey> {

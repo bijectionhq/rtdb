@@ -36,7 +36,7 @@ use rtdb_types::store::Error as StorageError;
 use rtdb_keys::storage::sealing::Passthrough;
 use rtdb_keys::storage::unit_store::UnitStore;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
-use rtdb_log::{DatabaseLog, WitnessSource as _};
+use rtdb_log::{DatabaseLog, WitnessSource as _, restorable_floor::RestorableFloor};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
@@ -458,17 +458,38 @@ impl Reclamation<'_> {
     /// - A disposed database is collected as [`Self::collect_disposed`] does, and one whose disposal finished has nothing left.
     /// - A lost database waits for [`Self::release_lost`] to mark it released.
     pub async fn collect_db(&self, log: &DatabaseLog) -> Result<Collected> {
-        let head = log.reads.head(&log.db).await.map_err(rtdb_log::log_error)?;
-        let lost = if let Some(head) = head {
-            log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-            rtdb_types::lost_end::LostEnd::is_lost(&head.value)
-        } else {
-            false
+        let observed = match log.observe_head().await {
+            Ok(observed) => observed,
+            Err(error) => {
+                let error = rtdb_log::log_error(error);
+                if error.code == "rtdb/unknown-database" {
+                    return self.collect_after_head(log.database(), false, RestorableFloor::default()).await;
+                }
+                return Err(error);
+            }
         };
-        self.collect_after_head(log.database(), lost).await
+        let db = log.database();
+        log.check_head(&observed.head.value).map_err(rtdb_log::log_error)?;
+        let lost = rtdb_types::lost_end::LostEnd::is_lost(&observed.head.value);
+        let mut floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
+        if rtdb_fold::placed_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
+            && let Some(witnessed) = self.witnessed_lower(db).await
+        {
+            let database = self.storage.reader_at_head(log.clone(), observed.head.clone(), self.storage.store().as_ref(), None).await?;
+            let candidate = database.fork_history().retention_floor(Some(witnessed)).await?;
+            if candidate.position > floor.position {
+                let archive = rtdb_keys::storage::seal_archive::Archive::new(self.storage.store().as_ref(), self.storage.domain_name(), db);
+                if archive.cut(candidate.position).await?.is_none() {
+                    return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+                        "The parked floor's Exact seal is unavailable"));
+                }
+                floor = log.raise_restorable_floor(observed, candidate).await.map_err(rtdb_log::write_error)?;
+            }
+        }
+        self.collect_after_head(db, lost, floor).await
     }
 
-    pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool) -> Result<Collected> {
+    pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool, floor: RestorableFloor) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         match disposal(store, db).await? {
             Disposal::Disposing => return Ok(self.dispose_pass(db).await?.0),
@@ -485,10 +506,10 @@ impl Reclamation<'_> {
         } else if lost {
             return Ok(Collected::default());
         }
-        self.collect_retired(db).await
+        self.collect_retired(db, floor).await
     }
 
-    async fn collect_retired(&self, db: Uuid) -> Result<Collected> {
+    async fn collect_retired(&self, db: Uuid, floor: RestorableFloor) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let records = retirements::pending(store, db).await?;
         // A loss can begin after the pass read the head, before it listed the records.
@@ -500,9 +521,11 @@ impl Reclamation<'_> {
         self.discharge_custody_destroys(db).await?;
         let mut family = Reachability::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db, records).await?;
-        collected.deleted += self.collect_orphans(&mut family, db).await?;
+        collected.deleted += self.collect_orphans(&mut family, db, floor.position).await?;
         let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-        collected.deleted += root_objects::retire_root_objects(self.storage.store(), self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await).await?;
+        collected.deleted += root_objects::retire_root_objects(
+            self.storage.store(), self.storage.object_names(db).await?, cache, db, self.witnessed_lower(db).await, floor,
+        ).await?;
         Ok(collected)
     }
 
@@ -717,14 +740,14 @@ impl Reclamation<'_> {
     /// reaches loses its tag instead. An erase upload not yet named stays until `db` is disposed: the job's keyring
     /// swap may still name it.
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
-    async fn collect_orphans(&self, family: &mut Reachability<'_>, db: Uuid) -> Result<usize> {
+    async fn collect_orphans(&self, family: &mut Reachability<'_>, db: Uuid, archive_floor: u64) -> Result<usize> {
         let store = self.storage.store().as_ref();
         let tags = rtdb_keys::storage::upload_tags::of(store, db).await?;
         let ended = family.disposed || released(store, db).await?;
         let registry = read_registry(store, db).await?.unwrap_or_default();
         let registered = registry.epoch;
         let archive = rtdb_keys::storage::seal_archive::Archive::new(store, self.storage.domain_name(), db);
-        let expired: BTreeSet<_> = archive.retired(registry.archive_floor).await?.into_iter().collect();
+        let expired: BTreeSet<_> = archive.retired(archive_floor).await?.into_iter().collect();
         let birth = if family.disposed && self.has_lineage_holds(db).await? {
             archive.birth_key().await?
         } else {
@@ -846,7 +869,7 @@ impl Reclamation<'_> {
         self.finish_disposal(db_id).await?;
         let mut family = Reachability::of(self, db_id).await?;
         let mut collected = self.settle_records(&mut family, db_id, retirements::pending(store, db_id).await?).await?;
-        collected.deleted += self.collect_orphans(&mut family, db_id).await?;
+        collected.deleted += self.collect_orphans(&mut family, db_id, 0).await?;
         if collected.pending > 0 {
             // The disposal record waits on the objects a live database still reaches, condemned ones among them.
             let kept: Vec<ObjectKey> = retirements::pending(store, db_id).await?.into_iter()
@@ -948,7 +971,7 @@ impl Reclamation<'_> {
         } else {
             self.finish_disposal(db_id).await?;
         }
-        self.collect_after_head(db_id, true).await
+        self.collect_after_head(db_id, true, RestorableFloor::default()).await
     }
 
     /// Releases the predecessor before disposing of the successor named by its loss decision.
@@ -1131,7 +1154,7 @@ impl Reclamation<'_> {
         }
         let mut deleted = 0;
         if let Some(parent) = parent && (released(store, parent).await? || disposed(store, parent).await?) {
-            deleted += Box::pin(self.collect_after_head(parent, true)).await?.deleted;
+            deleted += Box::pin(self.collect_after_head(parent, true, RestorableFloor::default())).await?.deleted;
             if lineage::children(store, parent).await?.is_empty()
                 && (released(store, parent).await? || disposed(store, parent).await?)
             {

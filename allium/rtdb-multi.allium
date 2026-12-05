@@ -1219,6 +1219,9 @@ rule DisposeNativeApplication {
 -- Pool nodes publish public head changes and completed suspension and resume decisions through the feed range containing the key.
 -- A recoverable range intent precedes each authority CAS and any publisher or watcher can finish it.
 -- Only a winning CAS creates the next numbered entry, with no gaps.
+-- An annex-only CAS advances the register version and preserves the writer epoch, cut and lifecycle state.
+-- An annex-only CAS leaves the head-change feed tail unchanged.
+-- A seal that loses to an annex-only CAS retries at the newer version and carries that annex forward.
 -- A pending restore remains private until its exposure CAS publishes its Restored evidence.
 -- Split ranges expose their immutable parent tail before either child begins. A watcher drains the parent through that tail before consuming either child.
 -- A pool watch reads only the ranges intersecting its requested keys and the matching intervals of each keeper's feed.
@@ -1331,7 +1334,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- An Exact replay under its original retry key returns that seal with the original frame digest and inline segment genesis for the receipt's retention.
     -- Before parking or dropping a covered segment, the writer publishes one sealed pack with its genesis, original batch seals in order and a frame-digest index keyed by position.
     -- An authenticated submit retry uses its folded receipt position to recover the original seal from the keeper or the same pack.
-    -- The root registry projects the fold's retained history floor, and collection retires whole packs below it and all packs at disposal.
+    -- Collection retires packs with a last position strictly below the restorable cut in the head annex, and all packs at disposal.
     -- A named read of a retained frame returns its rows and this Exact evidence while the published history window or a pin protects the cut.
     -- A read below the published floor receives the definite CutRetired refusal.
     -- An Exact request at a position that was never written receives the definite CutUnsealable refusal.
@@ -1369,6 +1372,9 @@ rule HeadsReadNeverWakes {
     -- Each authorized database in a batched heads read gets its serving scope, recorded cut, cut time and frame digest from one version of its head register.
     -- The cut time at a Restored marker is the restore cap, absent when the restore has no cap time.
     -- At other positions the cut time is the newest batch time through the cut, if any.
+    -- A parked Heads answer reads its inclusive restorable cut from the same observation.
+    -- A positive restorable cut carries its Exact batch seal with inline genesis from the retained segment pack.
+    -- The zero cut carries GenesisStart, with an empty segment id and chain until the first genesis exists.
     -- An awake head records the end preceding its current segment.
     -- An ended head receives CutRetired.
     -- The read leaves every database's head, residency and attachments unchanged.
@@ -1380,6 +1386,21 @@ rule HeadsReadNeverWakes {
         ensures:
             HeadAnswered(principal, database)
             database.head unchanged
+}
+
+rule RestorableFloorPrecedesCollection {
+    -- The retained history window and Store position determine the candidate floor, bounded by live pins.
+    -- The head annex's floor can only rise.
+    -- Pin placement requires a cut at or above the observed floor.
+    -- The writer publishes a floor via annex CAS before a retention publication or purge can retire history below it.
+    -- Pin release recomputes the window's floor; a cold collector may advance it using a keeper witness of expiry and the parked root.
+    -- A raise that loses to a seal re-observes the head and reapplies the advance under the same writer authority.
+    -- A new writer recomputes the candidate from its own fold before a raise can authorize collection.
+    -- Collection may delete history below a raised floor after the raise is durable.
+    -- A crash after the CAS leaves excess history until the next collection pass.
+    when: RestorableFloorRaised(database, cut)
+
+    ensures: database.head.annex.restorable_floor = cut
 }
 
 rule NodeAdmitsByOneBudgetFunction {

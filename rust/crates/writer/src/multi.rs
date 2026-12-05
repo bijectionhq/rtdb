@@ -343,7 +343,8 @@ impl MultiDatabase {
         let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
         let effect = FoldMetaEffect::SetHistoryWindow { micros };
         self.state().transactions.head().meta.apply(effect)?;
-        self.writes().append_control(writer_epoch, Record::HistoryWindow { micros }).await
+        self.writes().append_control(writer_epoch, Record::HistoryWindow { micros }).await?;
+        self.flush_read().advance_history_floor(writer_epoch).await
     }
 
     /// The earliest system time from which an old-cut read is readable: the head image's folded history floor,

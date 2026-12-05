@@ -53,8 +53,8 @@ impl CellLifecycle {
             self.drop_writer(db).await;
         }
         for _ in 0..4 {
-            let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
-            if parked_version.is_some_and(|version| current.version.0 != version || !matches!(current.value, Head::Cold { .. })) {
+            let Some((current, epoch)) = self.scoped_head(db).await? else { return Ok(Outcome::Gone) };
+            if parked_version.is_some_and(|version| epoch != version || !matches!(current.value, Head::Cold { .. })) {
                 return Ok(Outcome::Done);
             }
             if matches!(current.value, Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }) {

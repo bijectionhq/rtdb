@@ -466,11 +466,10 @@ impl HeadFeed {
                 let head = if head.is_empty() {
                     None
                 } else {
-                    let (record, writer_epoch, cut, _) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
+                    let (record, writer_epoch, cut, _, last_seal) = decode(head).ok_or(HeadFeedError::Refused(Refusal::Corrupted))?;
                     if record.db != db || record.feed_key.as_bytes() != key { return Err(HeadFeedError::Refused(Refusal::Corrupted)); }
                     Some(HeadObservation {
-                        head: record.into(),
-                        writer_epoch, cut,
+                        head: record.into(), writer_epoch, cut, last_seal,
                     })
                 };
                 entries.push(HeadChange { shard: shard.clone(), sequence, db, feed_key: Bytes::copy_from_slice(key), kind, head, detail: Bytes::copy_from_slice(detail) });
@@ -558,6 +557,27 @@ mod tests {
             version: HeadVersion(version), nonce: u128::from(version), annex: Bytes::new(),
             head: Head::Cold { root: Bytes::new(), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0) },
         }
+    }
+
+    #[tokio::test]
+    async fn an_annex_only_cas_preserves_the_scope_and_publishes_no_head_change() {
+        let raw = Arc::new(Registers::default());
+        let feed = Arc::new(HeadFeed::new(raw.clone()));
+        let mut registers = ScopedHeadRegisters::new(raw);
+        registers.feed = Some(Arc::clone(&feed));
+        let scope = scope();
+        let created = head(&scope, 1, b"a", 1);
+        let key = head_key(&created.db);
+        let tag = registers.put(&key, created.bytes().into(), Condition::Absent).await.unwrap();
+        let intervals = [span(b"a", b"b")];
+        let before = feed.tails(&scope, &intervals).await.unwrap();
+        let raised = HeadRecord { version: HeadVersion(2), annex: Bytes::from_static(b"floor"), ..created.clone() };
+        registers.put(&key, raised.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        let observed = registers.read(&created.db).await.unwrap();
+        assert_eq!(observed.head, raised.into());
+        assert_eq!(observed.writer_epoch, 1);
+        assert_eq!(observed.last_seal, HeadVersion(1));
+        assert_eq!(feed.tails(&scope, &intervals).await.unwrap(), before);
     }
 
     #[tokio::test]

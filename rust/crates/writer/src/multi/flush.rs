@@ -507,6 +507,9 @@ impl FlushWriter<'_> {
         let chain = self.database.flush_read().chain_at(through).await?;
         let publication = self.database.flush_read().publications().publication();
         let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
+        self.database.flush_read().advance_restorable_floor(
+            writer_epoch, t_through, meta.retention().readable_window(), 0,
+        ).await?;
         let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.lineage().fork_depth()).await?;
@@ -717,6 +720,11 @@ impl FlushWriter<'_> {
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
         let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain,
             reader_lease_floor, writer_history_floor, &publication).await?;
+        if self.database.db_log.seat().is_some() {
+            self.database.flush_read().advance_restorable_floor(
+                writer_epoch, meta.head().system_time, meta.retention().readable_window(), 0,
+            ).await?;
+        }
         self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
         Ok(RootRef { root_publish, through: end, last_masking, depth: meta.lineage().fork_depth() })
@@ -724,6 +732,26 @@ impl FlushWriter<'_> {
 }
 
 impl FlushRead<'_> {
+    pub(super) async fn advance_history_floor(&self, writer_epoch: WriterEpoch) -> Result<()> {
+        let head = self.database.state().transactions.head();
+        self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.retention().readable_window(), 0).await
+    }
+
+    /// Reserve the floor before a publication or Store purge can make an old cut
+    /// unrestorable. An interrupted advance leaves excess history for GC to reap.
+    pub(super) async fn advance_restorable_floor(
+        &self, writer_epoch: WriterEpoch, through: Timestamp, window: Duration, store_floor: u64,
+    ) -> Result<()> {
+        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if log.scoped_heads.is_some() && observed.writer_epoch != writer_epoch.epoch.0 {
+            return Err(no_writer());
+        }
+        let floor = self.database.fork_history().project_floor(through, window, store_floor, None).await?;
+        log.raise_restorable_floor(observed, floor).await.map_err(rtdb_log::write_error)?;
+        Ok(())
+    }
+
     /// Collects this database (`Collection::collect`): the files and root objects its roots retired that nothing
     /// current in its lineage still reaches.
     pub(super) async fn collect(&self) -> Result<()> {
@@ -902,12 +930,10 @@ impl FlushRead<'_> {
         let pins = state.transactions.head().meta.retention().fork_pins()
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
-        let head = state.transactions.head();
-        let floor = head.catalog.fold().read_floor();
-        let archive_floor = if floor == Timestamp::MIN {
-            0
-        } else {
-            rtdb_fold::persisted::batch_written_at(head, &self.database.buffers, floor).await?
+        let archive_floor = match self.database.db_log.seat() {
+            Some(seat) => rtdb_log::restorable_floor::RestorableFloor::from_head(&seat.log.head().await.map_err(rtdb_log::log_error)?)
+                .map_err(rtdb_log::log_error)?.position,
+            None => 0,
         };
         rtdb_keys::storage::root_registry::register_roots(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, roots, pending, pins, archive_floor).await
     }

@@ -32,6 +32,11 @@ impl SealHistory {
         Self { store, domain }
     }
 
+    pub(crate) async fn kept_cut(&self, log: &DatabaseLog, position: u64) -> rtdb_types::Result<Option<WriterSeal>> {
+        let archive = Archive::new(self.store.as_ref(), &self.domain, log.database());
+        Ok(archive.cut(position).await?.map(|(_, witness)| witness).filter(|witness| witness.genesis.db.same_database(&log.db)))
+    }
+
     pub async fn page(
         &self, log: &DatabaseLog, start: HistoryStart, through: Lsn, max: usize,
     ) -> Result<Vec<SealedFrames>, HistoryError> {
@@ -41,9 +46,9 @@ impl SealHistory {
             HistoryStart::After(after) => batch(after)?.last,
             HistoryStart::Genesis { position, .. } => *position,
         };
-        check_floor(&archive, at).await?;
+        check_floor(log, at).await?;
         let page = Self::read_page(&archive, log, start, at, through, max).await;
-        check_floor(&archive, at).await?;
+        check_floor(log, at).await?;
         page
     }
 
@@ -156,8 +161,9 @@ impl SealHistory {
     }
 }
 
-async fn check_floor(archive: &Archive<'_>, at: Lsn) -> Result<(), HistoryError> {
-    let floor = archive.floor().await?;
+async fn check_floor(log: &DatabaseLog, at: Lsn) -> Result<(), HistoryError> {
+    let head = log.head().await.map_err(log_error)?;
+    let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&head).map_err(log_error)?.position;
     if at.0 < floor { return Err(HistoryError::Retired(floor)); }
     Ok(())
 }

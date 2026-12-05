@@ -215,6 +215,18 @@ impl CellLifecycle {
         }
     }
 
+    async fn scoped_head(&self, db: Db) -> Result<Option<(Versioned<Head>, u64)>> {
+        let log = self.db_log(db);
+        match log.head_with_epoch().await {
+            Ok((head, epoch)) => {
+                checked(&log, &head.value)?;
+                Ok(Some((head, epoch)))
+            }
+            Err(Refusal::NotFound) => Ok(None),
+            Err(error) => Err(log_error(error)),
+        }
+    }
+
     pub fn scope_at(&self, db: Db, writer_epoch: u64) -> crate::wire::ServingScope {
         crate::wire::ServingScope {
             r#ref: ScopeRef { database_id: db, writer_epoch },
@@ -265,13 +277,15 @@ impl CellLifecycle {
     async fn seal(&self, db: Db, expected: HeadVersion, next: Next) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.db_log(db);
         for _ in 0..SEAL_ATTEMPTS {
-            match log.heads.seal(&log.db, expected, next.clone()).await {
+            match log.seal(expected, next.clone()).await {
                 Ok(sealed) => return Ok(Ok(sealed)),
                 Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
-                    let current = log.head().await.map_err(log_error)?;
+                    let observed = log.observe_head().await.map_err(log_error)?;
+                    let current = observed.head;
                     checked(&log, &current.value)?;
-                    match decide::after_unknown_seal(&next, expected, &current) {
+                    let attempted = if observed.last_seal <= expected { current.version } else { expected };
+                    match decide::after_unknown_seal(&next, attempted, &current) {
                         AfterUnknown::Retry => {
                             tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause, "A seal's outcome was unknown and the head did not move; sealing again");
                         }
@@ -399,20 +413,20 @@ impl CellLifecycle {
     pub async fn source_due(&self, db: Db, epoch: Option<u64>) -> Result<()> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let head = self.head(db).await?;
+        let head = self.scoped_head(db).await?;
         if let Some(expected) = epoch {
-            if head.as_ref().is_none_or(|head| head.version.0 < expected) {
+            if head.as_ref().is_none_or(|(_, epoch)| *epoch < expected) {
                 return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
                     format!("{db} has not reached the subscribed park")));
             }
-            if head.is_some_and(|head| head.version.0 == expected && matches!(head.value, Head::Cold { .. })) {
+            if head.is_some_and(|(head, epoch)| epoch == expected && matches!(head.value, Head::Cold { .. })) {
                 self.wake_parked_version(db, expected).await?;
             }
         } else {
-            let head = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
+            let (head, epoch) = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
                 format!("{db} has not arrived in this pool")))?;
             if matches!(head.value, Head::Cold { .. }) {
-                self.storage.restore_source_watch(db, head.version.0).await?;
+                self.storage.restore_source_watch(db, epoch).await?;
             }
         }
         Ok(())
@@ -493,7 +507,7 @@ impl CellLifecycle {
             if !kept && let Some(seal) = &at_park {
                 self.keep_parked_exact(db, head.version.0, seal).await?;
             } else if !kept {
-                keep_parked_fence(&self.registers, &self.options.cell, &log, &head).await?;
+                keep_parked_fence(&self.registers, &self.options.cell, &log, &head, head.version.0).await?;
             }
             if recorded {
                 self.drop_parked_segment(segment, &head).await?;
@@ -988,14 +1002,14 @@ fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_types::wri
 }
 
 /// Keep the checkpoint before a park drops its segment or a terminal decision replaces the parked head.
-async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>, writer_epoch: u64) -> Result<()> {
     let Head::Cold { through, .. } = &head.value else { return Ok(()) };
     let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
     if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
         return Ok(());
     }
     log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
-    let evidence = FenceBacked { writer_epoch: head.version.0, checkpoint: checkpoint.bytes() };
+    let evidence = FenceBacked { writer_epoch, checkpoint: checkpoint.bytes() };
     keep_parked_seal(registers, cell, Db(log.database()), &ParkedSeal::FenceBacked(evidence)).await
 }
 

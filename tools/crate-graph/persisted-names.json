@@ -1,5 +1,5 @@
 {
- "format_version": 138,
+ "format_version": 139,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1761,6 +1761,7 @@
    "rtdb.adapter.v1.HeadEvidence.frame_digest=9",
    "rtdb.adapter.v1.HeadEvidence.parked=4",
    "rtdb.adapter.v1.HeadEvidence.refusal=6",
+   "rtdb.adapter.v1.HeadEvidence.restorable_floor=10",
    "rtdb.adapter.v1.HeadEvidence.scope=7",
    "rtdb.adapter.v1.HeadEvidence.version=2",
    "rtdb.adapter.v1.HeadFeedCursor.sequence=2",
@@ -1993,6 +1994,9 @@
    "rtdb.adapter.v1.Refusal.withheld=20",
    "rtdb.adapter.v1.Refusal.writer_epoch_stale=47",
    "rtdb.adapter.v1.Refusal.writer_quarantined=45",
+   "rtdb.adapter.v1.RestorableFloor.cut=1",
+   "rtdb.adapter.v1.RestorableFloor.exact=2",
+   "rtdb.adapter.v1.RestorableFloor.genesis=3",
    "rtdb.adapter.v1.RestoreCutEvidence.exact=4",
    "rtdb.adapter.v1.RestoreCutEvidence.source_root=3",
    "rtdb.adapter.v1.RestoreCutEvidence.source_through=2",
@@ -3261,6 +3265,7 @@
    "rtdb.adapter.v1.Refusal.Terminal",
    "rtdb.adapter.v1.Refusal.Unsupported",
    "rtdb.adapter.v1.Refusal.WriterEpochStale",
+   "rtdb.adapter.v1.RestorableFloor",
    "rtdb.adapter.v1.RestoreCutEvidence",
    "rtdb.adapter.v1.RestoreDone",
    "rtdb.adapter.v1.RestoreMarkerEvidence",

@@ -376,7 +376,8 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
 #[tokio::test]
 async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_retired_anchor() {
     use rtdb_cell::seal_history::{HistoryStart, SealHistory};
-    use rtdb_keys::storage::{root_registry, seal_archive::{Archive, SegmentRange}};
+    use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
+    use rtdb_log::restorable_floor::RestorableFloor;
     use rtdb_testkit::memory_store::MemoryStore;
 
     let fixture = Fixture::new();
@@ -472,7 +473,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     }
     assert_eq!(reader.seals_after(wrong_base).await, Err(Reason::IncompleteHistory(Empty {})));
 
-    root_registry::register_roots(store.as_ref(), db.0, 1, [], None, Vec::new(), 2).await.unwrap();
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }).await.unwrap();
     assert_eq!(reader.seals_after(from_genesis(&anchor.genesis)).await, Err(Reason::CutRetired(proto::refusal::CutRetired {
         cut: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: None }),
     })));
@@ -636,6 +637,11 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
 
 #[tokio::test]
 async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
+    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
+    use rtdb_log::restorable_floor::RestorableFloor;
+    use rtdb_testkit::memory_store::MemoryStore;
+
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
     let address = address(db);
@@ -653,16 +659,31 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let checkpoint = parked.value.checkpoint().unwrap();
     let basis = RootBasis::Checkpoint(Box::new(checkpoint.clone()));
-    fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address, through: Lsn(1), chain: end.chain, basis: basis.clone() });
+    fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address.clone(), through: Lsn(1), chain: end.chain, basis: basis.clone() });
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
     fixture.registers.parked_seals().keep_parked_seal(&Cell::new("cell"), db,
         &rtdb_store::directory::registers::parked_seal::ParkedSeal::Exact {
             writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
         }).await.unwrap();
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
+    let store = Arc::new(MemoryStore::default());
+    fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
+    let record = evidence_record(&bytes);
+    let opening = rtdb_log::db_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
+    let pack = rtdb_types::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
+    Archive::new(store.as_ref(), "domain", db.0)
+        .keep(store.as_ref(), SegmentRange { first: 1, last: 1, segment: segment.id.0 }, pack).await.unwrap();
+    let observed = log.observe_head().await.unwrap();
+    let key = head_key(&address);
+    let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    log.raise_restorable_floor(observed, RestorableFloor { position: 1, time_micros: Some(9) }).await.unwrap();
+    let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
+    fixture.changing.inner.put(&key, old, Condition::Matches(tag)).await.unwrap();
+    *fixture.changing.after_get.lock().unwrap() = Some(new);
     fixture.take();
 
-    let heads = fixture.read(reader(&["parked"]).await, &[query(db)]).await;
+    let principal = reader(&["parked"]).await;
+    let heads = fixture.read(principal.clone(), &[query(db)]).await;
     assert_eq!(heads[0].version, parked.version.0);
     assert_eq!(heads[0].cut.as_ref().unwrap().time_micros, Some(9));
     assert_eq!(heads[0].frame_digest.as_deref(), Some(digest.as_slice()));
@@ -671,6 +692,19 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     assert_eq!(RootBasis::decode(&evidence.basis), Some(basis));
     let Some(proto::parked_head::Evidence::Exact(exact)) = &evidence.evidence else { panic!("expected Exact evidence") };
     assert_eq!(exact.kind, i32::from(proto::SealKind::Exact));
+    assert_eq!(decode(exact, None).unwrap(), (kept.genesis.clone(), kept.seal));
+    let floor = heads[0].restorable_floor.as_ref().unwrap();
+    assert_eq!(floor.cut.as_ref().unwrap().position, 0);
+    let Some(proto::restorable_floor::Evidence::Genesis(genesis)) = &floor.evidence else { panic!("expected Genesis evidence") };
+    assert_eq!(genesis.segment_id.as_ref(), segment.id.0.to_be_bytes().as_slice());
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+
+    let heads = fixture.read(principal, &[query(db)]).await;
+    assert_eq!(heads[0].version, parked.version.0 + 1);
+    assert_eq!(heads[0].scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, parked.version.0);
+    let floor = heads[0].restorable_floor.as_ref().unwrap();
+    assert_eq!(floor.cut, heads[0].cut);
+    let Some(proto::restorable_floor::Evidence::Exact(exact)) = &floor.evidence else { panic!("expected Exact floor evidence") };
     assert_eq!(decode(exact, None).unwrap(), (kept.genesis, kept.seal));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 }

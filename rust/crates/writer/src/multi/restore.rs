@@ -5,7 +5,7 @@
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
 use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
-use rtdb_log::{checked_head, fenced_end, log_anomaly, write_anomaly};
+use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, Restore};
 use rtdb_keys::storage::receipt_seals;
@@ -64,6 +64,11 @@ impl Forks<'_> {
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
+            let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+            let floor = RestorableFloor::from_head(&log.head().await.map_err(log_anomaly)?).map_err(log_anomaly)?;
+            if self.database.fork_history().resolve_restore_time(time).await?.position < floor.position {
+                return Err(retired_restore_cut());
+            }
             let point = match self.flushed_point(time).await? {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
@@ -153,6 +158,9 @@ impl Forks<'_> {
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "An awake writer restores with restore_to"));
         }
+        if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.as_str() || scope.cell != log.db.cell.as_str() {
+            return Err(invalid_restore());
+        }
         self.database.check_quarantine(log).await?;
         let retry = scope.retry_digest;
         let mut saved = self.database.fork_history().recorded_restore(retry).await?;
@@ -163,9 +171,16 @@ impl Forks<'_> {
         let (base, working) = match pending {
             Some(heads) => heads,
             None => {
-                let head = log.head().await.map_err(log_anomaly)?;
-                if saved.is_some() { return Ok((head, saved)); }
-                (head.clone(), head)
+                if saved.is_some() { return Ok((log.head().await.map_err(log_anomaly)?, saved)); }
+                match &log.scoped_heads {
+                    Some(registers) => registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)
+                        .await.map_err(log_anomaly)?,
+                    None => {
+                        let head = log.head().await.map_err(log_anomaly)?;
+                        if head.version != expected { return Err(head_moved()); }
+                        (head.clone(), head)
+                    }
+                }
             }
         };
         if working.version > base.version && matches!(working.value, Head::Cold { .. }) {
@@ -177,14 +192,19 @@ impl Forks<'_> {
             self.expose_restore(log, &working, recorded).await?;
             return Ok((working, saved));
         }
-        if base.version != expected { return Err(head_moved()); }
-        if scope.database != log.database().into_bytes() || scope.successor_epoch != successor_epoch(base.version)?
-            || scope.pool != log.db.pool.as_str() || scope.cell != log.db.cell.as_str()
-        {
-            return Err(invalid_restore());
-        }
+        let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
 
-        let parked = self.open_restore_base(log, &base).await?;
+        let parked = match self.open_restore_base(log, &base).await {
+            Ok(parked) => parked,
+            Err(error) => {
+                if matches!(error.category, AnomalyCategory::Unsupported | AnomalyCategory::Incorrect)
+                    && let Some(registers) = &log.scoped_heads
+                {
+                    registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+                }
+                return Err(error);
+            }
+        };
         let at = next(parked.through)?;
         let recovered = Self::recover_restore_frame(log, &working, at).await?;
         let (frame, accepted) = match &recovered {
@@ -323,7 +343,7 @@ impl Forks<'_> {
     async fn commit_restore_frame(
         log: &DatabaseLog, working: Versioned<Head>, at: Lsn, frame: logkeeper_contract::Record,
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
-        let Sealed::Hot { head, writer } = log.heads.seal(&log.db, working.version, Next::Hot { checkpoint: None })
+        let Sealed::Hot { head, writer } = log.seal(working.version, Next::Hot { checkpoint: None })
             .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
         let segment = writer.segment().clone();
         if segment.genesis.base != at { return Err(invalid_restore()); }
@@ -465,14 +485,11 @@ impl ForkHistory<'_> {
         if position > state.head.0 {
             return Err(unsealable_restore_cut());
         }
-        let store_floor = state.store_purge_floor.max(head.meta.store().history_floor());
-        if position < store_floor || restores.iter().any(|restore| restore.position < position && position < restore.at) {
+        let floor = RestorableFloor::from_head(&log.head().await.map_err(log_anomaly)?).map_err(log_anomaly)?;
+        if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
             return Err(retired_restore_cut());
         }
         let time = self.restore_cap_time(position).await?;
-        if time.unwrap_or(Timestamp::MIN) < head.catalog.fold().read_floor() {
-            return Err(retired_restore_cut());
-        }
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
             return Err(Anomaly::incorrect("rtdb.multi/restore-cut", "The restore cut's time disagrees with its recorded time"));
         }

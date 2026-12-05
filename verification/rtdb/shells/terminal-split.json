@@ -33,7 +33,7 @@
       "require": {
         "split settlement and receipt replay use the same parent Exact check": "fn terminal_evidence\\([\\s\\S]*?TerminalEvidence::Exact\\(sealed\\) => WriterSeal::decode\\(sealed\\)\\.is_some_and\\(\\|writer\\| terminal_exact\\(log, decision, &writer, at\\)\\),[\\s\\S]*?fn keep_seal\\([\\s\\S]*?TerminalEvidence::Exact\\(sealed\\) => WriterSeal::decode\\(sealed\\)\\.is_some_and\\(\\|writer\\| terminal_exact\\(log, decision, &writer, at\\)\\),",
         "the Exact evidence of a split verifies in the parent database": "fn terminal_exact\\([^\\n]*\\n\\s*exact\\(writer, at\\) && \\(matches!\\(decision\\.cause, TerminalCause::Successor\\(_\\)\\) \\|\\| writer\\.genesis\\.db\\.same_database\\(&log\\.db\\)\\)\\s*\\}",
-        "positive split settlement checks the actual fenced end": "matches!\\(cause, EndCause::Terminal \\{ last: None, \\.\\. \\} \\| EndCause::Split \\{ \\.\\. \\}\\)\\s*&& \\*end == at && \\*settled_chain == chain && head\\.version\\.0\\.checked_sub\\(1\\) == Some\\(writer_epoch\\)\\s*&& fence_only\\(&head\\.value, at\\)\\.is_some_and\\(\\|checkpoint\\|\\s*parked\\.verify\\(log\\.db\\.db, writer_epoch, at, chain, log\\.verifier\\.as_ref\\(\\)\\)\\.as_ref\\(\\) == Some\\(checkpoint\\)\\)"
+        "positive split settlement checks the actual fenced end": "matches!\\(cause, EndCause::Terminal \\{ last: None, \\.\\. \\} \\| EndCause::Split \\{ \\.\\. \\}\\)\\s*&& \\*end == at && \\*settled_chain == chain && writer_epoch > 0 && writer_epoch < head\\.version\\.0\\s*&& fence_only\\(&head\\.value, at\\)\\.is_some_and\\(\\|checkpoint\\|\\s*parked\\.verify\\(log\\.db\\.db, writer_epoch, at, chain, log\\.verifier\\.as_ref\\(\\)\\)\\.as_ref\\(\\) == Some\\(checkpoint\\)\\)"
       }
     },
     {

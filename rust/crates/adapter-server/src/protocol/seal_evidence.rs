@@ -88,7 +88,7 @@ pub(super) fn parked_fence(head: &proto::HeadEvidence) -> Result<Checkpoint, Sea
     let cut = head.cut.as_ref().filter(|cut| cut.position == parked.through && cut.database_id == head.database_id)
         .ok_or(SealRefused::Malformed)?;
     let scope = head.scope.as_ref().and_then(|scope| scope.r#ref.as_ref())
-        .filter(|scope| scope.database_id == head.database_id && scope.writer_epoch == head.version)
+        .filter(|scope| scope.database_id == head.database_id && scope.writer_epoch > 0 && scope.writer_epoch <= head.version)
         .ok_or(SealRefused::Malformed)?;
     let checkpoint = fence_checkpoint(evidence, &head.database_id, scope.writer_epoch, cut.position, &parked.chain)?;
     let basis = RootBasis::decode(&parked.basis).ok_or(SealRefused::Malformed)?;

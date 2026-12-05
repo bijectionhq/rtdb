@@ -1079,8 +1079,8 @@ message HeadEvidence {
   reserved "ended";
 
   bytes database_id = 1;
-  // The register's version, which rises by one with each seal of the head;
-  // zero with a refusal.
+  // The register's version, which rises with each seal and floor advance.
+  // Zero with a refusal.
   uint64 version = 2;
   oneof head {
     AwakeHead awake = 3;
@@ -1096,6 +1096,18 @@ message HeadEvidence {
   Cut cut = 8;
   // 32 bytes when the cut names a frame in this database's log.
   optional bytes frame_digest = 9;
+  // The inclusive restore boundary from this same register version, on a parked head.
+  // Absent while a fork or a declared-loss successor only holds an inherited root.
+  RestorableFloor restorable_floor = 10;
+}
+
+message RestorableFloor {
+  Cut cut = 1;
+  oneof evidence {
+    SealEvidence exact = 2;
+    // At position zero. Segment id and chain are empty until a genesis exists.
+    GenesisStart genesis = 3;
+  }
 }
 
 // Hot: one segment, one writer.

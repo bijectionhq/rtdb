@@ -61,7 +61,7 @@
         "rust/crates/log/src/database_log.rs"
       ],
       "require": {
-        "the park seals the same database and version with its recorded cut": "PARK_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\), version, \\*through, cut\\), self\\.heads\\.seal\\(\\&self\\.db, version, next\\)\\)\\.await"
+        "the park seals the same database and version with its recorded cut": "let expected = observed\\.head\\.version;\\s*let seal = self\\.heads\\.seal\\(&self\\.db, expected, next\\.clone\\(\\)\\);\\s*let result = match \\(&next, cut\\) \\{\\s*\\(Next::Park \\{ through, \\.\\. \\}, Some\\(cut\\)\\) => PARK_CUT\\.scope\\(\\(self\\.db\\.clone\\(\\), expected, \\*through, cut\\), seal\\)\\.await"
       }
     },
     {

@@ -209,12 +209,55 @@ async fn park_after_a_roll(after: bool) {
     assert_eq!(woken.head().cut().basis, last.basis);
     assert_eq!(super::visible_docs(&woken).await, if after { 2 } else { 1 });
 
-    use rtdb_keys::storage::root_registry::{read_registry, register_roots};
     let store = cell.store.as_ref();
-    let current = read_registry(store, DATABASE).await.unwrap().unwrap();
-    register_roots(store, DATABASE, current.epoch, current.live, None, current.pins, next_base).await.unwrap();
+    handle.raise_restorable_floor(handle.observe_head().await.unwrap(),
+        rtdb_log::restorable_floor::RestorableFloor { position: next_base, time_micros: None }).await.unwrap();
     rtdb_erasure::Reclamation::over(cell.passes.storage()).collect_db(&handle).await.unwrap();
     assert!(crate::read_kept_cut(store, "test", DATABASE, Lsn(first_cut)).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_gc() {
+    use rtdb_log::restorable_floor::RestorableFloor;
+    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_types::applied_cut::RestoreScopeChange;
+
+    let cell = Cell::new();
+    let world = Mem::new();
+    let (log, cold) = born(&cell, &world).await;
+    let mut writer = wake(&cell, &log, cold).await;
+    cell.at(1_000_000);
+    let old = writer.writes().transact(&put(1, 1, "retired")).await.unwrap().basis.position();
+    writer.flush_writer().flush().await.unwrap();
+    let (mut writer, _) = resealed(&cell, &world, &log, writer).await;
+    cell.at(2_000_000);
+    let kept = writer.writes().transact(&put(2, 2, "floor")).await.unwrap();
+    cell.at(3_000_000);
+    writer.writes().transact(&put(3, 3, "rewound")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let floor = RestorableFloor { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    log.raise_restorable_floor(log.observe_head().await.unwrap(), floor).await.unwrap();
+    drop(writer);
+    let observed = log.head().await.unwrap();
+    assert_eq!(RestorableFloor::from_head(&observed), Ok(floor));
+    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_some());
+
+    Reclamation::over(cell.passes.storage()).collect_db(&log).await.unwrap();
+    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(old)).await.unwrap().is_none());
+    assert!(crate::read_kept_cut(cell.store.as_ref(), "test", DATABASE, Lsn(floor.position)).await.unwrap().is_some());
+
+    let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
+    let to = TerminalCut { position: floor.position, time_micros: floor.time_micros };
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: [9; 32], predecessor_epoch: observed.version.0,
+        successor_epoch: observed.version.0 + 1, pool: log.db.pool.to_string(), cell: log.db.cell.to_string(),
+        cut_time_micros: None, exact_cut: None, kept_database: None,
+    };
+    let (restored, receipt) = reader.forks().restore_cold_cut(&log, to, observed.version, scope).await.unwrap();
+    assert_eq!(receipt.unwrap().restore.position, floor.position);
+    assert_eq!(RestorableFloor::from_head(&restored), Ok(floor));
 }
 
 #[tokio::test]

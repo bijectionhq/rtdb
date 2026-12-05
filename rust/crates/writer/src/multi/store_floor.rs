@@ -26,6 +26,10 @@ impl StoreRetention<'_> {
         &mut self, since: Basis, keep_from: u64, retention_micros: i64, reads: &[KeyRange], writer: Option<StoreWriterClaim>,
     ) -> Result<()> {
         if let Some((writer_epoch, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
+            let head = self.database.state().transactions.head();
+            self.database.flush_read().advance_restorable_floor(
+                writer_epoch, head.cut().system_time, head.meta.retention().readable_window(), keep_from,
+            ).await?;
             self.database.writes().append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
         }
         Ok(())
@@ -83,9 +87,14 @@ impl StoreRetention<'_> {
     /// may not pass the last batch at or before the oldest pin.
     async fn check_pinned_store_floor(&self, keep_from: u64) -> Result<()> {
         let head = self.database.state().transactions.head().clone();
-        let Some(pin) = head.meta.live_pins(None).map(|(_, pin)| pin.time).min() else { return Ok(()) };
-        if keep_from > rtdb_fold::persisted::batch_at(&head, &self.database.buffers, pin).await? {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));
+        for (_, pin) in head.meta.live_pins(None) {
+            let held = match pin.after {
+                Some(after) => after,
+                None => rtdb_fold::persisted::batch_at(&head, &self.database.buffers, pin.time).await?,
+            };
+            if keep_from > held {
+                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));
+            }
         }
         Ok(())
     }

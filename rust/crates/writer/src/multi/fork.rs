@@ -18,6 +18,7 @@ use rtdb_format::db_log::Record;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
+use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_types::lineage::{Digest, ForkFilter, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
@@ -271,6 +272,45 @@ impl<'a> ForkHistory<'a> {
         let head = self.database.state().transactions.head().clone();
         let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
         rtdb_fold::persisted::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
+    }
+
+    /// The floor a keeper witness permits a parked collector to publish.
+    pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
+        let head = self.database.state().transactions.head();
+        self.project_floor(head.cut().system_time, head.meta.retention().readable_window(), 0, witnessed).await
+    }
+
+    pub(super) async fn project_floor(
+        &self, through: Timestamp, window: Duration, store_floor: u64, witnessed: Option<Timestamp>,
+    ) -> Result<RestorableFloor> {
+        let state = self.database.state();
+        let head = state.transactions.head();
+        let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).min();
+        let mut history = head.catalog.fold().clone();
+        history.fold_publish(through, window, oldest_pin);
+        let time = history.read_floor();
+        let mut position = if time == Timestamp::MIN { 0 } else {
+            rtdb_fold::persisted::batch_written_at(head, &self.database.buffers, time).await?
+        };
+        for (_, pin) in head.meta.live_pins(witnessed) {
+            let held = match pin.after {
+                Some(after) => after,
+                None => rtdb_fold::persisted::batch_at(head, &self.database.buffers, pin.time).await?,
+            };
+            position = position.min(held);
+        }
+        position = position.max(store_floor).max(state.store_purge_floor).max(head.meta.store().history_floor());
+        if let Some(edge) = head.meta.lineage().birth_edge() {
+            position = position.max(edge.predecessor.through.0.saturating_add(1));
+        }
+        for restore in head.meta.lineage().restores() {
+            if restore.position < position && position < restore.at { position = restore.at; }
+        }
+        if position > state.head.0 {
+            return Ok(RestorableFloor::default());
+        }
+        let time_micros = self.restore_cap_time(position).await?.map(|time| time.0);
+        Ok(RestorableFloor { position, time_micros })
     }
 }
 

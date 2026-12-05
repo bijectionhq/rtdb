@@ -2,7 +2,7 @@ use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::directory::{Db, Pool};
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::name::NameRecord;
-use rtdb_log::{log_error, write_error};
+use rtdb_log::{log_error, restorable_floor::RestorableFloor, write_error};
 use rtdb_types::log_address;
 use rtdb_types::{Anomaly, Result};
 
@@ -65,6 +65,7 @@ impl CellLifecycle {
         let from_log = self.logs.of(from)?.database(db.0);
         let old = from_log.head().await.map_err(log_error)?;
         checked(&from_log, &old.value)?;
+        let floor = RestorableFloor::from_head(&old).map_err(log_error)?;
         let moved = decide::moved_in(old.value, db, from, &self.options.pool)?;
         // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
         // expiry on its `End` without acting, so it is owed here, at the time it was due.
@@ -81,6 +82,7 @@ impl CellLifecycle {
             Err(error @ WriteError::Unknown(_)) => if self.head(db).await?.is_none() { return Err(write_error(error)) },
             Err(error) => return Err(write_error(error)),
         }
+        log.raise_restorable_floor(log.observe_head().await.map_err(log_error)?, floor).await.map_err(write_error)?;
         self.bind(name, db).await?;
         Ok(Outcome::Done)
     }

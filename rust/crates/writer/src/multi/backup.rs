@@ -7,6 +7,7 @@
 
 use rtdb_format::db_log::Record;
 use rtdb_fold::meta::{FoldMetaEffect, HeldPin};
+use rtdb_log::{log_error, no_writer, restorable_floor::RestorableFloor};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
 use rtdb_fold::persisted::history::basis_retired;
@@ -31,6 +32,14 @@ impl Forks<'_> {
             if time < range.from || time > range.through {
                 return Err(basis_retired());
             }
+            let head = self.database.state().transactions.head();
+            let cut = match after {
+                Some(position) => position,
+                None => rtdb_fold::persisted::batch_at(head, &self.database.buffers, time).await?,
+            };
+            let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+            let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
+            if cut < floor.position { return Err(basis_retired()); }
             let effect = FoldMetaEffect::Pin { name: name.to_owned(), time, expires, at: None, after };
             let pinned = self.database.state().transactions.head().meta.apply(effect)?;
             let held = pinned.pin(name).ok_or_else(|| Anomaly::incorrect("rtdb/pin-expiry", "The pin would expire before it is held"))?;
@@ -44,11 +53,11 @@ impl Forks<'_> {
     pub async fn release_pin(&mut self, name: &str) -> Result<()> {
         Box::pin(async move {
             self.database.refresh().await?;
-            if self.live_pin(&self.database.state().transactions.head().meta, name).is_none() {
-                return Ok(());
-            }
             let writer_epoch = self.database.authority()?;
-            self.database.writes().append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await
+            if self.live_pin(&self.database.state().transactions.head().meta, name).is_some() {
+                self.database.writes().append_control(writer_epoch, Record::HistoryPinReleased { name: name.to_owned() }).await?;
+            }
+            self.database.flush_read().advance_history_floor(writer_epoch).await
         }).await
     }
 

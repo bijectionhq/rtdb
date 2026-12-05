@@ -523,7 +523,7 @@ fn cursor_head(log: &PoolWatchLog, db: &DbRef, state: &proto::PoolWatchDatabaseC
     };
     let head = HeadObservation {
         head: Versioned { value, version: HeadVersion(last.version), annex: Bytes::new() },
-        writer_epoch: coordinates.writer_epoch, cut: Default::default(),
+        writer_epoch: coordinates.writer_epoch, last_seal: HeadVersion(last.version), cut: Default::default(),
     };
     if head.head.value.recorded() != at || !log.verify_head(db, &head) { return Err(incomplete()); }
     Ok(Some(head.head.value))
