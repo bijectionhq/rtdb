@@ -384,10 +384,10 @@ pub fn arm_in_ledger(
     policy: ArmPolicy,
 ) -> Result<LedgerArm, LedgerArmRefusal> {
     let ledger = installed.state;
-    if state.identity != ledger.database() || recorded.database != ledger.database() {
+    let Some((_, entry)) = recorded.entry_for(ledger.database()).filter(|_| state.identity == ledger.database()) else {
         return Err(LedgerArmRefusal::Ledger(crate::Refusal::WrongKeyDomain));
-    }
-    if recorded.ledger_at != readback.position {
+    };
+    if entry != readback.position {
         return Err(LedgerArmRefusal::WrongLedgerEntry);
     }
     if recorded.at.max(recorded.masked_through) > ledger.head() {
@@ -453,6 +453,12 @@ pub struct RecordedErase {
     at: u64,
     ledger_at: u64,
     masked_through: u64,
+}
+
+impl RecordedErase {
+    pub(crate) fn entry_for(self, database: HistoryDatabaseId) -> Option<(u64, u64)> {
+        (self.database == database).then_some((self.at, self.ledger_at))
+    }
 }
 
 pub fn admit_erase_recorded(

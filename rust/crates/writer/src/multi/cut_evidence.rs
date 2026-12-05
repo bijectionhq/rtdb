@@ -189,11 +189,27 @@ impl WriteView<'_> {
         let roots = self.database.options.domain_storage.parent_roots();
         logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots.as_ref())
             .await.map_err(log_error)?;
-        self.puncture_segment_records(log, segment, coverage.through).await
+        self.puncture_segment_records(log, segment, coverage.through, coverage).await
     }
 
-    pub(super) async fn puncture_segment_records(&self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn) -> Result<()> {
+    pub(super) async fn puncture_segment_records(
+        &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, coverage: &logkeeper_contract::Checkpoint,
+    ) -> Result<()> {
+        use rtdb_fold_persisted::placed_roots::{ColdRoot, object_at};
+        use rtdb_log::segment_log::commitment::StoredFrame;
+        use rtdb_reclaim::collection::placed::uncertified;
+
         let mut next = segment.genesis.base;
+        if next > through { return Ok(()); }
+        let database = self.database.options.database;
+        let image = object_at(self.database.store.as_ref(), database, coverage.through).await?;
+        if log.database() != database || logkeeper_contract::root_digest(&image.root) != coverage.root {
+            return Err(uncertified());
+        }
+        let ColdRoot::Root(root) = image.decode()? else { return Err(uncertified()); };
+        let checkpoint = (root.root_publish.through.0, root.root_publish.root);
+        let clip = self.database.options.domain_storage.placed_reclaim(database)?
+            .authorize_clip(next.0, through.0, checkpoint, coverage.last_masking.0).await?;
         let mut batch = None::<logkeeper_contract::PlainBatch>;
         while next <= through {
             let page = match log.segments.read(segment, next, ARCHIVE_PAGE).await {
@@ -207,6 +223,10 @@ impl WriteView<'_> {
                 if batch.as_ref().is_none_or(|batch| !batch.seal.holds(at)) {
                     batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
+                let stored = StoredFrame::decode(&record.bytes)?;
+                let name = rtdb_keys::record_payload::record_object(database, at.0)?;
+                let seal = rtdb_keys::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
+                if !clip.permits_puncture(at.0, seal, stored.opening.header.digest) { return Err(uncertified()); }
                 self.database.db_log.puncture_frame(at, &record, segment, batch.as_ref().expect("batch holding the record was read")).await?;
                 next = rtdb_log::segment_log::next(at)?;
             }

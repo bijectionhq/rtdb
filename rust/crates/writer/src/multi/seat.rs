@@ -336,6 +336,8 @@ impl SeatLifecycle<'_> {
         };
         let birth_at = is_fork.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
+        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
+        self.database.certify_parked_checkpoint(writer_epoch, log, &root).await?;
         let state = self.database.state();
         Ok(Pos(state.coordinates.position(state.head)?))
     }

@@ -9,12 +9,13 @@ pub const NOT_LOST: &str = "rtdb.multi/not-lost";
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
 ///
 /// ```compile_fail
-/// let lost = rtdb_types::lost_end::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil() };
+/// let lost = rtdb_types::lost_end::LostEnd { db: uuid::Uuid::nil(), successor: uuid::Uuid::nil(), end: 0 };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LostEnd {
     db: Uuid,
     successor: Uuid,
+    end: u64,
 }
 
 impl LostEnd {
@@ -27,8 +28,8 @@ impl LostEnd {
     /// other head, and for a loss that names no successor: nothing then reads the lost database's files in its place.
     pub fn checked(db: Uuid, head: &Head) -> Result<Self> {
         match head {
-            Head::End { cause: EndCause::Lost { successor: Some(successor) }, .. } => {
-                Ok(Self { db, successor: crate::log_address::successor(successor).1 })
+            Head::End { end, cause: EndCause::Lost { successor: Some(successor) }, .. } => {
+                Ok(Self { db, successor: crate::log_address::successor(successor).1, end: end.0 })
             }
             _ => Err(Anomaly::incorrect(NOT_LOST, format!("{db} has not ended in a declared loss naming a successor, so its roots stay"))),
         }
@@ -37,6 +38,8 @@ impl LostEnd {
     pub fn db(self) -> Uuid { self.db }
 
     pub fn successor(self) -> Uuid { self.successor }
+
+    pub fn end(self) -> u64 { self.end }
 }
 
 #[cfg(test)]

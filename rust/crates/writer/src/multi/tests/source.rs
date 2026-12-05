@@ -19,13 +19,18 @@ fn stream(lsn: u64) -> SourcePosition { SourcePosition::Pg(PgPosition::Stream { 
 
 #[tokio::test]
 async fn an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record() {
-    let (_cell, mut writer, bound_at) = bound().await;
+    use rtdb_reclaim::collection::placed::SourceCut;
+
+    let (cell, mut writer, bound_at) = bound().await;
     let batch = IngestBatch { bound_at, rows: vec![doc(0, 1, "text", "a"), doc(1, 2, "text", "b")], end: at(0, 2) };
     let Ingested::Committed { receipt, cursor } = writer.source_ingest().ingest(batch).await.unwrap() else { panic!("the batch is new") };
     assert_eq!(cursor, at(0, 2));
     assert_eq!(writer.head().cut().basis, receipt.basis, "the rows and the cursor are the one record");
     assert_eq!(writer.head().meta.source_cursor(), Some(&at(0, 2)));
     assert_eq!(visible_docs(&writer).await, 2);
+    let history = cell.storage.placed_reclaim(DATABASE).unwrap().history().await.unwrap().unwrap();
+    assert_eq!(history.source_at(bound_at), None);
+    assert_eq!(history.source_at(receipt.basis.position()), Some(&SourceCut::External { binding: bound_at, read_through: cursor }));
 }
 
 #[tokio::test]

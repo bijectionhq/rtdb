@@ -129,6 +129,7 @@ impl SeatLifecycle<'_> {
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;
+                self.database.certify_parked_checkpoint(writer_epoch, &seat.log, &image).await?;
                 Ok(head)
             }
             Err(WriteError::Definite(Refusal::TailBeyondRoot { .. })) => Err(tail_moving()),

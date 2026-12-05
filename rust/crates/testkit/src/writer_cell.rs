@@ -83,6 +83,7 @@ macro_rules! writer_cell_fixture {
         pub struct Cell {
             pub time_witnesses: Arc<Witnesses>,
             pub logs: LogCell,
+            keys: Arc<LocalKeyService>,
             pub store: Arc<MemoryStore>,
             pub time: Arc<AtomicI64>,
             pub keyrings: Arc<UnitKeyrings>,
@@ -103,7 +104,7 @@ macro_rules! writer_cell_fixture {
                 let mut options = self.storage.options().clone();
                 configure(&mut options);
                 DomainStorage::new(
-                    self.storage.domain(), self.store.clone(), Arc::new(LocalKeyService::default()),
+                    self.storage.domain(), self.store.clone(), self.keys.clone(),
                     Arc::clone(&self.keyrings), options, Arc::new(($collection)($(&self.$passes)?)),
                 ).unwrap()
                     .with_witnesses(self.time_witnesses.clone())
@@ -191,19 +192,20 @@ macro_rules! writer_cell_fixture {
                     inner: $crate::memory_store::MemoryStore::default(), failing: Default::default(),
                     reads: Default::default(), suspension_reads: Default::default(),
                 });
+                let keys = Arc::new(LocalKeyService::default());
                 $(let $passes = $crate::collection_fixture(
-                    store.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.clock),
+                    store.clone(), keys.clone(), Arc::clone(&keyrings), Arc::clone(&options.memory), Arc::clone(&options.clock),
                     Arc::clone(&options.lineage_secrets), rtdb_store::directory::Registers::new(marks.clone()),
                     time_witnesses.clone(),
                 );)?
                 let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-                    Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(($collection)($(&$passes)?))).unwrap().with_witnesses(time_witnesses.clone())
+                    keys.clone(), Arc::clone(&keyrings), options, Arc::new(($collection)($(&$passes)?))).unwrap().with_witnesses(time_witnesses.clone())
                     .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
                     .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new($crate::memory_store::MemoryStore::default())));
                 let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
                 // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
                 logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
-                Self { time_witnesses, logs, store, time, keyrings, storage, marks, lease, $($passes,)? }
+                Self { time_witnesses, logs, store, keys, time, keyrings, storage, marks, lease, $($passes,)? }
             }
 
             /// Ends `db_id`'s log as a drop does: the witness its disposal takes.

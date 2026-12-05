@@ -31,6 +31,10 @@ impl Collector {
     pub async fn dispose(&self, ended: LogEnded) -> Result<()> {
         let stored = super::collection::disposal(self.storage.store().as_ref(), ended.db()).await?;
         if let Some(authorized) = authorize_disposal(ended, stored) {
+            let store = self.storage.store().as_ref();
+            let checkpoint = rtdb_fold_persisted::placed_roots::newest_root(store, ended.db()).await?
+                .map(|root| (root.root_publish.through.0, root.root_publish.root));
+            self.storage.placed_reclaim(ended.db())?.authorize_disposal(ended.into(), checkpoint).await?;
             dispose(authorized, self).await?;
         }
         Ok(())

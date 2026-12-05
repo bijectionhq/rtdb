@@ -216,6 +216,10 @@ mod tests {
     }
 }
 
+pub fn record_object(database: uuid::Uuid, position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("log-records/{}/{position:016x}", database.simple()))?)
+}
+
 pub struct RecordKeys {
     keys: std::sync::Arc<crate::keyrings::UnitKeyrings>,
     lineage: rtdb_types::kernel::LineageId,
@@ -229,12 +233,8 @@ impl RecordKeys {
 
     pub fn database(&self) -> uuid::Uuid { self.database }
 
-    fn name(&self, position: u64) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("log-records/{}/{position:016x}", self.database.simple()))?)
-    }
-
     pub async fn seal(&self, position: u64, payload: &RecordPayload) -> Result<Bytes> {
-        let name = self.name(position)?;
+        let name = record_object(self.database, position)?;
         let keys = crate::keyrings::PublicationKeys::new(self.keys.clone(), self.lineage);
         let assigned = keys.assign(&name).await?;
         payload.seal(&assigned, assigned.seal, &name)
@@ -246,7 +246,7 @@ impl RecordKeys {
     }
 
     pub async fn open_staged_fork_filter(&self, position: u64, sealed: &[u8]) -> Result<Option<ForkFilterOpening>> {
-        let name = self.name(position)?;
+        let name = record_object(self.database, position)?;
         let seal = self.unit_seal(&name, sealed)?;
         let keys = self.keys.fresh(&name, seal).await?;
         Self::open_staged(&keys, &name, sealed)
@@ -256,7 +256,7 @@ impl RecordKeys {
     pub async fn seal_fork_birth(
         &self, position: u64, filter: &ForkFilter, staged: &[u8], plain: &[u8],
     ) -> Result<(RecordPayload, Bytes)> {
-        let name = self.name(position)?;
+        let name = record_object(self.database, position)?;
         let seal = self.unit_seal(&name, staged)?;
         let assigned = self.keys.fresh_assignment(&name, seal).await?;
         let keys = assigned.current().ok_or_else(expired_lease)?;
@@ -279,7 +279,7 @@ impl RecordKeys {
 
     /// Opens an unpunctured payload after the caller has checked the commitment against the signed batch.
     pub async fn open(&self, position: u64, header: &FrameHeader, commit: &[u8; 32], bytes: &[u8]) -> Result<Option<RecordPayload>> {
-        let name = self.name(position)?;
+        let name = record_object(self.database, position)?;
         let seal = self.unit_seal(&name, bytes)?;
         let keys = match self.keys.fresh(&name, seal).await {
             Ok(keys) => keys,
@@ -290,7 +290,7 @@ impl RecordKeys {
     }
 
     pub async fn puncture(&self, position: u64, bytes: &[u8]) -> Result<()> {
-        let name = self.name(position)?;
+        let name = record_object(self.database, position)?;
         let seal = self.unit_seal(&name, bytes)?;
         Ok(self.keys.puncture_object(&name, seal).await?)
     }

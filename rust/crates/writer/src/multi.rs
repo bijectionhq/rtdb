@@ -400,6 +400,8 @@ impl MultiDatabase {
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
     /// unpublished (IDEAL §5), when one has left a tag.
     async fn start_writer(&mut self, writer_epoch: WriterEpoch, first: Option<Record>, birth_at: Option<Lsn>) -> Result<()> {
+        self.options.domain_storage.placed_reclaim(self.options.database)?.install_writer(writer_epoch.epoch.0).await?;
+        self.recover_reclaim_history(writer_epoch).await?;
         self.writes().refuse_pending(writer_epoch).await?;
         self.writes().install_writer(writer_epoch)?;
         let started = async {

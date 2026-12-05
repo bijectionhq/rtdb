@@ -88,6 +88,7 @@ locals {
     "suspension/${local.multi_config.cell}/",
     "terminal/${local.multi_config.cell}/",
     "masking-mark/${local.multi_domain}/",
+    "placed-reclaim/${local.multi_domain}/",
   ] : []
   multi_node_create_only_prefixes = local.multi_services ? [
     "terminal-seal/${local.multi_config.cell}/",
@@ -202,7 +203,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-pending", "headfeed-summary", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-attachment", "retry", "fork-retry-watermark", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "headfeed-pending", "headfeed-summary", "grant-roots", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "fork-attachment", "retry", "fork-retry-watermark", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark", "placed-reclaim"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
       {

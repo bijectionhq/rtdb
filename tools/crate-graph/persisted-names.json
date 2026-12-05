@@ -1,5 +1,5 @@
 {
- "format_version": 161,
+ "format_version": 162,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -647,6 +647,7 @@
    "rtdb.storage/reclaim-allocation-head",
    "rtdb.storage/reclaim-checkpoint-held",
    "rtdb.storage/reclaim-checkpoint-stale",
+   "rtdb.storage/reclaim-evidence",
    "rtdb.storage/reclaim-history",
    "rtdb.storage/reclaim-ledger",
    "rtdb.storage/reclaim-ledger-envelope",
@@ -658,6 +659,7 @@
    "rtdb.storage/reclaim-session-head",
    "rtdb.storage/reclaim-session-refused",
    "rtdb.storage/reclaim-session-registered",
+   "rtdb.storage/reclaim-uncertified",
    "rtdb.storage/recovery-hold",
    "rtdb.storage/remote",
    "rtdb.storage/remote-catalog-ledger",
@@ -1287,6 +1289,7 @@
    "parked-seal/",
    "parts/",
    "patches/",
+   "placed-reclaim/",
    "publications/",
    "quarantine/",
    "receipt/",
@@ -4722,6 +4725,9 @@
    "Source::source",
    "SourceCursor::Partitions",
    "SourceCursor::Pg",
+   "SourceCut::External",
+   "SourceCut::Inherited",
+   "SourceCut::Unbound",
    "SplitChildRefusal::not_reserved",
    "SplitChildRefusal::wrong_cut",
    "SplitChildRefusal::wrong_filter",

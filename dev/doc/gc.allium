@@ -13,6 +13,9 @@
 -- See: erasure/src/passes/collection.rs (Reclamation::collect_db), fold-persisted/src/pages/pages/read.rs (reachable_pages), fold-persisted/src/pages/pages.rs (BoundedCatalog::changes_to)
 -- The collector counts each otherwise eligible object held by unknown generation coverage once per database pass.
 -- It publishes the count of physical bytes in the pass status and `reclaim_bytes_held_unknown{db}` gauge.
+-- The placed collector uses the authenticated replica range and the source owner’s intake certificate at the requested cut.
+-- It holds a candidate still named by the certified replica tail.
+-- The terminal disposal check compares the exact cut against certified intake before the final retirement and tombstone.
 --
 -- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
 -- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.

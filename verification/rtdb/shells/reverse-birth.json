@@ -69,7 +69,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "the rolled segment archives evidence before its per-record punctures": "database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, log, head, &segment, end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end\\)\\.await"
+        "the rolled segment archives evidence before its per-record punctures": "database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, log, head, &segment, end\\)\\.await\\?;\\s*database\\.write_view\\(\\)\\.puncture_segment_records\\(log, &segment, end, checkpoint\\)\\.await"
       }
     },
     {
@@ -112,7 +112,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "unknown generation coverage withholds removal": "(?s)match self\\.coverage\\s*\\{\\s*Coverage::Known => Ok\\(true\\),\\s*Coverage::Unknown => \\{.*?Ok\\(false\\)\\s*\\}"
+        "unknown generation coverage withholds removal": "(?s)match &self\\.decision\\s*\\{\\s*RemovalDecision::Disposed => Ok\\(true\\),\\s*RemovalDecision::Live \\{ history, after, through \\} => Ok\\(!history\\.names_object\\(\\*after, \\*through, key\\)\\),\\s*RemovalDecision::Unknown => \\{.*?Ok\\(false\\)\\s*\\}"
       }
     }
   ]

@@ -93,6 +93,7 @@ pub enum Context {
         producer: [u8; 32],
         sequence: u64,
     },
+    PlacedReclaim { register: [u8; 32], revision: u64 },
 }
 
 mod aad;
@@ -148,6 +149,7 @@ impl Context {
             Self::FramedObject { producer, sequence } => {
                 aad::bind_name(&mut bytes, 13, &producer, sequence)
             }
+            Self::PlacedReclaim { register, revision } => aad::bind_name(&mut bytes, 14, &register, revision),
         }
         bytes
     }

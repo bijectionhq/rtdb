@@ -82,7 +82,7 @@
         "rust/crates/writer/src/multi/pipeline.rs"
       ],
       "require": {
-        "committed receipts are projected and acknowledged after successful application": "if\\s+!acknowledged::belongs_to\\(\\&cut,\\s+self\\.database\\.db_log\\.number\\(\\),\\s+writer_epoch\\.epoch\\.0\\)\\s+\\{(?s:(?:(?!\\n    \\}).)*?)if\\s+let\\s+Err\\(error\\)\\s+=\\s+applied\\s+\\{\\s+self\\.withdraw_writer\\(\\);\\s+return\\s+Err\\(error\\);\\s+\\}(?s:(?:(?!\\n    \\}).)*?)self\\.database\\.install_committed\\(state\\);\\s+self\\.database\\.require_authority\\(writer_epoch\\)\\?;(?s:(?:(?!\\n    \\}).)*?)match\\s+writer\\.pipeline\\.acknowledge\\(coordinates\\.position\\(through\\)\\?\\)\\s+\\{"
+        "committed receipts are projected and acknowledged after successful application": "if\\s+!acknowledged::belongs_to\\(\\&cut,\\s+self\\.database\\.db_log\\.number\\(\\),\\s+writer_epoch\\.epoch\\.0\\)\\s+\\{(?s:(?:(?!\\n    \\}).)*?)if\\s+let\\s+Err\\(error\\)\\s+=\\s+applied\\s+\\{\\s+self\\.withdraw_writer\\(\\);\\s+return\\s+Err\\(error\\);\\s+\\}(?s:(?:(?!\\n    \\}).)*?)self\\.database\\.install_committed\\(state\\);\\s+self\\.database\\.certify_current_intake\\(writer_epoch, self\\.database\\.state\\(\\)\\.records\\.last\\(\\)\\)\\.await\\?;\\s+self\\.database\\.require_authority\\(writer_epoch\\)\\?;(?s:(?:(?!\\n    \\}).)*?)match\\s+writer\\.pipeline\\.acknowledge\\(coordinates\\.position\\(through\\)\\?\\)\\s+\\{"
       }
     },
     {

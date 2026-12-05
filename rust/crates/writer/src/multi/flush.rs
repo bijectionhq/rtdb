@@ -681,9 +681,10 @@ impl FlushWriter<'_> {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         let roots = database.options.domain_storage.parent_roots();
         let head = &head;
+        let checkpoint = &coverage;
         let result = database.db_log.drop_covered(&coverage, roots.as_ref(), database.drop_limit(), |segment, end| async move {
             database.write_view().keep_segment_evidence(writer_epoch, log, head, &segment, end).await?;
-            database.write_view().puncture_segment_records(log, &segment, end).await
+            database.write_view().puncture_segment_records(log, &segment, end, checkpoint).await
         }).await;
         match result {
             Ok(()) => {}

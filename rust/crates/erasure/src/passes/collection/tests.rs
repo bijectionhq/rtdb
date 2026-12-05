@@ -85,7 +85,7 @@ async fn a_lost_head_fences_collection_before_the_release_marker() {
         cause: EndCause::Lost { successor: None }, last_masking: logkeeper_contract::Lsn(0),
     };
     let reclamation = Reclamation::over(cell.storage());
-    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None).await.unwrap(), Collected::default());
+    assert_eq!(reclamation.collect_after_head(CHILD, LostEnd::is_lost(&lost), None, None).await.unwrap(), Collected::default());
     assert_eq!(retirements::pending(store, CHILD).await.unwrap().len(), 2);
     assert!(store.head_fresh(object.key()).await.is_ok());
 }
@@ -121,6 +121,53 @@ async fn collection_reports_each_object_retained_by_unknown_coverage_once() {
     let collected = Reclamation::over(cell.storage()).collect_db(&cell.logs().observer(CHILD)).await.unwrap();
     assert_eq!(collected, Collected { deleted: 0, pending: 2, bytes_held_unknown: 7 });
     assert_eq!(store.head_fresh(object.key()).await.unwrap().size, 7);
+}
+
+#[tokio::test]
+async fn collection_releases_bytes_after_a_certified_checkpoint() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let store = store.as_ref();
+    let object = Passthrough::collection("release-test/certified-coverage").unwrap();
+    object.write(store, Bytes::from_static(b"pending")).await.unwrap();
+    let record = Retirement::new(1, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
+    retirements::record(store, CHILD, &record).await.unwrap();
+
+    let reclamation = Reclamation::over(cell.storage());
+    assert_eq!(reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap().bytes_held_unknown, 7);
+
+    let mut writer = cell.writer(CHILD, 1).await;
+    writer.flush_writer().park().await.unwrap();
+    let collected = reclamation.collect_db(&cell.logs().observer(CHILD)).await.unwrap();
+    assert_eq!(collected.bytes_held_unknown, 0);
+    assert!(store.head_fresh(object.key()).await.is_err());
+}
+
+#[tokio::test]
+async fn disposal_uses_the_terminal_cuts_certification() {
+    use rtdb_store::directory::log_ended::{EndWitness, LogEnded};
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let object = Passthrough::collection("release-test/disposal-coverage").unwrap();
+    object.write(store.as_ref(), Bytes::from_static(b"pending")).await.unwrap();
+    let record = Retirement::new(1, [0; 32], BTreeSet::from([object.key().clone()]), BTreeSet::new());
+    retirements::record(store.as_ref(), CHILD, &record).await.unwrap();
+
+    let unverified = Head::End {
+        end: logkeeper_contract::Lsn(999), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
+        cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: logkeeper_contract::Lsn(0),
+    };
+    let unverified = LogEnded::checked(CHILD, EndWitness::Drop(&unverified)).unwrap();
+    assert_eq!(cell.collector().dispose(unverified).await.unwrap_err().code, "rtdb.storage/reclaim-uncertified");
+    assert!(!disposed(store.as_ref(), CHILD).await.unwrap());
+    assert!(store.head_fresh(object.key()).await.is_ok());
+
+    let writer = cell.writer(CHILD, 1).await;
+    drop(writer);
+    let ended = cell.logs().end(CHILD).await.unwrap();
+    cell.collector().dispose(ended).await.unwrap();
+    assert!(store.head_fresh(object.key()).await.is_err());
 }
 
 #[tokio::test]

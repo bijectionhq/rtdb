@@ -270,3 +270,160 @@ fn own_revocations(meta: &rtdb_fold_persisted::meta::FoldMeta) -> impl Iterator<
     let own = meta.head().basis.database_id();
     meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
 }
+
+impl super::MultiDatabase {
+    /// Certifies only bytes read back from the keeper batch, with the key leaf the ciphertext actually opened.
+    pub(super) async fn certify_replica(
+        &self, writer_epoch: super::WriterEpoch, position: logkeeper_contract::Lsn,
+        expected: &Record, digest: [u8; 32],
+        recovered: Option<&rtdb_tx::replay::Committed>,
+    ) -> Result<()> {
+        use rtdb_reclaim::collection::placed::uncertified;
+        use rtdb_reclaim::erase::arm::admit_erase_recorded;
+
+        let database = self.options.database;
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = &seat.log;
+        let segment = match seat.stand().newest_first().find(|segment| position >= segment.genesis.base) {
+            Some(segment) => segment.clone(),
+            None => log.segment_holding(position).await.map_err(rtdb_log::log_error)?.ok_or_else(uncertified)?,
+        };
+        let (frame, readback) = self.read_replica_frame(log, &segment, position).await?;
+        if frame.digest != digest || &readback != expected { return Err(uncertified()); }
+        let checkpoint = match expected {
+            Record::RootPublish(root) => Some((root.through.0, root.root)),
+            _ => None,
+        };
+        let erase = match expected {
+            Record::EraseRecorded { at, ledger_at, masked_through } => {
+                if let Some(marks) = self.options.domain_storage.masking_marks()
+                    && marks.read(database).await?.erase.is_none_or(|mark| mark < *masked_through)
+                {
+                    return Err(uncertified());
+                }
+                Some(match recovered {
+                    None => self.state().transactions.admit_recorded_erase(*at, *ledger_at, *masked_through)?,
+                    Some(state) => {
+                        let offset = position.0.checked_sub(state.floor.0).and_then(|offset| usize::try_from(offset).ok());
+                        if offset.and_then(|offset| state.records.get(offset)) != Some(expected) { return Err(uncertified()); }
+                        let database = rtdb_types::adapter::log_database_id(*database.as_bytes());
+                        admit_erase_recorded(database, *at, *ledger_at, *masked_through, Some((*at, Some(Erasure::Pending))))
+                            .map_err(|_| uncertified())?
+                    }
+                })
+            }
+            _ => None,
+        };
+        self.options.domain_storage.placed_reclaim(database)?.record_readback(
+            writer_epoch.epoch.0, position.0, &frame, checkpoint, erase,
+        ).await
+    }
+
+    pub(super) async fn read_replica_frame(
+        &self, log: &rtdb_log::DatabaseLog, segment: &logkeeper_contract::SegmentRef, position: logkeeper_contract::Lsn,
+    ) -> Result<(rtdb_reclaim::collection::placed::ReplicaFrame, Record)> {
+        use logkeeper_contract::Refusal;
+        use rtdb_log::segment_log::commitment::StoredFrame;
+        use rtdb_reclaim::collection::placed::{ReplicaFrame, uncertified};
+        use rtdb_tx::log_entry::RecordLog;
+
+        let database = self.options.database;
+        if log.database() != database || segment.genesis.db.db != log.db.db { return Err(uncertified()); }
+        let page = log.segments.read(segment, position, 1).await.map_err(rtdb_log::log_error)?;
+        let [(at, record)] = page.records.as_slice() else { return Err(uncertified()); };
+        if *at != position { return Err(uncertified()); }
+        let batch = log.segments.plain_batch(segment, position).await.map_err(rtdb_log::log_error)?;
+        if page.committed < position || !batch.seal.verifies_batch(&segment.genesis.header()) {
+            return Err(rtdb_log::log_error(Refusal::Corrupted));
+        }
+        let stored = StoredFrame::decode(&record.bytes)?;
+        let opened = self.db_log.open_frame(position, record, segment, &batch).await
+            .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(uncertified)?;
+        let digest = stored.opening.header.digest;
+        let decoded = self.db_log.decode(position, &opened)?.record;
+        let name = rtdb_keys::record_payload::record_object(database, position.0)?;
+        let seal = rtdb_keys::unit::UnitHeader::parse(&name, stored.ciphertext)?.seal;
+        let mut objects = std::collections::BTreeSet::new();
+        match &decoded {
+            Record::Tx { objects: named, .. } => objects.extend(named.iter().map(ToString::to_string)),
+            Record::Publish(publish) => objects.extend(super::flush::published_keys(publish)?.into_iter().map(|key| key.as_str().to_owned())),
+            Record::Pin(pin) => { objects.insert(pin.manifest.to_string()); }
+            _ => {}
+        }
+        Ok((ReplicaFrame { digest, seal, objects }, decoded))
+    }
+
+    pub(super) async fn certify_parked_checkpoint(
+        &self, epoch: super::WriterEpoch, log: &rtdb_log::DatabaseLog, image: &rtdb_fold_persisted::placed_roots::ColdImage,
+    ) -> Result<()> {
+        use rtdb_fold_persisted::placed_roots::ColdRoot;
+        use rtdb_reclaim::collection::placed::uncertified;
+
+        let Some(checkpoint) = image.basis.checkpoint() else { return Ok(()); };
+        let ColdRoot::Root(root) = image.decode()? else { return Err(uncertified()); };
+        if log.database() != self.options.database || checkpoint.db.db != log.db.db
+            || checkpoint.through != root.through || !checkpoint.names(&image.root)
+            || checkpoint.verify_evidence(log.verifier.as_ref()).is_err()
+        {
+            return Err(uncertified());
+        }
+        self.options.domain_storage.placed_reclaim(self.options.database)?
+            .record_checkpoint(epoch.epoch.0, root.root_publish.through.0, root.root_publish.root).await
+    }
+
+    pub(super) async fn recover_reclaim_history(&self, epoch: super::WriterEpoch) -> Result<()> {
+        use rtdb_reclaim::collection::placed::uncertified;
+
+        let state = self.state();
+        let registers = self.options.domain_storage.placed_reclaim(self.options.database)?;
+        let history = registers.history().await?.ok_or_else(uncertified)?;
+        for (offset, record) in state.records.iter().enumerate() {
+            let at = logkeeper_contract::Lsn(state.floor.0 + offset as u64);
+            if history.has_frame(at.0) { continue; }
+            let digest = state.frame_digests(at, at).and_then(|bytes| bytes.try_into().ok()).ok_or_else(uncertified)?;
+            self.certify_replica(epoch, at, record, digest, Some(state)).await?;
+        }
+        self.certify_current_intake(epoch, state.records.last()).await
+    }
+
+    pub(super) async fn certify_current_intake(&self, epoch: super::WriterEpoch, record: Option<&Record>) -> Result<()> {
+        use rtdb_fold_persisted::meta::FoldMetaEffect;
+        use rtdb_reclaim::collection::placed::SourceCut;
+        use rtdb_tx::transact::{Effect, TransactionRecord};
+
+        let state = self.state();
+        let through = state.head.0;
+        let registry = self.options.domain_storage.placed_reclaim(self.options.database)?;
+        let Some(history) = registry.history().await? else { return Ok(()); };
+        if !history.has_frame(through) || history.source_at(through).is_some() { return Ok(()); }
+        let meta = &state.transactions.head().meta;
+        let Some(binding) = meta.source_binding() else {
+            return registry.record_intake(epoch.epoch.0, through, &SourceCut::Unbound).await;
+        };
+        if binding.owner != self.options.database.into_bytes() {
+            let inventory = SourceCut::Inherited { owner: binding.owner, binding: binding.bound_at };
+            return registry.record_intake(epoch.epoch.0, through, &inventory).await;
+        }
+        let Some(cursor) = meta.source_cursor().filter(|_| !binding.rewound) else { return Ok(()); };
+        let advanced = if let Some(Record::Tx { payload, .. }) = record
+            && let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)?
+        {
+            !tx.needs_terminal() && tx.effects().iter().any(|effect| matches!(effect,
+                Effect::Meta(FoldMetaEffect::AdvanceSource { bound_at, .. }) if *bound_at == binding.bound_at))
+        } else {
+            false
+        };
+        let complete = match cursor {
+            rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Snapshot { .. }) => false,
+            rtdb_types::source::SourceCursor::Pg(rtdb_types::source::PgPosition::Stream { .. }) => true,
+            rtdb_types::source::SourceCursor::Partitions(partitions) => !partitions.is_empty() && binding.snapshot_until.as_ref()
+                .map_or(Ok(true), |required| cursor.advanced_by(required).map(|combined| &combined == cursor))?,
+        };
+        if !complete { return Ok(()); }
+        let inventory = SourceCut::External { binding: binding.bound_at, read_through: cursor.clone() };
+        if advanced || history.last_intake(through) == Some(&inventory) {
+            registry.record_intake(epoch.epoch.0, through, &inventory).await?;
+        }
+        Ok(())
+    }
+}

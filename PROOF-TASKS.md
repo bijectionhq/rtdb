@@ -1084,10 +1084,19 @@ No prover runs until the final pass: a written task names its checker command in
   Replace source readiness in the authenticated disposal plan and authorization with `intake_complete` at the decision's exact cut.
   Prove the range lookup composes adjacent certified ranges, preserves every in-range edge and yields unknown across a gap, and that an intake certificate at a different cut cannot authorize disposal.
 - mutation-controls: Skip the missing-range test in `covered` or read the nearest earlier watermark in `AtCut::intake_at`.
-- open: Bind the placed writers' replica readback and upstream intake authorities to `record_certification`, using the actual frame key allocations and a complete source inventory.
-  Bind the installed placed ledger and its coverage to the physical collection and disposal effects.
+- answered: Bind placed replica certification to `MultiDatabase::read_replica_frame` and `PlacedReclaim::record_readback`.
+  The former checks the committed keeper page and signature, opens the frame against the batch, and records the actual unit key leaf and its storage dependencies.
+  Bind source certification to the owning writer's applied `AdvanceSource` and the complete read-through cursor at that cut, with partitioned snapshot coverage and PostgreSQL snapshot completion checked before certification.
+  Replace the conservative placed projection with `PlacedHistory::collection` and `CollectionEvidence::permits_removal`.
+  Mutation controls: Skip range completeness, substitute the latest earlier intake cut for the exact cut, or use a cut belonging to a replaced source binding.
 - answered: In the authenticated arm binding, pass the checked `RecordedErase` from `admit_erase_recorded` to `arm_in_ledger` and compare its database and ledger position with the installed ledger and committed erase.
   Bind the generation allocation and arm proposal to the same CAS in `arm_recorded_erase`.
   Bind the confirmation to that attempt and each rotation to the matching certified checkpoint before clipping via `commit_erasure_clip`.
   Mutation controls: Admit a mark below the entry, use an acknowledgement from a different database, or arm the wrong ledger entry of a timed receipt.
-- open: Invoke the authenticated arm and confirmed rotation from the placed writer's `EraseRecorded` and rewrite paths and drive physical generation clipping there.
+- answered: Bind the placed `EraseRecorded` to `TransactState::admit_recorded_erase`, the fresh masking mark, and the same-revision frame and erase ledger entry in `PlacedHistory::arm`.
+  The placed format uses publication keyring leaves, so bind the physical key identity to `UnitSeal` and the verified digest rather than a numbered generation.
+  Record the parked rotation checkpoint only from the verified root bytes and keeper checkpoint in `certify_parked_checkpoint`.
+  Bind page rewrites to `armed_ledger_entry` and bind each regular, parked and restore clip to `authorize_clip` and `Clip::permits_puncture` before the writer punctures a record.
+  Bind terminal disposal to `authorize_disposal` before predicate resolution, final retirement and the tombstone.
+  Mutation controls: Omit the arm CAS, permit a checkpoint before the acknowledgement, replace the leaf at the same position, or authorize terminal disposal with intake certified at an earlier cut.
+- status (proof rebindings and mutation runs): todo

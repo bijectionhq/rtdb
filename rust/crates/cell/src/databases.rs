@@ -87,6 +87,7 @@ pub fn writer_storage(
     storage.with_obligation_sink(obligations)
         .with_masking_marks(registers.shared().clone())
         .with_directory_registers(registers.shared().clone())
+        .with_reclaim_registers(registers.shared().clone())
         .with_format_gate(gate)
 }
 

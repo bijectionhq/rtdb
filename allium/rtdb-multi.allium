@@ -244,9 +244,10 @@ contract DomainCollection {
         -- The writer publishes the entry's keys before advancing its masking mark by conditional put.
         -- Recovery of a pending erase completes key publication under the entry's original keyrings and advances the mark monotonically.
         -- The acknowledgement records the ledger entry position and the observed mark covering it.
-        -- An authenticated generation arm admits the acknowledgement for the same database and the exact ledger entry named by the committed erase.
-        -- The arm proposal and its generation allocation share one reclaim ledger comparison.
-        -- Generation clipping follows confirmation of the arm and evidence for the applied rotation checkpoint.
+        -- The placed reclaim register binds the acknowledged erase to its committed frame and the exact ledger entry in one authenticated comparison.
+        -- The rewrite consumes that arm before replacing and puncturing the affected page keys.
+        -- Replica clipping consumes a committed reclaim decision for a verified checkpoint whose cut covers the acknowledgement and whose masking cut covers the erase.
+        -- The decision names the exact frame keys, so a key of another frame cannot be punctured under it.
         -- A writer opening the database also advances the revocation mark over its revocation records.
         -- A re-read reads the database's own mark afresh and each ancestor's as the node read it within `L_KEY` on its lease clock, the clock its keyrings are leased on, so a steady read costs one mark read per ancestor per `L_KEY`.
         -- It lists a ledger only where the mark is past the entry or record it last read, so a steady read lists nothing; the first read of a ledger lists it whatever its mark.
@@ -464,14 +465,14 @@ rule CollectUnreachableObjects {
     ensures:
         WalkFromRegisteredCurrentAndPinnedRoots(domain)
         DeleteUnreachableObjectsNoLiveUploadTags(domain)
-        -- The generation projection preserves each catalog anchor's database, position and digest and each folded upstream cursor.
-        -- Only certified coverage establishes absence of a generation reference.
+        -- The installed writer certifies the frame it read from the keepers, including the key leaf and every named storage dependency.
+        -- The source owner certifies applied intake at the named replica cut from the same binding that supplied the batch.
+        -- A complete external intake inventory has no RTDB storage edges before intake.
+        -- Only a certified catalog anchor, complete replica coverage above its cut and certified source intake at the requested cut permit collection.
         -- An unknown range protects its scope from collection.
         -- The database reports physical bytes held solely by unknown coverage in collection status and the reclaim bytes gauge.
-        -- The authenticated reclaim ledger records range evidence and intake watermarks at the installed authority's CAS revision.
-        -- A range is known only when certified portions cover every requested coordinate.
-        -- Generation clipping, reclaim grants and replica and source trim grants read certified history from the same revision as their inputs.
-        -- An authenticated disposal plan and its final authorization require a complete source inventory and certified intake through each source's head at their respective cuts.
+        -- The placed reclaim register authenticates range evidence, arm and clip decisions and the terminal disposal cut against one revision.
+        -- Terminal disposal consumes the decision at the checked terminal cut before retiring roots or sweeping physical bytes.
 }
 
 contract HostedMulti {

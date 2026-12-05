@@ -143,6 +143,7 @@ pub struct DomainStorage {
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
     directory_registers: Option<Registers>,
+    reclaim_registers: Registers,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
@@ -196,6 +197,7 @@ impl DomainStorage {
         collection: Arc<dyn Collection>,
     ) -> Result<Self> {
         let lease_clock = Arc::clone(keyrings.clock());
+        let reclaim_registers = Registers::new(Arc::clone(&store));
         let families = KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages()));
         let units = UnitStore::new(Arc::clone(&store), keyrings);
         let units = match &options.read_cache {
@@ -217,7 +219,7 @@ impl DomainStorage {
         Ok(Self {
             domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
             directory_registers: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
-            reclaim_observer: None,
+            reclaim_observer: None, reclaim_registers,
         })
     }
 
@@ -259,6 +261,14 @@ impl DomainStorage {
     pub fn with_masking_marks(self, registers: Registers) -> Self {
         let marks = erase_ledger::MaskingMarks::new(registers, self.domain.as_str().to_owned(), Arc::clone(&self.lease_clock));
         Self { masking_marks: Some(marks), ..self }
+    }
+
+    pub fn with_reclaim_registers(self, reclaim_registers: Registers) -> Self {
+        Self { reclaim_registers, ..self }
+    }
+
+    pub fn placed_reclaim(&self, database: Uuid) -> Result<rtdb_reclaim::collection::placed::PlacedReclaim<'_>> {
+        rtdb_reclaim::collection::placed::PlacedReclaim::open(&self.reclaim_registers, self.keys.as_ref(), self.domain.as_str(), database)
     }
 
     pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {

@@ -46,6 +46,8 @@ pub(crate) struct Source {
 }
 
 impl FoldMeta {
+    pub fn source_binding(&self) -> Option<&SourceBinding> { self.source.binding() }
+
     /// The source this database runs, if it is bound, is its owner and has not been rewound.
     pub fn running_source(&self) -> Option<&SourceBinding> { self.source.running(self.head.cut.basis.database_id()) }
 }

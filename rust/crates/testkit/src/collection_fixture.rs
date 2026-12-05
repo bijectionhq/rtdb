@@ -11,7 +11,6 @@ use uuid::Uuid;
 use rtdb_writer::{Collection, DomainId, DomainOptions, DomainStorage};
 use rtdb_erasure::ByReachability;
 
-use crate::local_key_service::LocalKeyService;
 
 #[derive(Clone)]
 pub struct WriterCollectionStorage(DomainStorage);
@@ -52,6 +51,7 @@ impl WriterCollectionStorage {
 /// The real erasure passes over the objects and keys a writer unit test has opened.
 pub fn collection_fixture(
     store: Arc<dyn ObjectStore>,
+    keys: Arc<dyn rtdb_unit_store::crypt::KeyService>,
     keyrings: Arc<UnitKeyrings>,
     memory: Arc<MemoryBudget>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
@@ -83,7 +83,7 @@ pub fn collection_fixture(
         erase_inflight: rtdb_fold_persisted::meta::erase_inflight::EraseInflight::DEFAULT,
     };
     WriterCollectionStorage(DomainStorage::new(
-        DomainId::new("test").unwrap(), store, Arc::new(LocalKeyService::default()), keyrings, options,
+        DomainId::new("test").unwrap(), store, keys, keyrings, options,
         Arc::new(rtdb_erasure::ByReachability),
     ).unwrap().with_witnesses(witnesses).with_masking_marks(marks))
 }

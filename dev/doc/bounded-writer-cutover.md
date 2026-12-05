@@ -631,6 +631,7 @@ The register of formats:
 | 159 | Lineage manifests use format 4 with a live-child count and a recoverable membership edit. Disposal deletes the child's entries from the parent indexes. Readers refuse format 158 stores and format 3 lineage manifests. |
 | 160 | Evidence packs use format 4 and may begin at any signed batch boundary in their segment. A roll or park seals the tail after already indexed packs. Readers refuse format 159 stores and whole-segment packs in format 3. |
 | 161 | Deadline receipt expiry invitations use the database's timer index and a dotted operation suffix. Readers refuse format 160 stores and the former receipt timer keys. |
+| 162 | Placed reclaim uses an authenticated format 1 revision in `placed-reclaim/<domain>/<database>`. The revision binds the installed writer, certified frame keys and dependencies, catalog and intake cuts, erase arms and physical reclaim decisions. Readers refuse format 161 stores. |
 
 For the source-watch cutover, stop the old nodes and retain the saved upstream offsets, including offsets already acknowledged to PostgreSQL.
 Rewrite each `source-watch/<pool>/observed/<source>` value as a format 2 checkpoint with its original `observed` offset, `generation` and `revision` zero, and `demand` set to `Vacant`.

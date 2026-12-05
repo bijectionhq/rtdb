@@ -22,7 +22,7 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use rtdb_reclaim::collection::{BirthEdges, CatalogRoot, CurrentReaders, Readers, disposal::Disposal};
-use rtdb_reclaim::collection::projection::{Coverage, PlacedProjection};
+use rtdb_reclaim::collection::placed::{Coverage, PlacedHistory};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -275,15 +275,22 @@ struct Reachability<'a> {
 
 struct CollectionEvidence<'a> {
     store: &'a dyn ObjectStore,
-    coverage: Coverage,
+    decision: RemovalDecision,
     held: BTreeMap<ObjectKey, u64>,
+}
+
+enum RemovalDecision {
+    Unknown,
+    Live { history: PlacedHistory, after: u64, through: u64 },
+    Disposed,
 }
 
 impl CollectionEvidence<'_> {
     async fn permits_removal(&mut self, key: &ObjectKey) -> Result<bool> {
-        match self.coverage {
-            Coverage::Known => Ok(true),
-            Coverage::Unknown => {
+        match &self.decision {
+            RemovalDecision::Disposed => Ok(true),
+            RemovalDecision::Live { history, after, through } => Ok(!history.names_object(*after, *through, key)),
+            RemovalDecision::Unknown => {
                 if !self.held.contains_key(key) {
                     match self.store.head_fresh(key).await {
                         Ok(object) => { self.held.insert(key.clone(), object.size); }
@@ -440,24 +447,24 @@ async fn current_roots(store: &dyn ObjectStore, member: Uuid, disposed: bool) ->
 }
 
 impl Reclamation<'_> {
-    async fn collection_evidence(&self, db: Uuid, catalogs: BTreeSet<CatalogRoot>) -> Result<CollectionEvidence<'_>> {
-        use rtdb_fold_persisted::meta::{FoldMeta, FoldMetaView};
-        use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
-
-        let store = self.storage.store();
-        let cursor = if let Some(ColdRoot::Root(root)) = newest_cold(store.as_ref(), db).await? {
-            let through = root.root_publish.through.0;
-            let digest = root.root_publish.root;
-            let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
-            let catalog = BoundedCatalog::install(root_ref(db, through, digest), store.clone(), self.storage.object_names(db).await?, cache).await?;
-            catalog.fold_meta::<FoldMeta>()?.and_then(|meta| {
-                meta.source_cursor().cloned().map(|cursor| ((db, through, digest), cursor))
-            })
-        } else {
-            None
+    async fn collection_evidence(&self, db: Uuid, through: Option<u64>) -> Result<CollectionEvidence<'_>> {
+        let store = self.storage.store().as_ref();
+        let decision = match self.storage.placed_reclaim(db)?.history().await? {
+            Some(history) if history.disposal().is_some() => RemovalDecision::Disposed,
+            Some(history) => match (through, rtdb_fold_persisted::placed_roots::newest_root(store, db).await?) {
+                (Some(through), Some(root)) => {
+                    let after = root.root_publish.through.0;
+                    if history.collection((after, root.root_publish.root), through) == Coverage::Known {
+                        RemovalDecision::Live { history, after, through }
+                    } else {
+                        RemovalDecision::Unknown
+                    }
+                }
+                _ => RemovalDecision::Unknown,
+            },
+            None => RemovalDecision::Unknown,
         };
-        let projection = PlacedProjection::new(db, catalogs, cursor);
-        Ok(CollectionEvidence { store: store.as_ref(), coverage: projection.collection(), held: BTreeMap::new() })
+        Ok(CollectionEvidence { store, decision, held: BTreeMap::new() })
     }
 
     /// Closes a settled or aborted child's edge from the parent's lineage manifest without waking the parent.
@@ -493,7 +500,7 @@ impl Reclamation<'_> {
             Err(error) => {
                 let error = rtdb_log::log_error(error);
                 if error.code == "rtdb/unknown-database" {
-                    return self.collect_after_head(log.database(), false, None).await;
+                    return self.collect_after_head(log.database(), false, None, None).await;
                 }
                 return Err(error);
             }
@@ -522,16 +529,24 @@ impl Reclamation<'_> {
     async fn collect_confirmed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let lost = rtdb_types::lost_end::LostEnd::is_lost(&head.value);
-        self.collect_after_head(log.database(), lost, Some(head)).await
+        let through = match &head.value {
+            Head::Cold(image) => Some(image.cut.through.0),
+            Head::End { end, .. } => Some(end.0),
+            Head::Hot { segment, .. } => match rtdb_log::FreshProbe::new(log.clone()).cut().await {
+                Ok(rtdb_log::FreshCut::Hot { segment: observed, target, .. }) if observed == *segment => Some(target.0),
+                _ => None,
+            }
+        };
+        self.collect_after_head(log.database(), lost, Some(head), through).await
     }
 
-    pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>) -> Result<Collected> {
-        let status = self.collect_placement(db, lost, head).await?;
+    pub(crate) async fn collect_after_head(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, through: Option<u64>) -> Result<Collected> {
+        let status = self.collect_placement(db, lost, head, through).await?;
         self.storage.observe_reclaim_bytes_held_unknown(db, status.bytes_held_unknown);
         Ok(status)
     }
 
-    async fn collect_placement(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>) -> Result<Collected> {
+    async fn collect_placement(&self, db: Uuid, lost: bool, head: Option<&Versioned<Head>>, through: Option<u64>) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         match disposal(store, db).await? {
             Disposal::Disposing => return Ok(self.dispose_pass(db).await?.0),
@@ -548,10 +563,10 @@ impl Reclamation<'_> {
         } else if lost {
             return Ok(Collected::default());
         }
-        self.collect_retired(db, head).await
+        self.collect_retired(db, head, through).await
     }
 
-    async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>) -> Result<Collected> {
+    async fn collect_retired(&self, db: Uuid, head: Option<&Versioned<Head>>, through: Option<u64>) -> Result<Collected> {
         let store = self.storage.store().as_ref();
         let records = retirements::pending(store, db).await?;
         // A loss can begin after the pass read the head, before it listed the records.
@@ -562,7 +577,7 @@ impl Reclamation<'_> {
         }
         self.discharge_custody_destroys(db).await?;
         let mut family = Reachability::of(self, db).await?;
-        let mut evidence = self.collection_evidence(db, family.roots.clone()).await?;
+        let mut evidence = self.collection_evidence(db, through).await?;
         let mut collected = self.settle_records(&mut family, &mut evidence, db, records).await?;
         collected.deleted += self.collect_orphans(&mut family, &mut evidence, db, head).await?;
         if let Some(head) = head {
@@ -927,7 +942,7 @@ impl Reclamation<'_> {
         self.discharge_before_disposal(db_id).await?;
         self.finish_disposal(db_id).await?;
         let mut family = Reachability::of(self, db_id).await?;
-        let mut evidence = self.collection_evidence(db_id, family.roots.clone()).await?;
+        let mut evidence = self.collection_evidence(db_id, None).await?;
         let mut collected = self.settle_records(&mut family, &mut evidence, db_id, retirements::pending(store, db_id).await?).await?;
         collected.deleted += self.collect_orphans(&mut family, &mut evidence, db_id, None).await?;
         collected.bytes_held_unknown = evidence.bytes_held_unknown();
@@ -962,7 +977,7 @@ impl Reclamation<'_> {
         let mut ancestor = parent;
         while let Some(live) = ancestor {
             if disposal(store, live).await? == Disposal::Undisposed && !released(store, live).await? {
-                collected.deleted += self.collect_retired(live, None).await?.deleted;
+                collected.deleted += self.collect_retired(live, None, None).await?.deleted;
             }
             ancestor = rtdb_unit_store::crypt::lineage::lineage(store, live).await?.parent();
         }
@@ -1029,11 +1044,12 @@ impl Reclamation<'_> {
             let rooted = SuccessorRooted::read(store, lost).await?;
             self.discharge_before_disposal(db_id).await?;
             super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
+            self.certify_loss_disposal(lost).await?;
             self.release(rooted).await?;
         } else {
             self.finish_disposal(db_id).await?;
         }
-        self.collect_after_head(db_id, true, None).await
+        self.collect_after_head(db_id, true, None, None).await
     }
 
     /// Releases the predecessor before disposing of the successor named by its loss decision.
@@ -1048,7 +1064,17 @@ impl Reclamation<'_> {
         }
         self.discharge_before_disposal(db_id).await?;
         super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
+        self.certify_loss_disposal(lost).await?;
         self.record_loss_release(db_id).await
+    }
+
+    async fn certify_loss_disposal(&self, lost: rtdb_types::lost_end::LostEnd) -> Result<()> {
+        let checkpoint = rtdb_fold_persisted::placed_roots::newest_root(self.storage.store().as_ref(), lost.db()).await?
+            .map(|root| (root.root_publish.through.0, root.root_publish.root));
+        match self.storage.placed_reclaim(lost.db())?.authorize_disposal(lost.into(), checkpoint).await {
+            Err(error) if error.code == "rtdb.storage/reclaim-uncertified" => Ok(()),
+            result => result,
+        }
     }
 
     async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
@@ -1124,7 +1150,7 @@ impl Reclamation<'_> {
             listed.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
         }
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
-        let (mut deleted, mut kept) = (Vec::new(), ledger_kept || evidence.coverage == Coverage::Unknown);
+        let (mut deleted, mut kept) = (Vec::new(), ledger_kept || matches!(evidence.decision, RemovalDecision::Unknown));
         let mut reached = Vec::new();
         for key in listed {
             family.refresh(db_id).await?;
@@ -1212,7 +1238,7 @@ impl Reclamation<'_> {
         }
         let mut deleted = 0;
         if let Some(parent) = parent && (released(store, parent).await? || disposed(store, parent).await?) {
-            deleted += Box::pin(self.collect_after_head(parent, true, None)).await?.deleted;
+            deleted += Box::pin(self.collect_after_head(parent, true, None, None)).await?.deleted;
             if !lineage::lineage(store, parent).await?.has_live_children()
                 && (released(store, parent).await? || disposed(store, parent).await?)
             {
