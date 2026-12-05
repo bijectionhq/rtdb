@@ -1847,3 +1847,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(format): use the owned budget in the append-only IPC test` (w5f-tidy). Built: no. Run `cargo test --locked -p rtdb-format --test ipc_sinks append_only_file_writer_emits_reference_bytes_and_releases_its_reservation`.
 - `test(resolve): seed the classic receipt retry fixture` (w4e-resolver). Built: no. Run `cargo test --locked -p rtdb-resolve --test resolution bounded_retry_binds_an_assertion_abort_and_classic_retry_can_try_again`.
 - `refactor(plan): model scan access as a closed enum` (eg-s8/w3d4c). Built: no. Run `cargo test --locked -p rtdb-plan --lib optimize::tests`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-node --test search` from `rust/`.
+
+- `docs(architecture): plan the types crate ownership cut` (w5a-plan). Built: no. Documentation and graph projection only, with no deferred Cargo command for this commit.
