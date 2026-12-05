@@ -1,7 +1,6 @@
 //! Sealed immutable objects with provider-owned data key slots.
 
 pub mod object;
-mod local_erasure;
 mod delivery;
 mod passthrough;
 mod publication;
@@ -9,7 +8,6 @@ use rtdb_store::ObjectStore as _;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
 pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextScopes, PlaintextView, PLAINTEXT_DELIVERY_WINDOW};
-pub use local_erasure::LocalErasureCustody;
 
 use std::{ops::Range, path::Path, sync::Arc};
 use crate::storage::ReservedReads;
@@ -725,7 +723,6 @@ impl ObjectStore for EncryptingStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { Some(self) }
-    fn apple_sync(&self) -> crate::storage::AppleSync { self.inner.apple_sync() }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {

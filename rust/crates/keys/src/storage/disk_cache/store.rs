@@ -202,10 +202,6 @@ impl ObjectStore for CachedStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { Some(self) }
-    fn apple_sync(&self) -> crate::storage::AppleSync { self.remote.apple_sync() }
-    async fn recovery_hold(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
-        self.remote.recovery_hold().await
-    }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }

@@ -222,7 +222,7 @@ pub(crate) async fn write_l0(
         .ok_or_else(|| invalid("A nonempty live table produced no pages"))?
         .finish()?;
     let directory = PageDirectory::capture(&mut file, memory)?;
-    rtdb_keys::storage::sync_file(&file, store.apple_sync()).map_err(io_error)?;
+    rtdb_keys::storage::sync_file(&file, rtdb_keys::storage::AppleSync::Full).map_err(io_error)?;
     drop(file);
     let data_name = names.next();
     let data = store

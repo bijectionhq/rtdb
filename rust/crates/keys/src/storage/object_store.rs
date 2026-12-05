@@ -7,7 +7,7 @@ use crate::UnitName;
 use rtdb_store::ExpectedObject;
 use rtdb_types::store::{Error, ObjectKey, Result};
 
-use crate::storage::{AppleSync, ReservedReads, ledger::StoreLedgerRevision};
+use crate::storage::{ReservedReads, ledger::StoreLedgerRevision};
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
 /// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.
@@ -203,14 +203,8 @@ impl RetainedBytes {
 pub trait ObjectStore: rtdb_store::ObjectStore {
     /// Whether physical transfers already acquire provider capacity.
     fn has_provider_admission(&self) -> bool { false }
-    /// The durability policy used for local filesystem syncs on Apple platforms.
-    fn apple_sync(&self) -> AppleSync { AppleSync::Full }
-    /// Retains local recovery media while startup opens its checkpoint and replica cursor.
-    async fn recovery_hold(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> { Ok(None) }
     /// This store's part in physical reclamation; `None` reclaims nothing.
     fn retirement(&self) -> Option<&dyn crate::storage::retirement::Retirement> { None }
-    fn local_erasure_custody(&self) -> Option<&Arc<crate::storage::sealing::LocalErasureCustody>> { None }
-    async fn require_erasure_catalog(&self, _cut: Option<rtdb_types::CatalogCut>) -> rtdb_types::Result<()> { Ok(()) }
     /// This store's part in the catalog's lifetime; `None` grants no custody and releases at once.
     fn catalog_authority(&self) -> Option<&dyn crate::storage::catalog_authority::CatalogAuthority> { None }
     /// This store's part in search; `None` stages nothing.

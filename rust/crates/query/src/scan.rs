@@ -3,7 +3,6 @@ use rtdb_query_columnar::gather::{GatherCustody, gather_rows};
 use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanHistory, ScanPolicy,
     IidProbe, PageSource, RankProjection, projects_archive_history, projects_retained_metadata};
 
-pub(crate) mod erase_gate;
 mod admission;
 mod visibility;
 
