@@ -23,6 +23,8 @@ pub mod cross;
 pub mod literals;
 pub mod list;
 pub mod join_key;
+mod join_storage;
+pub mod theta;
 pub mod join_spill;
 
 pub fn cardinality_violation() -> rtdb_types::Anomaly {

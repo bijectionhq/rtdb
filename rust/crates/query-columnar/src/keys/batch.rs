@@ -4,16 +4,11 @@ use arrow_array::{Array, FixedSizeListArray, ListArray, cast::AsArray, types::{D
 use arrow_buffer::BooleanBufferBuilder;
 use arrow_schema::DataType;
 use rtdb_columnar::ArrowCell;
-use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit, Value};
+use rtdb_types::{AllocationScope, ListKind, LogicalType, MemoryBudget, MemoryReservation, Result, ScalarType, StatsSeed, TimeUnit, Value};
 
-use rtdb_query_columnar::{Column, ColumnBatch};
-
-use crate::keys::KeyWork;
-use rtdb_query_columnar::{FloatVector, nonnull};
-use crate::keys::combine_cell_hash;
-use crate::keys::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
-use rtdb_query_columnar::{ScalarColumn, ScalarKey, plain_key_metadata};
+use crate::{Column, ColumnBatch, FloatVector, ScalarColumn, ScalarKey, nonnull, plain_key_metadata};
+use super::{KeyWork, NullEquality, combine_cell_hash};
+use super::equality::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {
@@ -298,6 +293,11 @@ impl TimestampKey {
         Some(DirectKey::Timestamp(Self { value, unit: *unit, zoned: timezone.is_some() }))
     }
 
+    fn local_micros(self, timezone: &str) -> Option<i64> {
+        let zone = self.zoned.then(|| rtdb_types::ZoneId::parse(timezone)).transpose().ok()?;
+        self.unit.rescale_ticks(self.unit.local_ticks(self.value, zone.as_ref()).ok()?, TimeUnit::Microsecond).ok()
+    }
+
     fn from_value(value: &Value) -> Option<Self> {
         let Value::Timestamp { value, unit, timezone } = value else { return None; };
         Some(Self { value: *value, unit: *unit, zoned: timezone.is_some() })
@@ -362,12 +362,12 @@ impl<'a> DirectKey<'a> {
         FloatVector::value(value).map(Self::FloatList)
     }
 
-    fn equal(self, right: Self, nulls_equal: bool) -> Option<Option<bool>> {
+    fn equal(self, right: Self, nulls: NullEquality) -> Option<Option<bool>> {
         match (self, right) {
             (Self::Scalar(ScalarKey::Null), Self::Scalar(ScalarKey::Null)) =>
-                Some(nulls_equal.then_some(true)),
+                Some((nulls == NullEquality::Equal).then_some(true)),
             (Self::Scalar(ScalarKey::Null), _) | (_, Self::Scalar(ScalarKey::Null)) =>
-                Some(nulls_equal.then_some(false)),
+                Some((nulls == NullEquality::Equal).then_some(false)),
             (Self::Scalar(left), Self::Scalar(right)) => left.equal(right).map(Some),
             (Self::ScalarList(left), Self::ScalarList(right)) => left.equal(&right),
             (Self::ScalarList(list), Self::FloatList(vector)) | (Self::FloatList(vector), Self::ScalarList(list)) =>
@@ -399,12 +399,12 @@ impl<'a> DirectKey<'a> {
         }
     }
 
-    fn equal_value(&self, value: &Value, nulls_equal: bool) -> Option<Option<bool>> {
+    fn equal_value(&self, value: &Value, nulls: NullEquality) -> Option<Option<bool>> {
         let Self::FloatList(vector) = self else { return None; };
         let list = match value {
             Value::List(list) if vector.width.is_none() => list,
             Value::FixedSizeList(list) if vector.width.is_some() => list,
-            Value::Null | Value::Undefined => return Some(nulls_equal.then_some(false)),
+            Value::Null | Value::Undefined => return Some((nulls == NullEquality::Equal).then_some(false)),
             Value::Transit(_) => return None,
             _ => return Some(Some(false)),
         };
@@ -430,7 +430,7 @@ impl<'a> DirectKey<'a> {
     fn set_hash(self, timezone: &str) -> u32 {
         match self {
             Self::Timestamp(key) => local_micros_equality_hash(
-                rtdb_expr::local_timestamp_micros(key.value, key.unit, key.zoned, timezone),
+                key.local_micros(timezone),
             ),
             Self::Date(days) => local_micros_equality_hash(days.checked_mul(86_400_000_000)),
             _ => self.hash() as u32,
@@ -450,8 +450,8 @@ impl<'a> DirectKey<'a> {
     }
 }
 
-pub fn direct_key_equal(left: &Column, l: usize, right: &Column, r: usize, nulls_equal: bool) -> Option<Option<bool>> {
-    DirectKey::read_with_temporals(left, l, true)?.equal(DirectKey::read_with_temporals(right, r, true)?, nulls_equal)
+pub fn direct_key_equal(left: &Column, l: usize, right: &Column, r: usize, nulls: NullEquality) -> Option<Option<bool>> {
+    DirectKey::read_with_temporals(left, l, true)?.equal(DirectKey::read_with_temporals(right, r, true)?, nulls)
 }
 
 pub struct BloomKey<'a> {
@@ -598,17 +598,17 @@ impl<'a> Key<'a> {
             if self.vector_hash()? != right.vector_hash()? { return Ok(false); }
         }
         for index in 0..self.len() {
-            if self.equal_at(&right, index, true, context, None)? != Some(true) { return Ok(false); }
+            if self.equal_at(&right, index, NullEquality::Equal, context, None)? != Some(true) { return Ok(false); }
         }
         Ok(true)
     }
 
-    pub fn equal_at(&self, right: &Key<'_>, index: usize, nulls_equal: bool, context: &dyn KeyWork,
-        scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<bool>> {
+    pub fn equal_at(&self, right: &Key<'_>, index: usize, nulls: NullEquality, context: &dyn KeyWork,
+        scope: Option<&AllocationScope>) -> Result<Option<bool>> {
         let direct = match (self.direct(index), right.direct(index)) {
-            (Some(a), Some(b)) => a.equal(b, nulls_equal),
-            (Some(a), None) => right.cached(index).and_then(|value| a.equal_value(value, nulls_equal)),
-            (None, Some(b)) => self.cached(index).and_then(|value| b.equal_value(value, nulls_equal)),
+            (Some(a), Some(b)) => a.equal(b, nulls),
+            (Some(a), None) => right.cached(index).and_then(|value| a.equal_value(value, nulls)),
+            (None, Some(b)) => self.cached(index).and_then(|value| b.equal_value(value, nulls)),
             _ => None,
         };
         if let Some(equal) = direct { return Ok(equal); }
@@ -622,14 +622,14 @@ impl<'a> Key<'a> {
         let local;
         let scope = match scope {
             Some(scope) => scope,
-            None => { local = rtdb_expr::EvaluationScope::new(context.memory())?; &local }
+            None => { local = AllocationScope::new(context.memory())?; &local }
         };
-        if nulls_equal {
+        if nulls == NullEquality::Equal {
             if matches!(l.as_ref(), Value::Null | Value::Undefined) || matches!(r.as_ref(), Value::Null | Value::Undefined) {
                 return Ok(Some(matches!(l.as_ref(), Value::Null | Value::Undefined) && matches!(r.as_ref(), Value::Null | Value::Undefined)));
             }
         }
-        let equal = rtdb_expr::sql_eq_in_timezone(&l, &r, context.timezone(), scope)?;
+        let equal = context.compare_key_values(&l, &r, scope)?;
         scope.reset()?;
         Ok(equal)
     }
@@ -1063,7 +1063,7 @@ impl BatchKeyIndex {
         if self.positions.find(bucket, false, context, |_, position| {
             let (batch, projected) = &source[position.batch];
             let other = Key::read(ArrowKey { columns: &batch.columns, row: position.row, projected: *projected }, None, false, context)?;
-            Ok(key.equal_at(&other, 0, false, context, None)? == Some(true))
+            Ok(key.equal_at(&other, 0, NullEquality::Unknown, context, None)? == Some(true))
         })?.is_some() {
             return Ok(false);
         }
@@ -1261,25 +1261,49 @@ mod tests {
     use rtdb_types::MemoryBudget;
 
     use super::*;
-    use rtdb_query_columnar::SelectedColumn;
-    use rtdb_query_columnar::PredicateSelection;
+    use crate::{PredicateSelection, SelectedColumn};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TestContext {
         memory: Arc<MemoryBudget>,
         timezone: &'static str,
+        comparisons: AtomicUsize,
     }
 
-    impl rtdb_query_columnar::BatchWork for TestContext {
+    impl crate::BatchWork for TestContext {
         fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
         fn check_cancelled(&self) -> Result<()> { Ok(()) }
     }
 
     impl KeyWork for TestContext {
         fn timezone(&self) -> &str { self.timezone }
+        fn compare_key_values(&self, left: &Value, right: &Value, scope: &AllocationScope) -> Result<Option<bool>> {
+            self.comparisons.fetch_add(1, Ordering::Relaxed);
+            rtdb_expr::sql_eq_in_timezone(left, right, self.timezone, scope)
+        }
     }
 
     fn context() -> TestContext {
-        TestContext { memory: MemoryBudget::new(1 << 20), timezone: "UTC" }
+        TestContext { memory: MemoryBudget::new(1 << 20), timezone: "UTC", comparisons: AtomicUsize::new(0) }
+    }
+
+    #[test]
+    fn only_fallback_keys_call_the_scalar_equality_port() {
+        let context = context();
+        let lease = context.memory.reserve(4096).unwrap();
+        let batch = ColumnBatch::settled(vec![
+            Column::Values(vec![Value::I64(7), Value::IntervalYearMonth(3)]),
+        ], 2, lease).unwrap();
+        let direct = Key::for_columns(&batch, 0, false, &[0], &context).unwrap();
+        assert_eq!(direct.equal_at(&direct, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
+        assert_eq!(context.comparisons.load(Ordering::Relaxed), 0);
+
+        let fallback = Key::for_columns(&batch, 1, false, &[0], &context).unwrap();
+        let scope = AllocationScope::new(&context.memory).unwrap();
+        let bytes = context.memory.used_bytes();
+        assert_eq!(fallback.equal_at(&fallback, 0, NullEquality::Unknown, &context, Some(&scope)).unwrap(), Some(true));
+        assert_eq!(context.comparisons.load(Ordering::Relaxed), 1);
+        assert_eq!(context.memory.used_bytes(), bytes);
     }
 
     fn batch(numbers: ArrayRef, texts: Vec<Option<&str>>, context: &TestContext) -> ColumnBatch {
@@ -1324,15 +1348,15 @@ mod tests {
             let text = text.map_or(Value::Null, |value| Value::Utf8(value.into()));
             let values = [text.clone(), number, text];
             assert_eq!(vector[row], crate::keys::hash_values(&values).unwrap());
-            assert_eq!(set[row], crate::keys::equality_hash(&values, context.timezone));
+            assert_eq!(set[row], super::super::equality::equality_hash(&values, context.timezone));
             assert_eq!(typed.key(row, false).vector_hash().unwrap(), vector[row]);
         }
 
         let nulls = typed.key(2, false);
         let nan = typed.key(1, false);
-        assert_eq!(nulls.equal_at(&nulls, 1, true, &context, None).unwrap(), Some(true));
-        assert_eq!(nulls.equal_at(&nulls, 1, false, &context, None).unwrap(), None);
-        assert_eq!(nan.equal_at(&nan, 1, true, &context, None).unwrap(), Some(false));
+        assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
+        assert_eq!(nulls.equal_at(&nulls, 1, NullEquality::Unknown, &context, None).unwrap(), None);
+        assert_eq!(nan.equal_at(&nan, 1, NullEquality::Equal, &context, None).unwrap(), Some(false));
         assert!(typed.equal_rows(0, 5));
     }
 
@@ -1367,10 +1391,10 @@ mod tests {
                         let expected = rtdb_expr::sql_eq(&lvalue, &rvalue, &scope).unwrap();
                         let left = typed_left.key(l, false);
                         let right = typed_right.key(r, false);
-                        assert_eq!(left.equal_at(&right, 1, false, &context, None).unwrap(), expected);
+                        assert_eq!(left.equal_at(&right, 1, NullEquality::Unknown, &context, None).unwrap(), expected);
                         let both_null = matches!((&lvalue, &rvalue), (Value::Null, Value::Null));
                         if both_null || expected == Some(true) {
-                            assert_eq!(left.equal_at(&right, 1, true, &context, None).unwrap(), Some(true));
+                            assert_eq!(left.equal_at(&right, 1, NullEquality::Equal, &context, None).unwrap(), Some(true));
                             assert_eq!(hash, right_hash);
                         }
                     }
@@ -1551,14 +1575,14 @@ mod tests {
             let cells = std::slice::from_ref(&value);
 
             let (set, _) = Key::bind(&batch, 0, false, &context, KeyHash::Set, true).unwrap();
-            assert_eq!(set, crate::keys::equality_hash(cells, context.timezone), "set hash of {value:?}");
+            assert_eq!(set, super::super::equality::equality_hash(cells, context.timezone), "set hash of {value:?}");
             let (vector, key) = Key::bind(&batch, 0, false, &context, KeyHash::Vector, true).unwrap();
             assert_eq!(vector, crate::keys::hash_values(cells).unwrap(), "vector hash of {value:?}");
             assert_eq!(key.vector_hash().unwrap(), vector);
             if let Some(direct) = DirectKey::from_value(&value) {
                 let cell = direct.clone().hash();
                 assert_eq!(cell, rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
-                assert_eq!(cell as u32, crate::keys::equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
+                assert_eq!(cell as u32, equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
                 let seed = rtdb_testkit::keys::stats_seed();
                 assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).map(|key| key.hashes),
                     Some((rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap())),
@@ -1595,14 +1619,14 @@ mod tests {
                 let value = decorated.columns[0].value(row).unwrap();
                 let (hash, key) = Key::bind(&decorated, row, true, &context, KeyHash::Set, true).unwrap();
                 assert!(key.cached(0).is_none());
-                assert_eq!(hash, crate::keys::equality_hash(std::slice::from_ref(&value), context.timezone));
+                assert_eq!(hash, super::super::equality::equality_hash(std::slice::from_ref(&value), context.timezone));
                 assert_eq!(key.vector_hash().unwrap(), crate::keys::hash_values([&value]).unwrap());
                 let seed = rtdb_testkit::keys::stats_seed();
                 let bloom = direct_bloom_hashes(&decorated.columns[0], row, seed).unwrap();
                 assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
             }
             for (left, right, expected) in [(0, 0, Some(true)), (0, 1, None), (2, 1, Some(false))] {
-                assert_eq!(direct_key_equal(&plain.columns[0], left, &decorated.columns[0], right, false), Some(expected));
+                assert_eq!(direct_key_equal(&plain.columns[0], left, &decorated.columns[0], right, NullEquality::Unknown), Some(expected));
             }
         }
 
@@ -1644,14 +1668,14 @@ mod tests {
             let (right_hash, r) = Key::bind(&probe, row, false, &context, KeyHash::Set, true).unwrap();
             assert!(l.cached(0).is_none() && r.cached(0).is_none());
             assert_eq!(hash, right_hash);
-            assert_eq!(hash, crate::keys::equality_hash(&days[row..=row], context.timezone));
+            assert_eq!(hash, super::super::equality::equality_hash(&days[row..=row], context.timezone));
             assert_eq!(l.vector_hash().unwrap(), crate::keys::hash_values(&days[row..=row]).unwrap());
             assert_eq!(r.vector_hash().unwrap(), crate::keys::hash_values(&millis[row..=row]).unwrap());
             let seed = rtdb_testkit::keys::stats_seed();
             let bloom = direct_bloom_hashes(&probe.columns[0], row, seed).unwrap();
             assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], seed.bloom.1).unwrap()));
             assert!(bloom.scalar.is_none() && bloom.retain_iid_limit);
-            assert_eq!(l.equal_at(&r, 0, false, &context, None).unwrap(), Some(true));
+            assert_eq!(l.equal_at(&r, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
         }
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(build, false, &context).unwrap();
@@ -1659,7 +1683,7 @@ mod tests {
         assert!(index.matches(&probe, 1, false, true, &context).unwrap());
         drop(index);
         let timestamp = page(&[Value::Timestamp { value: -86_400, unit: TimeUnit::Second, timezone: Some("UTC".into()) }]);
-        assert_eq!(direct_key_equal(&probe.columns[0], 0, &timestamp.columns[0], 0, false), None);
+        assert_eq!(direct_key_equal(&probe.columns[0], 0, &timestamp.columns[0], 0, NullEquality::Unknown), None);
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(probe, false, &context).unwrap();
         assert!(index.matches(&timestamp, 0, false, false, &context).unwrap());
@@ -1678,7 +1702,7 @@ mod tests {
         let before = context.memory.used_bytes();
         let (hash, key) = Key::bind(&page, 0, true, &context, KeyHash::Set, true).unwrap();
         assert!(std::ptr::eq(key.cached(0).unwrap(), &values[0]));
-        assert_eq!(hash, crate::keys::equality_hash(values, context.timezone));
+        assert_eq!(hash, super::super::equality::equality_hash(values, context.timezone));
         assert!(context.memory.used_bytes() > before);
         drop(key);
         assert_eq!(context.memory.used_bytes(), before);
@@ -1721,7 +1745,7 @@ mod tests {
             for (row, value) in [Value::Null, value, Value::Null].iter().enumerate() {
                 let (set, key) = Key::bind(&selected, row, true, &context, KeyHash::Set, true).unwrap();
                 assert!(key.values.is_empty());
-                assert_eq!(set, crate::keys::equality_hash(std::slice::from_ref(value), context.timezone));
+                assert_eq!(set, super::super::equality::equality_hash(std::slice::from_ref(value), context.timezone));
                 assert_eq!(key.vector_hash().unwrap(), crate::keys::hash_values(std::slice::from_ref(value)).unwrap());
             }
         }
@@ -1738,15 +1762,15 @@ mod tests {
         ], 3, context.memory.reserve(4096).unwrap()).unwrap();
         let left = Key::for_columns(&values, 0, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 0, false, &[1], &context).unwrap();
-        assert_eq!(left.equal_at(&right, 0, false, &context, None).unwrap(), Some(true));
+        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
         assert_eq!(left.vector_hash().unwrap(), right.vector_hash().unwrap());
         let left = Key::for_columns(&values, 1, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 1, false, &[1], &context).unwrap();
-        assert_eq!(left.equal_at(&right, 0, false, &context, None).unwrap_err().code, "xtdb.expression/overflow-error");
+        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap_err().code, "xtdb.expression/overflow-error");
         let left = Key::for_columns(&values, 2, false, &[0], &context).unwrap();
         let right = Key::for_columns(&values, 2, false, &[1], &context).unwrap();
-        assert!(direct_key_equal(&values.columns[0], 2, &values.columns[1], 2, false).is_none());
-        assert_eq!(left.equal_at(&right, 0, false, &context, None).unwrap(), Some(true));
+        assert!(direct_key_equal(&values.columns[0], 2, &values.columns[1], 2, NullEquality::Unknown).is_none());
+        assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
     }
 
     #[test]
@@ -2036,8 +2060,8 @@ mod tests {
         let (hash, key) = Key::bind(&left_batch, 0, false, &context, KeyHash::Set, true).unwrap();
         assert_eq!(key.values.len(), 1);
         assert_eq!(key.cached(0), Some(&left[0]));
-        assert_eq!(hash, crate::keys::equality_hash(&left, context.timezone));
-        assert_eq!(hash, crate::keys::equality_hash(&right, context.timezone));
+        assert_eq!(hash, super::super::equality::equality_hash(&left, context.timezone));
+        assert_eq!(hash, super::super::equality::equality_hash(&right, context.timezone));
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(left_batch, false, &context).unwrap();
         assert!(index.matches(&right_batch, 0, false, true, &context).unwrap());
@@ -2076,9 +2100,9 @@ mod tests {
         let expected = [Value::Uri(texts[0].into())];
         assert!(first.values.is_empty());
         assert!(second.values.is_empty());
-        assert_eq!(hash, crate::keys::equality_hash(&expected, context.timezone));
+        assert_eq!(hash, super::super::equality::equality_hash(&expected, context.timezone));
         assert_eq!(first.vector_hash().unwrap(), crate::keys::hash_values(&expected).unwrap());
-        assert_eq!(first.equal_at(&second, 0, false, &context, None).unwrap(), Some(true));
+        assert_eq!(first.equal_at(&second, 0, NullEquality::Unknown, &context, None).unwrap(), Some(true));
         assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, projected: false }, None, &context).unwrap());
         let seed = rtdb_testkit::keys::stats_seed();
         assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).unwrap().hashes, (

@@ -6101,6 +6101,7 @@ dependencies = [
  "bytes",
  "futures",
  "rtdb-columnar",
+ "rtdb-expr",
  "rtdb-format",
  "rtdb-observe",
  "rtdb-plan",

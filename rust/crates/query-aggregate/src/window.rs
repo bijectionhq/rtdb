@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use rtdb_types::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{LogicalType, Result, ScalarType};
-use crate::{invalid, keys::{BatchKeyIndex, KeyColumns, KeyWork}, sort::{BatchSort, SortWork}};
+use crate::{invalid, sort::{BatchSort, SortWork}};
+use rtdb_query_columnar::keys::{BatchKeyIndex, KeyColumns, KeyWork};
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, rtdb_query_columnar::poll_nested_batch};
 use rtdb_query_columnar::{WindowSpan, lend_window_spans};
 use rtdb_query_columnar::ScalarKey;
@@ -259,7 +260,7 @@ impl WindowPartitions {
     }
 
     fn validate(&self) -> Result<()> {
-        crate::keys::validate_distinct_types(&self.keys)
+        rtdb_query_columnar::keys::validate_distinct_types(&self.keys)
     }
 
     fn identify(&mut self, batch: &ColumnBatch, projected: bool, context: &dyn KeyWork,

@@ -12,7 +12,8 @@ use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, SortExpr, Window
 use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, TableRef, Value};
 
 use super::{INPUT_ORDER_REUSED, WindowPartitions, WindowPlan, window_size};
-use crate::{invalid, keys::KeyWork, sort::SortOptions};
+use rtdb_query_columnar::keys::KeyWork;
+use crate::{invalid, sort::SortOptions};
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};
 

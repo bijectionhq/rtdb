@@ -14,7 +14,8 @@ use rtdb_query_operators::{
 use rtdb_types::{Anomaly, AnomalyCategory, Instant, LogicalType, ObjectSort, Result, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{AggregateTypes, keys::KeyWork, sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork, sort_size_error}};
+use rtdb_query_columnar::keys::KeyWork;
+use crate::{AggregateTypes, sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork, sort_size_error}};
 use super::{AggregateSchema, AggregateWork};
 
 pub(crate) struct TestOptions {
@@ -83,6 +84,10 @@ impl BatchWork for TestExecution {
 }
 impl KeyWork for TestExecution {
     fn timezone(&self) -> &str { &self.context.timezone }
+    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+        -> Result<Option<bool>> {
+        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+    }
 }
 #[async_trait]
 impl AggregateWork for TestExecution {

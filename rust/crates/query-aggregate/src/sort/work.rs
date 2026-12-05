@@ -1,7 +1,7 @@
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_query_columnar::ColumnBatch;
 
-use crate::keys::KeyWork;
+use rtdb_query_columnar::keys::KeyWork;
 use rtdb_types::{LogicalType, ObjectSort, Result};
 
 #[derive(Clone, Copy)]

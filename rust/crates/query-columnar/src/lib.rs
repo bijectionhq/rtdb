@@ -41,6 +41,7 @@ impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
     fn check_cancelled(&self) -> rtdb_types::Result<()> { (**self).check_cancelled() }
 }
 
+pub mod keys;
 mod scalar_key;
 pub mod ordered_keys;
 pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};

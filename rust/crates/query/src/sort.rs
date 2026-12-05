@@ -21,8 +21,12 @@ impl BatchWork for SortRuntime {
     fn check_cancelled(&self) -> Result<()> { self.0.context.check_cancelled() }
 }
 
-impl rtdb_query_aggregate::keys::KeyWork for SortRuntime {
+impl rtdb_query_columnar::keys::KeyWork for SortRuntime {
     fn timezone(&self) -> &str { &self.0.context.timezone }
+    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+        -> Result<Option<bool>> {
+        rtdb_query_columnar::keys::KeyWork::compare_key_values(self.0.context.as_ref(), left, right, scope)
+    }
 }
 
 impl SortWork for SortRuntime {
@@ -76,8 +80,12 @@ impl RunFile for SortRun {
 #[cfg(test)]
 mod object_sort_tests;
 
-impl rtdb_query_aggregate::keys::KeyWork for Execution {
+impl rtdb_query_columnar::keys::KeyWork for Execution {
     fn timezone(&self) -> &str { &self.context.timezone }
+    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+        -> Result<Option<bool>> {
+        rtdb_query_columnar::keys::KeyWork::compare_key_values(self.context.as_ref(), left, right, scope)
+    }
 }
 
 #[async_trait::async_trait]

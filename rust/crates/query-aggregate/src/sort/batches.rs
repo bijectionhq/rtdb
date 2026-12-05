@@ -1267,8 +1267,12 @@ impl rtdb_query_columnar::BatchWork for TestWork {
 }
 
 #[cfg(test)]
-impl crate::keys::KeyWork for TestWork {
+impl rtdb_query_columnar::keys::KeyWork for TestWork {
     fn timezone(&self) -> &str { "UTC" }
+    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+        -> Result<Option<bool>> {
+        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+    }
 }
 
 #[cfg(test)]

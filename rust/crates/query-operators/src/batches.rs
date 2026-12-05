@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::{Expr, Schema, SetOperator};
-use rtdb_query_aggregate::keys::{BatchKeyIndex, KeyWork};
+use rtdb_query_columnar::keys::{BatchKeyIndex, KeyWork};
 use rtdb_query_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, PredicateSelection, poll_nested_batch};
 use rtdb_types::Result;
 

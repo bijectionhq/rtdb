@@ -8,8 +8,6 @@ pub use reduction::{
     validate_aggregate_input, vector_double, vector_float, without_nullability,
 };
 
-pub mod keys;
-
 pub mod sort;
 
 pub mod cursor;

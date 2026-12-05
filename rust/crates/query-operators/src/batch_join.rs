@@ -13,13 +13,14 @@ use crate::expression_execution::ExpressionExecution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
-use rtdb_query_aggregate::keys::{HashIndex, combine_cell_hash};
+use crate::join_storage::HashIndex;
+use rtdb_query_columnar::keys::combine_cell_hash;
 use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
 use crate::spill::{SpillFile, SpillReader, SpillWriter};
 use crate::EmittedRelation;
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};
-use rtdb_query_aggregate::keys::theta::{ThetaTests, zoned_microsecond_arrow};
-use rtdb_query_aggregate::keys::{JoinHash, Key, KeyColumns, KeyWork, TypedKeys, borrowed_key_value, direct_key_equal};
+use crate::theta::{ThetaTests, zoned_microsecond_arrow};
+use rtdb_query_columnar::keys::{JoinHash, Key, KeyColumns, KeyWork, NullEquality, TypedKeys, borrowed_key_value, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {
@@ -862,7 +863,7 @@ impl Spec {
         let mut unknown = false;
         for (index, ((&left, &right), &build_first)) in self.build_keys.iter().zip(&self.probe_keys).zip(&self.order).enumerate() {
             let (left, right) = (&build.columns[left], &probe.columns[right]);
-            let equal = if let Some(typed) = direct_key_equal(left, build_row, right, probe_row, self.preserves_probe()) {
+            let equal = if let Some(typed) = direct_key_equal(left, build_row, right, probe_row, self.key_null_equality()) {
                 typed
             } else {
                 let left_bytes = left.bound(build_row)?;
@@ -996,11 +997,15 @@ impl Spec {
         Ok(())
     }
 
+    fn key_null_equality(&self) -> NullEquality {
+        if self.preserves_probe() { NullEquality::Equal } else { NullEquality::Unknown }
+    }
+
     fn equal_keys(&self, build: &Key<'_>, probe: &Key<'_>, equality: Option<&rtdb_expr::EvaluationScope>) -> Result<bool> {
         let mut unknown = false;
         for (index, build_first) in self.order.iter().enumerate() {
             let (left, right) = if *build_first { (build, probe) } else { (probe, build) };
-            match left.equal_at(right, index, self.preserves_probe(), self.work.as_ref(), equality)? {
+            match left.equal_at(right, index, self.key_null_equality(), self.work.as_ref(), equality)? {
                 None => unknown = true,
                 Some(false) => return Ok(false),
                 Some(true) => {}

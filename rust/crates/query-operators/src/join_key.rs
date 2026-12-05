@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema}
 use rtdb_types::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::BatchExpressions, invalid};
 use rtdb_query_columnar::ColumnBatch;
-use rtdb_query_aggregate::keys::{JoinHash, Key, KeyWork};
+use rtdb_query_columnar::keys::{JoinHash, Key, KeyWork};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], projected: bool, hashing: JoinHash, context: &dyn KeyWork,

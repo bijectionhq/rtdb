@@ -470,7 +470,7 @@ async fn build_batches_at(
             let mut layout = rtdb_query_operators::join_key::JoinLayout::new(build_relation,probe_relation,condition.as_ref(),&execution.context.memory)?;
             layout.resolve_types(runtime.child(build_side)?.schema(),runtime.child(probe_side)?.schema(),&execution.expressions())?;
             let Some(order) = rtdb_query_operators::batch_join::key_order(&layout) else { return Ok(None) };
-            let (theta, residual) = match rtdb_query_aggregate::keys::theta::ThetaTests::bind(
+            let (theta, residual) = match rtdb_query_operators::theta::ThetaTests::bind(
                 &layout.left.schema, &layout.right.schema, &layout.comparisons[layout.left.key_count()..], &execution.context.memory,
             ) {
                 Some(theta) => (theta, None),

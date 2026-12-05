@@ -57,10 +57,6 @@ pub(crate) fn absolute(value: &Value) -> Option<Result<Value>> {
 
 pub(crate) fn date_days(value: &Value) -> Option<i64> { value.date_days() }
 
-pub fn local_timestamp_micros(value: i64, source: TimeUnit, zoned: bool, timezone: &str) -> Option<i64> {
-    rescale_timestamp(value, source, TimeUnit::Microsecond, zoned, timezone).ok()
-}
-
 pub(crate) fn rescale_timestamp(value: i64, source: TimeUnit, target: TimeUnit, localize: bool, timezone: &str) -> Result<i64> {
     let zone = localize.then(|| zone(timezone)).transpose()?;
     source.rescale_ticks(source.local_ticks(value, zone.as_ref())?, target)

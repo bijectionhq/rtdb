@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use rtdb_types::MemoryBudget;
-use rtdb_query_aggregate::keys::KeyWork;
+use rtdb_query_columnar::keys::{KeyWork, NullEquality};
 use rtdb_query_columnar::{BatchWork, ColumnBatch};
 use rtdb_types::{Result, Value};
 
@@ -13,12 +13,16 @@ impl BatchWork for HashWork {
 
 impl KeyWork for HashWork {
     fn timezone(&self) -> &str { "UTC" }
+    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+        -> Result<Option<bool>> {
+        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+    }
 }
 
 #[test]
 fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
-    use {rtdb_query_columnar::Column, super::hash_join_row, rtdb_query_aggregate::keys::{JoinHash, Key}};
-    use rtdb_query_aggregate::keys::hash_values;
+    use {rtdb_query_columnar::Column, super::hash_join_row, rtdb_query_columnar::keys::{JoinHash, Key}};
+    use rtdb_query_columnar::keys::hash_values;
     use rtdb_types::TimeUnit;
 
     let work = HashWork(MemoryBudget::new(1 << 27));
@@ -50,10 +54,10 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
     assert!(key.cached(0).is_none());
     assert_eq!(key.cached(2), Some(&fallback));
     assert!(key.cached(3).is_none());
-    assert_eq!(key.equal_at(&key, 0, false, context, None).unwrap(), Some(true));
-    assert_eq!(key.equal_at(&key, 3, false, context, None).unwrap(), None);
+    assert_eq!(key.equal_at(&key, 0, NullEquality::Unknown, context, None).unwrap(), Some(true));
+    assert_eq!(key.equal_at(&key, 3, NullEquality::Unknown, context, None).unwrap(), None);
     let seed = rtdb_testkit::keys::stats_seed();
-    let bloom = rtdb_query_aggregate::keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
+    let bloom = rtdb_query_columnar::keys::direct_bloom_hashes(&batch.columns[2], 0, seed).unwrap();
     assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&timestamp, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&timestamp, seed.bloom.1).unwrap()));
     drop(key);
     assert_eq!(memory.used_bytes(), before);
@@ -61,7 +65,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
 
 #[test]
 fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
-    use {rtdb_query_columnar::Column, super::hash_join_row, rtdb_query_aggregate::keys::JoinHash};
+    use {rtdb_query_columnar::Column, super::hash_join_row, rtdb_query_columnar::keys::JoinHash};
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;
@@ -76,7 +80,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
 
 #[test]
 fn mixed_list_hash_collision_compares_children_without_decoding_either_list() {
-    use {rtdb_query_columnar::Column, rtdb_query_aggregate::keys::Key};
+    use {rtdb_query_columnar::Column, rtdb_query_columnar::keys::Key};
 
     let work = HashWork(MemoryBudget::new(1 << 27));
     let context = &work;
@@ -96,5 +100,5 @@ fn mixed_list_hash_collision_compares_children_without_decoding_either_list() {
     let left = Key::for_columns(&floats, 0, false, &[0], context).unwrap();
     let right = Key::for_columns(&bytes, 0, false, &[0], context).unwrap();
     assert_eq!(left.vector_hash().unwrap(), right.vector_hash().unwrap());
-    assert_eq!(left.equal_at(&right, 0, false, context, None).unwrap(), Some(false));
+    assert_eq!(left.equal_at(&right, 0, NullEquality::Unknown, context, None).unwrap(), Some(false));
 }

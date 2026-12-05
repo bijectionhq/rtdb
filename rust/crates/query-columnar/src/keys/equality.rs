@@ -1,10 +1,10 @@
 use rtdb_types::{LogicalType, Value};
 
-use rtdb_query_columnar::ScalarKey;
+use crate::ScalarKey;
 #[cfg(test)]
 use {crate::keys::hash_values, rtdb_expr::null_eq_in_timezone, rtdb_types::Result, std::sync::Arc};
 
-pub fn has_uri(value: &Value) -> bool {
+pub(super) fn has_uri(value: &Value) -> bool {
     match value {
         Value::Uri(_) => true,
         Value::Set(values) => values.iter().any(has_uri),
@@ -34,7 +34,8 @@ fn rows_equal(left: &[Value], right: &[Value], timezone: &str, memory: &Arc<rtdb
 /// Hashes rows under SQL equality in the session zone.
 /// A date or timestamp equals one of another unit or zone once the session zone localizes it, so it hashes as the
 /// wall-clock time it reads as there, at any depth inside lists and structs.
-pub fn equality_hash(values: &[Value], timezone: &str) -> u32 {
+#[cfg(test)]
+pub(super) fn equality_hash(values: &[Value], timezone: &str) -> u32 {
     values.iter().fold(0, |hash, value| combine_equality_hash(hash, equality_cell_hash(value, timezone)))
 }
 
@@ -58,7 +59,7 @@ fn holds_temporal(value: &Value) -> bool {
     }
 }
 
-pub fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
+pub(super) fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
     match value {
         Value::Timestamp { .. } | Value::DateDay(_) | Value::DateMilli(_) =>
             local_micros_equality_hash(value.local_micros(timezone)),
@@ -75,7 +76,7 @@ pub fn equality_cell_hash(value: &Value, timezone: &str) -> u32 {
     }
 }
 
-pub fn local_micros_equality_hash(micros: Option<i64>) -> u32 {
+pub(super) fn local_micros_equality_hash(micros: Option<i64>) -> u32 {
     micros.map_or(TEMPORAL_HASH, |value| ScalarKey::Signed(value).hash() ^ TEMPORAL_HASH)
 }
 
@@ -101,7 +102,7 @@ fn field_name_hash(name: &str) -> u32 {
     name.bytes().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193))
 }
 
-pub fn combine_equality_hash(hash: u32, cell: u32) -> u32 {
+pub(super) fn combine_equality_hash(hash: u32, cell: u32) -> u32 {
     (hash ^ cell.wrapping_mul(0xcc9e_2d51).rotate_left(15)).rotate_left(13).wrapping_mul(5).wrapping_add(0xe654_6b64)
 }
 

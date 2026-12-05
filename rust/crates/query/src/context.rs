@@ -929,8 +929,12 @@ impl rtdb_query_columnar::BatchWork for QueryContext {
     fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
 }
 
-impl rtdb_query_aggregate::keys::KeyWork for QueryContext {
+impl rtdb_query_columnar::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
+    fn compare_key_values(&self, left: &rtdb_types::Value, right: &rtdb_types::Value, scope: &rtdb_types::AllocationScope)
+        -> Result<Option<bool>> {
+        rtdb_expr::sql_eq_in_timezone(left, right, self.timezone(), scope)
+    }
 }
 
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled") }

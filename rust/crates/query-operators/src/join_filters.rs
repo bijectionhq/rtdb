@@ -6,7 +6,7 @@ use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
 use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
-use {rtdb_query_columnar::{Column, ColumnBatch}, crate::invalid, rtdb_query_aggregate::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
+use {rtdb_query_columnar::{Column, ColumnBatch}, crate::invalid, rtdb_query_columnar::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 use rtdb_query_columnar::nonnull;
 use rtdb_query_columnar::{BatchWork, ScalarKey};
 

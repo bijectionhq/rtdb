@@ -126,7 +126,7 @@ async fn spill_shuffle_replays_probe_partitions_within_each_build_partition() {
         let mut expected = Vec::new();
         for build_part in 0..4 {
             for probe_group in 0..2 {
-                let selected = (0i64..8).filter(|value|rtdb_query_aggregate::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::I64(value)]).collect::<Vec<_>>();
+                let selected = (0i64..8).filter(|value|rtdb_query_columnar::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::I64(value)]).collect::<Vec<_>>();
                 if !selected.is_empty() { expected.push(selected); }
             }
         }
@@ -343,7 +343,7 @@ async fn borrowed_join_list_keys_keep_typed_matches_and_null_semantics_across_sp
             let actual = collect(open(join(left, right, JoinKind::Inner, Some(condition)), &execution).await).await;
             let mut expected_keys = [a.clone(), a.clone(), b.clone()];
             if threshold == 1 {
-                expected_keys.sort_by_key(|value| rtdb_query_aggregate::keys::hash_values([value]).unwrap() & 1);
+                expected_keys.sort_by_key(|value| rtdb_query_columnar::keys::hash_values([value]).unwrap() & 1);
             }
             assert_eq!(actual.into_iter().flatten().collect::<Vec<_>>(),
                 expected_keys.map(|value| vec![value.clone(), value]));

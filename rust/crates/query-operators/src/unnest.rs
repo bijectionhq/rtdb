@@ -2,7 +2,7 @@ use std::{collections::{HashMap, HashSet}, mem::size_of, sync::Arc};
 
 use arrow_array::{Array, FixedSizeListArray, ListArray, builder::Int32Builder};
 use arrow_schema::{DataType, Field as ArrowField};
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_query_columnar::{
     BatchWork, Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, UnnestRows,
     expanded_column, expansion_source, pack_evaluated_column, readable_list_type, size_error,

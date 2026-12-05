@@ -46,7 +46,7 @@ pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Optio
 
 fn list_parameter_batch(
     cell: FundedArrowCell<'_>,
-    parameter_type: &LogicalType, memory: &Arc<rtdb_columnar::MemoryBudget>,
+    parameter_type: &LogicalType, memory: &Arc<rtdb_types::MemoryBudget>,
 ) -> Result<Option<ColumnBatch>> {
     let FundedArrowCell { array, field, owner, row, .. } = cell;
     let mut reservation = memory.reserve(field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(512)).ok_or_else(rtdb_query_columnar::size_error)?)?;
