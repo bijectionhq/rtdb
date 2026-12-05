@@ -139,6 +139,8 @@ contract DomainCollection {
         -- Every admitted physical write names its provider key, digest and revocable upload.
         -- Once a keeper witness passes the attempt's deadline, due work closes admission before fencing any outstanding upload and observing its object.
         -- A matching digest settles as written. A fenced upload with no matching object settles as abandoned.
+        -- Azure stages blocks before the admission register arms the create-only block-list request.
+        -- After admission closes, an armed Azure upload settles only after its first payload block leaves the uncommitted list.
         -- Disposal keeps objects and upload tags while an attempt is open or draining.
         -- An unborn receipt may return while that durable work still owns the fenced child's staging. An installed child's disposal receipt waits for reclamation.
         -- A tenant can resolve the child after Attach installs its grants and binds its name.

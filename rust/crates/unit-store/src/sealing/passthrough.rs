@@ -59,7 +59,7 @@ impl Passthrough {
         Self::publication(format!("family/{}", database.simple()))
     }
 
-    /// `tags/<name>`: an empty upload tag.
+    /// `tags/<name>`: an upload tag.
     pub fn upload_tag(name: &str) -> Result<Self> {
         Self::publication(format!("tags/{}", segment(name)?))
     }

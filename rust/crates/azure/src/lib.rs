@@ -2,6 +2,7 @@ mod connection;
 mod copy;
 mod credential;
 mod desktop;
+mod fork_upload;
 mod managed;
 mod managed_error;
 mod powershell;
@@ -100,15 +101,16 @@ impl AzureConfig {
             .map_err(|_| invalid("Azure endpoint cannot contain a relative path"))?
             .pop_if_empty()
             .push(&self.container);
-        let retirement = retirement::AllocationRetirement::new(
+        let blob = Arc::new(retirement::BlobStorage::new(
             connection.account,
             container,
             Arc::clone(client.credentials()),
         )
-        .map_err(invalid)?;
+        .map_err(invalid)?);
         let store = RemoteStore::new_in(Arc::new(client), Some(prefix), io)
             .with_catalog_ledger()?
-            .with_exact_allocation_deletion(Arc::new(retirement));
+            .with_exact_allocation_deletion(blob.clone())
+            .with_fork_uploads(blob);
         Ok(Arc::new(store))
     }
 }

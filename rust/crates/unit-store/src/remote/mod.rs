@@ -32,6 +32,7 @@ mod catalog;
 #[path = "remote_ledger.rs"]
 mod ledger_exchange;
 mod fork_publication;
+pub use fork_publication::{ForkAttachment, ForkPayload, ForkUploads};
 
 /// A provider may still be copying when its completion can no longer be established.
 #[derive(Debug, thiserror::Error)]
@@ -224,7 +225,7 @@ impl RemoteStore {
         Ok(self)
     }
 
-    pub fn with_fork_uploads(mut self, uploads: Arc<dyn PublicationUploads>) -> Self {
+    pub fn with_fork_uploads(mut self, uploads: Arc<dyn ForkUploads>) -> Self {
         Arc::make_mut(&mut self.objects).fork_uploads = Some(uploads);
         self
     }
@@ -664,7 +665,7 @@ struct RemoteObjects {
     path_prefix: String,
     registers: Option<RegisterProtocol>,
     mode: PublicationMode,
-    fork_uploads: Option<Arc<dyn PublicationUploads>>,
+    fork_uploads: Option<Arc<dyn ForkUploads>>,
     ledger_listing: Option<Arc<dyn PaginatedListStore>>,
 }
 

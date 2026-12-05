@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, future::Future};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{ObjectStore, PutOutcome, Tag, directory::{Db, Millis, RegisterObjects, Tagged}, fork_upload::ForkUpload};
+use crate::{ObjectStore, PutOutcome, Tag, directory::{Db, Millis, RegisterObjects, Tagged}, fork_upload::{ForkUpload, UploadFence}};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 
 use super::{cas_at, component, read_at};
@@ -64,6 +64,21 @@ impl WritingForkStaging {
             uploads.insert(upload.id, upload.clone());
             Ok(true)
         }).await
+    }
+
+    /// Azure grants the final block-list request only after the writer has staged every block.
+    pub async fn arm_azure_attachment(&self, upload: &mut ForkUpload) -> Result<()> {
+        let &UploadFence::AzureStaging(id) = &upload.fence else { return Err(staging_pending()); };
+        let mut attaching = upload.clone();
+        attaching.fence = UploadFence::AzureAttaching(id);
+        self.staging.update(self.attempt, |phase| {
+            let ForkStagingPhase::Writing { uploads, .. } = phase else { return Err(staging_pending()); };
+            if uploads.get(&upload.id) != Some(&*upload) { return Err(staging_pending()); }
+            uploads.insert(upload.id, attaching.clone());
+            Ok(true)
+        }).await?;
+        *upload = attaching;
+        Ok(())
     }
 
     /// Removes a publication only after a provider success or an observed and fenced outcome.
@@ -243,5 +258,22 @@ mod tests {
         let ForkStagingPhase::Draining { uploads } = &observed.value else { panic!("attempt is still open"); };
         assert_eq!(uploads.values().collect::<Vec<_>>(), vec![&physical(3)]);
         assert!(staging.settle(attempt, &observed).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn azure_cannot_arm_its_final_block_list_after_the_deadline_closes_admission() {
+        let registers = registers();
+        let staging = ForkStaging::new(registers.objects(), "domain", db(1)).unwrap();
+        let attempt = Uuid::from_u128(2);
+        let writer = staging.start(staging.prepare(attempt, 50).await.unwrap()).await.unwrap();
+        let id = Uuid::from_u128(3);
+        let mut upload = ForkUpload {
+            id, key: ObjectKey::new("collection/fork-test").unwrap(),
+            length: 1, digest: [0; 32], fence: UploadFence::AzureStaging(id),
+        };
+        writer.admit(&upload).await.unwrap();
+        staging.close_expired(attempt, 51).await.unwrap();
+        assert!(writer.arm_azure_attachment(&mut upload).await.is_err());
+        assert_eq!(upload.fence, UploadFence::AzureStaging(id));
     }
 }

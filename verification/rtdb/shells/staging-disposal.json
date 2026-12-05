@@ -31,10 +31,19 @@
         "rust/crates/unit-store/src/remote/fork_publication.rs"
       ],
       "require": {
-        "the upload is recorded before the provider may receive its bytes": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*staging\\.admit\\(&upload\\)\\.await\\s*\\{[\\s\\S]*?return\\s+Err\\(unavailable\\(key,\\s*error\\)\\);\\s*\\}\\s*Ok\\(upload\\)[\\s\\S]*?let\\s+upload\\s*=\\s*self\\.admit_fork_upload\\(key,\\s*sha256\\(&bytes\\),\\s*bytes\\.len\\(\\)\\s*as\\s*u64,\\s*staging\\)\\.await\\?;[\\s\\S]*?provider\\.complete\\(&path,\\s*upload\\.multipart\\(\\)\\?,\\s*bytes\\.clone\\(\\)\\)\\.await\\?",
-        "the file upload is recorded before the provider may receive its bytes": "let\\s+upload\\s*=\\s*self\\.admit_fork_upload\\(key,\\s*digest\\.finalize\\(\\)\\.into\\(\\),\\s*length,\\s*staging\\)\\.await\\?;[\\s\\S]*?provider\\.complete_file\\(&path,\\s*upload\\.multipart\\(\\)\\?,\\s*file,\\s*length\\)\\.await\\?",
-        "the provider is fenced before absence can be used": "self\\.fork_provider\\(key\\)\\?\\.abort\\(&path,\\s*upload\\.multipart\\(\\)\\?\\)\\.await\\?;\\s*Ok\\(match\\s+self\\.read_fork_object\\(upload\\)\\.await\\?\\s*\\{\\s*Some\\(_\\)\\s*=>\\s*UploadOutcome::Written,\\s*None\\s*=>\\s*UploadOutcome::Abandoned,",
-        "a written outcome checks the provider bytes against the recorded digest": "if\\s+length\\s*==\\s*upload\\.length\\s*&&\\s*<\\[u8;\\s*32\\]>::from\\(digest\\.finalize\\(\\)\\)\\s*==\\s*upload\\.digest\\s*\\{\\s*Ok\\(Some\\(written\\)\\)"
+        "the upload is recorded before the provider may receive its bytes": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*staging\\.admit\\(&upload\\)\\.await\\s*\\{\\s*provider\\.cancel\\(&path,\\s*&upload\\.fence\\)\\.await\\?;\\s*return\\s+Err\\(unavailable\\(key,\\s*error\\)\\);\\s*\\}\\s*let\\s+written\\s*=\\s*match\\s+provider\\.attach\\(&path,\\s*ForkAttachment\\s*\\{\\s*writer:\\s*staging,\\s*upload:\\s*&mut\\s+upload\\s*\\},\\s*payload\\)\\.await\\?",
+        "the file upload uses the same durable publication as byte uploads": "self\\.publish_fork\\(key,\\s*digest\\.finalize\\(\\)\\.into\\(\\),\\s*ForkPayload::File\\s*\\{\\s*file,\\s*length\\s*\\},\\s*staging\\)\\.await",
+        "the provider is fenced before absence can be used": "self\\.fork_provider\\(\\)\\?\\.cancel\\(&path,\\s*&upload\\.fence\\)\\.await\\?;\\s*Ok\\(match\\s+self\\.read_fork_object\\(key,\\s*upload\\.length,\\s*upload\\.digest,\\s*Some\\(upload\\)\\)\\.await\\?\\s*\\{\\s*Some\\(_\\)\\s*=>\\s*UploadOutcome::Written,\\s*None\\s*=>\\s*UploadOutcome::Abandoned,",
+        "a written outcome checks the provider bytes against the recorded digest": "if\\s+length\\s*==\\s*expected_length\\s*&&\\s*<\\[u8;\\s*32\\]>::from\\(digest\\.finalize\\(\\)\\)\\s*==\\s*expected_digest\\s*\\{\\s*Ok\\(Some\\(written\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/azure/src/fork_upload.rs"
+      ],
+      "require": {
+        "Azure must arm its block-list publication before sending it": "blocks\\.push_str\\(\"</BlockList>\"\\);\\s*attachment\\.arm_azure\\(\\)\\.await\\.map_err\\(\\|error\\|\\s*remote\\(path,\\s*error\\)\\)\\?;[\\s\\S]*?append_pair\\(\"comp\",\\s*\"blocklist\"\\);[\\s\\S]*?\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?",
+        "Azure cancellation can delete only an uncommitted name": "let\\s+mut\\s+request\\s*=\\s*request\\(path,\\s*\"DELETE\",\\s*&url,\\s*HttpRequestBody::empty\\(\\)\\)\\?;[\\s\\S]*?request\\.headers_mut\\(\\)\\.insert\\(\"if-none-match\",\\s*\"\\*\"\\.parse\\(\\)\\.expect\\(\"static precondition\"\\)\\);[\\s\\S]*?self\\.request\\(path,\\s*request\\)\\.await\\?;"
       }
     },
     {

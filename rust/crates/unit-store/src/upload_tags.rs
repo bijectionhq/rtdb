@@ -100,7 +100,7 @@ fn tag_key(database: Uuid, db_writer: TagWriter, ring: Option<KeyringId>, key: &
 }
 
 async fn put_tag(store: &dyn ObjectStore, tag: &Passthrough) -> std::result::Result<(), StorageError> {
-    match tag.write(store, Bytes::new()).await {
+    match tag.write(store, Bytes::from_static(&[1])).await {
         Ok(_) | Err(StorageError::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error),
     }

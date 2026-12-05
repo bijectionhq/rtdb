@@ -6,10 +6,25 @@ use uuid::Uuid;
 use crate::{error::{Error, Result}, key::ObjectKey};
 
 /// The authority the provider must revoke before an absent object can settle.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UploadFence {
     Multipart(String),
     Local,
+    AzureStaging(Uuid),
+    AzureAttaching(Uuid),
+    GcsResumable(String),
+}
+
+impl std::fmt::Debug for UploadFence {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Multipart(_) => "Multipart",
+            Self::Local => "Local",
+            Self::AzureStaging(_) => "AzureStaging",
+            Self::AzureAttaching(_) => "AzureAttaching",
+            Self::GcsResumable(_) => "GcsResumable",
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,10 +61,4 @@ impl ForkUpload {
         Error::Closed(format!("The store cannot fence fork staging at {}", self.key))
     }
 
-    pub fn multipart(&self) -> Result<&str> {
-        match &self.fence {
-            UploadFence::Multipart(upload) => Ok(upload),
-            UploadFence::Local => Err(self.invalid_provider()),
-        }
-    }
 }

@@ -5061,6 +5061,7 @@ dependencies = [
  "azure_core",
  "azure_identity",
  "base64 0.22.1",
+ "bytes",
  "chrono",
  "command-group",
  "futures",
@@ -5080,6 +5081,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "uuid",
 ]
 
 [[package]]

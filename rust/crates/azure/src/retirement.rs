@@ -15,14 +15,14 @@ use rtdb_unit_store::remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;
 
-pub(crate) struct AllocationRetirement {
+pub(crate) struct BlobStorage {
     account: String,
     container: Url,
     credentials: AzureCredentialProvider,
     http: HttpClient,
 }
 
-impl AllocationRetirement {
+impl BlobStorage {
     pub(crate) fn new(
         account: String,
         container: Url,
@@ -41,7 +41,7 @@ impl AllocationRetirement {
         })
     }
 
-    async fn request(&self, path: &Path, mut request: HttpRequest) -> Result<HttpResponse> {
+    pub(crate) async fn request(&self, path: &Path, mut request: HttpRequest) -> Result<HttpResponse> {
         let credential = self
             .credentials
             .get_credential()
@@ -52,6 +52,14 @@ impl AllocationRetirement {
             .execute(request)
             .await
             .map_err(|error| remote(path, error))
+    }
+
+    pub(crate) fn blob_url(&self, path: &Path) -> Result<Url> {
+        let mut url = self.container.clone();
+        url.path_segments_mut()
+            .map_err(|_| remote(path, "blob endpoint has no path"))?
+            .extend(path.parts());
+        Ok(url)
     }
 
     async fn inventory(&self, path: &Path) -> Result<BTreeSet<Target>> {
@@ -111,10 +119,7 @@ impl AllocationRetirement {
     }
 
     async fn delete(&self, path: &Path, target: &Target) -> Result<()> {
-        let mut url = self.container.clone();
-        url.path_segments_mut()
-            .map_err(|_| remote(path, "blob endpoint has no path"))?
-            .extend(path.parts());
+        let mut url = self.blob_url(path)?;
         let mut request = HttpRequest::new(HttpRequestBody::empty());
         *request.method_mut() = "DELETE".parse().map_err(|error| remote(path, error))?;
         match target {
@@ -176,7 +181,7 @@ fn target_version(url: &mut Url, selector: &str, id: &str, soft_deleted: bool) {
 }
 
 #[async_trait::async_trait]
-impl ExactAllocationDeletion for AllocationRetirement {
+impl ExactAllocationDeletion for BlobStorage {
     async fn erase(&self, _key: &ObjectKey, path: &Path) -> Result<Settled> {
         self.settle(path).await
     }
@@ -328,7 +333,7 @@ mod tests {
             let query = url
                 .query_pairs()
                 .collect::<std::collections::BTreeMap<_, _>>();
-            if expected.method == "GET" {
+            if expected.method == "GET" && expected.path == "/container" {
                 assert_eq!(query["prefix"], "storage/granted%25name");
                 assert_eq!(
                     query["include"],
@@ -341,10 +346,11 @@ mod tests {
             if expected.method == "DELETE" {
                 assert_eq!(query.len(), expected.query.len());
             }
+            let condition = if expected.etag == Some("*") { "if-none-match" } else { "if-match" };
             assert_eq!(
                 request
                     .headers()
-                    .get("if-match")
+                    .get(condition)
                     .map(|value| value.to_str().unwrap()),
                 expected.etag
             );
@@ -389,9 +395,9 @@ mod tests {
 
     fn provider(
         exchanges: impl IntoIterator<Item = ExpectedExchange>,
-    ) -> (AllocationRetirement, Arc<Mutex<VecDeque<ExpectedExchange>>>) {
+    ) -> (BlobStorage, Arc<Mutex<VecDeque<ExpectedExchange>>>) {
         let pending = Arc::new(Mutex::new(exchanges.into_iter().collect()));
-        let provider = AllocationRetirement {
+        let provider = BlobStorage {
             account: "account".into(),
             container: Url::parse("https://account.blob.core.windows.net/container").unwrap(),
             credentials: Arc::new(StaticCredentialProvider::new(AzureCredential::BearerToken(
@@ -400,6 +406,33 @@ mod tests {
             http: HttpClient::new(Scripted(Arc::clone(&pending))),
         };
         (provider, pending)
+    }
+
+    #[tokio::test]
+    async fn azure_cancellation_preserves_a_blob_that_commits_before_the_conditional_delete() {
+        use rtdb_store::fork_upload::UploadFence;
+        use rtdb_unit_store::remote::ForkUploads;
+        use uuid::Uuid;
+
+        let attempt = Uuid::from_u128(123);
+        let guard = crate::fork_upload::block_id(attempt, 0);
+        let block = format!("<Block><Name>{guard}</Name><Size>1</Size></Block>");
+        let blocks = |committed: &str, uncommitted: &str| ExpectedExchange {
+            method: "GET",
+            path: "/container/storage/granted%2525name",
+            query: &[("comp", "blocklist"), ("blocklisttype", "all")],
+            etag: None,
+            status: 200,
+            body: format!("<BlockList><CommittedBlocks>{committed}</CommittedBlocks><UncommittedBlocks>{uncommitted}</UncommittedBlocks></BlockList>"),
+        };
+        let (provider, pending) = provider([
+            blocks("", &block),
+            ExpectedExchange { status: 412, ..deletion(&[], Some("*")) },
+            blocks(&block, ""),
+        ]);
+        let path = Path::parse("storage/granted%25name").unwrap();
+        provider.cancel(&path, &UploadFence::AzureAttaching(attempt)).await.unwrap();
+        assert!(pending.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

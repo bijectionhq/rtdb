@@ -307,7 +307,11 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "the provider is fenced before absence can be used",
-            "self.fork_provider(key)?.abort(&path, upload.multipart()?).await?;", ("",),
+            "self.fork_provider()?.cancel(&path, &upload.fence).await?;", ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "Azure must arm its block-list publication before sending it",
+            "attachment.arm_azure().await.map_err(|error| remote(path, error))?;", ("",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",
