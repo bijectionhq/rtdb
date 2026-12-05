@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_tx::transact::{ScopedTransact, prepare_custody};
 use rtdb_types::transaction_api::ROW_CUSTODY;
 use rtdb_types::{
@@ -13,7 +14,7 @@ impl DatabaseHandle {
         let mut request = request.into_kernel_request();
         if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
             let head = self.current_head().await?;
-            let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody().origins());
+            let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody_origins());
             prepare_custody(&mut request, &vault).await?;
         }
         self.writes.transact(request).await.map(Into::into)

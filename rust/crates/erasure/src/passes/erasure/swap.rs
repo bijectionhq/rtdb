@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -104,7 +105,7 @@ impl<'a> EraseSwap<'a> {
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;
         for member in due {
-            let lineage = member.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage().id())
+            let lineage = member.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage_id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), lineage));
             let sealing = self.storage.units().sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_keys::storage::upload_tags::UploadTag>);

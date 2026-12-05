@@ -7,7 +7,7 @@
 use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::{KeptFork, Record};
-use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, Restore};
+use rtdb_fold::meta::{FoldMetaEffect, FoldMetaView, PinnedRoot, Restore};
 use rtdb_keys::storage::receipt_seals;
 use rtdb_types::applied_cut::{DeclaredLossBasis, RestoreCutProof, RestoreScopeChange, RestoredCutSeal};
 use rtdb_types::sealed_frame::SealedBirth;
@@ -115,8 +115,8 @@ impl Forks<'_> {
     /// and it checks that when it binds the name.
     fn kept_fork(&self, name: String, at: u64) -> Result<KeptFork> {
         let meta = &self.database.state().transactions.head().meta;
-        let taken = meta.lineage().restores().iter().filter_map(|restore| restore.kept)
-            .any(|child| meta.lineage().kept_name(&child) == Some(name.as_str()) && meta.retention().fork_pin(&child).is_some());
+        let taken = meta.restores().iter().filter_map(|restore| restore.kept)
+            .any(|child| meta.kept_name(&child) == Some(name.as_str()) && meta.fork_pin(&child).is_some());
         if taken {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken",
                 "An earlier restore's kept fork still holds this name"));
@@ -297,7 +297,7 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let marker = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
-        let restore = self.database.state().transactions.head().meta.lineage().restores().last().cloned()
+        let restore = self.database.state().transactions.head().meta.restores().last().cloned()
             .ok_or_else(invalid_restore)?;
         let recorded = RecordedRestore { restore, marker: restore_seal((digest, marker))? };
         if saved.as_ref().is_some_and(|saved| saved != &recorded) { return Err(invalid_restore()); }
@@ -501,12 +501,12 @@ impl ForkHistory<'_> {
     async fn restore_floor(&self, log: &DatabaseLog, observed: &HeadObservation) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
         let floor = RestorableFloor::from_head(&observed.head).map_err(log_anomaly)?;
         if floor.position > 0 { return Ok((floor, None)); }
-        let lineage = self.database.state().transactions.head().meta.lineage();
-        if let Some(predecessor) = lineage.succeeds_loss() {
+        let meta = &self.database.state().transactions.head().meta;
+        if let Some(predecessor) = meta.succeeds_loss() {
             let (floor, loss) = self.loss_floor(log, predecessor).await?;
             return Ok((floor, Some(RestoreCutProof::DeclaredLoss(loss))));
         }
-        let Some(edge) = lineage.birth_edge() else { return Ok((floor, None)); };
+        let Some(edge) = meta.birth_edge() else { return Ok((floor, None)); };
 
         if let Some(birth) = self.fork_birth_proof(log, observed, edge.predecessor.through.0).await? {
             let cut = birth.frame.opening.header.birth.as_ref().ok_or_else(invalid_restore)?.cut;
@@ -583,7 +583,7 @@ impl ForkHistory<'_> {
     }
 
     fn surviving_position(&self, position: u64) -> u64 {
-        self.database.state().transactions.head().meta.lineage().restores().iter().rev().fold(position, |position, restore| {
+        self.database.state().transactions.head().meta.restores().iter().rev().fold(position, |position, restore| {
             if restore.position < position && position <= restore.at { restore.position } else { position }
         })
     }
@@ -591,14 +591,14 @@ impl ForkHistory<'_> {
     pub fn at_restore_head(&self, position: u64) -> bool {
         let head = self.database.state().transactions.head();
         let current = self.surviving_position(head.cut().basis.position());
-        position >= current || head.meta.lineage().birth_edge().is_some_and(|edge| current == edge.predecessor.through.0)
+        position >= current || head.meta.birth_edge().is_some_and(|edge| current == edge.predecessor.through.0)
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
         let state = self.database.state();
         let head = state.transactions.head();
         let position = to.position;
-        let restores = head.meta.lineage().restores();
+        let restores = head.meta.restores();
         if position > state.head.0 {
             return Err(unsealable_restore_cut());
         }
@@ -607,7 +607,7 @@ impl ForkHistory<'_> {
         if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
             return Err(retired_restore_cut());
         }
-        let at_birth = head.meta.lineage().birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0);
+        let at_birth = head.meta.birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
         let time = if at_inherited_floor && (inherited.is_some() || floor.time_micros.is_some()) {
             floor.time_micros.map(Timestamp)
@@ -645,7 +645,7 @@ impl ForkHistory<'_> {
     /// At a scoped restore marker it is the reported cut time, if the cut had one.
     /// Elsewhere it is the latest batch time through the cut, if any.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        if let Some(restore) = self.database.state().transactions.head().meta.lineage().restores().iter().find(|restore| restore.at == position) {
+        if let Some(restore) = self.database.state().transactions.head().meta.restores().iter().find(|restore| restore.at == position) {
             if let Some(scope) = &restore.scope_change {
                 return Ok(scope.cut_time_micros.map(Timestamp));
             }
@@ -657,9 +657,9 @@ impl ForkHistory<'_> {
     /// The head's last restore, from its fold.
     pub fn last_restored(&self) -> Option<Restored> {
         let meta = &self.database.state().transactions.head().meta;
-        meta.lineage().restores().last().map(|restore| Restored {
+        meta.restores().last().map(|restore| Restored {
             cap: restore.cap, at: restore.through, root: restore.root,
-            kept: restore.kept.and_then(|child| Some(KeptFork { child: Uuid::from_bytes(child), name: meta.lineage().kept_name(&child)?.to_owned() })),
+            kept: restore.kept.and_then(|child| Some(KeptFork { child: Uuid::from_bytes(child), name: meta.kept_name(&child)?.to_owned() })),
         })
     }
 }

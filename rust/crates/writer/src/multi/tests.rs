@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use futures::TryStreamExt;
 use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectStore as _;
@@ -546,12 +547,12 @@ async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_pub
     parent.writes().transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
-    let pin = parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes());
+    let pin = parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes());
     assert_eq!(pin.map(|pin| (pin.at, pin.root)), Some((at, root)));
     assert!(Reclamation::over(cell.passes.storage()).root_registered(DATABASE, at, root).await.unwrap());
 
     parent.erasure_work().reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_some(), "a child with no root of its own keeps its pin");
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
     collect_all(&cell).await;
@@ -574,7 +575,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
     child.flush_writer().park().await.unwrap();
 
     parent.erasure_work().reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
     let database_id: String = rtdb_fold::pages::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
@@ -599,7 +600,7 @@ async fn a_disposed_childs_pin_is_released() {
     parent.forks().fork(rtdb_types::lineage::LineageDbId(CHILD), at).await.unwrap();
     Collector::over(cell.passes.storage()).dispose(cell.end(CHILD).await).await.unwrap();
     parent.erasure_work().reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
 }
 
 #[tokio::test]
@@ -995,7 +996,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let (mut writer, c, _) = written_past(&cell).await;
     writer.forks().restore_to(c, None).await.unwrap();
     let root = writer.flush_read().job_root().unwrap();
-    let record = writer.head().meta.lineage().restores().last().unwrap().at;
+    let record = writer.head().meta.restores().last().unwrap().at;
     assert_eq!(root.through, record, "the root published after the restore runs through its record");
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -1046,7 +1047,7 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     assert_eq!(kept.name, "before-restore", "the kept fork comes with the name it is bound to");
     assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the record carries the kept fork and its name");
     let kept = kept.child;
-    let pin = writer.head().meta.retention().fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
+    let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
     assert_eq!((pin.at, pin.root), (restored.at, restored.root));
     cell.child_for(kept, DATABASE, pin.at, pin.root).await;
     let child = cell.writer(kept, 1).await;
@@ -1148,7 +1149,7 @@ async fn a_capped_fork_child_opens_capped_at_the_parents_last_position_at_or_bef
     let after = parent.writes().transact(&put(2, 2, "after the cut")).await.unwrap();
 
     let child = capped_fork(&cell, &mut parent, cut).await;
-    let caps: Vec<_> = child.head().meta.lineage().fork_caps().iter().map(|cap| (cap.position, cap.system_time)).collect();
+    let caps: Vec<_> = child.head().meta.fork_caps().iter().map(|cap| (cap.position, cap.system_time)).collect();
     assert_eq!(caps, [(after.basis.position() - 1, cut)]);
 }
 
@@ -1165,16 +1166,16 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert!(range.from <= cut && cut < range.through, "the cut is inside the window");
 
     let mut child = capped_fork(&cell, &mut parent, cut).await;
-    assert_eq!(child.head().meta.lineage().fork_caps().len(), 1, "the child reads its inherited files under the cap until it rewrites them");
+    assert_eq!(child.head().meta.fork_caps().len(), 1, "the child reads its inherited files under the cap until it rewrites them");
     assert_eq!(visible_docs(&child).await, 1, "before any compaction the child reads the row written before the cut, and not the one after");
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok() && child.writes().tx_status(&[2; 16]).await.is_err());
     child.writes().transact(&put(3, 3, "the child's own")).await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the child writes at once");
     materialize(&cell, CHILD, &mut child, 10).await;
 
-    assert_eq!(child.head().meta.lineage().fork_depth(), 0);
-    assert_eq!(child.head().meta.lineage().edge(), None);
-    assert!(child.head().meta.lineage().fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
+    assert_eq!(child.head().meta.fork_depth(), 0);
+    assert_eq!(child.head().meta.fork_edge(), None);
+    assert!(child.head().meta.fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
     assert_eq!(visible_docs(&child).await, 3, "the same rows after compaction, with the one it wrote while materializing");
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the write before the cut is the child's");
     assert!(child.writes().tx_status(&[2; 16]).await.is_err(), "the write after the cut is not");
@@ -1403,7 +1404,7 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
     parent.flush_writer().flush().await.unwrap();
     parent.writes().transact(&put(2, 2, "second")).await.unwrap();
     let range = parent.fork_history().restorable_range().await.unwrap();
-    let floor = parent.state().store_purge_floor.max(parent.head().meta.store().history_floor());
+    let floor = parent.state().store_purge_floor.max(parent.head().meta.store_history_floor());
     assert!(floor == 0 || range.from > Timestamp::MIN, "a store floor bounds the range from below");
     let cut = range.from.max(first.system_time);
     assert!(parent.forks().fork_point(Timestamp(range.from.0.saturating_sub(1))).await.is_err() || range.from == Timestamp::MIN,
@@ -1528,7 +1529,7 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     child.forks().fork(rtdb_types::lineage::LineageDbId(GRANDCHILD), point.at).await.unwrap();
     cell.capped_child(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
-    assert_eq!(grandchild.head().meta.lineage().fork_caps().len(), 2);
+    assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
     materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
         assert_eq!(grandchild.writes().tx_status(&[key; 16]).await.is_ok(), kept, "write {key}");
@@ -1672,7 +1673,7 @@ async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() 
     assert_eq!(follower.head().image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap(),
         "the follower folds the definition once, from the root alone");
     let ttl_at = |database: &MultiDatabase| database.head().meta
-        .definitions().definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
+        .definition_at(&table(), database.head().cut().system_time).and_then(|definition| definition.ttl_micros);
     assert_eq!(ttl_at(&follower), Some(1_000_000));
 
     writer.writes().transact(&put(3, 3, "after")).await.unwrap();
@@ -1744,7 +1745,7 @@ async fn a_fork_from_a_catalog_only_root_inherits_the_definition_since_the_last_
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
     let head = child.head();
-    assert_eq!(head.meta.definitions().definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+    assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000));
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok());
 }
@@ -1783,7 +1784,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
         assert!(follower.writes().tx_status(&[key; 16]).await.is_ok(), "the follower has write {key}");
     }
     let head = follower.head();
-    assert_eq!(head.meta.definitions().definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+    assert_eq!(head.meta.definition_at(&table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
         Some(1_000_000), "the definition after the cut folds once, from the log");
     assert_eq!(head.image().unwrap().fold_digest().unwrap(), writer.head().image().unwrap().fold_digest().unwrap());
 }
@@ -2208,7 +2209,7 @@ async fn a_file_a_descendants_root_reaches_survives_its_parents_retirement() {
     child.writes().transact(&put(3, 3, "child only")).await.unwrap();
     child.flush_writer().park().await.unwrap();
     parent.erasure_work().reclaim_keys().await.unwrap();
-    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none(), "the child's own root released the pin");
 
     let job_root = parent.flush_read().job_root().expect("a published root");
     let request = cell.storage.compaction_requests(DATABASE, job_root).await.unwrap().into_iter()
@@ -2381,7 +2382,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     assert!(narrow > wide, "narrowing the window raises the floor");
     let evicting = writer.writes().transact(&ttl(4, 4_000_000)).await.unwrap();
     assert!(matches!(evicting.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{evicting:?}");
-    assert_eq!(writer.head().meta.definitions().definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
+    assert_eq!(writer.head().meta.definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
     writer.set_history_window(rtdb_fold::meta::MAX_HISTORY_WINDOW).await.unwrap();
@@ -3003,7 +3004,7 @@ async fn a_retried_revocation_of_a_destroyed_key_is_discharged_cleanly_and_its_d
     writer.writes().transact(&first).await.expect("a retry over a destroyed key is acknowledged");
     assert!(owed_destroys(&cell).await.is_empty(), "the destroy the retry owed again is discharged");
 
-    let revocation = writer.head().meta.custody().revocation([5; 16]).unwrap().position();
+    let revocation = writer.head().meta.custody_revocation([5; 16]).unwrap().position();
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [5; 16], revocation, Timestamp::MIN).await.unwrap();
     let discharged = cell.passes.discharge_custody_destroys(DATABASE).await
         .expect("a destroy of a key already gone succeeds");
@@ -3380,7 +3381,7 @@ async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>)
 }
 
 fn custody_vault(writer: &MultiDatabase) -> rtdb_keys::storage::crypt::CustodyVault {
-    writer.token_authority().custody_vault().with_origins(writer.head().meta.custody().origins())
+    writer.token_authority().custody_vault().with_origins(writer.head().meta.custody_origins())
 }
 
 #[tokio::test]
@@ -3400,12 +3401,12 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     child.flush_writer().flush().await.unwrap().expect("live rows are due");
     let inventory_sha256 = child.head().meta.custody_inventory(group).unwrap().sha256;
     child.writes().transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    assert!(!child.head().meta.custody().group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
+    assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
 
     child.forks().retained_root(None).await.unwrap();
     assert!(child.erasure_work().reclaim_keys().await.unwrap().custody_groups.is_empty(), "the child does not own the key");
     assert_eq!(&custody_vault(&parent).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
-    assert!(parent.head().meta.custody().group_live(group).unwrap());
+    assert!(parent.head().meta.custody_group_live(group).unwrap());
 
     let revoked = |writer: &MultiDatabase| {
         let catalog = Arc::clone(&writer.state().transactions.head().catalog);
@@ -3466,7 +3467,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
     assert!(child.erasure().revocation_owed(), "the child owes the revocation of the group its fold holds live");
 
     child.erasure_work().reclaim_keys().await.unwrap();
-    assert!(!child.head().meta.custody().group_live(group).unwrap(), "the child revoked the group in its own fold");
+    assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child revoked the group in its own fold");
     assert!(!child.erasure().revocation_owed());
     child.forks().retained_root(None).await.unwrap();
     let worker = crate::domain::DomainJobs(&cell.storage);
@@ -3507,7 +3508,7 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
     assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some(),
         "the woken child reports the revocation it owes from its ancestor's records");
     child.erasure_work().reclaim_keys().await.unwrap();
-    assert!(!child.head().meta.custody().group_live(group).unwrap());
+    assert!(!child.head().meta.custody_group_live(group).unwrap());
     assert!(owed(&child.erasure().obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
     child.forks().retained_root(None).await.unwrap();
     let worker = crate::domain::DomainJobs(&cell.storage);
@@ -3692,7 +3693,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     }
     let floor = writer.history_floor();
     let head = writer.head();
-    assert_eq!(head.meta.definitions().definition_at(&table(), floor).and_then(|definition| definition.ttl_micros), Some(5_000_000),
+    assert_eq!(head.meta.definition_at(&table(), floor).and_then(|definition| definition.ttl_micros), Some(5_000_000),
         "a read at the floor resolves the definition in force there");
 
     let follower = cell.reader(DATABASE).await;
@@ -4314,7 +4315,7 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
 
     parent.erasure_work().reclaim_keys().await.unwrap();
 
-    assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none());
+    assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
     assert!(cell.store.read_object(&pinned, ObjectRead::Whole).await.is_err(), "the release retires the root the pin protected");
 }
 

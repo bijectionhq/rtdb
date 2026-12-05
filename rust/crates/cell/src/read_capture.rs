@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
 use rtdb_fold::{HeadState, meta::erase_inflight::EraseBasis, persisted::basis_ahead, read::Read};
@@ -58,21 +59,21 @@ impl CapturedHead {
     }
 
     pub fn store_history_floor(&self) -> u64 {
-        self.0.meta.store().history_floor()
+        self.0.meta.store_history_floor()
     }
 
     pub fn has_label_history(&self) -> bool {
-        self.0.meta.definitions().has_visibility_history()
+        self.0.meta.has_visibility_history()
     }
 
     pub fn has_custody_groups(&self) -> bool {
-        self.0.meta.custody().has_groups()
+        self.0.meta.has_custody_groups()
     }
 
     pub fn feeds_custody_tables(&self, tables: &BTreeSet<TableRef>) -> bool {
-        let custody = self.0.meta.custody();
-        custody.has_groups() && (tables.is_empty()
-            || tables.iter().any(|table| custody.has_relation(table, &self.0.snapshot.addresses())))
+        let meta = &self.0.meta;
+        meta.has_custody_groups() && (tables.is_empty()
+            || tables.iter().any(|table| meta.has_custody_relation(table, &self.0.snapshot.addresses())))
     }
 
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
@@ -150,7 +151,7 @@ pub async fn require_erasures_masked(head: &HeadState, selected: Cut, tables: im
     let masks = head.snapshot.lineage_erasures();
     for table in tables {
         let Some(erase) = head.catalog.last_erase(&table).filter(|erase| erase.0 > selected.basis.position()) else { continue };
-        if masks.hold_erase_at(head.meta.lineage().ancestors(), erase.0) { continue; }
+        if masks.hold_erase_at(head.meta.ancestors(), erase.0) { continue; }
         let mut live = head.live().table_segments(&table);
         if head.catalog.tries(&table).await?.tainted().any(|tainted| tainted)
             || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?

@@ -1,5 +1,6 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_store::ObjectRead;
 use std::sync::MutexGuard;
@@ -750,7 +751,7 @@ async fn wake_db(cell: &Cell, handle: &DatabaseLog, id: Uuid) -> MultiDatabase {
     wake(cell, &log, cold).await
 }
 
-fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.lineage().fork_depth() }
+fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.fork_depth() }
 
 #[tokio::test]
 async fn an_unmaterialized_chain_can_fork_past_eight_and_keeps_its_depth_across_park() {
@@ -1817,7 +1818,7 @@ async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
     for writer in [&mut third, &mut reopened] {
         assert_eq!(super::visible_docs(writer).await, 2);
         let head = writer.head();
-        assert_eq!(head.meta.definitions().definition_at(&super::table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+        assert_eq!(head.meta.definition_at(&super::table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
             Some(1_000_000));
     }
     assert_eq!(reopened.head().image().unwrap().fold_digest().unwrap(), third.head().image().unwrap().fold_digest().unwrap(),

@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_reclaim::collection::{BirthPages, BranchWalk, disposal::Disposal};
 use rtdb_fold::ledger::erase_ledger;
 use rtdb_store::ObjectStore as _;
@@ -188,7 +189,7 @@ impl<'a> ErasePlan<'a> {
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;
-        let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.lineage().ancestors().iter()
+        let recorded: Vec<Uuid> = catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()?.map(|meta| meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let ancestors: Vec<_> = born_of.into_iter().chain(recorded).collect();
         let lost = lineage::loss_links(store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
@@ -350,7 +351,7 @@ impl<'a> ErasePlan<'a> {
         let own = self.member(issuer).await?;
         let own_meta = own.as_ref().and_then(|own| own.catalog.fold_meta::<rtdb_fold::meta::FoldMeta>().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
         let sealing = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_keys::storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_keys::storage::upload_tags::UploadTag>);
         let predicate = self.open_predicate(issuer, position, request).await?;

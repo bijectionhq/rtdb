@@ -16,6 +16,7 @@ pub(crate) mod plan;
 mod page_values;
 mod swap;
 
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_store::ObjectStore as _;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -120,7 +121,7 @@ impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
     pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_fold::meta::FoldMeta) -> Self {
-        let ancestors = meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
     }
 
@@ -570,7 +571,7 @@ impl Collector {
             return plan.unresolved_issuer(issuer, positions).await.map(|()| outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage_id()));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             rtdb_keys::storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_keys::storage::upload_tags::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.

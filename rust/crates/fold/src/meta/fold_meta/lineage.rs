@@ -7,7 +7,7 @@ use rtdb_types::{Timestamp, kernel::{ForkEdge as KernelEdge, LineageId, Pos}};
 use super::{Ancestor, ForkCap, ForkEdge, Map, Restore};
 
 #[derive(Clone, Debug)]
-pub struct Lineage {
+pub(crate) struct Lineage {
     /// The fork family whose lineage key seals this database's keyrings: its own id at genesis, its parent's in a fork.
     pub(super) id: LineageId,
     pub(super) edge: Option<ForkEdge>,

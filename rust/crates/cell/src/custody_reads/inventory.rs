@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
 use rtdb_fold::meta::CustodyOccurrence;
@@ -17,7 +18,7 @@ impl CapturedHead {
     }
 
     pub fn require_live_custody_group(&self, group: CustodyGroupId) -> Result<()> {
-        if self.fold().meta.custody().group_live(group)? { Ok(()) } else { Err(erased_under_view()) }
+        if self.fold().meta.custody_group_live(group)? { Ok(()) } else { Err(erased_under_view()) }
     }
 
     pub fn check_custody_release_input(&self, registration: CustodyReleaseRegistration) -> Result<()> {
@@ -42,17 +43,17 @@ impl CapturedHead {
                 "Drain requires the exact ordered revocation inventory",
             ));
         }
-        Ok(meta.custody().releases_drained(group))
+        Ok(meta.custody_releases_drained(group))
     }
 
     pub fn promoted_registrations(
         &self, authority: CustodyCarrierAuthority, part: CustodyResponsePart, contributors: &BTreeSet<(CustodyGroupId, [u8; 32])>,
     ) -> Result<Vec<CustodyReleaseRegistration>> {
-        self.fold().meta.custody().promoted_registrations(authority, part, contributors)
+        self.fold().meta.promoted_custody_registrations(authority, part, contributors)
     }
 
     pub fn store_writer_claim_at(&self, position: u64) -> Option<StoreWriterClaim> {
-        self.fold().meta.store().writers().writer_claim_at(position)
+        self.fold().meta.writer_claim_at(position)
     }
 }
 

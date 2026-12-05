@@ -10,6 +10,7 @@
 //! append's validation. A validation is recorded at its own position with no effects; that
 //! position is the version it validated its reads through.
 
+use rtdb_fold::meta::FoldMetaView;
 use super::candidate::Candidate;
 use super::decide::Decision;
 use super::db_writer::Cut;
@@ -144,7 +145,7 @@ pub(super) fn resolve_store(view: &View<'_>, resolve: StoreResolve<'_>, claims: 
 
     let last_sql_time = (head.basis.position() > 0).then_some(head.system_time.0);
     let sample = now;
-    let last_reading = meta.store().last_reading().map(|reading| reading.0);
+    let last_reading = meta.last_store_reading().map(|reading| reading.0);
     if last_reading.is_some_and(|last| sample.0 < last) {
         return Err(store_time_order());
     }

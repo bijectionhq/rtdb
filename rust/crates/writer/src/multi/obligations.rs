@@ -1,5 +1,6 @@
 //! The obligations computed from the current folded head.
 
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, Owing};
 use rtdb_types::Result;
 
@@ -16,7 +17,7 @@ impl ErasureView<'_> {
         let through = state.coordinates.position(state.head)?;
         let meta = &state.transactions.head().meta;
         let now = meta.head().system_time;
-        let obligations = meta.erasure().earliest_erase_by(u64::MAX).is_some()
+        let obligations = meta.earliest_erase_by(u64::MAX).is_some()
             .then_some(Obligation { at: now, reason: ObligationReason::Erase })
             .into_iter()
             .chain(revoke.then_some(Obligation { at: now, reason: ObligationReason::Revoke }))

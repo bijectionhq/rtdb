@@ -11,7 +11,7 @@ use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 
 /// The database's custody groups, their newest revocation and the high-water mark for new placement IDs.
 #[derive(Clone, Debug, Default)]
-pub struct Custody {
+pub(crate) struct Custody {
     pub(super) groups: Map<CustodyGroupId, Arc<CustodyGroup>>,
     pub(super) latest_revocation: Option<Basis>,
     pub(super) placement_floor: CustodyPlacementId,

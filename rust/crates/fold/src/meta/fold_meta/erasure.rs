@@ -16,7 +16,7 @@ const OPEN_ERASURES: usize = 1024;
 
 /// The legal deadline of each erase the fold has recorded and whose deadline the head has not passed.
 #[derive(Clone, Debug, Default)]
-pub struct Erasure {
+pub(crate) struct Erasure {
     /// By the erase's position.
     pub(super) deadlines: Map<u64, Timestamp>,
     /// The newest erase dropped from `deadlines` once the head passed its deadline.

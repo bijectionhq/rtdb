@@ -1,5 +1,6 @@
 //! One decision: the checks, guards and operations of a request, judged at a [`View`].
 
+use rtdb_fold::meta::FoldMetaView;
 use super::candidate::Candidate;
 use rtdb_format::data::StoredEvent;
 
@@ -125,7 +126,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         return Err(if !features.contains(&ROW_CUSTODY) {
             feature_required(ROW_CUSTODY)
         } else if request.ops.iter().chain(&request.otherwise).flat_map(Op::put_rows)
-            .any(|row| row.custody_group.is_some_and(|group| view.meta().custody().revocation(group).is_some()))
+            .any(|row| row.custody_group.is_some_and(|group| view.meta().custody_revocation(group).is_some()))
         {
             candidate::erased_custody_group()
         } else {
@@ -449,17 +450,17 @@ fn claim_unchanged(rows: &dyn Rows, claim: &ClaimEvidence, now: Timestamp) -> Re
     let basis = claim.scope.basis;
     let cut = state::exact(rows.reads(), rows.head(), basis)?;
     let meta = rows.meta();
-    if meta.custody().revocations().any(|(_, at)| at > basis) {
+    if meta.custody_revocations().any(|(_, at)| at > basis) {
         return Ok(false);
     }
     let crossed = |at: Timestamp| cut.system_time < at && at <= now;
     let changed = |history: &[db_writer::Version]| history.iter().any(|version| {
         version.system_from > cut.system_time || crossed(version.valid.lower()) || crossed(version.valid.upper())
     });
-    let redeclared = |table: &TableRef| meta.definitions().defined_at(table).is_some_and(|at| at > basis);
+    let redeclared = |table: &TableRef| meta.defined_at(table).is_some_and(|at| at > basis);
     let Some(regions) = claim.footprint.regions() else {
-        if meta.definitions().changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
-        for (table, _) in meta.definitions().tables(meta.head().basis) {
+        if meta.changed_catalog().is_some_and(|at| at > basis) { return Ok(false); }
+        for (table, _) in meta.tables(meta.head().basis) {
             if rows.reads().table_erased_after(table, cut.system_time)?
                 || rows.entities(table)?.iter().any(|(_, history)| changed(history))
             {
@@ -506,7 +507,7 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
     let ScopedHoldCommand::Retain(hold) = command else { return Ok(None); };
     let table = &hold.publication.table;
     let cut = view.exact(hold.basis)?;
-    let Some(visibility) = view.meta().definitions().definition_at(table, cut.system_time)
+    let Some(visibility) = view.meta().definition_at(table, cut.system_time)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };

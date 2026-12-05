@@ -8,7 +8,7 @@ use rtdb_format::log_record::Record;
 use rtdb_fold::pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold::head::HeadState;
 use rtdb_types::store::read::KeyRange;
-use rtdb_fold::meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
+use rtdb_fold::meta::{FoldMetaView, FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::SegmentLogError;
@@ -148,7 +148,7 @@ impl Committed {
     /// The serving writer also checks the leases in its epoch before appending.
     pub fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.retention().oldest_scoped_hold_floor(), head.meta.oldest_pin()]
+        [Some(head.catalog.fold().read_floor()), head.meta.oldest_scoped_hold_floor(), head.meta.oldest_pin()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -230,7 +230,7 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published));
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.retention().readable_window(), head.meta.oldest_pin()));
+                let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
                 state.transactions.rebase(HeadState { catalog, ..head })?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
@@ -261,7 +261,7 @@ impl Committed {
 
     /// The root and fold agree on the depth of shared ancestry.
     fn require_depth(&self, cold: &rtdb_fold::placed_roots::ColdRoot) -> Result<()> {
-        if self.transactions.head().meta.lineage().fork_depth() != cold.depth() {
+        if self.transactions.head().meta.fork_depth() != cold.depth() {
             return Err(Anomaly::fault("rtdb/fork-depth-mismatch", "A root's fork depth is not the one its fold carries"));
         }
         Ok(())
@@ -414,7 +414,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.retention().readable_window(), head.meta.oldest_pin()));
+            let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
             state.transactions.rebase(HeadState { catalog, ..head }).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -472,7 +472,7 @@ impl Committed {
 
     /// The position after which a watch reads Store changes: from the roots and the fold, whatever the log retains.
     pub fn retained_changes_after(&self) -> Result<u64> {
-        Ok(self.store_purge_floor.max(self.transactions.head().meta.store().history_floor()))
+        Ok(self.store_purge_floor.max(self.transactions.head().meta.store_history_floor()))
     }
 
     /// Validate a materialized Store reply against the current log, without applying its suffix.
@@ -480,7 +480,7 @@ impl Committed {
         &self, db_log: &SegmentLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
     ) -> Result<()> {
         let head = self.transactions.head();
-        let floor = self.store_purge_floor.max(head.meta.store().history_floor());
+        let floor = self.store_purge_floor.max(head.meta.store_history_floor());
         crate::store_delivery::require_retained_store_delivery(
             db_log, head, buffers, self.applied_log_head(), floor, oldest, served, ranges,
         ).await
@@ -569,8 +569,8 @@ impl Committed {
             && !self.rooted(lsn)?
         {
             let head = self.transactions.head();
-            if head.meta.lineage().edge().is_some_and(|edge| edge.predecessor.through.0 <= *at)
-                && head.meta.lineage().fork_caps().iter().all(|cap| cap.at <= *at)
+            if head.meta.fork_edge().is_some_and(|edge| edge.predecessor.through.0 <= *at)
+                && head.meta.fork_caps().iter().all(|cap| cap.at <= *at)
             {
                 let localized = head.localize_fork_pages().await?;
                 self.transactions.rebase(localized)?;
@@ -631,7 +631,7 @@ impl Committed {
                 };
                 if self.root.is_some() || Some(self.coordinates.position(lsn)?) != at.checked_add(1)
                     || self.head.0.checked_add(1) != Some(lsn.0)
-                    || self.transactions.head().meta.lineage().birth_edge() != Some(expected)
+                    || self.transactions.head().meta.birth_edge() != Some(expected)
                 {
                     return Err(invalid("A fork child's basis is its first record"));
                 }
@@ -669,12 +669,12 @@ impl Committed {
 
                         let marker = self.coordinates.position(lsn)?;
                         let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
-                        let lineage = self.transactions.head().meta.lineage();
+                        let meta = &self.transactions.head().meta;
                         let matches_basis = match proof {
-                            RestoreCutProof::ForkBirth(_) => lineage.succeeds_loss().is_none()
-                                && lineage.birth_edge().is_some_and(|edge| *position <= edge.predecessor.through.0),
-                            RestoreCutProof::DeclaredLoss(loss) => lineage.succeeds_loss() == Some(loss.predecessor)
-                                && *position == lineage.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
+                            RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
+                                && meta.birth_edge().is_some_and(|edge| *position <= edge.predecessor.through.0),
+                            RestoreCutProof::DeclaredLoss(loss) => meta.succeeds_loss() == Some(loss.predecessor)
+                                && *position == meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0),
                             _ => true,
                         };
                         if scope.database != self.transactions.head().cut().basis.database_id()
@@ -798,14 +798,14 @@ impl Committed {
                     let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                         (Some(root), _) if self.names_newest_root()? => {
                             let meta = root.fold_meta::<FoldMeta>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
-                            ((**root).clone(), meta.retention().readable_window())
+                            ((**root).clone(), meta.readable_window())
                         }
                         (Some(_), _) => return Err(invalid("The re-published root is not the applied catalog")),
                         (None, cut) => {
                             let head = self.transactions.head();
                             let meta = cut.as_ref().map_or(head.meta.as_ref(), |cut| cut.meta.as_ref())
                                 .compact_writer_history(root_publish.writer_history_floor)?;
-                            (head.catalog.with_fold_meta(&meta)?, meta.retention().readable_window())
+                            (head.catalog.with_fold_meta(&meta)?, meta.readable_window())
                         }
                     };
                     // An image naming a sketch page the root does not name as it does has no digest, and differs.
@@ -860,7 +860,7 @@ impl Committed {
                 }
                 let reclaim = matches!(&entry.record, Record::StorePurgeReclaim { .. });
                 let meta = &self.transactions.head().meta;
-                let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store().history_floor();
+                let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store_history_floor();
                 if !advances
                     || self.transactions.recover_pending().is_some()
                     || self.transactions.pending_erasure().is_some()

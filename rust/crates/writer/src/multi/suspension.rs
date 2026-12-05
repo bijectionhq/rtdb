@@ -2,6 +2,7 @@
 //! before the seal that won its seat: while the database is suspended it commits nothing but an erase, and admits no
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
+use rtdb_fold::meta::FoldMetaView;
 use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::log_record::Record;
@@ -158,7 +159,7 @@ impl WriteView<'_> {
                 let position = error.context.get("position").and_then(|at| at.as_u64()).unwrap_or(end);
                 SegmentReading::NonErase { from, end, position }
             }
-            Ok(_) | Err(_) => SegmentReading::Unread { from, end, erase_by: self.database.head().meta.erasure().earliest_erase_by(u64::MAX) },
+            Ok(_) | Err(_) => SegmentReading::Unread { from, end, erase_by: self.database.head().meta.earliest_erase_by(u64::MAX) },
         }))
     }
 }

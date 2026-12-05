@@ -1,4 +1,4 @@
-use rtdb_fold::{meta::{Visibility, scoped_publication_version}, persisted::visible_to_labels};
+use rtdb_fold::{meta::{FoldMetaView, Visibility, scoped_publication_version}, persisted::visible_to_labels};
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, applied_cut::Cut, rtdb_v1::{Basis, LabelScope}, scoped_hold::ScopedHold};
 
@@ -9,7 +9,7 @@ pub async fn open_hold(
     id: [u8; 16], now: impl FnOnce() -> Timestamp,
 ) -> Result<ScopedHold> {
     let head = captured.fold();
-    let held = head.meta.retention().scoped_hold(id, receipt_namespace).ok_or_else(|| {
+    let held = head.meta.scoped_hold(id, receipt_namespace).ok_or_else(|| {
         Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
     })?;
     let at = captured.exact(storage, held.basis).await?;
@@ -21,7 +21,7 @@ pub async fn check_hold(
     head: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
     id: [u8; 16], now: Timestamp, raw: Cut, basis: Basis,
 ) -> Result<()> {
-    let publication = match head.fold().meta.retention().scoped_hold(id, receipt_namespace) {
+    let publication = match head.fold().meta.scoped_hold(id, receipt_namespace) {
         Some(hold) => scoped_hold_publication(head, storage, hold, raw, labels).await?,
         None => None,
     };
@@ -29,7 +29,7 @@ pub async fn check_hold(
 }
 
 pub fn label_columns(head: &CapturedHead, at: Timestamp) -> Vec<(TableRef, String)> {
-    head.fold().meta.definitions().tables_at(at)
+    head.fold().meta.tables_at(at)
         .filter_map(|(table, definition)| {
             definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
         })
@@ -41,7 +41,7 @@ pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Timestamp, event
 }
 
 fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
-    head.fold().meta.definitions().definition_at(table, at)
+    head.fold().meta.definition_at(table, at)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref())
 }
 

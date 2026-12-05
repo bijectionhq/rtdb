@@ -27,6 +27,7 @@
 //! log holds every record since the first attempt with none under its key. Otherwise it is refused [`KEY_EXPIRED`], so
 //! an erase never commits twice.
 
+use rtdb_fold::meta::FoldMetaView;
 use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
@@ -92,7 +93,7 @@ impl AdapterErase<'_> {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, ERASE_FAMILY_FORBIDDEN,
                 "Only the lineage root may erase across its family"));
         }
-        let erasable = match head.meta.definitions().definition(&table, head.meta.head().basis) {
+        let erasable = match head.meta.definition(&table, head.meta.head().basis) {
             Some(definition) => definition.erasable,
             None if head.snapshot.tables().contains(&table) => false,
             _ => return Err(Anomaly::new(AnomalyCategory::NotFound, UNKNOWN_TABLE, format!("The table {table} is not defined"))),
@@ -234,7 +235,7 @@ impl AdapterErase<'_> {
             Outcome::Refused { error } => return Err(error),
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "An erase recorded an outcome other than its effect")),
         }
-        let erase_by = open_deadline(self.db.head().meta.erasure().erase_by(receipt.basis.position()))
+        let erase_by = open_deadline(self.db.head().meta.erase_by(receipt.basis.position()))
             .or_else(|| armed_deadline(receipt.erasure))
             .ok_or_else(|| Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline"))?;
         let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
@@ -304,7 +305,7 @@ impl AdapterErase<'_> {
     /// Whether this database holds its lineage family's root authority: it has no ancestor, or every ancestor it has
     /// was declared lost and succeeded, through the losses, by this database.
     async fn is_lineage_root(&self, meta: &rtdb_fold::meta::FoldMeta) -> Result<bool> {
-        let ancestors: Vec<uuid::Uuid> = meta.lineage().ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let ancestors: Vec<uuid::Uuid> = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
         let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
         let mut successor = self.site.database;

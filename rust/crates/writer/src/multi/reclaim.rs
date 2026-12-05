@@ -3,6 +3,7 @@
 //!
 //! Every pass recomputes from the folded state, so a pass a crash cut short is finished by the next.
 
+use rtdb_fold::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
@@ -76,7 +77,7 @@ impl ErasureWork<'_> {
     async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         self.database.authority()?;
         let meta = Arc::clone(&self.database.state().transactions.head().meta);
-        let vault = self.database.custody.tokens().custody_vault().with_origins(meta.custody().origins());
+        let vault = self.database.custody.tokens().custody_vault().with_origins(meta.custody_origins());
         let mut owed = Vec::new();
         for (group, revoked) in own_revocations(&meta) {
             if !vault.destroyed(group).await? { owed.push((group, revoked)); }
@@ -85,7 +86,7 @@ impl ErasureWork<'_> {
         self.database.erasure().record_revocations(&meta).await?;
         let own = self.database.options.database;
         let custody_groups = self.database.options.domain_storage.discharge_custody_destroys(own).await?;
-        self.database.erasure().settle_custody(meta.custody().latest_revocation());
+        self.database.erasure().settle_custody(meta.latest_custody_revocation());
         Ok(ReclaimedKeys { custody_groups })
     }
 
@@ -155,7 +156,7 @@ impl ErasureView<'_> {
         let Some(committed) = self.database.committed.as_ref() else { return Vec::new() };
         let meta = &committed.transactions.head().meta;
         self.database.ledger_reads.current().revoked_groups().iter().copied()
-            .filter(|group| meta.custody().group_live(*group).unwrap_or(false))
+            .filter(|group| meta.custody_group_live(*group).unwrap_or(false))
             .collect()
     }
 
@@ -166,10 +167,10 @@ impl ErasureView<'_> {
     /// descendants at least once, from the pass that settles it.
     async fn record_revocations(&self, meta: &rtdb_fold::meta::FoldMeta) -> Result<()> {
         let settled = self.database.custody.settled();
-        if meta.custody().latest_revocation() == settled { return Ok(()); }
+        if meta.latest_custody_revocation() == settled { return Ok(()); }
         let own = meta.head().basis.database_id();
         let mut by_position = std::collections::BTreeMap::<u64, Vec<[u8; 16]>>::new();
-        for (group, basis) in meta.custody().revocations().filter(|(_, basis)| basis.database_id() == own) {
+        for (group, basis) in meta.custody_revocations().filter(|(_, basis)| basis.database_id() == own) {
             by_position.entry(basis.position()).or_default().push(group);
         }
         if by_position.is_empty() { return Ok(()); }
@@ -228,7 +229,7 @@ impl ErasureView<'_> {
     /// A database with no recovered prefix (not yet opened, or withdrawn) owes nothing it could act on yet.
     pub fn revocation_owed(&self) -> bool {
         let Some(committed) = self.database.committed.as_ref() else { return false };
-        let latest = committed.transactions.head().meta.custody().latest_revocation();
+        let latest = committed.transactions.head().meta.latest_custody_revocation();
         latest.is_some() && self.database.custody.settled() != latest
             || self.inherited_revocation_owed()
     }
@@ -239,13 +240,13 @@ impl ErasureView<'_> {
         if self.inherited_revocation_owed() { return true; }
         if !self.revocation_owed() { return false; }
         let meta = Arc::clone(&self.database.state().transactions.head().meta);
-        let vault = self.database.custody.tokens().custody_vault().with_origins(meta.custody().origins());
-        for (group, _) in meta.custody().revocations() {
+        let vault = self.database.custody.tokens().custody_vault().with_origins(meta.custody_origins());
+        for (group, _) in meta.custody_revocations() {
             if vault.owns(group) && !vault.destroyed(group).await.unwrap_or(false) {
                 return true;
             }
         }
-        self.settle_custody(meta.custody().latest_revocation());
+        self.settle_custody(meta.latest_custody_revocation());
         false
     }
 
@@ -256,7 +257,7 @@ impl ErasureView<'_> {
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses
     /// where the fold holds none, as for an erase inherited through a fork.
     pub(super) fn erasure_deadline(&self, erase: Pos) -> Result<Timestamp> {
-        let deadline = self.database.state().transactions.head().meta.erasure().erase_by(erase.0);
+        let deadline = self.database.state().transactions.head().meta.erase_by(erase.0);
         retirement_deadline(deadline).ok_or_else(|| rtdb_types::Anomaly::fault(
             "rtdb.multi/erasure-deadline-unknown", format!("The erase at {} has no legal deadline", erase.0),
         ))
@@ -274,5 +275,5 @@ impl ErasureView<'_> {
 /// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
 fn own_revocations(meta: &rtdb_fold::meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
     let own = meta.head().basis.database_id();
-    meta.custody().revocations().filter(move |(group, _)| meta.custody().origin(*group) == Some(own))
+    meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
 }

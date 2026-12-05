@@ -11,7 +11,7 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 pub(crate) use rtdb_fold::meta::{FoldMeta, FoldMetaEffect};
-use rtdb_fold::meta::{CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
+use rtdb_fold::meta::{FoldMetaView, CountRange, CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, IndexDefinition, group_counts_table};
 pub use rtdb_fold::head::HeadState;
 pub(crate) use rtdb_types::applied_cut::Cut;
 use rtdb_fold::live::TransactionBuffer;
@@ -399,7 +399,7 @@ fn stage_over(
 fn renewed_tables(before: &FoldMeta, effects: &[Effect]) -> BTreeSet<TableRef> {
     effects.iter().filter_map(|effect| match effect {
         Effect::Meta(FoldMetaEffect::Define { table, definition })
-            if !definition.dropped && before.definitions().definition(table, before.head().basis).is_some_and(|previous| previous.dropped) =>
+            if !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped) =>
                 Some(table.clone()),
         _ => None,
     }).collect()

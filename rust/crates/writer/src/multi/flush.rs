@@ -3,6 +3,7 @@
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
 //! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
+use rtdb_fold::meta::FoldMetaView;
 use futures::StreamExt;
 use logkeeper_contract::{Head, Versioned};
 use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
@@ -460,7 +461,7 @@ impl FlushWriter<'_> {
     /// log does not yet carry, so that `last_masking` passes every puncture that may have taken a page a cut below read.
     /// One listing per ledger of the chain.
     pub(super) async fn log_punctures(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
+        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
@@ -510,11 +511,11 @@ impl FlushWriter<'_> {
         let publication = self.database.flush_read().publications().publication();
         let (root_publish, catalog) = self.database.flush_cut.root_publish(&catalog, &since, through, t_through, chain, reader_lease_floor, writer_history_floor, &publication).await?;
         self.database.flush_read().advance_restorable_floor(
-            writer_epoch, t_through, meta.retention().readable_window(), 0,
+            writer_epoch, t_through, meta.readable_window(), 0,
         ).await?;
         let retires = self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
-        self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.lineage().fork_depth()).await?;
+        self.database.flush_read().put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         if !self.database.state().transactions.head().catalog.sketch_drops(&self.database.ledger_reads.current()).is_empty() {
             return Ok(None);
@@ -573,7 +574,7 @@ impl FlushWriter<'_> {
             return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
                 "The publication drops versions a hold or the history floor still keeps"));
         }
-        let restored = state.transactions.head().meta.lineage().restores().last().map(|restore| restore.at);
+        let restored = state.transactions.head().meta.restores().last().map(|restore| restore.at);
         if !record.publication().inputs.is_empty() && restored.is_some_and(|at| record.publication().base.0 < at) {
             return Err(Anomaly::incorrect("rtdb/publish-before-restore",
                 "The job was planned before a restore, so it read the restored files uncapped"));
@@ -582,7 +583,7 @@ impl FlushWriter<'_> {
         if decision == Decision::Applied {
             let record = carry_ordered_packs(state.transactions.head(), record).await?;
             rtdb_keys::storage::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
-            let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
+            let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
                 return Err(rtdb_fold::ledger::erase_ledger::overtaken_refusal());
@@ -726,19 +727,19 @@ impl FlushWriter<'_> {
             reader_lease_floor, writer_history_floor, &publication).await?;
         if self.database.db_log.seat().is_some() {
             self.database.flush_read().advance_restorable_floor(
-                writer_epoch, meta.head().system_time, meta.retention().readable_window(), 0,
+                writer_epoch, meta.head().system_time, meta.readable_window(), 0,
             ).await?;
         }
         self.database.flush_read().record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.database.flush_read().register_roots(writer_epoch, Some(&root_publish)).await?;
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.lineage().fork_depth() })
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
     }
 }
 
 impl FlushRead<'_> {
     pub(super) async fn advance_history_floor(&self, writer_epoch: WriterEpoch) -> Result<Versioned<Head>> {
         let head = self.database.state().transactions.head();
-        self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.retention().readable_window(), 0).await
+        self.advance_restorable_floor(writer_epoch, head.cut().system_time, head.meta.readable_window(), 0).await
     }
 
     /// Reserve the floor before a publication or Store purge can make an old cut
@@ -787,23 +788,23 @@ impl FlushRead<'_> {
     fn reader_lease_floor(&self, meta: &FoldMeta) -> Timestamp {
         let head = self.database.state().transactions.head();
         let mut history = head.catalog.fold().clone();
-        history.fold_publish(meta.head().system_time, meta.retention().readable_window(), head.meta.oldest_pin());
+        history.fold_publish(meta.head().system_time, meta.readable_window(), head.meta.oldest_pin());
         self.database.reader_leases.horizon(history.read_floor())
     }
 
     async fn writer_history_floor(&self, meta: &FoldMeta, through: Pos, reader_lease_floor: Timestamp) -> Result<u64> {
-        if meta.store().writers().is_empty() || reader_lease_floor == Timestamp::MIN {
+        if !meta.has_store_writer_fences() || reader_lease_floor == Timestamp::MIN {
             return Ok(0);
         }
         let store = self.database.store.as_ref();
         let db = self.database.options.database;
         let head = self.database.state().transactions.head();
         let lease = rtdb_fold::persisted::batch_written_at(head, &self.database.buffers, reader_lease_floor).await?;
-        let pins = meta.retention().fork_pins().map(|(_, pin)| pin.at).min();
+        let pins = meta.fork_pins().map(|(_, pin)| pin.at).min();
         let edges = rtdb_keys::storage::crypt::lineage::lineage(store, db).await?;
         let edge_pin = edges.edges.values().flat_map(|edge| edge.pinned().map(|(at, _)| *at)).min();
         let oldest_root = rtdb_fold::placed_roots::oldest_root_position(store, db).await?;
-        Ok([oldest_root, pins, edge_pin, meta.retention().oldest_scoped_hold_basis(), Some(lease), Some(through.0)]
+        Ok([oldest_root, pins, edge_pin, meta.oldest_scoped_hold_basis(), Some(lease), Some(through.0)]
             .into_iter().flatten().min().unwrap_or(0))
     }
 
@@ -819,7 +820,7 @@ impl FlushRead<'_> {
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
     async fn rerun_erasures(&self) {
-        let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
+        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         match self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await {
             Ok(chain) => for issuer in chain {
@@ -934,7 +935,7 @@ impl FlushRead<'_> {
         let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
         let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
         let pending = extra.map(registered);
-        let pins = state.transactions.head().meta.retention().fork_pins()
+        let pins = state.transactions.head().meta.fork_pins()
             .map(|(child, pin)| RegisteredPin { child: uuid::Uuid::from_bytes(child), root: (pin.at, pin.root) })
             .collect();
         let archive_floor = match self.database.db_log.seat() {
@@ -1020,7 +1021,7 @@ async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<
         takes_l0 |= file.class == rtdb_format::trie::FileClass::L0;
         if (file.class != rtdb_format::trie::FileClass::L0 && (file.level != 1 || file.class != rtdb_format::trie::FileClass::Current))
             || tries.revoked()[index]
-            || head.meta.lineage().inherited_cap(tries.capped_at()[index]).is_some()
+            || head.meta.inherited_cap(tries.capped_at()[index]).is_some()
         {
             return Ok(record);
         }

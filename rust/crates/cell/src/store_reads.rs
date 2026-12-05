@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::{
@@ -106,14 +107,14 @@ impl StoreReads for WholeStore<'_> {
     }
 }
 
-/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_fold::meta::Lineage::feed_bound`] allows: a
+/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_fold::meta::FoldMetaView::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub async fn store_touches(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
 ) -> Result<StoreTouches> {
     let store = BTreeSet::from([store_table()]);
     let bound = if after.position() <= through.position() {
-        head.fold().meta.lineage().feed_bound(after.position(), through.position())?
+        head.fold().meta.feed_bound(after.position(), through.position())?
     } else {
         rtdb_types::applied_cut::FeedBound { restored: None, through: through.position(), stop: None }
     };
@@ -123,13 +124,13 @@ pub async fn store_touches(
 
 pub fn require_unlabelled_store(head: &CapturedHead) -> Result<()> {
     let meta = &head.fold().meta;
-    if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
+    if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
     }
     Ok(())
 }
 /// The store keys each batch of a feed's page touched, the position the page reads through, and the restore marker
-/// [`rtdb_fold::meta::Lineage::feed_bound`] reports for it.
+/// [`rtdb_fold::meta::FoldMetaView::feed_bound`] reports for it.
 pub struct StoreTouches {
     index: StoreWatchIndex,
     pub through: Basis,
@@ -193,7 +194,7 @@ pub struct RetainedStoreChanges {
 pub async fn read_store_changes(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, after: Basis, upper: u64,
 ) -> Result<RetainedStoreChanges> {
-    let bound = head.fold().meta.lineage().feed_bound(after.position(), upper.max(after.position()))?;
+    let bound = head.fold().meta.feed_bound(after.position(), upper.max(after.position()))?;
     let batches = read_applied_batches(head, storage, memory, &BTreeSet::from([store_table()]), after.position(), bound.through).await?;
     Ok(RetainedStoreChanges { batches, through: Basis::new(head.cut().basis.database_id(), bound.through), restored: bound.restored })
 }

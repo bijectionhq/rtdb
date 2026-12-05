@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use logkeeper_contract::{BatchSeal, Head, Lsn, Refusal, SegmentRef, Versioned};
 use rtdb_keys::storage::seal_archive::{Archive, SegmentRange};
 use rtdb_types::seal_pack::{self, malformed as invalid_evidence};
@@ -35,7 +36,7 @@ impl WriteView<'_> {
         if at > state.head {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
-        let inherited_through = state.transactions.head().meta.lineage().birth_edge().map_or(0, |edge| edge.predecessor.through.0);
+        let inherited_through = state.transactions.head().meta.birth_edge().map_or(0, |edge| edge.predecessor.through.0);
         let committed = at.0 > inherited_through;
         let holding = match (self.cut_segment(at).await?, parked) {
             (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
@@ -105,7 +106,7 @@ impl WriteView<'_> {
     }
 
     fn birth_segment(&self, segment: &SegmentRef) -> bool {
-        self.database.state().transactions.head().meta.lineage().birth_edge()
+        self.database.state().transactions.head().meta.birth_edge()
             .is_some_and(|edge| edge.predecessor.through.0.checked_add(1) == Some(segment.genesis.base.0))
     }
 

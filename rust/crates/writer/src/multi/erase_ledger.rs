@@ -1,6 +1,7 @@
 //! The writer's side of the erase ledger (`rtdb_fold::ledger::erase_ledger`): the entry each erase owes is written before the
 //! erase is acknowledged, and a writer that stopped between the two writes it on its next pass.
 
+use rtdb_fold::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_fold::erase_mask::LedgerMark;
@@ -74,7 +75,7 @@ impl ErasureView<'_> {
         let Some(owed) = self.database.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {
             return Ok(());
         };
-        let Some(erase_by) = open_deadline(self.database.state().transactions.head().meta.erasure().erase_by(position)) else {
+        let Some(erase_by) = open_deadline(self.database.state().transactions.head().meta.erase_by(position)) else {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
         };
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
@@ -87,7 +88,7 @@ impl ErasureView<'_> {
         };
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_keys::storage::crypt::lineage::descendants(store, database).await?).collect();
-        let source_cursor = self.database.state().transactions.head().meta.source().cursor().cloned();
+        let source_cursor = self.database.state().transactions.head().meta.source_cursor().cloned();
         let publication = self.database.flush_read().publications().publication();
         rtdb_fold::ledger::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,

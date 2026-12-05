@@ -31,9 +31,11 @@ mod scoped_hold;
 mod source;
 mod store_fence;
 mod store_floor;
+mod view;
+pub use view::FoldMetaView;
 pub use addresses::Addresses;
 pub use erasure::LEGAL_ERASURE_BOUND;
-pub use erasure::Erasure;
+pub(crate) use erasure::Erasure;
 pub use fork_child::fork_depth_overflow;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
@@ -41,12 +43,12 @@ pub use pins::HeldPin;
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyInventory};
-pub use custody::Custody;
-pub use lineage::Lineage;
-pub use definitions::Definitions;
+pub(crate) use custody::Custody;
+pub(crate) use lineage::Lineage;
+pub(crate) use definitions::Definitions;
 use crate::meta::format_floor::FormatFloor;
-pub use source::Source;
-pub use retention::Retention;
+pub(crate) use source::Source;
+pub(crate) use retention::Retention;
 pub use custody_placement::{
     CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
     PlacedOccurrence, ReservationRequest,
@@ -60,7 +62,7 @@ use rtdb_types::scoped_hold::ScopedHoldCommand;
 #[cfg(test)]
 use rtdb_types::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
-pub use store_fence::StoreFence;
+pub(crate) use store_fence::StoreFence;
 use rtdb_types::applied_cut::{Cut, RestoreMark};
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 use crate::store_writer::WriterHistory;
@@ -620,13 +622,13 @@ impl FoldMeta {
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.head.witnessed_lo }
-    pub fn lineage(&self) -> &Lineage { &self.lineage }
-    pub fn erasure(&self) -> &Erasure { &self.erasure }
-    pub fn definitions(&self) -> &Definitions { &self.definitions }
-    pub fn retention(&self) -> &Retention { &self.retention }
-    pub fn store(&self) -> &StoreFence { &self.store }
-    pub fn custody(&self) -> &Custody { &self.custody }
-    pub fn source(&self) -> &Source { &self.source }
+    pub(crate) fn lineage(&self) -> &Lineage { &self.lineage }
+    pub(crate) fn erasure(&self) -> &Erasure { &self.erasure }
+    pub(crate) fn definitions(&self) -> &Definitions { &self.definitions }
+    pub(crate) fn retention(&self) -> &Retention { &self.retention }
+    pub(crate) fn store(&self) -> &StoreFence { &self.store }
+    pub(crate) fn custody(&self) -> &Custody { &self.custody }
+    pub(crate) fn source(&self) -> &Source { &self.source }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 

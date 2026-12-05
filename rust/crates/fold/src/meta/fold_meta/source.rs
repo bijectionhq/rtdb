@@ -35,7 +35,7 @@ pub struct Reinstated {
 /// The external source this database declared, or inherited from a fork parent, which then owns it, and what its
 /// bindings have read.
 #[derive(Clone, Debug, Default)]
-pub struct Source {
+pub(crate) struct Source {
     pub(super) binding: Option<SourceBinding>,
     pub(super) cursor: Option<SourceCursor>,
     /// The furthest any binding of the source read: a rebind starts below it, and its rows below it replay through the

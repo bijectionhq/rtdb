@@ -1,5 +1,6 @@
 //! The handoff between a database writer and an upstream source driver.
 
+use rtdb_fold::meta::FoldMetaView;
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -102,7 +103,7 @@ impl SourceStart {
     /// The running source's binding and where it starts reading; `None` when the database runs none.
     pub fn running(meta: &FoldMeta) -> Option<(SourceBinding, SourceStart)> {
         let binding = meta.running_source()?.clone();
-        let start = SourceStart { bound_at: binding.bound_at, cursor: meta.source().cursor().cloned() };
+        let start = SourceStart { bound_at: binding.bound_at, cursor: meta.source_cursor().cloned() };
         Some((binding, start))
     }
 }

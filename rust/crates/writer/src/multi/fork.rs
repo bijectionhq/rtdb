@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::Record;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_fold::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_types::lineage::{Digest, ForkFilter, LineageDbId};
@@ -171,8 +171,8 @@ impl Forks<'_> {
                 return Err(Anomaly::fault("rtdb/fork-root-behind", "The fork's root does not reach the head it was cut through"));
             }
             let through = head.meta.head().system_time;
-            let depth = head.meta.lineage().fork_depth().saturating_add(1);
-            let window = head.meta.retention().readable_window();
+            let depth = head.meta.fork_depth().saturating_add(1);
+            let window = head.meta.readable_window();
             Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth, window })
         }).await
     }
@@ -183,9 +183,9 @@ impl Forks<'_> {
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
             let head = self.database.state().transactions.head();
-            let lineage = head.meta.lineage();
-            let edge = lineage.edge();
-            let at = lineage.fork_caps().iter().map(|cap| cap.at)
+            let meta = &head.meta;
+            let edge = meta.fork_edge();
+            let at = meta.fork_caps().iter().map(|cap| cap.at)
                 .chain(edge.map(|edge| edge.predecessor.through.0)).max();
             let Some(at) = at else { return Ok(false) };
             let writer_epoch = self.database.authority()?;
@@ -207,7 +207,7 @@ impl Forks<'_> {
             if rtdb_keys::storage::disposal::disposed(self.database.store.as_ref(), child.0).await? {
                 return Err(Anomaly::incorrect("rtdb/fork-child-disposed", "The fork child has been disposed"));
             }
-            if let Some(pin) = self.database.state().transactions.head().meta.retention().fork_pin(child.0.as_bytes()) {
+            if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(child.0.as_bytes()) {
                 return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
             }
             let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
@@ -226,7 +226,7 @@ impl Forks<'_> {
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
     /// Once the registry no longer pins them, the tombstone of each released child that has left the lineage goes.
     pub(super) async fn release_forks(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let children: Vec<Uuid> = self.database.state().transactions.head().meta.retention().fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
+        let children: Vec<Uuid> = self.database.state().transactions.head().meta.fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
         let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
@@ -273,14 +273,14 @@ impl<'a> ForkHistory<'a> {
     /// Reads the folded head and its batch times, with no flush and no hold.
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.database.state().transactions.head().clone();
-        let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
+        let floor = self.database.state().store_purge_floor.max(head.meta.store_history_floor());
         rtdb_fold::persisted::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
     }
 
     /// The floor a keeper witness permits a parked collector to publish.
     pub async fn retention_floor(&self, witnessed: Option<Timestamp>) -> Result<RestorableFloor> {
         let head = self.database.state().transactions.head();
-        self.project_floor(head.cut().system_time, head.meta.retention().readable_window(), 0, witnessed).await
+        self.project_floor(head.cut().system_time, head.meta.readable_window(), 0, witnessed).await
     }
 
     pub(super) async fn project_floor(
@@ -302,12 +302,12 @@ impl<'a> ForkHistory<'a> {
             };
             position = position.min(held);
         }
-        position = position.max(store_floor).max(state.store_purge_floor).max(head.meta.store().history_floor());
+        position = position.max(store_floor).max(state.store_purge_floor).max(head.meta.store_history_floor());
         // The annex records a sealed cut from this database's own log. Its birth proof covers the inherited boundary.
-        if head.meta.lineage().birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0) {
+        if head.meta.birth_edge().is_some_and(|edge| position <= edge.predecessor.through.0) {
             return Ok(RestorableFloor::default());
         }
-        for restore in head.meta.lineage().restores() {
+        for restore in head.meta.restores() {
             if restore.position < position && position < restore.at { position = restore.at; }
         }
         if position > state.head.0 {
@@ -360,7 +360,7 @@ impl Forks<'_> {
             let t_through = root_publish.t_through;
             rtdb_keys::storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
             let parent = self.root_checkpoint(self.database.state().coordinates.lsn(at)?).await?;
-            let window = self.database.state().transactions.head().meta.retention().readable_window();
+            let window = self.database.state().transactions.head().meta.readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
         }).await
     }
@@ -436,7 +436,7 @@ impl Forks<'_> {
         let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
         self.database.install_committed(state);
         let cap = self.fork_cap(from).await?;
-        let window = self.database.state().transactions.head().meta.retention().readable_window();
+        let window = self.database.state().transactions.head().meta.readable_window();
         Ok(ForkPoint { at: point.0, root: point.1, cap, depth, window })
     }
 
@@ -445,14 +445,14 @@ impl Forks<'_> {
     async fn fork_cap(&self, from: ForkFrom) -> Result<Option<Timestamp>> {
         let state = self.database.state();
         let head = state.transactions.head();
-        let floor = state.store_purge_floor.max(head.meta.store().history_floor());
+        let floor = state.store_purge_floor.max(head.meta.store_history_floor());
         rtdb_fold::persisted::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
     }
 }
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_fold::meta::FoldMeta) -> Result<u32> {
-    meta.lineage().fork_depth().checked_add(1)
+    meta.fork_depth().checked_add(1)
         .ok_or_else(rtdb_fold::meta::fork_depth_overflow)
 }
 

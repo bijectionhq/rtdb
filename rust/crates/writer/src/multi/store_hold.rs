@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::{collections::BTreeSet, time::{Duration, SystemTime}};
 
 use rtdb_types::store::hold::{StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, StoreWatchReceiver};
@@ -104,7 +105,7 @@ pub(super) enum StoreReadPoint {
 }
 
 fn require_plain_store(meta: &FoldMeta) -> Result<()> {
-    if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
+    if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb.store/unsupported",
             "The ordered-bytes store serves only an unlabelled database"));
     }
@@ -134,7 +135,7 @@ impl StoreRetention<'_> {
     /// Refuses `rtdb/cursor-expired` for a Store read of this database at `basis` below the admitted Store floor.
     pub fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
         let state = self.database.state();
-        let floor = state.store_purge_floor.max(state.transactions.head().meta.store().history_floor());
+        let floor = state.store_purge_floor.max(state.transactions.head().meta.store_history_floor());
         if basis.database_id() == self.database.database_id() && basis.position() < floor {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The requested basis precedes the admitted Store floor"));
         }
@@ -190,7 +191,7 @@ impl StoreRetention<'_> {
         let state = self.database.state();
         let head = self.database.durable_transactions().head();
         require_plain_store(&head.meta)?;
-        let floor = state.store_purge_floor.max(head.meta.store().history_floor());
+        let floor = state.store_purge_floor.max(head.meta.store_history_floor());
         let expired = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
             "The requested basis precedes the admitted Store floor");
         let basis = match point {
@@ -242,7 +243,7 @@ impl StoreRetention<'_> {
         let lease = self.database.reader_leases.turn(retained_from, expires_at, lease_floor, watch);
         Ok(StoreReadTurn {
             basis, retained_from, expires_at, deadline, retained_transport: watch.is_some(), epoch: writer.epoch.0,
-            writer_fence_position: head.meta.store().writers().writer_fence_position(), lease,
+            writer_fence_position: head.meta.writer_fence_position(), lease,
         })
     }
 
@@ -341,7 +342,7 @@ impl StoreRetention<'_> {
         require_plain_store(meta)?;
         let registered = self.database.reader_leases.contains(&turn.lease);
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
-            meta.store().writers().writer_fence_position(),
+            meta.writer_fence_position(),
             turn.writer_fence_position, turn.deadline.is_live(), registered)
         {
             return Err(stale_read_turn());
@@ -372,7 +373,7 @@ impl StoreRetention<'_> {
             let state = self.database.state();
             let head = state.transactions.head();
             require_plain_store(&head.meta)?;
-            if basis.position() < state.store_purge_floor.max(head.meta.store().history_floor()) {
+            if basis.position() < state.store_purge_floor.max(head.meta.store_history_floor()) {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                     "The requested basis precedes the admitted Store floor"));
             }

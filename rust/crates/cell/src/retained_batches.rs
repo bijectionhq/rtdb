@@ -6,7 +6,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
-use rtdb_fold::meta::{store_rows::StoreReads, store_rows::store_key};
+use rtdb_fold::meta::{FoldMetaView, store_rows::StoreReads, store_rows::store_key};
 use rtdb_fold::store::watch::StoreWatchIndex;
 use rtdb_types::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
@@ -57,25 +57,25 @@ impl<'a> FeedHistory<'a> {
     }
 
     pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_types::applied_cut::FeedBound> {
-        self.0.fold().meta.lineage().feed_bound(after, upper)
+        self.0.fold().meta.feed_bound(after, upper)
     }
 
     pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
-        match self.0.fold().meta.lineage().feed_restore(after, upper) {
+        match self.0.fold().meta.feed_restore(after, upper) {
             rtdb_fold::meta::FeedRestore::Marker(mark) => Some(mark),
             rtdb_fold::meta::FeedRestore::Through(_) => None,
         }
     }
 
     pub fn coverage(&self, floor: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
-        match self.0.fold().meta.lineage().restore_coverage(floor) {
+        match self.0.fold().meta.restore_coverage(floor) {
             rtdb_fold::meta::RestoreCoverage::Last(mark) => Some(mark),
             rtdb_fold::meta::RestoreCoverage::None => None,
         }
     }
 
     pub fn restore_cap(&self, position: u64) -> Option<u64> {
-        self.0.fold().meta.lineage().restores().iter().rev()
+        self.0.fold().meta.restores().iter().rev()
             .find(|restore| restore.position < position && position < restore.at)
             .map(|restore| restore.position)
     }
@@ -90,7 +90,7 @@ pub async fn read_applied_batches(
     head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
-    head.fold().meta.lineage().check_feed_resume(after)?;
+    head.fold().meta.check_feed_resume(after)?;
     let current = head.cut();
     let upper = upper.min(current.basis.position());
     if upper <= after {

@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use super::*;
 
 use rtdb_reclaim::erase::{
@@ -37,8 +38,8 @@ impl TransactState {
 
     /// A stored erase receipt as of this fold: armed once its erase is no longer pending, under its legal deadline.
     pub(super) fn settle_erasure(&self, mut receipt: Receipt) -> Receipt {
-        let erasure = self.head().meta.erasure();
-        receipt.erasure = settle_pending(receipt.erasure, receipt.basis, self.pending_erasure(), |at| erasure.erase_by(at));
+        let meta = &self.head().meta;
+        receipt.erasure = settle_pending(receipt.erasure, receipt.basis, self.pending_erasure(), |at| meta.erase_by(at));
         receipt
     }
 }

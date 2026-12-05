@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result};
@@ -43,7 +44,7 @@ impl ErasureWork<'_> {
     /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
     pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.database.flush_cut.unrooted.take() else { return Ok(()) };
-        let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
+        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = match self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await {
             Ok(chain) => chain,
@@ -85,7 +86,7 @@ impl ErasureWork<'_> {
     }
 
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold::ledger::erase_ledger::AncestorMarks) -> Result<()> {
-        let ancestors = self.database.committed.as_ref().map(|state| state.transactions.head().meta.lineage().ancestors().iter()
+        let ancestors = self.database.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await?;
         let marks = self.database.options.domain_storage.masking_marks();

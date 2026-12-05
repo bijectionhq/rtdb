@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::{CustodyIndex, PublishRecord, log::proto::publication};
 use rtdb_types::object_keys::TrieKey;
@@ -55,7 +56,7 @@ impl CompactionInput {
                 Edge { name: Name::Obj(meta.object.name), digest: meta.object.digest },
                 Edge { name: Name::Obj(metadata_name), digest },
             ],
-            cap: fold.and_then(|fold| fold.lineage().inherited_cap(capped_at)),
+            cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
             data_digest,
             custody: CustodyIndex::of_file(descriptor),
         })
@@ -207,8 +208,8 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
         Anomaly::fault("rtdb.maintenance/publication-table", format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
-    if meta.lineage().inherited_cap(tries.capped_at()[index]).is_none()
-        && !(meta.lineage().edge().is_some() && tries.admitted()[index] == Pos(0))
+    if meta.inherited_cap(tries.capped_at()[index]).is_none()
+        && !(meta.fork_edge().is_some() && tries.admitted()[index] == Pos(0))
     {
         return Ok(None)
     }
@@ -232,7 +233,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     let horizon = horizon.filter(|_| catalog.image_complete(base));
     let meta = catalog.fold_meta::<FoldMeta>()?;
     let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Pos>) =
-        meta.as_ref().map(|meta| meta.custody().revoked_positions().unzip()).unwrap_or_default();
+        meta.as_ref().map(|meta| meta.revoked_custody_positions().unzip()).unwrap_or_default();
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
     for table in catalog.tables() {
@@ -264,7 +265,7 @@ pub async fn inherited_files_remain(catalog: &BoundedCatalog) -> Result<bool> {
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
     let Some(fold) = catalog.fold_meta::<FoldMeta>()? else { return Ok(false) };
-    if !fold.lineage().fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
+    if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
         if tries.capped_at().iter().any(|capped_at| capped_at.0 <= at) { return Ok(true); }
@@ -334,12 +335,12 @@ fn cap_rewrites(
     tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
-    let Some(fold) = fold.filter(|fold| fold.lineage().edge().is_some() || !fold.lineage().fork_caps().is_empty()) else { return Ok(Vec::new()) };
+    let Some(fold) = fold.filter(|fold| fold.fork_edge().is_some() || !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
     tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
         .filter(|((meta, _), (admitted, capped_at))| {
-            let must_rewrite = fold.lineage().inherited_cap(**capped_at).is_some()
-                || fold.lineage().edge().is_some() && **admitted == Pos(0);
+            let must_rewrite = fold.inherited_cap(**capped_at).is_some()
+                || fold.fork_edge().is_some() && **admitted == Pos(0);
             meta.level >= 1 && !taken.contains(&meta.object.name) && must_rewrite
                 && !tainted.contains(&meta.object.name)
         })

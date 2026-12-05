@@ -6,7 +6,7 @@ use rtdb_types::Timestamp;
 use crate::store_writer::WriterHistory;
 
 #[derive(Clone, Debug, Default)]
-pub struct StoreFence {
+pub(crate) struct StoreFence {
     pub(super) history_floor: Option<u64>,
     pub(super) last_reading: Option<Timestamp>,
     pub(super) writers: WriterHistory,

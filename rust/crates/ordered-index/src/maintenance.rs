@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use std::{
@@ -219,7 +220,7 @@ impl OrderedIndexMaintenance {
         let catalog = snapshot.trie_catalog();
         let head = value.head()?;
         if let Some(erase) = head.catalog.last_erase(&definition.table)
-            && !snapshot.lineage_erasures().hold_erase_at(head.meta.lineage().ancestors(), erase.0)
+            && !snapshot.lineage_erasures().hold_erase_at(head.meta.ancestors(), erase.0)
         {
             return Ok(());
         }

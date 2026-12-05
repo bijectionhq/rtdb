@@ -360,7 +360,7 @@ pub(super) async fn check_release_cut(
 #[cfg(test)]
 mod tests {
     use rtdb_cell::transaction::OrderedTransaction;
-    use rtdb_fold::{HeadState, meta::FoldMeta};
+    use rtdb_fold::{HeadState, meta::{FoldMeta, FoldMetaView}};
     use rtdb_cell::custody_retirement::{
         OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
         RegisteredCustodyResponse, original_writer_commitment,
@@ -624,7 +624,7 @@ mod tests {
         let head = driver.state.lock().await.head().clone();
         let occurrence = head
             .meta
-            .custody().placements(head.cut().basis)
+            .custody_placements(head.cut().basis)
             .next()
             .unwrap()
             .occurrence
@@ -736,7 +736,7 @@ mod tests {
             !driver
                 .state.lock().await.head()
                 .meta
-                .custody().releases_drained(GROUP)
+                .custody_releases_drained(GROUP)
         );
 
         *carrier.observation.lock().await = Some(OriginalCarrierReceipt {
@@ -766,7 +766,7 @@ mod tests {
             driver
                 .state.lock().await.head()
                 .meta
-                .custody().releases_drained(GROUP)
+                .custody_releases_drained(GROUP)
         );
         assert!(
             release

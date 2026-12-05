@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use super::*;
 use super::state::View;
 use rtdb_fold::meta::Addresses;
@@ -155,7 +156,7 @@ impl Request {
                 }
                 Assignment(&self.point).check_current(state, now, &authority)?;
                 for group in groups {
-                    if !state.meta().custody().group_live(*group)? {
+                    if !state.meta().custody_group_live(*group)? {
                         return Err(stale());
                     }
                 }
@@ -459,7 +460,7 @@ impl Assignment<'_> {
         if request.ops.is_empty() && request.otherwise.is_empty()
             || request.uses_custody() != custody
             || request.custody_request_digest.is_some()
-            || index.definitions().has_visibility_history()
+            || index.has_visibility_history()
         {
             return Err(denied());
         }
@@ -468,8 +469,8 @@ impl Assignment<'_> {
             .iter()
             .chain(&request.requires)
             .any(|guard| match guard {
-                Guard::Version { table, id, .. } => !custody && index.custody().has_address(table, id, addresses),
-                Guard::CountAtMost { range, .. } => !custody && index.custody().has_relation(&range.table, addresses),
+                Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id, addresses),
+                Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table, addresses),
                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
                 | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                 | Guard::StoreWriterGeneration { .. } => true,
@@ -485,7 +486,7 @@ impl Assignment<'_> {
             }
         }
         let protected = |table: &TableRef, id: &EntityId| {
-            index.custody().has_address(table, id, addresses)
+            index.has_custody_address(table, id, addresses)
                 || placements.get(table).is_some_and(|ids| ids.contains(id))
         };
         for op in request.ops.iter().chain(&request.otherwise) {
@@ -522,7 +523,7 @@ impl Assignment<'_> {
                                 | Declaration::SingleLabelPerTx
                         )
                         && (!matches!(change, Declaration::Ttl(_))
-                            || !index.custody().has_relation(table, addresses)) => {}
+                            || !index.has_custody_relation(table, addresses)) => {}
                 _ => return Err(denied()),
             }
         }
@@ -543,7 +544,7 @@ impl Assignment<'_> {
             Authority::AdvancePlacement { previous, .. } => match previous {
                 Previous::Empty => {
                     if state.reads.history(&self.0.table, &self.0.id)?.is_empty()
-                        && state.meta().definitions().definition(&self.0.table, state.cut.basis).is_none_or(|table| {
+                        && state.meta().definition(&self.0.table, state.cut.basis).is_none_or(|table| {
                             table.ttl_micros.is_none()
                                 && table.visibility.is_none()
                                 && !table.dropped

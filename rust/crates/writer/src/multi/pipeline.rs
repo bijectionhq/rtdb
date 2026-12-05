@@ -23,7 +23,7 @@ use rtdb_fold::{PartitionValue, head::HeadState};
 use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_types::store::read::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
-use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_fold::meta::{FoldMetaView, FoldMetaEffect, PinnedRoot};
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
@@ -1467,7 +1467,7 @@ impl Writes<'_> {
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<ScanStep> {
         let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(ScanStep::Idle); };
         let head = writer.pipeline.durable().head().clone();
-        let Some(claim) = head.meta.store().writers().writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
+        let Some(claim) = head.meta.writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
         let buffers = Arc::clone(&self.database.buffers);
         let mut admission = Admission::read(&self.database.options.memory)?;
         let previous = *after;
@@ -1619,7 +1619,7 @@ impl Writes<'_> {
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
-            let vault = self.database.custody.tokens().custody_vault().with_origins(self.database.durable_transactions().head().meta.custody().origins());
+            let vault = self.database.custody.tokens().custody_vault().with_origins(self.database.durable_transactions().head().meta.custody_origins());
             prepare_custody(&mut transaction, &vault).await?;
             let clock = self.database.write_view().append_authority(writer_epoch.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload_denied()); }
@@ -2016,7 +2016,7 @@ impl WriteView<'_> {
     pub(super) async fn store_closure_owed(&self) -> Result<bool> {
         let Some(writer) = self.database.write_state.writer.as_ref() else { return Ok(false); };
         let head = writer.pipeline.durable().head().clone();
-        if head.meta.store().writers().writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
+        if head.meta.writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
         let pipeline = &writer.pipeline;
         let (mut after, mut first) = (None, None);
         loop {

@@ -8,7 +8,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use super::{DEFAULT_HISTORY_WINDOW, HeldPin, MAX_HISTORY_WINDOW, Map, PinnedRoot, scoped_hold::HeldScope};
 
 #[derive(Clone, Debug, Default)]
-pub struct Retention {
+pub(crate) struct Retention {
     pub(super) scoped: Map<([u8; 32], [u8; 16]), HeldScope>,
     /// The named holds on this database's own history, each at the system time it holds from, until it expires.
     pub(super) pins: Map<String, HeldPin>,

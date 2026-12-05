@@ -1,6 +1,7 @@
 //! The `xt` catalog tables a decision writes as ordinary rows, in the same staged write as the
 //! change they describe. Queries read them like any table; nothing synthesises them at a cut.
 
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_fold::snapshot::Snapshot;
 use std::collections::BTreeSet;
 
@@ -46,7 +47,7 @@ impl Changes {
             declare_catalogs(buffer)?;
         }
         for (table, definition) in &self.declared {
-            let previous = before.definitions().definition(table, before.head().basis).cloned().unwrap_or_default();
+            let previous = before.definition(table, before.head().basis).cloned().unwrap_or_default();
             write_definition(buffer, cut, table, &previous, definition)?;
         }
         if !self.groups.is_empty() {
@@ -280,7 +281,7 @@ fn write_custody(buffer: &mut TransactionBuffer<Snapshot>, meta: &FoldMeta, grou
         ]), Interval::ALL)?;
     }
     let digest = |bytes: [u8; 32]| Value::Binary(bytes.to_vec());
-    for entry in meta.custody().placements(meta.head().basis).filter(|entry| entry.group == group) {
+    for entry in meta.custody_placements(meta.head().basis).filter(|entry| entry.group == group) {
         let cells = StructFields::from([
             ("_id".into(), Value::Utf8(format!("{:032x}", u128::from_be_bytes(entry.placement_id)))),
             ("group_id".into(), Value::Binary(entry.group.to_vec())),

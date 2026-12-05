@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use super::*;
 
 pub(super) mod close_cut;
@@ -45,8 +46,8 @@ impl TransactState {
         let meta = &self.head().meta;
         let found = self.tx_status(set, &request.key, Some(receipt_namespace()))?;
         let Lookup::Found(receipt) = found else { return Ok(found); };
-        if meta.store().writers().current_writer_handoff() != Some(handoff)
-            || meta.store().writers().writer_handoff_at(receipt.basis.position()) != Some(handoff)
+        if meta.current_writer_handoff() != Some(handoff)
+            || meta.writer_handoff_at(receipt.basis.position()) != Some(handoff)
             || !matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/stale-writer",
@@ -105,7 +106,7 @@ impl WriterCommand {
 }
 
 pub(super) fn close_outcome(meta: &db_writer::FoldMeta, head: Cut, epoch: u64) -> Outcome {
-    let previous = meta.store().writers().writer_claim_at(head.basis.position());
+    let previous = meta.writer_claim_at(head.basis.position());
     Outcome::StoreWriterClosed { epoch, final_cut: head, previous }
 }
 
@@ -128,7 +129,7 @@ pub(super) fn resolve_change(view: &state::View<'_>, input: WriterChangeResolve<
     let namespace = Some(receipt_namespace());
     let reading_floor = request.store_writer_reading_floor();
     if let Some(floor) = reading_floor
-        && now < meta.store().last_reading().map_or(floor, |last| last.max(floor))
+        && now < meta.last_store_reading().map_or(floor, |last| last.max(floor))
     {
         return Err(store_time_order());
     }

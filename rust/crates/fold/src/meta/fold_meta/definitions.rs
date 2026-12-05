@@ -7,7 +7,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, rtdb_v1:
 use super::{BranchTable, Carried, CountRange, Cut, Defined, GroupedCount, IndexDefinition, Map};
 
 #[derive(Clone, Debug, Default)]
-pub struct Definitions {
+pub(crate) struct Definitions {
     pub(super) tables: Map<TableRef, Arc<Vec<Defined>>>,
     /// Set by a definition or a restore; a fork child starts without one.
     pub(super) changed: Option<Basis>,

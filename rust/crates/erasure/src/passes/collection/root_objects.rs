@@ -15,6 +15,7 @@
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_fold::pages::{BoundedCatalog, PageCache};
 use rtdb_types::lineage::Digest;
 use rtdb_types::ObjectNameKey;
@@ -44,7 +45,7 @@ pub(crate) async fn retire_root_objects(
     let floor = [
         Some(restorable.time_micros.map_or(Timestamp::MIN, Timestamp)),
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
-        meta.as_ref().and_then(|meta| meta.retention().live_scoped_hold_floor(witnessed)),
+        meta.as_ref().and_then(|meta| meta.live_scoped_hold_floor(witnessed)),
         Some(newest.root_publish.reader_lease_floor),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
@@ -72,7 +73,7 @@ pub(crate) async fn retire_root_objects(
 /// expired one keeps nothing.
 fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_fold::meta::FoldMeta>) -> Timestamp {
     let Some(meta) = meta else { return read_floor };
-    let window = i64::try_from(meta.retention().readable_window().as_micros()).unwrap_or(i64::MAX);
+    let window = i64::try_from(meta.readable_window().as_micros()).unwrap_or(i64::MAX);
     read_floor.max(Timestamp(t_through.0.saturating_sub(window)))
 }
 

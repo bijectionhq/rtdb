@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use super::*;
 
 #[derive(Clone)]
@@ -37,7 +38,7 @@ impl ManagedAppointment {
     }
 
     pub fn check_current(&self, state: &TransactState, set: &ReadSet, now: Timestamp) -> Result<Lookup<()>> {
-        if now >= self.expires_at || state.head().meta.definitions().has_visibility_history() { return Err(denied()); }
+        if now >= self.expires_at || state.head().meta.has_visibility_history() { return Err(denied()); }
         at_head(state, set, |view| Assignment(&self.point).check_current(view, now, &self.scope.read_authority()))
     }
 

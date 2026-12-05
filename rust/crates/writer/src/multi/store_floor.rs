@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_log::no_writer;
 use rtdb_format::log_record::{Record, StorePurgeClock};
 use rtdb_types::store::read::KeyRange;
@@ -28,7 +29,7 @@ impl StoreRetention<'_> {
         if let Some((writer_epoch, clock)) = self.admit_store_purge_floor(since, keep_from, retention_micros, reads, writer).await? {
             let head = self.database.state().transactions.head();
             self.database.flush_read().advance_restorable_floor(
-                writer_epoch, head.cut().system_time, head.meta.retention().readable_window(), keep_from,
+                writer_epoch, head.cut().system_time, head.meta.readable_window(), keep_from,
             ).await?;
             self.database.writes().append_control(writer_epoch, Record::StorePurgeReclaim { since, keep_from, clock }).await?;
         }
@@ -67,7 +68,7 @@ impl StoreRetention<'_> {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/purge-clock",
                 "The writer's lower clock bound has not certified the retention census"));
         }
-        if keep_from <= state.store_purge_floor && keep_from <= meta.store().history_floor() {
+        if keep_from <= state.store_purge_floor && keep_from <= meta.store_history_floor() {
             self.require_store_writer_prefix(writer_epoch, head).await?;
             return Ok(None);
         }

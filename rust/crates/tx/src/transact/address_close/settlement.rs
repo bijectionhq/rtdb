@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use rtdb_types::store::read::{Projection, StoreRead};
 use rtdb_types::store::append::StoreWrite;
 use rtdb_fold::store::{StoreView, closure_fence::PendingClosure, closure_fence::SURVIVOR_REPORT, closure_fence::closure_ready_from_key, closure_fence::survivor_selection_key};
@@ -118,8 +119,8 @@ impl Settlement {
         let original = self.close.original();
         let (stamp, ordinal) = self.close.position();
         if let Some(presenter) = &self.presenter {
-            let observed = index.meta().store().writers().writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
-            let deciding = index.meta().store().writers().writer_claim_at(head.basis.position()).map(|writer| writer.generation);
+            let observed = index.meta().writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
+            let deciding = index.meta().writer_claim_at(head.basis.position()).map(|writer| writer.generation);
             if !admission::retains_observed_writer(presenter.store_generation, observed, deciding) {
                 return Err(unready());
             }

@@ -4,7 +4,7 @@ use rtdb_types::transaction_api::branches_retired;
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
 use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
-use rtdb_fold::meta::{store_rows::store_keys_table, store_rows::store_table};
+use rtdb_fold::meta::{FoldMetaView, store_rows::store_keys_table, store_rows::store_table};
 use super::*;
 
 mod tally;
@@ -199,7 +199,7 @@ impl<'a> Candidate<'a> {
                     if *group == [0; 16] {
                         return Err(Anomaly::incorrect("rtdb/invalid-custody-group", "A custody group needs a nonzero identity"));
                     }
-                    match self.meta.custody().group_live(*group) {
+                    match self.meta.custody_group_live(*group) {
                         Ok(true) => (),
                         Ok(false) => return Err(erased_custody_group()),
                         Err(error) if error.category == AnomalyCategory::NotFound => {
@@ -210,7 +210,7 @@ impl<'a> Candidate<'a> {
                 }
                 Op::RevokeCustodyGroup { group, inventory_sha256 } => {
                     self.require_unrestricted()?;
-                    let live = self.meta.custody().group_live(*group)?;
+                    let live = self.meta.custody_group_live(*group)?;
                     let inventory = self.meta.custody_inventory(*group).expect("known group has an inventory");
                     if inventory.sha256 != *inventory_sha256 {
                         return Err(conflict("rtdb/custody-inventory-changed", "The custody inventory changed after erasure was planned"));
@@ -221,7 +221,7 @@ impl<'a> Candidate<'a> {
                     self.require_unrestricted()?;
                     self.provision(&reservation.target.table)?;
                     let addressed = reservation.clone().address(&self.addresses())?;
-                    if self.meta.custody().check_reservation(*group, &addressed)? {
+                    if self.meta.check_custody_reservation(*group, &addressed)? {
                         self.write_definition(&reservation.target.table)?;
                         self.push_meta(FoldMetaEffect::ReserveCustodyPlacement { group: *group, reservation: reservation.clone() })?;
                     }
@@ -295,7 +295,7 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         if let Some(group) = row.custody_group {
             self.require_unrestricted()?;
-            if !self.meta.custody().group_live(group)? {
+            if !self.meta.custody_group_live(group)? {
                 return Err(erased_custody_group());
             }
         }
@@ -449,7 +449,7 @@ impl<'a> Candidate<'a> {
 
     fn definition(&self, table: &TableRef) -> Result<BranchTable> {
         validate_table(table)?;
-        let definition = self.meta.definitions().definition(table, self.cut.basis).cloned().unwrap_or_default();
+        let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-table", "The table has been dropped"));
         }
@@ -473,7 +473,7 @@ impl<'a> Candidate<'a> {
     /// before the drop.
     fn erase_definition(&self, table: &TableRef) -> Result<BranchTable> {
         validate_table(table)?;
-        let definition = self.meta.definitions().definition(table, self.cut.basis).cloned().unwrap_or_default();
+        let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if self.scope.is_some() && definition.visibility.is_none() {
             return Err(write_scope_error());
         }
@@ -492,7 +492,7 @@ impl<'a> Candidate<'a> {
         validate_table(table)?;
         let cut = self.terms();
         let previous = self.meta.table(table).cloned();
-        let mut definition = self.meta.definitions().definition(table, self.cut.basis).cloned().unwrap_or_default();
+        let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
         if definition.dropped && !matches!(change, Declaration::Schema(_)) {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-table", "Redeclaring a dropped table requires its schema"));
         }
@@ -521,7 +521,7 @@ impl<'a> Candidate<'a> {
                 for name in columns.into_iter().filter(|name| *name != "_id") {
                     validate_column(name)?;
                 }
-                if self.meta.definitions().tables(self.cut.basis).any(|(other, definition)| {
+                if self.meta.tables(self.cut.basis).any(|(other, definition)| {
                     (other != table && definition.indexes.contains_key(&index.name))
                         || definition.ranked_indexes.contains_key(&index.name)
                 }) {
@@ -566,7 +566,7 @@ impl<'a> Candidate<'a> {
                         }
                     }
                 }
-                if self.meta.definitions().tables(self.cut.basis).any(|(other, definition)| {
+                if self.meta.tables(self.cut.basis).any(|(other, definition)| {
                     definition.indexes.contains_key(name) || (other != table && definition.ranked_indexes.contains_key(name))
                 }) {
                     return Err(conflict("rtdb/index-exists", "An index with that name already has a different definition"));
@@ -655,7 +655,7 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn check_constraints(&self) -> Result<()> {
         let cut = self.terms();
-        let constrained = self.meta.definitions().tables(self.cut.basis)
+        let constrained = self.meta.tables(self.cut.basis)
             .filter(|(table, definition)| {
                 !definition.constraints.is_empty() && (self.declared.contains(*table) || self.touched.contains(*table))
             })

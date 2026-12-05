@@ -1,3 +1,4 @@
+use rtdb_fold::meta::FoldMetaView;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
 use rtdb_fold::placed_roots::recovery::Won;
@@ -63,8 +64,8 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     let cold_child = cell.reader(CHILD).await;
     assert_eq!(fork_byte_rows(&cold_child).await, expected);
     let cold_head = cold_child.head();
-    assert_eq!(cold_head.meta.lineage().fork_depth(), 0);
-    assert_eq!(cold_head.meta.lineage().edge(), None);
+    assert_eq!(cold_head.meta.fork_depth(), 0);
+    assert_eq!(cold_head.meta.fork_edge(), None);
     let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
     assert!(!child_files.is_empty());
     assert!(child_files.iter().all(|file| !parent_files.contains(file)));
@@ -78,7 +79,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     assert!(present(&cell, &child_files).await);
     let writer = cell.writer(CHILD, 1).await;
     assert_eq!(fork_byte_rows(&writer).await, expected);
-    assert_eq!(writer.head().meta.lineage().fork_depth(), 0);
+    assert_eq!(writer.head().meta.fork_depth(), 0);
     let seat = writer.db_log.seat().unwrap();
     let segment = seat.segment();
     let at = segment.genesis.base;
@@ -377,7 +378,7 @@ async fn a_retry_after_its_receipt_expired_is_refused_rather_than_applied_again(
     let applied = submit(&mut writer, epoch, first.clone()).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
 
-    let retention = rtdb_tx::transact::adapter_receipt_retention(writer.options.adapter_receipt_retention, writer.head().meta.retention().readable_window());
+    let retention = rtdb_tx::transact::adapter_receipt_retention(writer.options.adapter_receipt_retention, writer.head().meta.readable_window());
     cell.at(applied.system_time.0 + i64::try_from(retention.as_micros()).unwrap() + 1);
     // A retention of D_seg ages the segment out on the keepers' clock, so the node reopens its writer on a fresh one.
     drop(writer);

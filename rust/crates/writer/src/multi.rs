@@ -9,7 +9,7 @@ use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_types::store::read::KeyRange;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{FoldMetaEffect};
+use rtdb_fold::meta::{FoldMetaView, FoldMetaEffect};
 use logkeeper_contract::Lsn;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_tx::transact::{
@@ -354,7 +354,7 @@ impl MultiDatabase {
 
     /// How far back in system time this database keeps superseded versions in its current files, as of its head;
     /// zero keeps only what is current.
-    pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.retention().history_window() }
+    pub fn history_window(&self) -> Duration { self.state().transactions.head().meta.history_window() }
 
     /// Custody groups are keyed in the key home, by their fork family's lineage.
     pub fn with_row_custody(mut self) -> Result<Self> {
@@ -530,7 +530,7 @@ impl MultiDatabase {
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
     /// only once the parent's checked `End` names it as its lost successor.
     pub fn lost_parent(&self) -> Option<Uuid> {
-        self.committed.as_ref()?.transactions.head().meta.lineage().succeeds_loss().map(Uuid::from_bytes)
+        self.committed.as_ref()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
     }
 
     fn install_committed(&mut self, state: Committed) {

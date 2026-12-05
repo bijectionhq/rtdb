@@ -1,6 +1,6 @@
+use rtdb_fold::meta::FoldMetaView;
 use std::sync::Arc;
 
-use rtdb_fold::meta::FoldMeta;
 use crate::read_capture::CapturedHead;
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis, store::read::KeyRange};
 use tokio::sync::{MutexGuard, TryLockError};
@@ -22,12 +22,12 @@ impl DatabaseHandle {
     pub async fn assign_follower(&self, owner: &Arc<()>) -> Result<()> {
         let mut database = self.database.lock().await;
         database.assign_follower(owner).await?;
-        require_plain_follower(&database.follower_head(owner)?.meta)
+        require_plain_follower(database.follower_head(owner)?.meta.as_ref())
     }
 
     pub async fn follower_head(&self, owner: &Arc<()>) -> Result<CapturedHead> {
         let head = self.database.lock().await.follower_head(owner)?;
-        require_plain_follower(&head.meta)?;
+        require_plain_follower(head.meta.as_ref())?;
         Ok(head.into())
     }
 
@@ -46,8 +46,8 @@ impl DatabaseHandle {
     }
 }
 
-fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
-    if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
+fn require_plain_follower(meta: &impl FoldMetaView) -> Result<()> {
+    if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
     Ok(())
