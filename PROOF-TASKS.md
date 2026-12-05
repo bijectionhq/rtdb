@@ -357,12 +357,14 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `allium/rtdb-multi.allium` disposal witness and terminal register sentences; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest` comment.
 - mutation-controls: let `Sealed → Refused` (must fail); let `replay` answer `Deciding` (must fail); let the memo encoder omit its version byte for a nil successor and zero digest (must fail); let `checked` accept a `Terminal` with a memo and no `TerminalDropped` (must fail).
 - status (already-ended recovery and checked admission): written 5f9bbd6817
-- status (expected time at a restore marker): blocked (the parked time lookup returns the restore cap)
-- question: Should the expected terminal time at a cold restore marker be the restore cap, or the result of `fold::persisted::recorded_time` at that position?
-  `CellLifecycle::seal_terminal` calls `cold_cut_time`, which loads the newest root and calls `restore_cap_time`.
-  At the restore marker, `restore_cap_time` returns the cap (absent for `Timestamp::MIN`) before consulting `recorded_time`.
-  `restore_cold_cut` publishes a cold head whose through is that marker, so the terminal check can take this branch before any new batch arrives.
-  The proto and P22 currently describe the last batch time at or below the position.
+- status (expected time at a restore marker): todo
+- answered: (design partner, 2026-12-05) The expected time at the committed Restored marker is the restore cap.
+  `Timestamp::MIN` is absent, as at position zero.
+  Park and cold restore publish the time from `ForkHistory::restore_cap_time` with the head, and terminal admission resolves the cut through the same function.
+- files (expected time at a restore marker): `rust/crates/writer/src/multi/restore.rs` (`restore_private`, `restore_cap_time`), `rust/crates/writer/src/multi/park.rs` (`park_cold`), `rust/crates/cell/src/head_evidence.rs` (`read`), and `rust/crates/cell/src/agent.rs` (`cold_cut_time`).
+- obligation (expected time at a restore marker): For every cut, including restore markers, `expected_time_holds(heads_time(cut), cold_cut_time(cut))`.
+- mutation control (expected time at a restore marker): Remove the marker branch of `restore_cap_time` so it falls through to `recorded_time`.
+  `a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads` must fail.
 - question: Will the already-ended route refuse a new order before taking `Begin::Decide`?
   In `07bfc55904`, `Place::Ended { moved: None }` still reaches `order::seal_terminal` without the parked cut and child checks.
   With an absent register, `Begin::Decide` writes `Deciding` before `seal` observes the plain-drop end and refuses it.
@@ -376,7 +378,9 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation (already-ended order): An order from `Place::Ended { moved: None }` cannot take `Begin::Decide`.
   An absent register yields `Gone` without a write, and an existing decision can be recovered or replayed.
 - obligation (successor): (1) `child_birth(parent, child)` is `Forked { at, as_of }` exactly when `parent`'s manifest lists `child` and `child`'s manifest records `born_of = Parent { parent, Fork { at, as_of } }`, `NotForked` when `parent` does not list it or `child` records another parent or a `DeclaredLoss` birth, and `Unrecorded` exactly when `parent` lists it and `child` records no parent; (2) since `put_birth_root` records the child's side before the parent's, and the fork's `at` and `as_of` are those of the `ForkRoot` it writes, `Forked` names the cut the child was born at; (3) `successor_fork` is `At` exactly on `Forked { at, as_of }` with `at = expected.position` and `as_of` absent, or not before the expected time where that is present; `NotAt` carries the fork's own cut for any other `Forked`, none for `NotForked`; `Unrecorded` maps to the retryable refusal and never to `At`; (4) a successor order can take `Begin::Decide` only after `successor_fork` answered `At`, and reads no head of the successor, so the answer is independent of the successor's pool and of whether it is awake.
-- obligation (expected time): (5) `expected_time_holds(e, r) ⇔ e = r` over `Option<i64>`, so a head at which no batch assigned a time (`recorded_time = None`: position zero, or no batch event at or below the position) is checked as every other; (6) `seal_terminal` can take `Begin::Decide` only from a `Cold` head whose `through` is the expected position and whose `recorded_time` there holds, parking a `Hot{me}` head first, so every head shape (empty, rooted with or without batches, awake) is checked; and the Logkeeper seal at `expected_end = through` lands only on a head still ending there.
+- obligation (expected time): (5) `expected_time_holds(e, r) ⇔ e = r` over `Option<i64>`, including cuts whose time is absent.
+  (6) `seal_terminal` can take `Begin::Decide` only from a `Cold` head whose `through` is the expected position and whose cut time matches, parking a `Hot{me}` head first.
+  The Logkeeper seal at `expected_end = through` lands only on a head still ending there.
 - maps-to (successor and expected-time checks): `allium/rtdb-multi.allium` terminal-seal sentences after the terminal register's; `rust/proto/rtdb.adapter.v1.proto` `SealTerminalRequest.successor_database_id` and `expected_head`.
 - mutation-controls (successor and expected-time checks): a `not_forked_at` that reads the successor's head in this pool and passes when it is not `Cold` there (the old same-pool check; must fail `a_terminal_seal_checks_a_successor_moved_to_another_pool` and `a_terminal_seal_checks_an_awake_successor`); `successor_fork` mapping `Unrecorded` to `At` (must fail); `successor_fork` ignoring `as_of` (must fail); `expected_time_holds` returning true when `recorded` is `None` (the old skip of a head with no assigned time; must fail `a_terminal_seal_checks_the_expected_time_whether_or_not_a_batch_assigned_one`); a check guarded by `recorded() == position` on a `Hot` head, which reads the segment's predecessor end (must fail `a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head`); `recorded_time` refusing where no batch assigned a time (must fail `a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time`).
 ## Held access path correspondence

@@ -6,7 +6,7 @@ use rtdb_fold::placed_roots::{ColdImage, RootRef, publication::put_cold};
 use rtdb_log::{fenced_end, no_writer, scoped_head::RecordedCut};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
     WriterEpoch,
@@ -72,8 +72,8 @@ impl SeatLifecycle<'_> {
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking).await?;
             let owing = self.database.erasure().owing(root.through != opened).await?;
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
-            let time = root.root_publish.t_through;
-            let recorded = RecordedCut::parked((time != Timestamp::MIN).then_some(time.0), frame);
+            let time = self.database.fork_history().restore_cap_time(through.0).await?;
+            let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;

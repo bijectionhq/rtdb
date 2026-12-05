@@ -296,9 +296,8 @@ impl CellLifecycle {
         self.storage.kept_fork_seal(db, position).await
     }
 
-    /// The system time of `parent`'s cut at `position`, which a fork there read: its last batch at or below `position`,
-    /// `None` at position zero. A batch at or below a fork's position stays, so a retry re-driven after the parent moved
-    /// on reads the same time.
+    /// The system time of `parent`'s cut at `position`, including the restore cap at a marker.
+    /// Position zero has no time.
     pub async fn cut_time(&self, parent: &str, position: u64) -> Result<Option<i64>> {
         if position == 0 { return Ok(None); }
         let unreadable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/cut-time", format!("{parent}'s cut at {position} is not readable here; retry"));

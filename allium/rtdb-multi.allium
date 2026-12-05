@@ -312,7 +312,9 @@ contract DomainCollection {
         -- Erase, revocation and fork receipts use Exact anchors.
         -- An ordered retry and a replay after a drop return the same retained evidence.
         -- While neither Exact nor admissible FenceBacked evidence is available at a positive cut, the request receives `rtdb/terminal-unsealed` within the bounded lifecycle retry policy and the register stays in `Deciding`.
-        -- Before beginning a new decision in the register, the node that writes or parks the database parks it, so the head it checks is exact, and refuses with nothing decided unless that head is the expected cut: its position, and the time of its last batch at or below it, which is absent exactly where no batch assigned one, an empty log's or a root whose records are none of them batches.
+        -- Before beginning a new decision in the register, the node checks a parked head, parking the writer first if needed.
+        -- It refuses with nothing decided unless the parked head matches the expected position and cut time.
+        -- The expected time equals the cut time reported by Heads at that position, including absence.
         -- It refuses likewise unless the successor is a direct fork of the database at the expected cut, read from the lineage manifests of the database's storage domain, never from the successor's head, so the check is the same wherever the successor is placed and whether or not it is awake.
         -- A fork at another position, or one read as of a time before the expected head's, is `NotForkedAt` with its cut, and a database the manifests do not record as a fork of it is `NotForkedAt` with none.
         -- A successor whose fork cut is missing from this storage domain receives the retryable `rtdb.multi/terminal-successor-unrecorded`.
@@ -1364,7 +1366,9 @@ rule HeadsReadNeverWakes {
     -- A parked checkpoint with a verified fence certificate can carry FenceBacked evidence of its fenced end.
     -- The evidence matches the database, parked epoch, cut and chain of the head observation.
     -- A FenceBacked heads answer confers no batch coverage and cannot satisfy an Exact check.
-    -- Each authorized database in a batched heads read gets its serving scope, recorded cut, newest batch time through that cut and frame digest from one version of its head register.
+    -- Each authorized database in a batched heads read gets its serving scope, recorded cut, cut time and frame digest from one version of its head register.
+    -- The cut time at a Restored marker is the restore cap, absent when the restore has no cap time.
+    -- At other positions the cut time is the newest batch time through the cut, if any.
     -- An awake head records the end preceding its current segment.
     -- An ended head receives CutRetired.
     -- The read leaves every database's head, residency and attachments unchanged.

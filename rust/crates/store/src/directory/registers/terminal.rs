@@ -23,8 +23,8 @@ use rtdb_types::{Result, fence_backed::FenceBacked, lineage::ForkFilter, termina
 
 const TERMINAL_REGISTER_FORMAT: u32 = 3;
 
-/// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
-/// it assigned one, as an empty log or a root with no batch of its own reads.
+/// A position in the database's history and its optional cut time.
+/// At a restore marker the time is the restore cap, if present.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalCut {
     pub position: u64,

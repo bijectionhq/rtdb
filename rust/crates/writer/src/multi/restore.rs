@@ -280,8 +280,8 @@ impl Forks<'_> {
         if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
             return Err(invalid_restore());
         }
-        let cut_time = recorded.restore.scope_change.as_ref().and_then(|scope| scope.cut_time_micros);
-        let cut = RecordedCut::parked(cut_time, recorded.marker.frame_digest);
+        let time = self.database.fork_history().restore_cap_time(at.0).await?;
+        let cut = RecordedCut::parked(time.map(|time| time.0), recorded.marker.frame_digest);
         let sealed = log.seal_parked(hot.version, root.park(keeper_chain)?, cut).await.map_err(write_anomaly)?;
         self.expose_restore(log, &sealed, &recorded).await?;
         Ok((sealed, Some(recorded)))
@@ -492,9 +492,9 @@ impl ForkHistory<'_> {
             .map(|bytes| RecordedRestore::decode(&bytes, options.database, retry)).transpose()
     }
 
-    /// The system time of the newest batch at or below `position`, a restore's cap or a cut: the time a change feed
-    /// reports the restore went back to, and the time a `seal_terminal` expects at its cut. `None` where no batch at or
-    /// below `position` assigned one, position zero included.
+    /// The cut time published with a parked head and checked by terminal sealing.
+    /// At a restore marker it is the restore cap, with `Timestamp::MIN` denoting absence.
+    /// Elsewhere it is the latest batch time through the cut, if any.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
         if let Some(restore) = self.database.state().transactions.head().meta.lineage().restores().iter().find(|restore| restore.at == position) {
             return Ok((restore.cap != Timestamp::MIN).then_some(restore.cap));

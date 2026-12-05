@@ -200,8 +200,7 @@ pub trait Writer: Send + Sync {
     /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root lacks a
     /// checkpoint. The child is born keeping `window` resolved over the parent's.
     fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
-    /// The system time of the last batch at or below `position` (storage's `restore_cap_time`): the time of the cut a
-    /// fork at that position reads. `None` at position zero.
+    /// The cut time from storage's `restore_cap_time`, including the restore cap at a marker.
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>>;
     /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a logged record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
@@ -296,11 +295,11 @@ pub trait Storage: Send + Sync {
 
     /// Reads the selected cut and filter of a child's immutable birth.
     fn filtered_fork_birth(&self, parent: Db, child: Db) -> Fut<'_, Option<ForkSelection>>;
-    /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async { Ok(None) })
     }
 
+    /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
     /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
     /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).

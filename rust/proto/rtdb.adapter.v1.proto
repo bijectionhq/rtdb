@@ -1089,8 +1089,10 @@ message HeadEvidence {
   }
   // The serving scope at this version. Absent on a refusal.
   ServingScope scope = 7;
-  // The position recorded in the register and the newest batch time at or
-  // below it. An awake head records the end preceding its current segment.
+  // The position recorded in the register and its cut time.
+  // At a restore marker the time is the restore cap, omitted if absent.
+  // Otherwise the time is the newest batch time at or below the position, if any.
+  // An awake head records the end preceding its current segment.
   Cut cut = 8;
   // 32 bytes when the cut names a frame in this database's log.
   optional bytes frame_digest = 9;
@@ -1395,8 +1397,9 @@ message SealTerminalRequest {
     bytes successor_database_id = 2;
     TerminalSplit split = 7;
   }
-  // The head the caller observed, including the last batch time at or below position.
-  // An order receives HeadMoved unless the recorded head matches both fields.
+  // The position and cut time of the observed head, using the same time as Heads.
+  // At a restore marker the expected time is the restore cap, omitted if absent.
+  // An order receives HeadMoved unless the parked head matches both fields.
   Cut expected_head = 3;
   // A 32-byte caller digest echoed in the receipt.
   bytes capture_digest = 4;

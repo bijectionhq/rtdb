@@ -321,8 +321,7 @@ pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
 /// database but whose own manifest, the record of its cut, is not here.
 pub const TERMINAL_SUCCESSOR_UNRECORDED: &str = "rtdb.multi/terminal-successor-unrecorded";
 
-/// Whether the expected head's time is the time read at its position, the last batch's at or below it: equal, both
-/// absent included, so a head at which no batch assigned a time is checked as every other.
+/// A terminal order compares the entire time option, including an absent cut time.
 pub fn expected_time_holds(expected: Option<i64>, recorded: Option<i64>) -> bool { expected == recorded }
 
 /// What TERM-v1's successor check answers.

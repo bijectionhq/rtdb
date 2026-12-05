@@ -2884,6 +2884,8 @@ rule ColdRestore {
     -- Its first batch commits a masking Restored record that binds the predecessor scope, the cut and its receipt, the retry key and the successor scope.
     -- Recovery fences the private segment and reads its committed record, or replaces an empty segment.
     -- The restored catalog root covers the marker's position and takes the recovered end as its checkpoint.
+    -- The published head's cut time at the marker is the restore cap, absent for `Timestamp::MIN`.
+    -- The same cut-time lookup supplies the time checked by a terminal seal at the marker.
     -- The writer persists the retry receipt, with both Exact anchors, and the checkpoint root before it exposes the successor.
     -- See: writer/src/multi/restore.rs (Forks::restore_cold_cut)
     when: ColdRestoreRequested(database, c)

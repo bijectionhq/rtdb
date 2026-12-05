@@ -1930,6 +1930,44 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads() {
+    use rtdb_cell::{head_evidence::ConfirmedKind, seam::ForkAt, wire::TerminalAnswer};
+    use rtdb_store::directory::registers::terminal::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (position, cap) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+    let (_, undone_time) = node.put_recorded(parent, &[(1, "undone")]).await.unwrap();
+    assert!(undone_time > cap);
+
+    let scope = node.lifecycle().serving_scope(parent).await.unwrap().r#ref;
+    let to = TerminalCut { position, time_micros: Some(cap) };
+    let (outcome, _, receipt) = node.lifecycle().restore("parent", scope, to, None, None, None).await.unwrap();
+    assert_eq!(outcome, Outcome::Done);
+    let marker = receipt.unwrap().restored.unwrap();
+    let observed = node.head_evidence(parent).await.unwrap();
+    assert!(matches!(observed.kind, ConfirmedKind::Parked { .. }));
+    assert_eq!(observed.position, marker.mark.at);
+    assert_eq!(observed.frame_digest, Some(marker.marker.frame_digest));
+    assert_eq!(observed.time_micros, Some(cap));
+
+    let from = ForkAt::Position(observed.position);
+    let successor = match node.lifecycle().fork_as("parent", "successor", from, CHILD_WINDOW, None).await.unwrap() {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    };
+    let expected = TerminalCut { position: observed.position, time_micros: observed.time_micros };
+    let stale = TerminalCut { time_micros: Some(undone_time), ..expected };
+    let refused = seal_terminal(&node, "parent", successor, stale).await;
+    assert!(matches!(refused.terminal, Some(TerminalAnswer::HeadMoved { position, time_micros })
+        if position == expected.position && time_micros == expected.time_micros));
+    let sealed = seal_terminal(&node, "parent", successor, expected).await;
+    assert!(matches!(sealed.terminal, Some(TerminalAnswer::Sealed { decision, .. }) if decision.expected == expected));
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();

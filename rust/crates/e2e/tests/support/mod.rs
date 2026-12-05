@@ -243,7 +243,7 @@ impl Cell {
         let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell.clone(), LIMITS.quiet_ms, config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
-        let logs = Arc::new(TierLogs {
+        let logs: Arc<dyn Logs> = Arc::new(TierLogs {
             tier, cell, verifier: self.keepers.identities(), parent_roots: Arc::clone(&parent_roots),
         });
 
@@ -273,7 +273,7 @@ impl Cell {
             clock: rtdb_host::process_runtime::process_clock(),
             identity: identity.clone(),
             registers: self.registers.clone(),
-            logs,
+            logs: Arc::clone(&logs),
             databases: Arc::new(DomainDatabases { storage: storage.clone(), workers }),
             sources: SourceFactories::new(),
             node: Arc::new(server.node().clone()),
@@ -299,7 +299,8 @@ impl Cell {
             let cancellation = cancellation.clone();
             tasks.spawn(async move { agent.run(cancellation).await; Ok(()) });
         }
-        Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
+        let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, agent.cell().cell().clone());
+        Ok(Node { identity, me, pool: options.pool, storage, keyrings, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
@@ -624,6 +625,7 @@ pub struct Node {
     /// The node's opening of the domain's keyrings: what unseals a stored unit.
     keyrings: Arc<UnitKeyrings>,
     agent: Arc<Agent>,
+    heads: rtdb_cell::head_access::HeadAccess,
     server: ServerHandle,
     pgwire: std::net::SocketAddr,
     cancellation: CancellationToken,
@@ -636,6 +638,10 @@ impl Node {
     pub fn identity(&self) -> &NodeIdentity { &self.identity }
 
     pub fn agent(&self) -> &Arc<Agent> { &self.agent }
+
+    pub async fn head_evidence(&self, db: Db) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
+        self.heads.read(&self.pool, db.0, None).await
+    }
 
     /// The pool this node serves.
     pub fn pool(&self) -> Pool { Pool::new(self.pool.as_str()) }
