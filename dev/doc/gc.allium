@@ -104,7 +104,8 @@ entity RootObject {
     -- A root a writer cut is tagged for its writer epoch first, so one whose `RootPublish` never landed leaves through `DeleteOrphan` once that writer epoch has ended.
     -- Once the registry records its root as published, `RetireRootObject` retires it, and a disposal sweeps the rest with its database's prefix.
     -- Before publishing a sharing fork's birth root, record its parent root in the parent's reverse index under the child's ID.
-    -- The parent collector keeps that root while the reference exists and retires the reference once the child publishes a root of its own.
+    -- The parent collector keeps that root while the reverse reference exists.
+    -- A child's disposal removes its reverse reference when it unlinks the last edge of its branch.
     -- A lost database's release retires the rest in its final `RetirementRecord`, which settles by reachability.
     -- See: fold/src/placed_roots.rs, erasure/src/passes/collection/root_objects.rs
     database: Bytes
@@ -223,10 +224,10 @@ rule WriterRecordsRetirement {
 rule CollectionPass {
     -- One pass of `Reclamation::collect_db` over one database, run by an event that may let one of its objects go: a root cut's `collect` timer, an epoch trim, a fork edge closing or a pin released (for the parent), a new writer epoch registering while an earlier writer epoch's tag remains, and a disposal (for the disposed database, then each live ancestor).
     -- No pass reads the domain: an idle database with no event costs nothing.
-    -- The pass reads the lineage from the database to its top ancestor and down through every descendant, ended ones included, and refuses, deleting nothing, past the fork depth bound or the fan-out bound.
-    -- Each refresh reads the member's manifest, registry, tombstone and newest root object.
+    -- The pass starts from the database's own roots.
+    -- For each candidate object it follows a reverse reference only if the birth catalog on that edge reaches the candidate.
     -- Every manifest, unrooted-publication manifest and registry it reads leads with its format, and the pass refuses, deleting nothing, at a format it does not know.
-    -- It walks only the current roots of those members, each at most once a pass, one at a time, and stops as soon as a walked root reaches the object it is deciding.
+    -- It walks the current roots it finds one at a time and stops when one reaches the candidate.
     -- A member's current roots are its registered and pinned roots, the roots its open fork edges record, and its newest root object, or for a child not yet rooted the parent's root its birth `ForkRoot` names; a disposed member, and a lost one whose roots were released, keeps only its pins and edges.
     -- First it removes the tags of what a record's root adds, once that root has landed: the registry records it as published, or another record of the database retires its top page.
     -- A cut retires the top page only of the newest root its state has folded, so that naming proves the root landed, whether or not the naming cut's own `RootPublish` did.
@@ -256,11 +257,11 @@ rule CollectionPass {
     -- Orphan collection and a disposal's sweep puncture each object no current root reaches before it deletes it, so a pass that stops in between leaves a punctured object that the next pass, finding it unreached, deletes; no pass writes an intent, and reachability alone decides.
     -- Each ordinal of a publication keyring is assigned to one object name, and every in-store copy re-seals, so one keyring entry is named by one stored object; only a verbatim byte copy under another name could share it.
     -- Every puncture site guards against one anyway: an entry the keyring records under another name that a current root of the lineage reaches is not punctured, and the skip is counted.
-    -- Before anything else a pass executes every OwedCustodyDestroy of the database's fork family, whichever member owes it; a database with no birth record belongs to no family that could owe one.
+    -- The pass executes the database's own OwedCustodyDestroy records whose revocations are covered.
     -- See: erasure/src/passes/collection.rs (collect_db)
     when: CollectionPass(database)
 
-    let current = lineage_members(database).flatMap(m => current_roots(m))
+    let current = current_roots(database)
 
     ensures:
         for record in RetirementRecord.all where record.database = database
@@ -273,14 +274,12 @@ rule CollectionPass {
 }
 
 rule DeleteRetired {
-    -- Just before each deletion the collector reads every member's registration and manifest again and walks every root of another member that appeared since.
+    -- Just before deletion the collector refreshes the database's roots and checks reverse references for another reader.
     -- A fork opens its edge on its parent's newest registered root, which is at or past the record's position once the record no longer waits, so a fork after the check reaches nothing the record retires.
     -- A missing object deletes as a success, so two collectors of one database delete only what each found unreachable.
     when: DeleteRetired(record, o)
 
-    let others = lineage_members(record.database).flatMap(m => current_roots(m)).filter(root => root.database != record.database)
-
-    requires: not others.flatMap(root => reachable_pages(root) + live_descriptor_objects(root)).contains(o)
+    requires: not protected_by_sharing_edge(record.database, o)
 
     ensures:
         delete o
@@ -293,9 +292,10 @@ rule DeleteOrphan {
     -- The writer epoch's end is read before `UnrootedPublication`, so a `Publish` the fenced writer epoch appended is seen and keeps its objects until a root reaches it.
     when: DeleteOrphan(tag)
 
-    let current = lineage_members(tag.database).flatMap(m => current_roots(m))
+    let current = current_roots(tag.database)
 
     requires: not current.flatMap(root => reachable_pages(root) + live_descriptor_objects(root)).contains(tag.object)
+    requires: not protected_by_sharing_edge(tag.database, tag.object)
     requires: not unrooted_beyond_newest_root(tag.database).contains(tag.object)
     requires: not current_root_object(tag.database, tag.object)
 
@@ -358,7 +358,7 @@ rule TombstoneCollection {
     -- It goes once the database has left its lineage and nothing reads it: its lineage manifest and BirthRecord are gone, it is no longer among its parent's children, and no registry of its parent pins it.
     -- A child unlinks from its parent before removing its own manifest.
     -- Its tombstone records the parent until the disposal finishes.
-    -- A family refresh revalidates the parent link after reading the child's tombstone.
+    -- The collector checks that a child's birth record still exists before following the reverse reference.
     -- A founder's goes after its family's lineage key is destroyed, so a disposal that stops before then finds its tombstone and repeats whole.
     -- A tombstone a registered pin still needs stays, and the release of that pin, by the parent writer's `ForkReleased` or by the parent's own disposal, deletes it.
     -- A parent's disposal records the children whose pins it releases before deregistering them, and retries their tombstone cleanup from those records.
@@ -445,9 +445,9 @@ deferred disposed
 deferred named_root
     -- Whether a registered or pinned root, an open fork edge's root, or a fork child's birth `ForkRoot` names the root.
 
-deferred lineage_members
-    -- The database's ancestors to the top and every descendant below that top, ended ones included, read from the lineage manifests.
-    -- See: erasure/src/passes/collection.rs (Family)
+deferred protected_by_sharing_edge
+    -- Whether a reverse birth-root reference pins this catalog page or leads to another database with a current root that reaches this object.
+    -- See: erasure/src/passes/collection.rs (Reachability, BranchProbes)
 
 deferred lineage_ancestors
     -- The database's parent, its parent's parent, and so on, from the lineage manifests.

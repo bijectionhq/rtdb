@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `docs(lineage): describe reverse-reference reclamation` (lineage-caps): built: no. Documentation only.
+
 - `refactor(cell): place handoff successors in the cell` (roots-thin). Built: no. cargo test --locked -p rtdb-cell a_handoff_asks; cargo check --locked -p rtdb-multi.
 
 - `refactor(cache): move peer-cache transport to keys` (roots-thin). Built: no. cargo test --locked -p rtdb-keys peer_cache; cargo check --locked -p rtdb-multi.

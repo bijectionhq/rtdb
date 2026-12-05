@@ -57,7 +57,8 @@ Done on `eg-w4/keyring` (part 4a), unverified.
 - Each page kind declares a locator (`erasure/src/footprint.rs`): data, metadata and artefacts by the file summary's `iid` prefix range and earliest system time; catalog pages and roots never, since they are value-free.
 - A data file's pages are its Arrow IPC blocks, so a successor replaces one page: it is recorded on the erased page's own leaf, names a page of a patch unit under `data/<domain>/patches/<issuer>/` of the same plaintext length, and is scoped to the issuer; one on the first page of the file's metadata names the metadata rebuilt over the patched pages (`dev/doc/erase-page-patch.md`).
 - `BoundedCatalog::tries` follows the successors scoped to the reading database or any ancestor of it; the catalog keeps naming the file it published.
-- The erase job (`erasure/src/passes/erasure.rs`, `Collector::run_erasures`) runs from D's Erasure timer on D's pool nodes, reads the newest root of D and of every descendant by listing `db/*/roots`, patches the pages the locators reach, and records successors by compare-and-swap.
+- The erase job (`erasure/src/passes/erasure.rs`, `Collector::run_erasures`) runs from D's Erasure timer on D's pool nodes.
+  It reads roots in the issuer's scope, patches the pages the locators reach, and records successors by compare-and-swap.
   It touches no head, name, seal or wake, and wakes no database.
 
 Part 4a2, unverified:
@@ -325,6 +326,7 @@ The child rewrites inherited catalog pages under its own database ID and preserv
 Filtered forks publish a child-owned catalog at birth and open at depth zero.
 Their first log batch proves the original parent cut and selection from the immutable birth evidence.
 Each birth record names the family's key directly.
+Logkeeper's inherited inclusion-proof verifier still limits proof descent to eight fork boundaries in `history/src/proof/anchor.rs`.
 
 
 ## Custody placement IDs
@@ -339,7 +341,7 @@ Forks and restores preserve the counter when selecting earlier custody state.
 ## Birth-root retirement
 
 A sharing fork records the parent root it opens in `lineage/<parent>/birth-roots/<child>` before its own birth root is written.
-The parent collector reads these individual references and can retire a reference once the child has published a root of its own.
+The parent collector holds the birth catalog until the final referring edge unlinks.
 The periodic collection audit reads each database independently.
 Ordinary custody collection reads the database's own origin prefix for owed key destroys.
 Disposal and loss release use that origin prefix before removing any revocation evidence.
