@@ -476,7 +476,7 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the exact reply binds the batch's half-open span, a verified honest chain extends a leaf history, and divergent span paths expose a conflicting pair.
   The shell binds the first predecessor, authenticated segment identity, genuine reseals and the keeper path's link checks.
 - status (restorable floor and annex-bound reclamation): written 33b11da15d
-- status (inherited floor in Heads and restore admissibility): claimed: codex-rtdb 2026-12-05T03:09:50+01:00
+- status (inherited floor in Heads and restore admissibility): written 6e920c5905
 - status (inherited floor evidence after pool adoption): blocked (the new register lacks the source birth evidence)
 - question: Where does a scoped Heads or Rewind get the original inherited proof after a pool move with an empty annex?
   `adopt_moved` copies the recorded cut and raises the source annex floor, but the destination create initializes the birth bytes empty.
