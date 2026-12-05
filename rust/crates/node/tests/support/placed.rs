@@ -24,6 +24,7 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_host::node_assembly::{SearchFileFormat, default_artefact_kinds};
 use rtdb_session::node_runtime::{Database, Node, NodeOptions, NodeServices};
 use rtdb_cell::PlacementAt;
+use rtdb_session::Writer;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
@@ -204,7 +205,7 @@ impl Placed {
             key, require: Vec::new(), window: Window { not_before: None, before: None }, guards: Vec::new(), ops,
             otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
         };
-        self.serving(name).transact_local(request.into(), None).await.unwrap().into_kernel_receipt()
+        self.serving(name).transact(request.into(), &CancellationToken::new()).await.unwrap().into_kernel_receipt()
     }
 
     /// Puts `documents`, each naming its `_id`, into `public.<table>` of `name`, valid from the transaction on.

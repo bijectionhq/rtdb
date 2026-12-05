@@ -20,7 +20,6 @@ use crate::auth::Clock;
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<dyn ServingDriver>,
     pub token: Arc<PlacementToken>,
-    pub budget: Option<(Arc<MemoryBudget>, Arc<rtdb_query::QueryCpu>)>,
 }
 
 /// A database a placement authority put on this node: the Multi driver that serves it, and the placement that put it here.
@@ -177,9 +176,10 @@ pub(crate) struct DatabaseFactory {
 impl DatabaseFactory {
     /// The attachment of `name` that `placed` serves: it reads and resolves through the driver's own files.
     pub(crate) fn open(&self, name: String, placed: PlacedServingAttachment, parent: &CancellationToken) -> Result<Arc<Database>> {
-        let PlacedServingAttachment { driver, token, budget } = placed;
+        let PlacedServingAttachment { driver, token } = placed;
         let storage = driver.files().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "A placed driver serves no files"))?;
-        let (memory, query_cpu) = budget.unwrap_or_else(|| (Arc::clone(&self.memory), Arc::new(rtdb_query::QueryCpu::default())));
+        let memory = Arc::clone(&self.memory);
+        let query_cpu = Arc::new(rtdb_query::QueryCpu::default());
         let cancellation = parent.child_token();
         let resolve = Arc::new(SqlResolve::new(ResolveContext {
             footprint_grants: self.options.footprint_grants,

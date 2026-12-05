@@ -1200,6 +1200,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(adapter): use the restore cap for Heads and terminal sealing` (restore-time): built: no. From `rust/`, run `cargo test --locked -p rtdb-e2e --test scenarios a_terminal_seal_at_a_restore_marker_accepts_the_cap_reported_by_heads`, `cargo test --locked -p rtdb-e2e --test scenarios a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut` and `cargo test --locked -p rtdb-adapter-server --lib a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry`.
 
+- `refactor(session): narrow the Multi serving attachment` (w1-serving). Built: no. From `rust/`, run `cargo test --locked -p rtdb-session --lib writer_gate`, `cargo test --locked -p rtdb-session --lib a_resend_to_the_writer_with_the_same_fingerprint`, `cargo test --locked -p rtdb-session --lib a_scratch_database_stays_idle`, `cargo test --locked -p rtdb-session --lib multi_serving_scoped_requires_preserves_projected_coordinates` and `cargo test --locked -p rtdb-node --test native read_transaction_pinned_before_ingestion_keeps_the_empty_head`.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

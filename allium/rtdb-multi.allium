@@ -911,7 +911,7 @@ contract HostedMulti {
         -- A new attempt key is taken only after the writer decided a conflict on the one before; an unknown outcome is sent again under the same key.
         -- A keyed write reads its attempts' receipts in order before it submits, passing over decided conflicts and resuming at the first attempt decided otherwise or not at all, so a resend after a node crash applies nothing twice.
         -- A write without a client key cannot be resent under its own keys, so its client's resends are not deduplicated.
-        -- Where the node does not hold the writer, the request is forwarded as a `Transact` is, and refused `NoWriter` where no route names one.
+        -- A serving attachment with no local writer refuses the request with `NoWriter`.
         -- Private replay, a supplied system time, ordered present reservations, bounded-retry metadata, partitioned vector indexes and custody-sealed rows have no writer form and are refused.
 
     @invariant RecoveryPublishesApplicationHistory

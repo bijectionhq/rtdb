@@ -27,7 +27,7 @@ use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{At, Basis, ClaimEvidence},
 };
-use tokio::time::Instant;
+use tokio::{sync::OwnedRwLockReadGuard, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 use crate::serving::{ Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
@@ -47,10 +47,24 @@ pub struct MultiServing {
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
-    placement_cpu: Option<Arc<rtdb_query::QueryCpu>>,
-    route: Option<Arc<dyn MultiWriteRoute>>,
-    work_gate: Option<Arc<WriterWorkGate>>,
-    writer_gate: Option<WriterWorkGate>,
+    writer_gate: WriterGate,
+}
+
+enum WriterGate {
+    Ungated,
+    #[cfg_attr(not(test), allow(dead_code, reason = "Shared mode is exercised by the serving tests"))]
+    Shared(Arc<WriterWorkGate>),
+    Owned(WriterWorkGate),
+}
+
+impl WriterGate {
+    fn enter(&self) -> Result<Option<OwnedRwLockReadGuard<()>>> {
+        match self {
+            Self::Ungated => Ok(None),
+            Self::Shared(gate) => gate.enter().map(Some),
+            Self::Owned(gate) => gate.enter().map(Some),
+        }
+    }
 }
 
 pub struct MultiFollower {
@@ -213,26 +227,6 @@ struct AdmittedRead {
     custody_scan: Option<CustodyScan>,
 }
 
-/// The host can route an already authorized write to the node appointed for this database id.
-/// A route that crosses a process boundary carries the request in [`OrderedTransaction::encode_peer`], which keeps
-/// the fingerprint the writer decides it under.
-#[async_trait]
-pub trait MultiWriteRoute: Send + Sync {
-    async fn forward(
-        &self, database_id: [u8; 16], request: &OrderedTransaction, admission: MultiWriteAdmission<'_>,
-    ) -> Result<Option<OrderedReceipt>>;
-
-    async fn forward_workload(&self, _database_id: [u8; 16], _request: managed_workload::Request)
-        -> Result<managed_workload::Reply> {
-        Err(Anomaly::unsupported("rtdb/managed-workload-route", "The host has no managed workload peer route"))
-    }
-}
-
-pub enum MultiWriteAdmission<'a> {
-    Ordinary(Option<&'a ServingScope>),
-    CustodyResponse,
-}
-
 impl MultiServing {
     async fn store_changed_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         self.serve(async {
@@ -254,12 +248,7 @@ impl MultiServing {
     }
 
     async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        let _admitted = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
-        self.serve_owned(operation).await
-    }
-
-    async fn serve_owned<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        let _writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+        let _admitted = self.writer_gate.enter()?;
         operation.await
     }
 
@@ -267,25 +256,6 @@ impl MultiServing {
         let owner = Arc::new(());
         self.handle.assign_follower(&owner).await?;
         Ok(MultiFollower { serving: Arc::clone(self), owner })
-    }
-
-    pub fn with_placement_cpu_limit(mut self, millis_per_second: u64) -> Result<Self> {
-        self.placement_cpu = Some(rtdb_query::QueryCpu::limited(millis_per_second)?);
-        Ok(self)
-    }
-
-    pub fn placement_budget(&self) -> Option<(&Arc<MemoryBudget>, &Arc<rtdb_query::QueryCpu>)> {
-        self.placement_cpu.as_ref().map(|cpu| (&self.memory, cpu))
-    }
-
-    pub fn query_budget(&self) -> (Arc<MemoryBudget>, Option<Arc<rtdb_query::QueryCpu>>) {
-        (Arc::clone(&self.memory), self.placement_cpu.clone())
-    }
-
-    pub fn placement_usage(&self) -> (u64, u64, u64) {
-        let cpu = self.placement_cpu.as_ref().map_or(0, |cpu| cpu.recent_millis());
-        let replay = self.handle.retained_log_bytes();
-        (self.memory.peak_bytes() as u64, cpu, replay)
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
@@ -319,10 +289,7 @@ impl MultiServing {
             capability_scope: None,
             access: None,
             memory,
-            placement_cpu: None,
-            route: None,
-            work_gate: None,
-            writer_gate: None,
+            writer_gate: WriterGate::Ungated,
         }
     }
 
@@ -336,18 +303,13 @@ impl MultiServing {
         self
     }
 
-    pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
-        self.work_gate = gate;
-        self
-    }
-
     pub fn with_writer_gate(mut self) -> Self {
-        self.writer_gate = Some(WriterWorkGate::default());
+        self.writer_gate = WriterGate::Owned(WriterWorkGate::default());
         self
     }
 
     pub async fn drain_writer(&self) -> Result<()> {
-        let gate = self.writer_gate.as_ref().ok_or_else(interrupted)?;
+        let WriterGate::Owned(gate) = &self.writer_gate else { return Err(interrupted()); };
         gate.close();
         gate.wait_drained().await;
         Ok(())
@@ -356,11 +318,6 @@ impl MultiServing {
     pub async fn close_writer(&self) -> Result<()> {
         self.drain_writer().await?;
         self.handle.shutdown_writer().await
-    }
-
-    pub fn with_write_route(mut self, route: Arc<dyn MultiWriteRoute>) -> Self {
-        self.route = Some(route);
-        self
     }
 
     async fn current_head(&self) -> Result<CapturedHead> {
@@ -466,50 +423,6 @@ impl MultiServing {
         }).await
     }
 
-    /// Applies the authorized request only while this node is the database's writer.
-    /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
-    pub async fn transact_local(
-        &self, request: OrderedTransaction, scope: Option<ServingScope>,
-    ) -> Result<OrderedReceipt> {
-        self.serve(async {
-            request.ordinary()?;
-            if let Some(scope) = scope {
-                return self.handle.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
-            }
-            self.handle.transact(request).await
-        }).await
-    }
-
-    async fn transact_routed(
-        &self, request: OrderedTransaction, scope: Option<ServingScope>, cancellation: &CancellationToken,
-    ) -> Result<OrderedReceipt> {
-        if self.route.is_none() {
-            return cancellation.run_until_cancelled(self.transact_local(request, scope)).await.ok_or_else(interrupted)?;
-        }
-        self.serve(async {
-            request.ordinary()?;
-            cancellation.run_until_cancelled(async {
-                if let Some(route) = &self.route
-                    && let Some(receipt) = route.forward(
-                        self.database_id, &request, MultiWriteAdmission::Ordinary(scope.as_ref()),
-                    ).await?
-                {
-                    return Ok(receipt);
-                }
-                self.transact_local(request, scope).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    pub async fn managed_workload_local(&self, request: managed_workload::Request) -> Result<managed_workload::Reply> {
-        self.serve(self.handle.workload(request)).await
-    }
-
-    /// Accepts only the narrow ordered response-release command from an admitted peer.
-    pub async fn submit_response_local(&self, request: OrderedTransaction) -> Result<OrderedReceipt> {
-        self.serve(self.handle.submit_response(request)).await
-    }
-
     pub async fn replay_follower(&self) -> Result<()> {
         self.current_head().await.map(drop)
     }
@@ -607,15 +520,13 @@ impl ServingDriver for MultiServing {
         &self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
-            let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
-            let writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+            let admitted = self.writer_gate.enter()?;
             let started = self.runtime_now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
                 self.tokens.custody_keys().check_delivery(&head, groups).await?;
             }
-            if work.is_none() && writer.is_none() { return Ok(None); }
-            Ok(Some(rtdb_cell::delivery::release_permit(started, (work, writer), self.clock)))
+            Ok(admitted.map(|hold| rtdb_cell::delivery::release_permit(started, hold, self.clock)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -660,7 +571,10 @@ impl Writer for MultiServing {
         request: OrderedTransaction,
         cancellation: &CancellationToken,
     ) -> Result<OrderedReceipt> {
-        self.transact_routed(request, None, cancellation).await
+        cancellation.run_until_cancelled(self.serve(async {
+            request.ordinary()?;
+            self.handle.transact(request).await
+        })).await.ok_or_else(interrupted)?
     }
 
     async fn transact_at_epoch(
@@ -686,15 +600,7 @@ impl Workload for MultiServing {
     async fn managed_workload(&self, request: managed_workload::Request,
                               cancellation: &CancellationToken) -> Result<managed_workload::Reply> {
         self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let local = self.managed_workload_local(request.clone()).await;
-                if local.as_ref().err().is_some_and(|error| error.is(AnomalyKind::NoWriter))
-                    && let Some(route) = &self.route
-                {
-                    return route.forward_workload(self.database_id, request).await;
-                }
-                local
-            }).await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(self.handle.workload(request)).await.ok_or_else(interrupted)?
         }).await
     }
 
@@ -1014,16 +920,7 @@ impl Custody for MultiServing {
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
             let request = rtdb_cell::transaction::custody_command(command)?;
-            cancellation.run_until_cancelled(async {
-                if let Some(route) = &self.route
-                    && let Some(receipt) = route.forward(
-                        self.database_id, &request, MultiWriteAdmission::CustodyResponse,
-                    ).await?
-                {
-                    return Ok(receipt);
-                }
-                self.submit_response_local(request).await
-            }).await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(self.handle.submit_response(request)).await.ok_or_else(interrupted)?
         }).await
     }
 
@@ -1101,7 +998,10 @@ impl RowVisibility for MultiServing {
 
     async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<OrderedReceipt> {
-        self.transact_routed(request, Some(scope), cancellation).await
+        cancellation.run_until_cancelled(self.serve(async {
+            request.ordinary()?;
+            self.handle.transact_scoped(request, scope.labels, scope.receipt_namespace).await
+        })).await.ok_or_else(interrupted)?
     }
 
     async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
@@ -1230,6 +1130,47 @@ mod tests {
             }
         }
         values
+    }
+
+    #[tokio::test]
+    async fn an_owned_writer_gate_drains_after_read_delivery() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory))
+            .with_writer_gate();
+        let groups = BTreeSet::new();
+        let cancellation = CancellationToken::new();
+        let permit = writer.release_read(None, &groups, &cancellation).await.unwrap().unwrap();
+
+        let drain = writer.drain_writer();
+        tokio::pin!(drain);
+        assert!(futures::poll!(drain.as_mut()).is_pending());
+        assert!(matches!(writer.release_read(None, &groups, &cancellation).await,
+            Err(error) if error.code == "rtdb.multi/owned-writer-closing"));
+
+        drop(permit);
+        drain.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_shared_writer_gate_remains_open_until_its_owner_closes_it() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
+        let groups = BTreeSet::new();
+        let cancellation = CancellationToken::new();
+        assert!(writer.release_read(None, &groups, &cancellation).await.unwrap().is_none());
+
+        let gate = Arc::new(WriterWorkGate::default());
+        let writer = MultiServing { writer_gate: WriterGate::Shared(Arc::clone(&gate)), ..writer };
+        assert!(writer.drain_writer().await.is_err());
+        assert!(writer.release_read(None, &groups, &cancellation).await.unwrap().is_some());
+
+        gate.close();
+        assert!(matches!(writer.release_read(None, &groups, &cancellation).await,
+            Err(error) if error.code == "rtdb.multi/owned-writer-closing"));
     }
 
     #[tokio::test]
@@ -2852,32 +2793,20 @@ mod tests {
         (db_writer, successor, second)
     }
 
-    /// Forwards to another node's writer through the peer encoding.
-    struct PeerRoute(Arc<MultiServing>);
-
-    #[async_trait]
-    impl MultiWriteRoute for PeerRoute {
-        async fn forward(&self, _database_id: [u8; 16], request: &OrderedTransaction, _admission: MultiWriteAdmission<'_>) -> Result<Option<OrderedReceipt>> {
-            let received = OrderedTransaction::decode_peer(&request.encode_peer()?)?;
-            self.0.transact(received, &CancellationToken::new()).await.map(Some)
-        }
-    }
-
     #[tokio::test]
-    async fn a_resend_through_a_remote_writer_is_answered_the_decided_outcome() {
+    async fn a_resend_to_the_writer_with_the_same_fingerprint_returns_the_decided_outcome() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(9);
         cell.create(id).await;
-        let writer = Arc::new(MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory)));
-        let reader = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory)).with_write_route(Arc::new(PeerRoute(Arc::clone(&writer))));
+        let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
         let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { custody_request_digest: Some(fingerprint), ..note(3, 1, title) };
-        let decided = reader.transact(fingerprinted("first", [5; 32]).into(), &cancellation).await.unwrap();
+        let decided = writer.transact(fingerprinted("first", [5; 32]).into(), &cancellation).await.unwrap();
         assert_eq!(decided.outcome, Outcome::Then);
-        let answered = reader.transact(fingerprinted("resolved again", [5; 32]).into(), &cancellation).await.unwrap();
+        let answered = writer.transact(fingerprinted("resolved again", [5; 32]).into(), &cancellation).await.unwrap();
         assert_eq!((answered.basis, &answered.outcome, answered.replayed), (decided.basis, &Outcome::Then, true),
             "a resend resolved afresh under the same key and fingerprint is answered the decided outcome");
-        let refused = reader.transact(fingerprinted("another", [6; 32]).into(), &cancellation).await.unwrap_err();
+        let refused = writer.transact(fingerprinted("another", [6; 32]).into(), &cancellation).await.unwrap_err();
         assert_eq!(refused.code, "rtdb/idempotency-key", "another fingerprint under the key is refused");
     }
 

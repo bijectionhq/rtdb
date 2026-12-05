@@ -1049,7 +1049,6 @@
    "rtdb/managed-workload-authority",
    "rtdb/managed-workload-fence",
    "rtdb/managed-workload-point",
-   "rtdb/managed-workload-route",
    "rtdb/map-entries",
    "rtdb/memory-budget-exceeded",
    "rtdb/missing-receipt",

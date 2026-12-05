@@ -30,7 +30,7 @@ mod held_query_delivery;
 pub use held_query_delivery::HeldQueryDelivery;
 use rtdb_cell::timed_store::{TimedStoreReceipt, TimedStoreRequest};
 mod multi;
-pub use multi::{MultiFollower, MultiServing, MultiWriteAdmission, MultiWriteRoute};
+pub use multi::{MultiFollower, MultiServing};
 pub mod custody_release;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
 use crate::{QueryHead, QueryView, RankedIvf, RowVisibility};

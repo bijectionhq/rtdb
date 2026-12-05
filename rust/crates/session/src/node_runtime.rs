@@ -238,9 +238,8 @@ impl Node {
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;
         self.placement.attach(name, permit, |name| {
-            let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
             let token = self.catalog().placement_for(name, placement);
-            PlacedServingAttachment { driver, token, budget }
+            PlacedServingAttachment { driver, token }
         }, same_serving_attachment).await
     }
 
