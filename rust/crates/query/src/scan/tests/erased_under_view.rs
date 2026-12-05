@@ -1,7 +1,7 @@
 
 use rtdb_store::ObjectStore as _;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     sync::Arc,
 };
 
@@ -21,23 +21,17 @@ use tokio_util::sync::CancellationToken;
 use super::{descriptor_scan, live_table};
 use crate::{
     AdmittedDatabase, CatalogSnapshot, DatabaseSnapshot, ErasureWitness, PreparedQuery,
-    QueryContext, QueryOptions, ReadAdmission, ScanAccelerator, ScanRequest, SqlSnapshotView,
+    QueryContext, QueryOptions, ReadAdmission, IndexAccess, ScanRequest, SqlSnapshotView,
 };
 
 struct LegacyAccelerator;
 
 #[async_trait::async_trait]
-impl ScanAccelerator for LegacyAccelerator {
-    async fn candidate_iids(&self, _: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-        panic!("legacy accelerator called for a captured admission")
-    }
+impl IndexAccess for LegacyAccelerator {
+    fn serves(&self, _: &crate::IndexAsk<'_>) -> crate::IndexSupport { crate::IndexSupport::Snapshot }
 
-    async fn point_rows(
-        &self,
-        _: &ScanRequest<'_>,
-        _: &BTreeSet<Iid>,
-    ) -> Result<Option<Vec<crate::ResolvedSearchRow>>> {
-        panic!("legacy point accelerator called for a captured admission")
+    async fn narrow<'a>(&'a self, _: ScanRequest<'a>, _: &crate::IndexAsk<'_>) -> Result<Option<crate::Narrowing<'a>>> {
+        panic!("snapshot index called for a captured admission")
     }
 }
 
@@ -117,8 +111,8 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         QueryOptions::default(),
         &CancellationToken::new(),
     )?
-    .with_accelerators(Arc::from([
-        Arc::new(LegacyAccelerator) as Arc<dyn ScanAccelerator>
+    .with_indexes(Arc::from([
+        Arc::new(LegacyAccelerator) as Arc<dyn IndexAccess>
     ]));
     let mut unbounded = PreparedQuery::new(Arc::new(Relation::scan(scan.clone())?))?
         .execute(Arc::clone(&context), Vec::new())

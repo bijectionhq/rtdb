@@ -1539,10 +1539,17 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
 struct OrderedIndexReads(std::sync::Mutex<Vec<Option<usize>>>);
 
 #[async_trait]
-impl rtdb_query::ScanAccelerator for OrderedIndexReads {
-    async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<BTreeSet<rtdb_types::Iid>>> {
+impl rtdb_query::IndexAccess for OrderedIndexReads {
+    fn serves(&self, ask: &rtdb_query::IndexAsk<'_>) -> rtdb_query::IndexSupport {
+        match ask {
+            rtdb_query::IndexAsk::Match(rtdb_query::MatchAsk::Candidates) => rtdb_query::IndexSupport::Snapshot,
+            _ => rtdb_query::IndexSupport::Unsupported,
+        }
+    }
+
+    async fn narrow<'a>(&'a self, request: rtdb_query::ScanRequest<'a>, _: &rtdb_query::IndexAsk<'_>) -> Result<Option<rtdb_query::Narrowing<'a>>> {
         if request.scan.table.name.table == TableRef::new("public", "orders") {
-            self.0.lock().unwrap().push(request.scan.access.points().map(BTreeSet::len));
+            self.0.lock().unwrap().push(request.iid_scope().map(rtdb_query_scan::IidScope::len));
         }
         Ok(None)
     }
@@ -2233,6 +2240,6 @@ async fn show_transaction_isolation_reads_session_parameter_distinct_from_isolat
 async fn placed_observing(observer: Arc<OrderedIndexReads>) -> Placed {
     let clock = TestClock::starting_at(1_000_000);
     let mut services = Placed::services(clock.clone(), local());
-    services.scan_accelerators.push(observer);
+    services.indexes.push(observer);
     Placed::start_with(Placed::options(), services, clock).await
 }

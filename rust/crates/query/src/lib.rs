@@ -38,7 +38,7 @@ mod materialized;
 mod query_cpu;
 mod mark;
 
-pub use accelerate::{CandidateVerifier, ResolvedSearchRow, ScanAccelerator, ScanRequest, ScanSelection, SearchRowLocation};
+pub use accelerate::{CandidateVerifier, ResolvedSearchRow, IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, OrderedAsk, RankedNarrowing, RowNarrowing, ScanRequest, SearchRowLocation};
 pub use accelerate::{LocatedHistoryEvent, resolve_located_point};
 mod entity_history;
 pub use entity_history::{HistoryObject, table_point_rows, uncovered_history_iids};

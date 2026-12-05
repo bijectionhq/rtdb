@@ -129,7 +129,7 @@ impl ServerDriver {
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
             ..crate::node_assembly::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
         if !config.search.enabled {
-            services.scan_accelerators.clear();
+            services.indexes.clear();
             services.write_event_origins = false;
         }
         let (node, driver) = match crate::node_assembly::open_with_memory(options, services, memory).await {

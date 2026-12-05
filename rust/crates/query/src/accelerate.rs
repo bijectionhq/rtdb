@@ -83,7 +83,7 @@ impl<'a> ScanRequest<'a> {
     }
 
     #[doc(hidden)]
-    pub async fn ranked_selection(&self, rows: Vec<crate::VerifiedRankRow>) -> Result<Option<ScanSelection>> {
+    pub async fn ranked_selection(&self, rows: Vec<crate::VerifiedRankRow>) -> Result<Option<(CandidateIids, CandidateScores)>> {
         let scores = rows.iter().map(|winner| (winner.row.version.iid, winner.key.score)).collect();
         let Some(scores) = CandidateScores::from_verified(scores, self.memory)? else { return Ok(None); };
         let mut candidates = OrderedIidBuffer::with_capacity(rows.len(), self.memory)?;
@@ -95,7 +95,7 @@ impl<'a> ScanRequest<'a> {
             Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => BTreeMap::new(),
             Err(error) => return Err(error),
         };
-        Ok(Some(ScanSelection { iids, scores: Some(scores.with_rows(rows)) }))
+        Ok(Some((iids, scores.with_rows(rows))))
     }
 }
 
@@ -186,56 +186,85 @@ fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHisto
     Ok(Some(visible))
 }
 
-pub struct ScanSelection {
-    pub iids: CandidateIids,
-    pub scores: Option<CandidateScores>,
+#[derive(Clone)]
+pub enum IndexAsk<'a> {
+    Match(MatchAsk<'a>),
+    RankedText,
+    Ordered(OrderedAsk<'a>),
+    Nearest { column: &'a str, probe: &'a Expr, limit: &'a Expr },
+    Spatial { column: &'a str, predicate: rtdb_expr::spatial::Predicate, region: &'a Expr },
+    Points(&'a BTreeSet<Iid>),
 }
 
-/// Narrows a scan before it opens.
-/// It returns a superset of the IIDs whose visible row can satisfy the scan's predicates at its bounds, or `None` to leave the scan unnarrowed.
-/// The scan applies its visibility and predicates to the candidates.
-/// The ranked point path may emit the matching rows its verifier already resolved.
+#[derive(Clone, Copy)]
+pub enum MatchAsk<'a> {
+    Candidates,
+    Answers { column: &'a str, query: &'a PreparedSearchQuery },
+    LiveTerms { column: &'a str, analyzer: rtdb_text::Analyzer },
+}
+
+#[derive(Clone)]
+pub enum OrderedAsk<'a> {
+    Candidates,
+    Window { rows: std::ops::Range<usize>, projection: &'a [usize] },
+}
+
+#[derive(Clone, Copy)]
+pub enum IndexSupport {
+    Unsupported,
+    Snapshot,
+    Captured,
+}
+
+pub enum Narrowing<'a> {
+    Candidates(CandidateIids),
+    Ranked(RankedNarrowing<'a>),
+    Ordered(OrderedScan),
+    Rows(RowNarrowing),
+}
+
+pub enum RankedNarrowing<'a> {
+    Source(Box<dyn rtdb_query_scan::RankSource<crate::VerifiedRankRow> + 'a>),
+    Winners { iids: CandidateIids, scores: CandidateScores },
+}
+
+pub enum RowNarrowing {
+    Points(Vec<ResolvedSearchRow>),
+    Match(MatchAnswers),
+    LiveTerms(Arc<dyn LiveSearchTerms>),
+}
+
+/// Consults an index over the partition in the request. The primary scan resolves candidate IIDs and applies its predicates.
 #[async_trait]
-pub trait ScanAccelerator: Send + Sync {
-    /// Whether this accelerator can serve the scan's captured logical cut and admission head.
-    fn supports_captured_admission(&self) -> bool { false }
+pub trait IndexAccess: Send + Sync {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport;
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>>;
+}
 
-    fn accepts_arrow_iids(&self) -> bool { false }
+#[derive(Clone, Copy)]
+pub(crate) struct IndexSet<'a> {
+    pub(crate) indexes: &'a [Arc<dyn IndexAccess>],
+    pub(crate) captured: bool,
+}
 
-    async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>>;
-    /// Supplies exact ranking work for a point scan at the given cut.
-    async fn rank_source<'a>(&'a self, _request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<crate::VerifiedRankRow> + 'a>>> { Ok(None) }
-
-    /// Resolves complete, pinned histories for an explicit set of entities.
-    async fn point_rows(&self, _request: &ScanRequest<'_>, _iids: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> { Ok(None) }
-    /// Optionally supplies the scores of a ranked point scan alongside its candidate scope.
-    async fn select_candidates(&self, request: &ScanRequest<'_>) -> Result<Option<ScanSelection>> {
-        let Some(iids) = self.candidate_iids(request).await? else { return Ok(None); };
-        match CandidateIids::from_set(iids, request.memory) {
-            Ok(iids) => Ok(Some(ScanSelection { iids, scores: None })),
-            // An accelerator is an index over the scan XTDB runs; a candidate set the budget cannot hold leaves the query to it.
-            Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => Ok(None),
-            Err(error) => Err(error),
+impl<'a> IndexSet<'a> {
+    pub(crate) fn supports(&self, index: &dyn IndexAccess, ask: &IndexAsk<'_>) -> bool {
+        match index.serves(ask) {
+            IndexSupport::Unsupported => false,
+            IndexSupport::Snapshot => !self.captured,
+            IndexSupport::Captured => true,
         }
     }
-    /// The first matching rows of a point read, in the requested SQL order.
-    /// A covered result applies the window and projects the requested scan positions.
-    /// A payload seek leaves windowing to the scan after any table predicates are checked.
-    /// A distinct seek emits one representative of each qualifying SQL key.
-    async fn ordered(&self, _request: &ScanRequest<'_>, _window: std::ops::Range<usize>, _projection: &[usize]) -> Result<Option<OrderedScan>> { Ok(None) }
-    /// The values of `match(column, query)` under the simple analyzer on the rows of whichever of the scan's data files the accelerator can answer for, so the scan reads no text there.
-    /// Each answer must equal MATCH evaluated on the row.
-    async fn match_answers(&self, _request: &ScanRequest<'_>, _column: &str, _query: &str) -> Result<Option<MatchAnswers>> { Ok(None) }
-    /// Live postings of the column under the analyzer of the MATCH they answer.
-    fn live_search_terms(&self, _request: &ScanRequest<'_>, _column: &str, _analyzer: rtdb_text::Analyzer) -> Option<Arc<dyn LiveSearchTerms>> { None }
-    async fn match_answers_prepared(&self, request: &ScanRequest<'_>, column: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
-        if query.query().analyzer() != rtdb_text::Analyzer::Simple { return Ok(None); }
-        self.match_answers(request, column, query.text()).await
+
+    pub(crate) async fn narrow(self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        for index in self.indexes {
+            if self.supports(index.as_ref(), ask) && let Some(narrowed) = index.narrow(request, ask).await? {
+                return Ok(Some(narrowed));
+            }
+        }
+        Ok(None)
     }
-
 }
-
-/// Analyzed text from the admitted prefix of the snapshot's live Arrow batches.
 
 pub(crate) struct ExecutionConstants<'a> {
     pub(crate) execution: &'a Execution,

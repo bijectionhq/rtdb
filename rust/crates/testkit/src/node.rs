@@ -8,7 +8,7 @@ use rtdb_ordered_index::{
     MemoSlot, MemoValue, OrderedIndexRuntime,
 };
 use rtdb_plan::CatalogUsers;
-use rtdb_query::ScanAccelerator;
+use rtdb_query::IndexAccess;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{MemoryBudget, Result};
@@ -23,7 +23,7 @@ pub fn local_services(
 ) -> NodeServices {
     let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);
     let write_event_origins = search.artefacts().enables_event_history();
-    let scan_accelerators: Vec<Arc<dyn ScanAccelerator>> = vec![
+    let indexes: Vec<Arc<dyn IndexAccess>> = vec![
         search.accelerator(),
         Arc::new(rtdb_vector::VectorAccelerator::default()),
     ];
@@ -38,7 +38,7 @@ pub fn local_services(
         decision_clock: None,
         scan_fragmenter: None,
         write_event_origins,
-        scan_accelerators,
+        indexes,
     }
 }
 
@@ -52,7 +52,7 @@ pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node,
             rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },
-        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),
+        ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ORDERED_RUNTIME)),
         ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory::new(ORDERED_RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await

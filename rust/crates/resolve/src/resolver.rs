@@ -77,7 +77,7 @@ pub struct ResolveContext {
     pub storage: Arc<BufferPool>,
     pub memory: Arc<MemoryBudget>,
     pub query_options: QueryOptions,
-    pub scan_accelerators: Arc<[Arc<dyn rtdb_query::ScanAccelerator>]>,
+    pub indexes: Arc<[Arc<dyn rtdb_query::IndexAccess>]>,
     pub cancellation: CancellationToken,
     pub default_tz: String,
     pub authorization: Arc<dyn TransactionAuthorization>,
@@ -89,7 +89,7 @@ impl ResolveContext {
     fn query_context(&self, read: Read, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), DatabaseSnapshot::from_read(read, Arc::clone(&self.storage), rtdb_query::open_source))]), true)?;
         Ok(QueryContext::new(catalog, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation)?
-            .with_accelerators(Arc::clone(&self.scan_accelerators)).with_tracer(self.tracer.clone(), parent))
+            .with_indexes(Arc::clone(&self.indexes)).with_tracer(self.tracer.clone(), parent))
     }
     fn transaction_span(&self, parent: Option<rtdb_observe::SpanContext>, name: &str, attributes: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))
@@ -802,7 +802,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(store, 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            indexes: Default::default(),
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -837,7 +837,7 @@ mod tests {
 
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            scan_accelerators: Default::default(),
+            indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -900,7 +900,7 @@ mod tests {
 
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -932,7 +932,7 @@ mod tests {
 
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            scan_accelerators: Default::default(),
+            indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -1046,7 +1046,7 @@ mod tests {
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
+            indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -1080,7 +1080,7 @@ mod tests {
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
+            indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };

@@ -15,7 +15,7 @@ use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
-use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing as IndexNarrowing, RankedNarrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
 use rtdb_types::store::ObjectKey;
 use rtdb_text::Query;
@@ -91,17 +91,38 @@ fn classify_ranked_file_error(error: Anomaly) -> RankedFileAction {
 }
 
 #[async_trait]
-impl ScanAccelerator for SearchAccelerator {
-    fn accepts_arrow_iids(&self) -> bool { true }
-    async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-        self.narrow(request, Narrowing::default(), &mut NarrowingWork::default()).await
+impl IndexAccess for SearchAccelerator {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Match(_) | IndexAsk::RankedText | IndexAsk::Points(_) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
     }
 
-    async fn select_candidates(&self, request: &ScanRequest<'_>) -> Result<Option<ScanSelection>> {
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<IndexNarrowing<'a>>> {
+        Ok(match ask {
+            IndexAsk::Match(MatchAsk::Candidates) => self.nominate(&request).await?,
+            IndexAsk::Match(MatchAsk::Answers { column, query }) =>
+                self.match_answers(&request, column, query).await?.map(|answers| IndexNarrowing::Rows(RowNarrowing::Match(answers))),
+            IndexAsk::Match(MatchAsk::LiveTerms { column, analyzer }) =>
+                self.runtime.serving_terms(&request, column, *analyzer).map(|terms| IndexNarrowing::Rows(RowNarrowing::LiveTerms(terms))),
+            IndexAsk::RankedText => self.rank_source(request).await?.map(|source| IndexNarrowing::Ranked(RankedNarrowing::Source(source))),
+            IndexAsk::Points(iids) => self.point_rows(&request, iids).await?.map(|rows| IndexNarrowing::Rows(RowNarrowing::Points(rows))),
+            _ => None,
+        })
+    }
+}
+
+impl SearchAccelerator {
+    async fn nominate<'a>(&self, request: &ScanRequest<'_>) -> Result<Option<IndexNarrowing<'a>>> {
         let mut work = NarrowingWork::default();
         let candidates = self.narrow(request, Narrowing::default(), &mut work).await.and_then(|result| {
             result.map(|iids| {
-                Ok(ScanSelection { iids: rtdb_query_scan::CandidateIids::from_set(iids, request.memory)?, scores: work.scores })
+                let iids = rtdb_query_scan::CandidateIids::from_set(iids, request.memory)?;
+                Ok(match work.scores {
+                    Some(scores) => IndexNarrowing::Ranked(RankedNarrowing::Winners { iids, scores }),
+                    None => IndexNarrowing::Candidates(iids),
+                })
             }).transpose()
         });
         match candidates {
@@ -151,11 +172,7 @@ impl ScanAccelerator for SearchAccelerator {
         }
     }
 
-    async fn match_answers(&self, request: &ScanRequest<'_>, column: &str, query: &str) -> Result<Option<MatchAnswers>> {
-        self.match_answers_prepared(request, column, &PreparedSearchQuery::new(query.to_owned(), rtdb_text::Analyzer::Simple)).await
-    }
-
-    async fn match_answers_prepared(&self, request: &ScanRequest<'_>, column: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
+    async fn match_answers(&self, request: &ScanRequest<'_>, column: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
         if request.storage.prepaid_metadata_budget().is_some() { return Ok(None); }
         if request.scan.access.ranked().is_some() && request.iid_scope().is_some_and(|iids| iids.len() <= 128) {
             return Ok(None);
@@ -184,9 +201,7 @@ impl ScanAccelerator for SearchAccelerator {
         Ok((!answers.is_empty()).then_some(answers))
     }
 
-    fn live_search_terms(&self, request: &ScanRequest<'_>, column: &str, analyzer: rtdb_text::Analyzer) -> Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>> {
-        self.runtime.serving_terms(request, column, analyzer)
-    }
+
 }
 
 #[derive(Clone, Copy, Default)]

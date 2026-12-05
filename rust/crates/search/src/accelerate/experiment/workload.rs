@@ -27,16 +27,6 @@ impl SearchAccelerator {
         self.workload_narrow(request, policy).await.map(|(iids, _, report)| (iids, report))
     }
 
-    pub async fn workload_selection(
-        &self, request: &ScanRequest<'_>, policy: Policy<'_>,
-    ) -> Result<(Option<rtdb_query::ScanSelection>, Json)> {
-        let (iids, scores, report) = self.workload_narrow(request, policy).await?;
-        let selected = iids.map(|iids| Ok::<_, rtdb_types::Anomaly>(rtdb_query::ScanSelection {
-            iids: rtdb_query_scan::CandidateIids::from_set(iids, request.memory)?, scores,
-        })).transpose()?;
-        Ok((selected, report))
-    }
-
     async fn workload_narrow(
         &self, request: &ScanRequest<'_>, policy: Policy<'_>,
     ) -> Result<(Option<BTreeSet<Iid>>, Option<rtdb_query_scan::CandidateScores>, Json)> {

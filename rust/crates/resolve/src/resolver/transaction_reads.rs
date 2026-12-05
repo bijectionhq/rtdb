@@ -49,7 +49,7 @@ impl<'a> TransactionReads<'a> {
             return Ok(None);
         }
         let context = self.query_context(read, writes.tx_key().system_time)?
-            .with_accelerators(Arc::from([]));
+            .with_indexes(Arc::from([]));
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
         let columns = names.iter().copied().enumerate().map(|(index, name)| Field {

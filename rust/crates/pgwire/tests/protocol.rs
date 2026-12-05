@@ -2526,8 +2526,15 @@ impl LosesAFile {
     fn arm(&self) { self.armed.store(true, Ordering::SeqCst); }
 }
 #[async_trait]
-impl rtdb_query::ScanAccelerator for LosesAFile {
-    async fn candidate_iids(&self, _request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
+impl rtdb_query::IndexAccess for LosesAFile {
+    fn serves(&self, ask: &rtdb_query::IndexAsk<'_>) -> rtdb_query::IndexSupport {
+        match ask {
+            rtdb_query::IndexAsk::Match(rtdb_query::MatchAsk::Candidates) => rtdb_query::IndexSupport::Snapshot,
+            _ => rtdb_query::IndexSupport::Unsupported,
+        }
+    }
+
+    async fn narrow<'a>(&'a self, _: rtdb_query::ScanRequest<'a>, _: &rtdb_query::IndexAsk<'_>) -> Result<Option<rtdb_query::Narrowing<'a>>> {
         if self.armed.swap(false, Ordering::SeqCst) {
             self.lost.fetch_add(1, Ordering::SeqCst);
             return Err(Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb.storage/missing-object", "collected")
@@ -2542,7 +2549,7 @@ async fn a_query_whose_file_is_collected_mid_read_restarts_and_returns_the_exact
     let files = Arc::new(LosesAFile::default());
     let running = Running::start_with_services(ServerConfig::default(), AuthConfig::SingleRootUser { password: None }, {
         let files = Arc::clone(&files);
-        move |services: &mut NodeServices| services.scan_accelerators.push(files as Arc<dyn rtdb_query::ScanAccelerator>)
+        move |services: &mut NodeServices| services.indexes.push(files as Arc<dyn rtdb_query::IndexAccess>)
     }).await;
     let mut client = Client::connect(&running.server, None).await;
     assert_eq!(tags(&client.query("INSERT INTO notes (_id, title) VALUES (1, 'one'), (2, 'two')").await), b"CZ");

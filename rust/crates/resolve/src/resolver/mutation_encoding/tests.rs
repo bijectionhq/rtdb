@@ -342,7 +342,7 @@ fn staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them() 
             owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
+            indexes: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -630,7 +630,7 @@ async fn a_mutation_read_a_column_at_a_time_writes_the_events_a_row_by_row_read_
 
         database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
         memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-        scan_accelerators: Default::default(),
+        indexes: Default::default(),
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
         execution_observer: None, tracer: None,
     };

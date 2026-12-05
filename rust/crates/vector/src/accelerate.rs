@@ -1,21 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_plan::{BinaryOp, Expr};
-use rtdb_query::{CatalogSnapshot, QueryContext, QueryOptions, ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query::{CatalogSnapshot, QueryContext, QueryOptions, IndexAccess, IndexAsk, IndexSupport, Narrowing, ScanRequest};
 use rtdb_query_scan::CandidateIids;
-use rtdb_types::{Iid, Result, Value};
+use rtdb_types::{Result, Value};
 
 use crate::{
     definition::{self, CatalogDefinition, VectorDefinition},
     rows::{Partition, UnitProbe},
     shortlist::{Budget, Cut, Round, Shortlist, declined},
 };
-
-/// The opt-in predicate a scan carries to take the approximate route: `APPROXIMATE_NEAREST(column, probe, limit)`.
-/// Evaluated on a row it holds where the column is not null, so a scan no accelerator narrows ranks exactly.
-pub const PREDICATE: &str = "approximate_nearest";
 
 /// Narrows a nearest-neighbour scan to the shortlist of an approximate index (vector.allium: ApproximateRead).
 /// The scan resolves and filters every candidate at its cut and the query reranks them on their full-precision vectors,
@@ -39,28 +35,29 @@ impl Default for VectorAccelerator {
 struct Asked { definition: CatalogDefinition, probe: UnitProbe, limit: usize }
 
 #[async_trait]
-impl ScanAccelerator for VectorAccelerator {
-    fn accepts_arrow_iids(&self) -> bool { true }
-
-    async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-        Ok(self.selected(request).await?.map(|iids| iids.iter().collect()))
+impl IndexAccess for VectorAccelerator {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Nearest { .. } => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
     }
 
-    async fn select_candidates(&self, request: &ScanRequest<'_>) -> Result<Option<ScanSelection>> {
-        Ok(self.selected(request).await?.map(|iids| ScanSelection { iids, scores: None }))
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        let IndexAsk::Nearest { column, probe, limit } = ask else { return Ok(None); };
+        let result = async {
+            let Some(asked) = self.asked(&request, column, probe, limit).await? else { return Ok(None); };
+            self.shortlist(&request, asked).await
+        }.await;
+        match result {
+            Err(error) if declined(&error) => Ok(None),
+            result => Ok(result?.map(Narrowing::Candidates)),
+        }
     }
 }
 
 impl VectorAccelerator {
-    async fn selected(&self, request: &ScanRequest<'_>) -> Result<Option<CandidateIids>> {
-        match self.narrow(request).await {
-            Err(error) if declined(&error) => Ok(None),
-            result => result,
-        }
-    }
-
-    async fn narrow(&self, request: &ScanRequest<'_>) -> Result<Option<CandidateIids>> {
-        let Some(asked) = self.asked(request).await? else { return Ok(None) };
+    async fn shortlist(&self, request: &ScanRequest<'_>, asked: Asked) -> Result<Option<CandidateIids>> {
         let scope = request.iid_scope();
         if scope.is_some_and(|scope| scope.len() <= self.exact_scope.max(asked.limit)) { return Ok(None); }
         let partition = partition_filter(request, &asked.definition).await?;
@@ -76,20 +73,10 @@ impl VectorAccelerator {
         }
     }
 
-    async fn asked(&self, request: &ScanRequest<'_>) -> Result<Option<Asked>> {
-        let scan = request.scan;
-        let mut found = None;
-        for predicate in &scan.predicates { conjuncts(predicate, &mut |expression| {
-            if found.is_none() && let Expr::Call { name, args, .. } = expression
-                && name.eq_ignore_ascii_case(PREDICATE) && let [Expr::Column { id, .. }, probe, limit] = args.as_slice()
-                && let Some(field) = scan.columns.iter().find(|field| field.id == *id) {
-                found = Some((field.name.as_str(), probe, limit));
-            }
-        }); }
-        let Some((column, probe, limit)) = found else { return Ok(None) };
+    async fn asked(&self, request: &ScanRequest<'_>, column: &str, probe: &Expr, limit: &Expr) -> Result<Option<Asked>> {
         let (Some(probe), Some(limit)) = (request.constants.constant(probe).await?, request.constants.constant(limit).await?) else { return Ok(None) };
         let Some(limit) = row_count(&limit) else { return Ok(None) };
-        let table = &scan.table.name.table;
+        let table = &request.scan.table.name.table;
         let definition = definition::declared_definition_for(request, table, column).await?;
         let Some(definition) = definition else { return Ok(None) };
         let Some(probe) = UnitProbe::from_value(&probe, definition.dimensions, request.memory)? else { return Ok(None) };

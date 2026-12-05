@@ -40,9 +40,9 @@ fn default_search(format: SearchFileFormat) -> SearchServices {
         SearchFileFormat::Packed => rtdb_search::SearchRuntime::with_search_packs(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
         SearchFileFormat::Logical => rtdb_search::SearchRuntime::with_logical_search(bytes, &rtdb_keys::storage::artefact_io::LocalArtefactStager),
     };
-    SearchServices { artefact_kinds: vec![runtime.artefacts()], scan_accelerators: vec![runtime.accelerator()] }
+    SearchServices { artefact_kinds: vec![runtime.artefacts()], indexes: vec![runtime.accelerator()] }
 }
-struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
+struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>, indexes: Vec<Arc<dyn rtdb_query::IndexAccess>> }
 pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_types::HostClock) -> NodeServices {
     local_services_with_search_format(authorization, users, metrics, SearchFileFormat::default(), runtime_clock)
 }
@@ -64,8 +64,8 @@ pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthoriza
     let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
         write_event_origins: artefact_kinds.iter().any(|kind| kind.enables_event_history()),
-        scan_accelerators: search.scan_accelerators.into_iter()
-            .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() };
+        indexes: search.indexes.into_iter()
+            .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::IndexAccess>]).collect() };
     (services, artefact_kinds)
 }
 
@@ -85,7 +85,7 @@ pub async fn open_with_memory(
             rtdb_session::install_expression_effects();
             rtdb_metrics::arrow_flow::install(clock);
         },
-        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),
+        ordered_index: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator::new(ordered_index_runtime::RUNTIME)),
         ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory::new(ordered_index_runtime::RUNTIME)),
     };
     Node::open_with_memory(options, services, memory, assembly).await

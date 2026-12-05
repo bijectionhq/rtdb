@@ -16,7 +16,7 @@ mod readiness;
 mod shortlist;
 mod rows;
 
-pub use accelerate::{PREDICATE, VectorAccelerator};
+pub use accelerate::VectorAccelerator;
 pub use definition::{Approximate, CatalogDefinition, DEFINITIONS, Definitions, KIND, Method, VectorDefinition, definitions_in};
 pub use lane::{VectorArtefacts, stage_native_generation};
 pub use nearest::{HeldVectorOverlay, NativeNearest, NearestQuery};

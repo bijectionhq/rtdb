@@ -12,7 +12,7 @@ mod visibility;
 use admission::ScanAdmission;
 
 use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
-use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
 use rtdb_query_scan::{PointPages, PointRead, PointRowRead, ScanPage, id_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
@@ -62,7 +62,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
 use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
 use rtdb_query_operators::{Admission, Predicates};
-use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, invalid};
+use crate::{DatabaseSnapshot, IndexAsk, MatchAsk, Narrowing, OrderedAsk, QueryContext, RankedNarrowing, RowNarrowing, accelerate::{ExecutionConstants, IndexSet, SearchQueries}, context::Execution, invalid};
 use rtdb_plan::{OwnedPage, PageBuilder};
 
 pub(crate) async fn primary_point_events(
@@ -256,7 +256,7 @@ impl ScanCursor {
         }).collect();
         let query_winners = Box::pin(async {
             let Some(top) = scan.access.ranked() else { return Ok(None); };
-            if !rank_source || execution.context.accelerators.is_empty() { return Ok(None); }
+            if !rank_source || execution.context.indexes.is_empty() { return Ok(None); }
             let Some(snapshot) = database_partitions.first() else { return Ok(None); };
             let context = &execution.context;
             let request = crate::ScanRequest { database: &name, scan: &scan, candidate_iids: None, snapshot, storage,
@@ -271,10 +271,10 @@ impl ScanCursor {
                     let bounds = bounds(request.scan, snapshot, verifier.execution).await?;
                     if !bounds.valid_time.is_point() || !bounds.system_time.is_point() { return Ok(None); }
                     let request = crate::ScanRequest { snapshot, bounds, verifier, ..request };
-                    for accelerator in context.accelerators_for(request.database, request.snapshot)? {
-                        if let Some(source) = accelerator.rank_source(request).await? { return Ok(Some(source)); }
+                    match context.indexes_for(request.database, request.snapshot)?.narrow(request, &IndexAsk::RankedText).await? {
+                        Some(Narrowing::Ranked(RankedNarrowing::Source(source))) => Ok(Some(source)),
+                        _ => Ok(None),
                     }
-                    Ok(None)
                 }, &context.cancellation)));
             }
             while let Some(source) = workers.try_next().await? {
@@ -299,7 +299,7 @@ impl ScanCursor {
             let (partition, counts) = async move {
                 let mut parts = VecDeque::new();
                 let bounds = bounds(scan, snapshot, execution).await?;
-                let accelerators = execution.context.accelerators_for(name, snapshot)?;
+                let indexes = execution.context.indexes_for(name, snapshot)?;
                 let mut ranking = ranking.clone();
                 let mut candidate_iids = restricted_iids.filter(|_| scan.access.points().is_none()).cloned();
                 let mut verified = None;
@@ -308,10 +308,10 @@ impl ScanCursor {
                         current_time: execution.context.current_time, cancellation: &execution.context.cancellation,
                         constants, verifier, read: database };
                     match request.ranked_selection(winners).await {
-                        Ok(Some(selection)) => {
-                            candidate_iids = Some(selection.iids);
-                            if let Some(ranking) = &mut ranking { ranking.verified = selection.scores; }
-                            else { verified = selection.scores; }
+                        Ok(Some((iids, scores))) => {
+                            candidate_iids = Some(iids);
+                            if let Some(ranking) = &mut ranking { ranking.verified = Some(scores); }
+                            else { verified = Some(scores); }
                         }
                         Ok(None) => {}
                         // An unaffordable ranked selection leaves the query to the plain scan, as above.
@@ -327,19 +327,28 @@ impl ScanCursor {
                         return Ok((parts, *verifier.counts.lock()));
                     }
                 }
-                for accelerator in accelerators.clone().filter(|_| accelerate && !fixed_iids && !ranked_here) {
-                    let legacy = legacy_candidate_scan(scan, candidate_iids.as_ref(), accelerator.as_ref());
-                    let request = crate::ScanRequest { database: name, scan: legacy.as_ref().unwrap_or(scan),
+                let asks = [
+                    Some(IndexAsk::Match(MatchAsk::Candidates)),
+                    Some(IndexAsk::Ordered(OrderedAsk::Candidates)),
+                    scan.predicates.iter().find_map(|predicate| nearest_ask(scan, predicate)),
+                ];
+                for index in indexes.indexes.iter().filter(|_| accelerate && !fixed_iids && !ranked_here) {
+                    let Some(ask) = asks.iter().flatten().find(|ask| indexes.supports(index.as_ref(), ask)) else { continue; };
+                    let request = crate::ScanRequest { database: name, scan,
                         candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
                         current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
                         verifier, read: database };
                     let selection = {
-                        let mut selection = accelerator.select_candidates(&request);
+                        let mut selection = index.narrow(request, ask);
                         std::future::poll_fn(|context| {
                             stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || selection.as_mut().poll(context))
                         }).await?
                     };
-                    if let Some(crate::ScanSelection { iids: mut candidates, scores }) = selection {
+                    if let Some((mut candidates, scores)) = match selection {
+                        Some(Narrowing::Candidates(iids)) => Some((iids, None)),
+                        Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => Some((iids, Some(scores))),
+                        _ => None,
+                    } {
                         if pushdowns.is_some() || scan.access.points().is_some() || candidate_iids.is_some() {
                             candidates = match candidates.retain(|iid| {
                                 pushdowns.as_ref().is_none_or(|filters| filters.iid_matches(&scan.columns, iid, canonical_entity_iids))
@@ -386,26 +395,21 @@ impl ScanCursor {
                 let request = crate::ScanRequest { database: name, scan, candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds,
                     memory: &execution.context.memory, current_time: execution.context.current_time,
                     cancellation: &execution.context.cancellation, constants, verifier, read: database };
-                let live_terms = |column: &str, analyzer| accelerators.clone().filter(|_| accelerate)
-                    .find_map(|accelerator| accelerator.live_search_terms(&request, column, analyzer));
                 let ranked_analyzer = ranking.as_ref().and_then(|ranking| ranking.scorer.as_ref()).map(|scorer| scorer.query().analyzer());
-                if let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer { ranking.live = live_terms(&ranking.source, analyzer); }
+                if accelerate && let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer {
+                    ranking.live = live_terms(indexes, request, &ranking.source, analyzer).await?;
+                }
                 for (evaluated, query) in scan.access.matches().iter().zip(queries) {
                     let mut answers = None;
                     let mut live = None;
-                    if let Some(query) = query {
+                    if accelerate && let Some(query) = query {
                         live = ranking.as_ref().filter(|ranking| ranking.source == evaluated.column && ranked_analyzer == Some(evaluated.analyzer))
-                            .and_then(|ranking| ranking.live.clone())
-                            .or_else(|| live_terms(&evaluated.column, evaluated.analyzer));
-                        for accelerator in accelerators.clone().filter(|_| accelerate && !ranked_here) {
-                            let legacy = legacy_candidate_scan(scan, candidate_iids.as_ref(), accelerator.as_ref());
-                            let request = crate::ScanRequest { database: name, scan: legacy.as_ref().unwrap_or(scan),
-                                candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
-                                current_time: execution.context.current_time, cancellation: &execution.context.cancellation, constants,
-                                verifier, read: database };
-                            if let Some(found) = accelerator.match_answers_prepared(&request, &evaluated.column, query).await? {
+                            .and_then(|ranking| ranking.live.clone());
+                        if live.is_none() { live = live_terms(indexes, request, &evaluated.column, evaluated.analyzer).await?; }
+                        if !ranked_here {
+                            let ask = IndexAsk::Match(MatchAsk::Answers { column: &evaluated.column, query });
+                            if let Some(Narrowing::Rows(RowNarrowing::Match(found))) = indexes.narrow(request, &ask).await? {
                                 answers = Some(found);
-                                break;
                             }
                         }
                     }
@@ -437,7 +441,7 @@ impl ScanCursor {
             parts.extend(partition);
             verified_counts.add(counts);
         }
-        let restoring_indexes = if accelerate && !execution.context.accelerators.is_empty() {
+        let restoring_indexes = if accelerate && !execution.context.indexes.is_empty() {
             database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
                 .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
         } else { 0 };
@@ -500,11 +504,26 @@ impl ScanCursor {
     }
 }
 
-fn legacy_candidate_scan(scan: &Scan, candidates: Option<&CandidateIids>, accelerator: &dyn crate::ScanAccelerator) -> Option<Scan> {
-    let candidates = candidates.filter(|_| !accelerator.accepts_arrow_iids())?;
-    let mut scan = scan.clone();
-    scan.access.restrict(candidates.iter().collect());
-    Some(scan)
+fn nearest_ask<'a>(scan: &'a Scan, predicate: &'a Expr) -> Option<IndexAsk<'a>> {
+    match predicate {
+        Expr::Binary { op: BinaryOp::And, left, right } =>
+            nearest_ask(scan, left).or_else(|| nearest_ask(scan, right)),
+        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("approximate_nearest") => {
+            let [Expr::Column { id, .. }, probe, limit] = args.as_slice() else { return None; };
+            let column = &scan.columns.iter().find(|field| field.id == *id)?.name;
+            Some(IndexAsk::Nearest { column, probe, limit })
+        }
+        _ => None,
+    }
+}
+
+async fn live_terms(indexes: IndexSet<'_>, request: crate::ScanRequest<'_>, column: &str,
+    analyzer: rtdb_text::Analyzer) -> Result<Option<Arc<dyn rtdb_query_scan::LiveSearchTerms>>> {
+    let ask = IndexAsk::Match(MatchAsk::LiveTerms { column, analyzer });
+    Ok(match indexes.narrow(request, &ask).await? {
+        Some(Narrowing::Rows(RowNarrowing::LiveTerms(terms))) => Some(terms),
+        _ => None,
+    })
 }
 
 fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: &CandidateIids,
@@ -552,12 +571,11 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
         candidate_iids: None, constants,
         verifier: &verifier, read: database,
     };
-    for accelerator in context.accelerators_for(request.database, request.snapshot)? {
-        if let Some(output) = accelerator.ordered(&request, window.clone(), projection).await? {
-            return Ok(Some(output));
-        }
-    }
-    Ok(None)
+    let ask = IndexAsk::Ordered(OrderedAsk::Window { rows: window, projection });
+    Ok(match context.indexes_for(request.database, request.snapshot)?.narrow(request, &ask).await? {
+        Some(Narrowing::Ordered(output)) => Some(output),
+        _ => None,
+    })
 }
 
 pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
@@ -887,9 +905,9 @@ impl ScanVerifier<'_> {
         let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         if resolved.is_none() {
             if let Some(pages) = &pages { pages.clear(); }
-            for accelerator in execution.context.accelerators_for(request.database, request.snapshot)? {
-                resolved = accelerator.point_rows(&request, iids).await?;
-                if resolved.is_some() { break; }
+            let indexes = execution.context.indexes_for(request.database, request.snapshot)?;
+            if let Some(Narrowing::Rows(RowNarrowing::Points(rows))) = indexes.narrow(request, &IndexAsk::Points(iids)).await? {
+                resolved = Some(rows);
             }
         }
         let Some(mut rows) = resolved else { return Ok(None); };
@@ -1292,7 +1310,7 @@ impl ScanVerifier<'_> {
             if reused_position(evaluated.id).is_some() { continue; }
             let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
             let live = if query.is_none() { None } else {
-                self.execution.context.accelerators_for(database, self.partition)?.find_map(|accelerator| accelerator.live_search_terms(&request, &evaluated.column, evaluated.analyzer))
+                live_terms(self.execution.context.indexes_for(database, self.partition)?, request, &evaluated.column, evaluated.analyzer).await?
             };
             matches.insert(evaluated.id, (&evaluated.column, query, live));
         }
@@ -1569,40 +1587,43 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn fts_arrow_scan_keeps_shared_queries_and_candidate_vectors_between_accelerators() {
-        use crate::{ScanAccelerator, ScanRequest, ScanSelection};
+        use crate::{IndexAccess, IndexSupport, ScanRequest};
 
 
         struct Select(Iid);
         #[async_trait]
-        impl ScanAccelerator for Select {
-            async fn candidate_iids(&self, _: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-                Ok(Some([self.0].into()))
+        impl IndexAccess for Select {
+            fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+                if matches!(ask, IndexAsk::Match(MatchAsk::Candidates)) { IndexSupport::Snapshot } else { IndexSupport::Unsupported }
+            }
+            async fn narrow<'a>(&'a self, request: ScanRequest<'a>, _: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+                Ok(Some(Narrowing::Candidates(CandidateIids::from_sorted(&[self.0], request.memory)?)))
             }
         }
 
-        struct Verify(Iid, Expr);
         #[async_trait]
-        impl ScanAccelerator for Verify {
-            fn accepts_arrow_iids(&self) -> bool { true }
+        impl IndexAccess for Verify {
+            fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+                match ask {
+                    IndexAsk::Match(MatchAsk::Candidates | MatchAsk::Answers { .. }) => IndexSupport::Snapshot,
+                    _ => IndexSupport::Unsupported,
+                }
+            }
 
-            async fn candidate_iids(&self, _: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> { Ok(None) }
-
-            async fn select_candidates(&self, request: &ScanRequest<'_>) -> Result<Option<ScanSelection>> {
-                let scope = request.candidate_iids.expect("the previous accelerator selected Arrow candidates");
+            async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+                let first = request.constants.search_query(&self.1, rtdb_text::Analyzer::Simple).await?.unwrap();
+                assert!(request.iid_scope().unwrap().contains(&self.0));
+                if let IndexAsk::Match(MatchAsk::Answers { query, .. }) = ask {
+                    assert!(std::ptr::eq(*query, first.as_ref()));
+                    return Ok(None);
+                }
+                let scope = request.candidate_iids.expect("the previous index selected Arrow candidates");
                 assert!(request.scan.access.points().is_none());
                 assert_eq!(scope.iter().collect::<Vec<_>>(), [self.0]);
-                let first = request.constants.search_query(&self.1, rtdb_text::Analyzer::Simple).await?.unwrap();
                 let second = request.constants.search_query(&self.1, rtdb_text::Analyzer::Simple).await?.unwrap();
                 assert!(Arc::ptr_eq(&first, &second));
                 assert!(Arc::ptr_eq(first.scorer(), second.scorer()));
-                Ok(Some(ScanSelection { iids: CandidateIids::from_sorted(&[self.0], request.memory)?, scores: None }))
-            }
-
-            async fn match_answers_prepared(&self, request: &ScanRequest<'_>, _: &str, query: &PreparedSearchQuery) -> Result<Option<MatchAnswers>> {
-                let prepared = request.constants.search_query(&self.1, rtdb_text::Analyzer::Simple).await?.unwrap();
-                assert!(std::ptr::eq(query, prepared.as_ref()));
-                assert!(request.iid_scope().unwrap().contains(&self.0));
-                Ok(None)
+                Ok(Some(Narrowing::Candidates(CandidateIids::from_sorted(&[self.0], request.memory)?)))
             }
         }
 
@@ -1612,13 +1633,30 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let expression = Expr::Literal(Value::Utf8("v".into()));
         scan.access.matches_mut().unwrap().push(rtdb_plan::ScanMatch { id: ColumnId(99), column: "v".into(), query: expression.clone(), analyzer: rtdb_text::Analyzer::Simple });
         let matched = events[1].iid;
-        let accelerators: Arc<[Arc<dyn ScanAccelerator>]> = Arc::from([Arc::new(Select(matched)) as Arc<dyn ScanAccelerator>, Arc::new(Verify(matched, expression))]);
-        execution.context = execution.context.clone().with_accelerators(accelerators);
+        let accelerators: Arc<[Arc<dyn IndexAccess>]> = Arc::from([Arc::new(Select(matched)) as Arc<dyn IndexAccess>, Arc::new(Verify(matched, expression))]);
+        execution.context = execution.context.clone().with_indexes(accelerators);
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(2));
         assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+
+    #[test]
+    fn nearest_requests_come_from_positive_conjuncts() {
+        let (state, table, _) = live_table();
+        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
+        let (scan, _, _) = descriptor_scan(state.value().snapshot(), table, storage);
+        let probe = Expr::Literal(Value::list(vec![Value::F64(1.0)]));
+        let limit = Expr::Literal(Value::I64(4));
+        let call = Expr::Call { name: "APPROXIMATE_NEAREST".into(), args: vec![scan.columns[0].expression(), probe.clone(), limit.clone()],
+            return_type: rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool) };
+        let positive = Expr::binary(BinaryOp::And, Expr::Literal(Value::Bool(true)), call.clone());
+        let Some(IndexAsk::Nearest { column, probe: bound_probe, limit: bound_limit }) = nearest_ask(&scan, &positive) else {
+            panic!("Expected an index request for the positive nearest predicate");
+        };
+        assert_eq!((column, bound_probe, bound_limit), (scan.columns[0].name.as_str(), &probe, &limit));
+        assert!(nearest_ask(&scan, &Expr::unary(UnaryOp::Not, call)).is_none());
     }
 
     #[test]
@@ -1762,14 +1800,15 @@ use rtdb_query_operators::expression_execution::OuterRows;
         struct IndexProbe(AtomicUsize);
 
         #[async_trait]
-        impl crate::ScanAccelerator for IndexProbe {
-            fn supports_captured_admission(&self) -> bool { true }
-
-            async fn candidate_iids(&self, _: &crate::ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-                Ok(None)
+        impl crate::IndexAccess for IndexProbe {
+            fn serves(&self, ask: &IndexAsk<'_>) -> crate::IndexSupport {
+                match ask {
+                    IndexAsk::Ordered(OrderedAsk::Window { .. }) => crate::IndexSupport::Captured,
+                    _ => crate::IndexSupport::Unsupported,
+                }
             }
 
-            async fn ordered(&self, _: &crate::ScanRequest<'_>, _: std::ops::Range<usize>, _: &[usize]) -> Result<Option<OrderedScan>> {
+            async fn narrow<'a>(&'a self, _: crate::ScanRequest<'a>, _: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
                 self.0.fetch_add(1, Ordering::Relaxed);
                 Ok(None)
             }
@@ -1779,7 +1818,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock));
         let (mut scan, mut execution, memory) = descriptor_scan(state.value().snapshot(), table, storage);
         let probe = Arc::new(IndexProbe(AtomicUsize::new(0)));
-        execution.context = execution.context.with_accelerators(Arc::from([Arc::clone(&probe) as Arc<dyn crate::ScanAccelerator>]));
+        execution.context = execution.context.with_indexes(Arc::from([Arc::clone(&probe) as Arc<dyn crate::IndexAccess>]));
         let order_by = vec![SortExpr { expr: scan.columns[0].expression(), descending: false, nulls_first: false }];
         let sorted = |scan| {
             let input = Arc::new(Relation::scan(scan).unwrap());
@@ -2517,17 +2556,23 @@ use rtdb_query_operators::expression_execution::OuterRows;
 
     #[tokio::test]
     async fn fts_arrow_point_scan_gathers_the_selected_persisted_event() {
-        use crate::{ResolvedSearchRow, ScanAccelerator, ScanRequest, SearchRowLocation};
+        use crate::{ResolvedSearchRow, IndexAccess, ScanRequest, SearchRowLocation};
 
         struct Point { trie: TrieKey, version: rtdb_types::RowVersion }
         #[async_trait]
-        impl ScanAccelerator for Point {
-            async fn candidate_iids(&self, _: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> { Ok(None) }
+        impl IndexAccess for Point {
+            fn serves(&self, ask: &IndexAsk<'_>) -> crate::IndexSupport {
+                match ask {
+                    IndexAsk::Points(_) => crate::IndexSupport::Snapshot,
+                    _ => crate::IndexSupport::Unsupported,
+                }
+            }
 
-            async fn point_rows(&self, request: &ScanRequest<'_>, keys: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> {
+            async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+                let IndexAsk::Points(keys) = ask else { return Ok(None); };
                 assert_eq!(keys.iter().copied().collect::<Vec<_>>(), [self.version.iid]);
-                Ok(Some(vec![ResolvedSearchRow { version: self.version, origin: None, visibility: request.bounds,
-                    location: SearchRowLocation::Persisted { trie: self.trie.clone(), page: 1, row: 0 } }]))
+                Ok(Some(Narrowing::Rows(RowNarrowing::Points(vec![ResolvedSearchRow { version: self.version, origin: None, visibility: request.bounds,
+                    location: SearchRowLocation::Persisted { trie: self.trie.clone(), page: 1, row: 0 } }]))))
             }
         }
 
@@ -2540,7 +2585,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         scan.access.restrict([version.iid].into());
         scan.valid_time = TemporalFilter::Default;
         scan.system_time = TemporalFilter::Default;
-        execution.context = execution.context.clone().with_accelerators(Arc::from([Arc::new(Point { trie, version }) as Arc<dyn ScanAccelerator>]));
+        execution.context = execution.context.clone().with_indexes(Arc::from([Arc::new(Point { trie, version }) as Arc<dyn IndexAccess>]));
         let mut cursor = ScanCursor::open(scan, execution, None).await.unwrap();
         assert!(matches!(cursor.parts.front(), Some(ScanPart::Resolved(_))));
         let page = cursor.next_batch().await.unwrap().unwrap();

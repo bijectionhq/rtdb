@@ -427,7 +427,7 @@ impl PreparedQuery {
         let owner = context.owner_cancellation.clone();
         let operators = Arc::clone(&runtime_schema);
         let input = owner.run_until_cancelled(cancellation.run_until_cancelled(async {
-            if !context.accelerators.is_empty() && !matches!(batching, Batching::Pages)
+            if !context.indexes.is_empty() && !matches!(batching, Batching::Pages)
                 && let Some(batches) = crate::operators::build_ordered_columns(
                     Arc::clone(&operators), execution.clone(), (0..operators.schema().len()).collect(),
                 ).await?

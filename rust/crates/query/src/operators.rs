@@ -44,7 +44,7 @@ fn build_batch_input_with_state(
     let mut build = Box::pin(async move {
         let physical = Arc::clone(runtime.physical());
         if matches!(physical.operator(), Op::SortLimit { fetch: Some(_), .. })
-            && !execution.context.accelerators.is_empty()
+            && !execution.context.indexes.is_empty()
             && let Some(input) = build_ordered_columns(Arc::clone(&runtime), execution.clone(), (0..runtime.schema().len()).collect()).await?
         {
             return Ok(Some((input, false)));

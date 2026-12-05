@@ -46,13 +46,13 @@ pub struct NodeServices {
     /// Record resolved events' origins for artefacts that read entity history.
     pub write_event_origins: bool,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
-    pub scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>>,
+    pub indexes: Vec<Arc<dyn rtdb_query::IndexAccess>>,
 }
 
 /// Process-supplied initialization and ordered index capabilities for this runtime.
 pub struct RuntimeAssembly {
     pub initialize: fn(&'static dyn rtdb_types::HostClock),
-    pub ordered_accelerator: fn() -> Arc<dyn rtdb_query::ScanAccelerator>,
+    pub ordered_index: fn() -> Arc<dyn rtdb_query::IndexAccess>,
     pub ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
 }
 
@@ -130,12 +130,12 @@ impl Node {
         let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
-        services.scan_accelerators.insert(0, (assembly.ordered_accelerator)());
+        services.indexes.insert(0, (assembly.ordered_index)());
         let write_event_origins = services.write_event_origins;
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
-            accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
+            indexes: Arc::from(if options.scan_acceleration { services.indexes } else { Vec::new() }), options });
         let (placement, catalog_driver) = LocalPlacement::channel(
             Arc::clone(&catalog), factory.options.command_capacity, MAXIMUM_PLACED_OPENS, closed,
         );
@@ -358,7 +358,7 @@ impl PlacedSessionHost for Node {
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
         let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
-        Ok(context.with_accelerators(Arc::clone(&self.factory.accelerators))
+        Ok(context.with_indexes(Arc::clone(&self.factory.indexes))
             .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
             .with_query_cpu(held.query_cpu_tracker()))
     }

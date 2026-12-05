@@ -191,11 +191,18 @@ async fn the_lane_records_a_search_file_on_every_settled_trie_of_an_indexed_tabl
 
 struct Counting { inner: rtdb_search::SearchAccelerator, narrowed: std::sync::atomic::AtomicUsize }
 #[async_trait]
-impl rtdb_query::ScanAccelerator for Counting {
-    async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
-        let candidates = self.inner.candidate_iids(request).await?;
-        if candidates.is_some() { self.narrowed.fetch_add(1, Ordering::Relaxed); }
-        Ok(candidates)
+impl IndexAccess for Counting {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
+    }
+
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        let narrowed = self.inner.narrow(request, ask).await?;
+        if narrowed.is_some() { self.narrowed.fetch_add(1, Ordering::Relaxed); }
+        Ok(narrowed)
     }
 }
 
@@ -204,7 +211,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     let options = options();
     let counting = Arc::new(Counting { inner: rtdb_search::SearchAccelerator::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager), narrowed: Default::default() });
     let mut services = services();
-    services.node.scan_accelerators = vec![counting.clone()];
+    services.node.indexes = vec![counting.clone()];
     let placed = placed(options, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -640,19 +647,28 @@ async fn a_ranked_limit_returns_the_same_rows_as_ranking_everything_and_keeping_
 /// Records how many IIDs each narrowing named, to tell a ranked narrowing from an unranked one.
 struct Recording { inner: Arc<rtdb_search::SearchAccelerator>, sizes: std::sync::Mutex<Vec<usize>>, retained: std::sync::Mutex<Vec<usize>> }
 #[async_trait]
-impl rtdb_query::ScanAccelerator for Recording {
-    async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
-        self.inner.candidate_iids(request).await
+impl IndexAccess for Recording {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
     }
 
-    async fn select_candidates(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<rtdb_query::ScanSelection>> {
-        let selection = self.inner.select_candidates(request).await?;
-        if let Some(selection) = &selection {
-            self.sizes.lock().unwrap().push(selection.iids.len());
-            let retained = selection.scores.as_ref().map_or(0, |scores| selection.iids.iter().filter(|iid| scores.row(*iid).is_some()).count());
-            self.retained.lock().unwrap().push(retained);
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        let narrowed = self.inner.narrow(request, ask).await?;
+        match &narrowed {
+            Some(Narrowing::Candidates(iids)) => {
+                self.sizes.lock().unwrap().push(iids.len());
+                self.retained.lock().unwrap().push(0);
+            }
+            Some(Narrowing::Ranked(RankedNarrowing::Winners { iids, scores })) => {
+                self.sizes.lock().unwrap().push(iids.len());
+                self.retained.lock().unwrap().push(iids.iter().filter(|iid| scores.row(*iid).is_some()).count());
+            }
+            _ => {}
         }
-        Ok(selection)
+        Ok(narrowed)
     }
 }
 
@@ -674,7 +690,7 @@ async fn verify_ranked_integer_ties(tree: bool) {
     accelerator.max_candidates = 2400;
     let recording = Arc::new(Recording { inner: Arc::new(accelerator), sizes: Default::default(), retained: Default::default() });
     let mut services = services();
-    services.node.scan_accelerators = vec![recording.clone()];
+    services.node.indexes = vec![recording.clone()];
     services.artefacts = vec![runtime.artefacts()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -724,7 +740,7 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
     let settings = options();
     let runtime = rtdb_search::SearchRuntime::new(16 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     services.artefacts = vec![runtime.artefacts()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
@@ -791,7 +807,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let runtime = rtdb_search::SearchRuntime::with_tree_files(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -823,7 +839,7 @@ async fn verify_ranked_snapshot_with_mixed_search_formats() {
     let memory = Arc::clone(node.memory());
     let recording = Arc::new(Recording { inner: runtime.accelerator(), sizes: Default::default(), retained: Default::default() });
     let context = QueryContext::new(input, Arc::clone(&memory), Timestamp(i64::MAX / 2), "UTC", Default::default(), &cancellation).unwrap()
-        .with_accelerators(Arc::from([recording.clone() as Arc<dyn rtdb_query::ScanAccelerator>]));
+        .with_indexes(Arc::from([recording.clone() as Arc<dyn rtdb_query::IndexAccess>]));
     let statement = "SELECT _id, body, SEARCH_SCORE(body, 'invoice') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY score DESC, _id LIMIT 2";
     let selected = std::thread::Builder::new()
         .name("mixed-format ranked query".into())
@@ -870,7 +886,7 @@ async fn a_uuid_tie_break_prunes_tied_posting_windows_and_preserves_the_sql_page
     let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), rtdb_query::DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(placed.head("xtdb").await.snapshot)], Arc::clone(&placed.cell.buffers), rtdb_query::open_source))]), false).unwrap();
     let context = rtdb_query::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(i64::MAX / 2), "UTC",
         rtdb_query::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
-        .with_accelerators(Arc::from([Arc::clone(&recording) as Arc<dyn rtdb_query::ScanAccelerator>]));
+        .with_indexes(Arc::from([Arc::clone(&recording) as Arc<dyn rtdb_query::IndexAccess>]));
     for (bounds, parameters) in [
         ("LIMIT 3 OFFSET 4", vec![]),
         ("LIMIT $1 OFFSET $2", vec![Value::I64(3), Value::I64(4)]),
@@ -894,22 +910,29 @@ struct FrontierProbe {
 }
 
 #[async_trait]
-impl rtdb_query::ScanAccelerator for FrontierProbe {
-    async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
-        if request.scan.access.ranked().is_some() { self.fallback.fetch_add(1, Ordering::Relaxed); }
-        self.search.candidate_iids(request).await
+impl IndexAccess for FrontierProbe {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::RankedText | IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
     }
 
-    async fn rank_source<'a>(&'a self, request: rtdb_query::ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
-        let source = self.search.rank_source(request).await?;
-        if source.is_some() { self.opened.fetch_add(1, Ordering::Relaxed); }
-        Ok(source)
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        if matches!(ask, IndexAsk::Match(MatchAsk::Candidates)) && request.scan.access.ranked().is_some() {
+            self.fallback.fetch_add(1, Ordering::Relaxed);
+        }
+        let narrowed = self.search.narrow(request, ask).await?;
+        if matches!(narrowed, Some(Narrowing::Ranked(RankedNarrowing::Source(_)))) {
+            self.opened.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(narrowed)
     }
 }
 
 async fn partition_search(
     partitions: &[rtdb_fold::snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
-    sql: &str, accelerator: Option<Arc<dyn rtdb_query::ScanAccelerator>>,
+    sql: &str, accelerator: Option<Arc<dyn rtdb_query::IndexAccess>>,
 ) -> Vec<Vec<Value>> {
     let memory = rtdb_types::MemoryBudget::new(1 << 30);
     let catalog = rtdb_query::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(),
@@ -918,7 +941,7 @@ async fn partition_search(
     let context = rtdb_query::QueryContext::new(catalog, Arc::clone(&memory), Timestamp(i64::MAX / 2), "UTC",
         rtdb_query::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
     let context = match accelerator {
-        Some(accelerator) => context.with_accelerators(Arc::from([accelerator])),
+        Some(accelerator) => context.with_indexes(Arc::from([accelerator])),
         None => context,
     };
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &rtdb_sql::PrepareOptions::default(), &memory).unwrap();
@@ -981,17 +1004,25 @@ impl FileMatches for Answered {
 }
 struct Answering { inner: Arc<rtdb_search::SearchAccelerator>, answered: Arc<std::sync::atomic::AtomicUsize> }
 #[async_trait]
-impl rtdb_query::ScanAccelerator for Answering {
-    async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> { self.inner.candidate_iids(request).await }
-    async fn match_answers(&self, request: &rtdb_query::ScanRequest<'_>, column: &str, query: &str) -> Result<Option<rtdb_query_scan::MatchAnswers>> {
-        let Some(answers) = self.inner.match_answers(request, column, query).await? else { return Ok(None) };
+impl IndexAccess for Answering {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Match(MatchAsk::Candidates | MatchAsk::Answers { .. }) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
+    }
+
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        let narrowed = self.inner.narrow(request, ask).await?;
+        let Some(Narrowing::Rows(RowNarrowing::Match(answers))) = narrowed else { return Ok(narrowed); };
         let mut counted = rtdb_query_scan::MatchAnswers::default();
         for (key, matches) in answers.iter() {
             counted.insert(&rtdb_types::store::ObjectKey::new(key).unwrap(), Arc::new(Answered { inner: Arc::clone(matches), count: Arc::clone(&self.answered) }));
         }
-        Ok(Some(counted))
+        Ok(Some(Narrowing::Rows(RowNarrowing::Match(counted))))
     }
 }
+use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, MatchAsk, Narrowing, RankedNarrowing, RowNarrowing, ScanRequest};
 use rtdb_query_scan::FileMatches;
 
 #[tokio::test]
@@ -999,7 +1030,7 @@ async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_ret
     let options = options();
     let answering = Arc::new(Answering { inner: Arc::new(rtdb_search::SearchAccelerator::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)), answered: Default::default() });
     let mut services = services();
-    services.node.scan_accelerators = vec![answering.clone()];
+    services.node.indexes = vec![answering.clone()];
     let placed = placed(options, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1173,7 +1204,7 @@ async fn packed_search_preserves_rank_across_commit_flush_correction_and_restart
     let runtime = rtdb_search::SearchRuntime::with_search_packs(16 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     for restart in [false, true] {
         if restart { placed.restart("xtdb").await; }
@@ -1218,7 +1249,7 @@ async fn logical_postings_survive_compaction_while_pinned_history_keeps_its_payl
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     for restart in [false, true] {
         if restart { placed.restart("xtdb").await; }
@@ -1312,7 +1343,7 @@ async fn native_search_rebuilds_from_the_retained_log_after_loss_of_postings_and
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1371,7 +1402,7 @@ async fn a_same_commit_reinsert_keeps_only_the_post_erase_search_revision() {
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1429,7 +1460,7 @@ async fn check_missing_logical_run_repair() {
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1529,12 +1560,19 @@ async fn check_missing_logical_run_repair() {
 struct NarrowingProbe { search: Arc<rtdb_search::SearchAccelerator>, narrowed: AtomicUsize, declined: AtomicUsize }
 
 #[async_trait]
-impl rtdb_query::ScanAccelerator for NarrowingProbe {
-    async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> {
-        let candidates = self.search.candidate_iids(request).await?;
-        let counter = if candidates.is_some() { &self.narrowed } else { &self.declined };
+impl IndexAccess for NarrowingProbe {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Match(MatchAsk::Candidates) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
+        }
+    }
+
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        let narrowed = self.search.narrow(request, ask).await?;
+        let counter = if narrowed.is_some() { &self.narrowed } else { &self.declined };
         counter.fetch_add(1, Ordering::Relaxed);
-        Ok(candidates)
+        Ok(narrowed)
     }
 }
 
@@ -1545,7 +1583,7 @@ async fn gap_nomination_charges_only_uncovered_directory_rows() {
     let runtime = rtdb_search::SearchRuntime::with_logical_search(64 << 20, &rtdb_keys::storage::artefact_io::LocalArtefactStager);
     let mut services = services();
     services.artefacts = vec![runtime.artefacts()];
-    services.node.scan_accelerators = vec![runtime.accelerator()];
+    services.node.indexes = vec![runtime.accelerator()];
     let placed = placed(settings, services).await;
     assert!(committed(&placed.transact("xtdb", vec![search_index("docs", "docs_body", &["body"], true)]).await));
     let filler = (0..300).map(|id| doc(id, [("body", text("filler text"))])).collect();

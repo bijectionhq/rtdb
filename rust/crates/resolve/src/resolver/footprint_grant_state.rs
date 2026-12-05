@@ -877,7 +877,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)),
-            memory: Arc::clone(memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(memory), query_options: QueryOptions::default(), indexes: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),
             execution_observer: None, tracer: None,
         }

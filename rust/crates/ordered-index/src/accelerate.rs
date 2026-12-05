@@ -1,6 +1,6 @@
 use std::{
     cmp::Ordering,
-    collections::{BTreeSet, BinaryHeap, HashMap},
+    collections::{BinaryHeap, HashMap},
     ops::Range as RowRange,
 };
 
@@ -23,9 +23,9 @@ use rtdb_columnar::{
 };
 use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
-use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
+use rtdb_query::{IndexAccess, IndexAsk, IndexSupport, Narrowing, OrderedAsk, ScanRequest};
 use rtdb_query_scan::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
-use rtdb_types::{AnomalyCategory, Iid, LogicalType, Result, ScalarType, TimeUnit, Timestamp};
+use rtdb_types::{AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -68,31 +68,24 @@ async fn collect_candidates(request: &ScanRequest<'_>, runtime: OrderedIndexRunt
 }
 
 #[async_trait]
-impl ScanAccelerator for OrderedIndexAccelerator {
-    fn accepts_arrow_iids(&self) -> bool { true }
-
-    async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
-        let Some(ids) = collect_candidates(request, self.runtime).await? else { return Ok(None); };
-        let mut keys = BTreeSet::new();
-        for iid in ids.iter() { keys.insert(iid); }
-        Ok(Some(keys))
-    }
-
-    async fn select_candidates(&self, request: &ScanRequest<'_>) -> Result<Option<ScanSelection>> {
-        let Some(ids) = collect_candidates(request, self.runtime).await? else { return Ok(None); };
-        Ok(Some(ScanSelection { iids: ids.into_sorted_membership()?, scores: None }))
-    }
-
-    async fn ordered(
-        &self,
-        request: &ScanRequest<'_>,
-        window: RowRange<usize>,
-        projection: &[usize],
-    ) -> Result<Option<OrderedScan>> {
-        if window.end > MAX_CANDIDATES {
-            return Ok(None);
+impl IndexAccess for OrderedIndexAccelerator {
+    fn serves(&self, ask: &IndexAsk<'_>) -> IndexSupport {
+        match ask {
+            IndexAsk::Ordered(_) => IndexSupport::Snapshot,
+            _ => IndexSupport::Unsupported,
         }
-        exact(request, Some(window), projection, self.runtime).await
+    }
+
+    async fn narrow<'a>(&'a self, request: ScanRequest<'a>, ask: &IndexAsk<'_>) -> Result<Option<Narrowing<'a>>> {
+        match ask {
+            IndexAsk::Ordered(OrderedAsk::Candidates) => {
+                let Some(ids) = collect_candidates(&request, self.runtime).await? else { return Ok(None); };
+                Ok(Some(Narrowing::Candidates(ids.into_sorted_membership()?)))
+            }
+            IndexAsk::Ordered(OrderedAsk::Window { rows, projection }) if rows.end <= MAX_CANDIDATES =>
+                Ok(exact(&request, Some(rows.clone()), projection, self.runtime).await?.map(Narrowing::Ordered)),
+            _ => Ok(None),
+        }
     }
 }
 
