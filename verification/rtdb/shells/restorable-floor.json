@@ -1,0 +1,115 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/log/src/restorable_floor.rs"
+      ],
+      "require": {
+        "the floor is decoded from the versioned head annex": "pub\\s+fn\\s+from_head\\(head:\\s+\\&Versioned<Head>\\)\\s+\\->\\s+Result<Self,\\s+Refusal>\\s+\\{\\s+Self::decode\\(\\&head\\.annex\\)\\.ok_or\\(Refusal::Corrupted\\)\\s+\\}",
+        "a failed or unfinished raise cannot supply a new cut": "let\\s+head\\s+=\\s+observed\\.head;\\s+let\\s+current\\s+=\\s+RestorableFloor::from_head\\(\\&head\\)\\?;\\s+if\\s+current\\.position\\s+>=\\s+floor\\.position\\s+\\{\\s+return\\s+Ok\\(head\\);\\s+\\}[\\s\\S]*?match\\s+self\\.heads\\.set_annex\\(\\&self\\.db,\\s+head\\.version,\\s+floor\\.encode\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(committed\\)\\s+if\\s+RestorableFloor::from_head\\(\\&committed\\)\\?\\.position\\s+>=\\s+floor\\.position\\s+=>\\s+return\\s+Ok\\(committed\\),\\s+Ok\\(_\\)\\s+=>\\s+return\\s+Err\\(Refusal::Corrupted\\.into\\(\\)\\),\\s+Err\\(WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+=>\\s+observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\?,[\\s\\S]*?observed\\s+=\\s+self\\.observe_head\\(\\)\\.await\\.map_err\\(\\|_\\|\\s+error\\)\\?;",
+        "a raise retries only under the same authority or direct park": "let\\s+directly_parked\\s+=\\s+matches!\\(original\\.value,\\s+Head::Hot\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+matches!\\(head\\.value,\\s+Head::Cold\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+original\\.version\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(observed\\.last_seal\\.0\\);\\s+if\\s+!same_authority\\s+\\&\\&\\s+!directly_parked\\s+\\{\\s+return\\s+Err\\(Refusal::HeadMoved\\s+\\{\\s+current:\\s+Box::new\\(head\\)\\s+\\}\\.into\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/flush.rs"
+      ],
+      "require": {
+        "awake collection waits for the raise and passes its returned head": "let\\s+head\\s+=\\s+self\\.advance_history_floor\\(self\\.database\\.authority\\(\\)\\?\\)\\.await\\?;\\s+self\\.database\\.options\\.domain_storage\\.collect\\(\\&seat\\.log,\\s+\\&head\\)\\.await",
+        "the awake floor is resolved under the observed writer": "let\\s+observed\\s+=\\s+log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+if\\s+!matches!\\(\\&observed\\.head\\.value,\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*segment\\s+==\\s+seat\\.segment\\(\\)\\.id\\)\\s+\\|\\|\\s+\\(log\\.scoped_heads\\.is_some\\(\\)\\s+\\&\\&\\s+observed\\.writer_epoch\\s+!=\\s+writer_epoch\\.epoch\\.0\\)\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}\\s+let\\s+floor\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.project_floor\\(through,\\s+window,\\s+store_floor,\\s+None\\)\\.await\\?;\\s+log\\.raise_restorable_floor\\(observed,\\s+floor\\)\\.await\\.map_err\\(rtdb_log::write_error\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/domain.rs"
+      ],
+      "require": {
+        "the writer passes the same log and head into reclamation": "self\\.collection\\.collect\\(self, log, head\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
+      "require": {
+        "parked collection waits for the raise and passes its returned head": "let\\s+raised\\s+=\\s+log\\.raise_restorable_floor\\(observed,\\s+candidate\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s+return\\s+self\\.collect_confirmed\\(log,\\s+\\&raised\\)\\.await;\\s+\\}\\s+\\}\\s+self\\.collect_confirmed\\(log,\\s+\\&observed\\.head\\)\\.await",
+        "collection gets its database from the log whose head it used": "log\\.check_head\\(\\&head\\.value\\)\\.map_err\\(rtdb_log::log_error\\)\\?;\\s+let\\s+lost\\s+=\\s+rtdb_types::lost_end::LostEnd::is_lost\\(\\&head\\.value\\);\\s+self\\.collect_after_head\\(log\\.database\\(\\),\\s+lost,\\s+Some\\(head\\)\\)\\.await",
+        "archive retirement uses only the confirmed annex": "let\\s+archive\\s+=\\s+rtdb_keys::storage::seal_archive::Archive::new\\(store,\\s+self\\.storage\\.domain_name\\(\\),\\s+db\\);\\s+let\\s+expired:\\s+BTreeSet<_>\\s+=\\s+match\\s+head\\s+\\{\\s+Some\\(head\\)\\s+=>\\s+archive\\.retired\\(RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?\\.position\\)\\.await\\?\\s+\\.into_iter\\(\\)\\.collect\\(\\),\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\};",
+        "root retirement receives the confirmed head": "collected\\.deleted\\s+\\+=\\s+self\\.collect_orphans\\(\\&mut\\s+family,\\s+db,\\s+head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(head\\)\\s+=\\s+head\\s+\\{[\\s\\S]*?collected\\.deleted\\s+\\+=\\s+root_objects::retire_root_objects\\(\\s+self\\.storage\\.store\\(\\),\\s+self\\.storage\\.object_names\\(db\\)\\.await\\?,\\s+cache,\\s+db,\\s+self\\.witnessed_lower\\(db\\)\\.await,\\s+head,\\s+\\)\\.await\\?;",
+        "the collection seam forwards the same log and head": "async\\s+fn\\s+collect\\(\\s+\\&self,\\s+storage:\\s+\\&crate::erasure_writer::domain::DomainStorage,\\s+log:\\s+\\&DatabaseLog,\\s+head:\\s+\\&Versioned<Head>,\\s+\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+Reclamation::over\\(storage\\)\\.collect_confirmed\\(log,\\s+head\\)\\.await\\.map\\(drop\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/root_objects.rs"
+      ],
+      "require": {
+        "root retirement is bounded by the annex position and time": "let\\s+restorable\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?Some\\(restorable\\.time_micros\\.map_or\\(Timestamp::MIN,\\s+Timestamp\\)\\),[\\s\\S]*?let\\s+retired\\s+=\\s+placed_roots::retired\\(\\s+\\&objects,\\s+\\&root_published,\\s+\\&protected_roots\\(store\\.as_ref\\(\\),\\s+db\\)\\.await\\?,\\s+\\&tagged,\\s+floor,\\s+restorable\\.position,\\s+\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold/src/placed_roots.rs"
+      ],
+      "require": {
+        "root retirement excludes the restore basis at the floor": "let\\s+below_floor\\s+=\\s+\\|root:\\s+\\&ColdRoot\\|\\s+match\\s+root\\s+\\{\\s+ColdRoot::Root\\(root\\)\\s+=>\\s+root\\.through\\.0\\s+<=\\s+position\\s+\\&\\&\\s+root\\.root_publish\\.t_through\\s+<=\\s+floor,\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+true,\\s+\\};\\s+let\\s+floor_root\\s+=\\s+objects\\[\\.\\.=newest\\]\\.iter\\(\\)\\.enumerate\\(\\)\\.rev\\(\\)\\s+\\.find\\(\\|\\(index,\\s+\\(key,\\s+root\\)\\)\\|\\s+below_floor\\(root\\)\\s+\\&\\&\\s+match\\s+root\\s+\\{\\s+ColdRoot::Root\\(_\\)\\s+=>\\s+registered\\(root\\)\\s+\\|\\|\\s+\\(\\*index\\s+<\\s+oldest\\s+\\&\\&\\s+!tagged\\.contains\\(key\\)\\),\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+ColdRoot::Fork\\(_\\)\\s+=>\\s+true,\\s+\\}\\)\\s+\\.map\\(\\|\\(index,\\s+_\\)\\|\\s+index\\);\\s+objects\\[\\.\\.kept\\]\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\.filter\\(\\|\\(index,\\s+\\(key,\\s+root\\)\\)\\|\\s+Some\\(\\*index\\)\\s+!=\\s+floor_root\\s+\\&\\&\\s+below_floor\\(root\\)\\s+\\&\\&\\s+!tagged\\.contains\\(key\\)\\s+\\&\\&\\s+match\\s+root\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/storage/seal_archive.rs"
+      ],
+      "require": {
+        "a pack at the inclusive floor and the birth pack stay": "let\\s+birth\\s+=\\s+self\\.first_birth\\(\\&ranges\\)\\.await\\?\\.map\\(\\|\\(_,\\s+key\\)\\|\\s+key\\);\\s+Ok\\(ranges\\.iter\\(\\)\\.filter\\(\\|\\(range,\\s+key\\)\\|\\s+range\\.last\\s+<\\s+floor\\s+\\&\\&\\s+birth\\s+!=\\s+Some\\(key\\)\\)\\s+\\.map\\(\\|\\(_,\\s+key\\)\\|\\s+key\\.clone\\(\\)\\)\\.collect\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/cut_evidence.rs"
+      ],
+      "require": {
+        "the committed floor is the only floor that can skip a pack": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+if\\s+\\(!birth\\s+\\&\\&\\s+through\\.0\\s+<\\s+floor\\.position\\)\\s+\\|\\|\\s+archive\\.contains\\(range\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/adapter_submit.rs"
+      ],
+      "require": {
+        "a retry reads the original receipt position": "if\\s+!exact\\s+\\|\\|\\s+!matches!\\(receipt\\.adapter,\\s+Some\\(adapter::Evidence::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s+=\\s+self\\.original_cut_seal\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "an annex only cas reuses the cut epoch and last seal without an event": "if\\s+let\\s+Some\\(\\(current,\\s+epoch,\\s+cut,\\s+last_seal\\)\\)\\s+=\\s+\\&before\\s+\\&\\&\\s+current\\.nonce\\s+==\\s+next\\.nonce\\s+\\&\\&\\s+Versioned::from\\(current\\.clone\\(\\)\\)\\.differs_only_by_annex\\(\\&Versioned::from\\(next\\.clone\\(\\)\\)\\)\\s+\\{\\s+if\\s+prior\\.as_deref\\(\\)\\.is_some_and\\(\\|prior\\|\\s+prior\\.starts_with\\(RESTORE_TAG\\)\\)\\s+\\{\\s+return\\s+Err\\(RegisterError::Busy\\);\\s+\\}\\s+let\\s+annex\\s+=\\s+encode_with_birth\\(\\*epoch,\\s+\\*cut,\\s+\\&bytes,\\s+birth,\\s+\\*last_seal\\);\\s+return\\s+self\\.write_head\\(\\&next,\\s+key,\\s+annex,\\s+condition,\\s+None\\)\\.await;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/head_feed.rs"
+      ],
+      "require": {
+        "the annex only update has no feed entry to advance": "let\\s+mut\\s+entry\\s+=\\s+Vec::new\\(\\);\\s+if\\s+let\\s+Some\\(\\(kind,\\s+head,\\s+detail\\)\\)\\s+=\\s+event\\s+\\{[\\s\\S]*?let\\s+pending\\s+=\\s+Transition\\s+\\{\\s+condition,\\s+authority,\\s+value,\\s+entry:\\s+entry\\.into\\(\\)\\s+\\};[\\s\\S]*?let\\s+mut\\s+next\\s+=\\s+State\\s+\\{\\s+tail:\\s+state\\.tail,\\s+sample:\\s+state\\.sample\\.clone\\(\\),\\s+distinct:\\s+state\\.distinct,\\s+\\.\\.State::default\\(\\)\\s+\\};\\s+if\\s+\\(applied\\.is_some\\(\\)\\s+\\|\\|\\s+decision_already_durable\\)\\s+\\&\\&\\s+!turn\\.entry\\.is_empty\\(\\)\\s+\\{\\s+let\\s+\\(_,\\s+key,\\s+_,\\s+_,\\s+_\\)\\s+=\\s+decode_entry\\(\\&turn\\.entry\\)\\.ok_or_else\\(corrupted\\)\\?;\\s+next\\.tail\\s+=\\s+next\\.tail\\.checked_add\\(1\\)\\.ok_or_else\\(corrupted\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_evidence.rs"
+      ],
+      "require": {
+        "Heads verifies the floor from that same observation": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;[\\s\\S]*?log\\.seal_holding_from\\(head,\\s+at\\)\\.await\\.map_err\\(log_error\\)\\?\\s+\\.map\\(\\|\\(genesis,\\s+seal\\)\\|\\s+WriterSeal\\s+\\{\\s+genesis,\\s+seal:\\s+Some\\(seal\\)\\s+\\}\\)[\\s\\S]*?\\(None,\\s+Some\\(history\\)\\)\\s+=>\\s+history\\.kept_cut\\(log,\\s+floor\\.position\\)\\.await\\?\\.ok_or_else\\(unavailable\\)\\?,[\\s\\S]*?else\\s+\\{\\s+restorable_floor\\(\\&log\\.database\\(db\\.0\\),\\s+\\&observed,\\s+history\\)\\.await\\?\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the readback takes the head and annex from the requested database key": "pub\\s+async\\s+fn\\s+read\\(\\&self,\\s+db:\\s+\\&DbRef\\)\\s+\\->\\s+ReadResult<HeadObservation>\\s+\\{\\s+let\\s+key\\s+=\\s+head_key\\(db\\);\\s+let\\s+\\(bytes,\\s+tag\\)\\s+=\\s+self\\.store\\.get\\(\\&key\\)\\.await\\.map_err\\(read_error\\)\\?\\.ok_or\\(Refusal::NotFound\\)\\?;[\\s\\S]*?if\\s+record\\.db\\s+!=\\s+\\*db\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+let\\s+register\\s+=\\s+Some\\(ObservedRegister\\s+\\{\\s+key,\\s+raw:\\s+bytes\\.slice_ref\\(raw\\),\\s+tag\\s+\\}\\);\\s+Ok\\(HeadObservation\\s+\\{\\s+head:\\s+record\\.into\\(\\),\\s+writer_epoch,\\s+cut,\\s+last_seal,\\s+register\\s+\\}\\)"
+      }
+    }
+  ]
+}

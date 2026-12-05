@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "src/log/heads.rs"
+      ],
+      "require": {
+        "the annex CAS returns the written version or a matching readback": "if\\s+current\\.version\\s+!=\\s+expected\\s+\\{\\s+return\\s+Err\\(annex_conflict\\(current\\)\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?current\\.version\\s+=\\s+HeadVersion\\(expected\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\);\\s+current\\.annex\\s+=\\s+annex;\\s+match\\s+self\\.write_head_record\\(\\&current,\\s+Condition::Matches\\(tag\\)\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Ok\\(current\\.into\\(\\)\\),[\\s\\S]*?if\\s+now\\.version\\s+>=\\s+current\\.version\\s+\\&\\&\\s+now\\.annex\\s+==\\s+current\\.annex\\s+\\{\\s+Ok\\(now\\.into\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/seal.rs"
+      ],
+      "require": {
+        "a seal CAS keeps the annex it read": "let\\s+record\\s+=\\s+HeadRecord\\s+\\{\\s+db:\\s+db\\.clone\\(\\),\\s+feed_key:\\s+current\\.feed_key\\.clone\\(\\),\\s+version:\\s+HeadVersion\\(current\\.version\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\),\\s+nonce:\\s+random_nonce\\(\\),\\s+head:\\s+value,\\s+annex:\\s+current\\.annex\\.clone\\(\\),\\s+\\};\\s+let\\s+\\(outcome,\\s+cas_error\\)\\s+=\\s+match\\s+self\\.put_head\\(\\&record,\\s+Condition::Matches\\(tag\\)\\)\\.await\\s+\\{"
+      }
+    }
+  ]
+}

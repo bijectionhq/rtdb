@@ -241,14 +241,16 @@ theorem a_roll_continues_the_verified_final_seal_or_the_genesis [DecidableEq Dig
     | some batch => exact Or.inl (congrArg some selected)
   · simp [compatible] at linked
 
-def keepSeal (stored : Option Evidence) (candidate : Evidence) : Option Evidence :=
-  stored.or (some candidate)
+def receiptSeal (position : Nat) (keeper pack : Nat → Option Evidence) : Option Evidence :=
+  (keeper position).or (pack position)
 
-theorem a_second_issuer_reads_back_the_first_kept_seal (first competing : Evidence) :
-    keepSeal (keepSeal none first) competing = some first := rfl
-
-theorem loss_of_the_batch_does_not_change_a_kept_reply (kept : Evidence) (fromLog : Option Evidence) :
-    (some kept).or fromLog = some kept := rfl
+theorem a_receipt_uses_its_original_seal_from_the_keeper_or_pack (position : Nat)
+    (keeper pack : Nat → Option Evidence) (original : Evidence)
+    (live : keeper position = none ∨ keeper position = some original)
+    (kept : pack position = some original) : receiptSeal position keeper pack = some original := by
+  rcases live with absent | present
+  · simp [receiptSeal, absent, kept]
+  · simp [receiptSeal, present]
 
 structure FenceReply where
   keeper : Nat
@@ -462,7 +464,7 @@ theorem an_offline_terminal_fence_binds_the_receipt_to_its_certified_cut
 def parkedFenceAdmitted (trusted : Nat → FenceReply → Prop) (quorum version cutDatabase : Nat)
     (observed : FenceCut) (basis : Option FenceCheckpoint) (namesRoot : FenceCheckpoint → Prop)
     (parked : ParkedFence) : Prop :=
-  cutDatabase = observed.database ∧ observed.epoch = version ∧ fenceBound observed parked ∧
+  cutDatabase = observed.database ∧ observed.epoch ≤ version ∧ fenceBound observed parked ∧
     basis = some parked.checkpoint ∧ namesRoot parked.checkpoint ∧ fenceQuorum trusted quorum parked.checkpoint
 
 theorem an_offline_parked_fence_matches_its_observed_scope_cut_chain_and_basis
@@ -471,13 +473,29 @@ theorem an_offline_parked_fence_matches_its_observed_scope_cut_chain_and_basis
     {parked : ParkedFence} (accepted : parkedFenceAdmitted trusted quorum version cutDatabase
       observed basis namesRoot parked) :
     parked.checkpoint.database = cutDatabase ∧ parked.checkpoint.headerDatabase = cutDatabase ∧
-      parked.epoch = version ∧ parked.checkpoint.through = observed.through ∧
+      parked.epoch = observed.epoch ∧ parked.epoch ≤ version ∧ parked.checkpoint.through = observed.through ∧
       parked.checkpoint.chain = observed.chain ∧ basis = some parked.checkpoint ∧
       namesRoot parked.checkpoint ∧ writerBatch (.fenceBacked parked) = none := by
-  obtain ⟨cutDb, versionEq, bound, checkpoint, root, _⟩ := accepted
+  obtain ⟨cutDb, withinVersion, bound, checkpoint, root, _⟩ := accepted
   obtain ⟨_, epoch, database, header, through, chain, _⟩ := bound
   have scope := database.trans cutDb.symm
-  exact ⟨scope, header.trans scope, epoch.trans versionEq, through, chain, checkpoint, root, rfl⟩
+  exact ⟨scope, header.trans scope, epoch, epoch.symm ▸ withinVersion, through, chain, checkpoint, root, rfl⟩
+
+def terminalFenceAtVersion (trusted : Nat → FenceReply → Prop) (quorum version : Nat)
+    (decision : FenceCut) (settled : Option FenceCheckpoint) (parked : ParkedFence) : Prop :=
+  parked.epoch < version ∧ settled = some parked.checkpoint ∧ terminalFenceAdmitted trusted quorum decision parked
+
+theorem an_ended_head_keeps_the_checkpoint_with_its_earlier_parked_epoch
+    {trusted : Nat → FenceReply → Prop} {quorum version : Nat} {decision : FenceCut}
+    {settled : Option FenceCheckpoint} {parked : ParkedFence}
+    (accepted : terminalFenceAtVersion trusted quorum version decision settled parked) :
+    parked.epoch ≠ 0 ∧ parked.epoch < version ∧ settled = some parked.checkpoint ∧
+      parked.checkpoint.database = decision.database ∧ parked.checkpoint.through = decision.through ∧
+      parked.checkpoint.chain = decision.chain := by
+  obtain ⟨earlier, checkpoint, admitted⟩ := accepted
+  obtain ⟨bound, _, _, _⟩ := admitted
+  obtain ⟨nonzero, epoch, database, _, through, chain, _⟩ := bound
+  exact ⟨epoch.symm ▸ nonzero, earlier, checkpoint, database, through, chain⟩
 
 def replayKept (record : RTDB.Serve.Terminal.Record) (kept : Option TerminalEvidence) :
     Option (RTDB.Serve.Terminal.Decision × TerminalEvidence) :=

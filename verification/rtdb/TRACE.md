@@ -49,7 +49,8 @@
 | P29 roll linkage and exact or covering evidence | `adapter/src/{seal_evidence,validate,flight}.rs` | `RTDB.Serve.SealEvidence` and `shells/seal-evidence.json` |
 | P29 signed path and equivocation | `adapter/src/seal_evidence.rs` `BatchEnd::reaches` and `VerifiedSeal::equivocates_with`, `cell/src/pool_watch.rs` `seal_step`, and the pinned Logkeeper `BatchSeal` contract | `RTDB.Serve.SealEvidence` path extension and equivocation laws and `shells/seal-evidence.json` |
 | H3/H5 sealed log frames, checked opening and puncture | `types/src/frame_header.rs`, `keys/src/{record_payload,keyrings,unit}.rs`, `writer/src/{record_protection,multi/cut_evidence}.rs`, `log/src/{db_log,db_log/commitment}.rs`, `tx/src/log_entry.rs`, `format/src/data.rs`, `erasure/src/passes/erasure/page_values.rs`, and the pinned Logkeeper and Keyhome code | `RTDB.Log.FrameCommitment`, `shells/frame-commitment.json` and `dependencies/logkeeper-frame-commitment.json` |
-| P29 kept seals and full-hour expiry | `writer/src/multi/adapter_submit.rs`, `keys/src/storage/receipt_seals.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, `cell/src/lifecycle.rs`, and `adapter/src/flight.rs` | `RTDB.Serve.SealEvidence` kept-reply and expiry laws and `shells/seal-evidence.json` |
+| P29 kept receipts and original submit evidence | `writer/src/multi/{adapter_submit,cut_evidence}.rs`, `keys/src/storage/{receipt_seals,seal_archive}.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, and `cell/src/lifecycle.rs` | `RTDB.Serve.SealEvidence` original receipt position and persisted evidence laws and `shells/seal-evidence.json` |
+| P29 restorable floor and annex-bound reclamation | `log/src/{restorable_floor,database_log,scoped_head,head_feed}.rs`, `writer/src/{domain,multi/flush}.rs`, `erasure/src/passes/{collection,collection/root_objects}.rs`, `fold/src/placed_roots.rs`, `keys/src/storage/seal_archive.rs`, and `cell/src/head_evidence.rs` | `RTDB.Serve.RestorableFloor`, `shells/restorable-floor.json`, and `dependencies/logkeeper-restorable-floor.json` |
 | P29 original and competing terminal recovery | `cell/src/lifecycle/terminal/order.rs` `settle_sealed`, `multi/src/control.rs`, and `adapter-server/src/protocol/anomaly.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | H6 parked fence provenance and terminal settlement | `cell/src/lifecycle/terminal/order.rs` `keep_seal` and `fence_matches`, `types/src/fence_backed.rs`, and the pinned Logkeeper `Checkpoint::verify_evidence`, `FenceCertificate::admits_for` and `law::fence_end` | `RTDB.Serve.SealEvidence` terminal recovery and trusted quorum laws, and `shells/seal-evidence.json` |
 | P29 clause (5) terminal and parked evidence | `adapter-server/src/protocol/{validate,seal_evidence}.rs`, `cell/src/lifecycle/terminal/order.rs` `terminal_evidence`, `store/src/directory/registers/terminal.rs`, and `rust/proto/rtdb.adapter.v1.proto` | `RTDB.Serve.SealEvidence` offline binding, Exact projection and retained-register replay; `shells/seal-evidence.json` |
@@ -258,17 +259,28 @@ A checked drop authorizes the release of the predecessor that names that success
 P29 binds reply admission to the requested seal kind and the exact or covering cut, and a roll to the predecessor's verified final seal or empty genesis.
 The signed path checks the predecessor end and chain, and reseals preserve their signed span.
 Both terminal order paths settle the original cut using genesis at zero or kept evidence at a positive cut.
-A fence-only terminal decision validates the parked register's checkpoint against the settled head before keeping it.
+A fence-only terminal decision validates the parked register's checkpoint against the settled head before keeping it and requires the parked epoch to precede the terminal head version.
 The pinned Logkeeper contract requires a quorum of distinct, trusted member signatures for the certified end and chain.
 On an empty continuation, every counted reply agrees on that end and chain.
 A positive cut with neither verified arm leaves the order pending and returns retryable `rtdb/terminal-unsealed`.
 Offline terminal verification checks the certified cut against the receipt's database, parked epoch and chain.
-Parked heads also bind the observation's scope, basis and root.
+Parked heads also bind the observation's scope, basis and root, with the observed epoch at or below the head version.
 The batch verifier accepts only the Exact arm.
 The terminal register preserves the kept evidence when it records Dropped.
 Public replay looks up the terminal decision by database id and authorizes and routes to its recorded pool and name.
 The drop preserves this scope, even when the name is rebound.
 A matching replay reads the same kept evidence, and a new order must resolve a live serving name.
+
+P29 binds Exact submit replay to the original batch position recorded by the folded receipt.
+The keeper's original signed span or the immutable segment pack supplies the evidence at that position.
+Awake and parked reclamation use the returned head after the annex raise or a read of the already committed floor.
+The collector takes the database from that log and the cutoff from that head's annex.
+An unfinished or failed raise supplies no new cutoff for deletion, and a crash after a successful raise can leave excess history for a later pass.
+A pack can retire below the committed floor; the batch covering the inclusive floor and the protected birth pack stay.
+Root retirement uses both annex coordinates and protects the newest published basis at or below the effective boundary.
+Heads projects and verifies the floor from the same observation as the recorded cut.
+An annex-only CAS advances the version and preserves the writer epoch, cut, last seal and feed tail.
+A versioned seal inherits the annex from the head it replaces.
 
 H3/H5 binds the writer's salt-prefixed payload to separate digest and leaf domains and commits the encoded header with that leaf.
 The writer adapter constructs and seals one new payload per prepared frame.

@@ -20,6 +20,7 @@ RULES = HERE / "shells"
 LOGKEEPER_ROLL = HERE / "dependencies" / "logkeeper-seat-roll.json"
 LOGKEEPER_PAGE_SUCCESSORS = HERE / "dependencies" / "logkeeper-page-successors.json"
 LOGKEEPER_FRAME_COMMITMENT = HERE / "dependencies" / "logkeeper-frame-commitment.json"
+LOGKEEPER_RESTORABLE_FLOOR = HERE / "dependencies" / "logkeeper-restorable-floor.json"
 
 
 def shell_paths(root, patterns):
@@ -603,7 +604,7 @@ class ShellTests(unittest.TestCase):
             ("the terminal fence certificate matches the settled head and its epoch",
              "parked.verify(log.db.db, writer_epoch, at, chain, log.verifier.as_ref()).as_ref() == Some(checkpoint)", "true"),
             ("the terminal fence certificate matches the settled head and its epoch",
-             "head.version.0.checked_sub(1) == Some(writer_epoch)", "true"),
+             "writer_epoch > 0 && writer_epoch < head.version.0", "true"),
             ("missing terminal evidence retries through lifecycle routing",
              "| rtdb_types::TERMINAL_UNSEALED)", ")"),
             ("the kept writer seal verifies and its batch holds the cut",
@@ -702,7 +703,7 @@ class ShellTests(unittest.TestCase):
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
              "self.keep_parked_exact(db, head.version.0, seal).await?;", ""),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
-             "keep_parked_fence(&self.registers, &self.options.cell, &log, &head).await?;", ""),
+             "keep_parked_fence(&self.registers, &self.options.cell, &log, &head, head.version.0).await?;", ""),
             ("a parked seal must match the committed checkpoint and hold the cut",
              "seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain",
              "seal.holds(at) && seal.last == checkpoint.through"),
@@ -790,6 +791,53 @@ class ShellTests(unittest.TestCase):
              "time_micros: observed.cut.time_micros,", "time_micros: None,"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
+
+    def test_collection_cannot_delete_before_the_annex_raise_completes(self):
+        awake = (
+            "let head = self.advance_history_floor(self.database.authority()?).await?;\n"
+            "        self.database.options.domain_storage.collect(&seat.log, &head).await"
+        )
+        awake_early = (
+            "let raise = self.advance_history_floor(self.database.authority()?);\n"
+            "        let head = seat.log.head().await.map_err(rtdb_log::log_error)?;\n"
+            "        self.database.options.domain_storage.collect(&seat.log, &head).await?;\n"
+            "        raise.await.map(drop)"
+        )
+        parked = (
+            "let raised = log.raise_restorable_floor(observed, candidate).await.map_err(rtdb_log::write_error)?;\n"
+            "                return self.collect_confirmed(log, &raised).await;"
+        )
+        parked_early = (
+            "let previous = observed.head.clone();\n"
+            "                let raise = log.raise_restorable_floor(observed, candidate);\n"
+            "                let collected = self.collect_confirmed(log, &previous).await?;\n"
+            "                raise.await.map_err(rtdb_log::write_error)?;\n"
+            "                return Ok(collected);"
+        )
+        self.check_rejected_replacements(
+            "restorable-floor", "awake collection waits for the raise and passes its returned head", awake, (awake_early,),
+        )
+        self.check_rejected_replacements(
+            "restorable-floor", "parked collection waits for the raise and passes its returned head", parked, (parked_early,),
+        )
+
+    def test_restorable_floor_retains_its_root_and_original_batch(self):
+        for law, original, replacement in (
+            ("a pack at the inclusive floor and the birth pack stay", "range.last < floor", "range.last <= floor"),
+            ("root retirement excludes the restore basis at the floor", "Some(*index) != floor_root && ", ""),
+            ("archive retirement uses only the confirmed annex",
+             "archive.retired(RestorableFloor::from_head(head).map_err(rtdb_log::log_error)?.position)",
+             "archive.retired(head.value.recorded().0)"),
+            ("a retry reads the original receipt position", "self.original_cut_seal(receipt.basis.position()).await?",
+             "self.original_cut_seal(receipt.basis.position() + 1).await?"),
+            ("an annex only cas reuses the cut epoch and last seal without an event",
+             "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);",
+             "let annex = encode_with_birth(next.version.0, *cut, &bytes, birth, *last_seal);"),
+            ("the annex only update has no feed entry to advance",
+             "if (applied.is_some() || decision_already_durable) && !turn.entry.is_empty() {",
+             "if applied.is_some() || decision_already_durable {"),
+        ):
+            self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
         for law, original, replacement in (
@@ -1732,6 +1780,8 @@ def main():
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_PAGE_SUCCESSORS))
             if "frame-commitment" in names:
                 failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_FRAME_COMMITMENT))
+            if "restorable-floor" in names:
+                failures.extend(check_shell(args.logkeeper_root, LOGKEEPER_RESTORABLE_FLOOR))
         if failures:
             print("\n".join(failures), file=sys.stderr)
             return 1

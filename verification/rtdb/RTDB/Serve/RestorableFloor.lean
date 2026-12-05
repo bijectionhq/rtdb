@@ -1,0 +1,163 @@
+import Std
+
+namespace RTDB.Serve.RestorableFloor
+
+structure Cut where
+  position : Nat
+  time : Option Int
+  deriving DecidableEq
+
+structure Head where
+  database : Nat
+  version : Nat
+  writerEpoch : Nat
+  lastSeal : Nat
+  recorded : Cut
+  floor : Cut
+  feedTail : Nat
+
+def raiseAnnex (head : Head) (expected : Nat) (candidate : Cut) : Option Head :=
+  if expected = head.version ∧ head.floor.position < candidate.position then
+    some { head with version := head.version + 1, floor := candidate }
+  else none
+
+theorem an_annex_raise_preserves_the_scope_cut_and_feed (head updated : Head) (expected : Nat)
+    (candidate : Cut) (won : raiseAnnex head expected candidate = some updated) :
+    updated.version = head.version + 1 ∧ updated.database = head.database ∧
+      updated.writerEpoch = head.writerEpoch ∧ updated.lastSeal = head.lastSeal ∧
+      updated.recorded = head.recorded ∧ updated.feedTail = head.feedTail ∧
+      updated.floor = candidate ∧ head.floor.position < updated.floor.position := by
+  by_cases allowed : expected = head.version ∧ head.floor.position < candidate.position
+  · have eq : { head with version := head.version + 1, floor := candidate } = updated := by
+      simpa [raiseAnnex, allowed] using won
+    subst updated
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, allowed.2⟩
+  · simp [raiseAnnex, allowed] at won
+
+def sealHead (head : Head) (expected writerEpoch : Nat) (recorded : Cut) : Option Head :=
+  if expected = head.version then
+    some { head with version := head.version + 1, lastSeal := head.version + 1,
+      writerEpoch := writerEpoch, recorded := recorded, feedTail := head.feedTail + 1 }
+  else none
+
+theorem a_seal_inherits_the_annex_from_the_version_it_replaces (head installed : Head)
+    (expected writerEpoch : Nat) (recorded : Cut)
+    (won : sealHead head expected writerEpoch recorded = some installed) : installed.floor = head.floor := by
+  by_cases current : expected = head.version
+  · have eq : { head with version := head.version + 1, lastSeal := head.version + 1,
+        writerEpoch := writerEpoch, recorded := recorded, feedTail := head.feedTail + 1 } = installed := by
+      simpa [sealHead, current] using won
+    exact (congrArg Head.floor eq).symm
+  · simp [sealHead, current] at won
+
+inductive FloorObservation where
+  | waiting | refused
+  | returned (head : Head)
+  | read (head : Head)
+
+def confirmedFloor (database : Nat) (observation : FloorObservation) : Option Cut :=
+  match observation with
+  | .waiting | .refused => none
+  | .returned head | .read head => if head.database = database then some head.floor else none
+
+theorem confirmed_floor_names_the_head_and_database (database : Nat) (observation : FloorObservation)
+    (floor : Cut) (confirmed : confirmedFloor database observation = some floor) :
+    ∃ head, (observation = .returned head ∨ observation = .read head) ∧
+      head.database = database ∧ head.floor = floor := by
+  cases observation with
+  | waiting | refused => simp [confirmedFloor] at confirmed
+  | returned head =>
+      by_cases named : head.database = database
+      · exact ⟨head, Or.inl rfl, named, by simpa [confirmedFloor, named] using confirmed⟩
+      · simp [confirmedFloor, named] at confirmed
+  | read head =>
+      by_cases named : head.database = database
+      · exact ⟨head, Or.inr rfl, named, by simpa [confirmedFloor, named] using confirmed⟩
+      · simp [confirmedFloor, named] at confirmed
+
+structure Pack where
+  database : Nat
+  last : Nat
+  birth : Bool
+
+def retirePack (database : Nat) (observation : FloorObservation) (pack : Pack) : Bool :=
+  match confirmedFloor database observation with
+  | none => false
+  | some floor => decide (pack.database = database) && !pack.birth && decide (pack.last < floor.position)
+
+theorem a_retired_pack_is_strictly_below_its_own_committed_floor
+    (database : Nat) (observation : FloorObservation) (pack : Pack)
+    (retired : retirePack database observation pack = true) :
+    ∃ head, (observation = .returned head ∨ observation = .read head) ∧
+      head.database = pack.database ∧ pack.last < head.floor.position ∧ pack.birth = false := by
+  cases selected : confirmedFloor database observation with
+  | none => simp [retirePack, selected] at retired
+  | some floor =>
+      have eligible : pack.database = database ∧ pack.birth = false ∧ pack.last < floor.position := by
+        simpa [retirePack, selected, and_assoc] using retired
+      obtain ⟨head, source, named, annex⟩ := confirmed_floor_names_the_head_and_database database observation floor selected
+      exact ⟨head, source, named.trans eligible.1.symm, annex.symm ▸ eligible.2.2, eligible.2.1⟩
+
+theorem a_pack_covering_the_floor_is_retained (head : Head) (pack : Pack)
+    (coversFloor : head.floor.position ≤ pack.last) :
+    retirePack head.database (.returned head) pack = false ∧
+    retirePack head.database (.read head) pack = false := by
+  simp [retirePack, confirmedFloor, Nat.not_lt.mpr coversFloor]
+
+def disposePack (hasLineageHolds : Bool) (pack : Pack) : Bool := !(hasLineageHolds && pack.birth)
+
+theorem disposal_sweeps_ordinary_packs_independently_of_the_floor (holds : Bool) (pack : Pack)
+    (ordinary : pack.birth = false) : disposePack holds pack = true := by
+  simp [disposePack, ordinary]
+
+structure Root where
+  database : Nat
+  id : Nat
+  position : Nat
+  time : Int
+  deriving DecidableEq
+
+def atOrBelow (floor : Cut) (readTime : Int) (root : Root) : Bool :=
+  decide (root.position ≤ floor.position ∧ root.time ≤ floor.time.getD (-9223372036854775808) ∧
+    root.time ≤ readTime)
+
+def floorBasis (floor : Cut) (readTime : Int) (newestFirst : List Root) : Option Root :=
+  newestFirst.find? (atOrBelow floor readTime)
+
+def retireRoot (database : Nat) (observation : FloorObservation) (readTime : Int)
+    (published : List Root) (protected : Bool) (root : Root) : Bool :=
+  match confirmedFloor database observation with
+  | none => false
+  | some floor => decide (root.database = database) && atOrBelow floor readTime root && !protected &&
+      decide (floorBasis floor readTime published ≠ some root)
+
+theorem reclamation_cannot_use_an_unfinished_raise (database : Nat) (pack : Pack) (root : Root)
+    (readTime : Int) (published : List Root) (protected : Bool) :
+    retirePack database .waiting pack = false ∧
+      retireRoot database .waiting readTime published protected root = false := ⟨rfl, rfl⟩
+
+theorem the_basis_at_or_below_the_floor_is_retained (head : Head) (readTime : Int)
+    (published : List Root) (protected : Bool) (root : Root)
+    (basis : floorBasis head.floor readTime published = some root) :
+    retireRoot head.database (.returned head) readTime published protected root = false ∧
+    retireRoot head.database (.read head) readTime published protected root = false := by
+  simp [retireRoot, confirmedFloor, basis]
+
+theorem root_reclamation_uses_its_own_observed_annex (database : Nat) (observation : FloorObservation)
+    (readTime : Int) (published : List Root) (protected : Bool) (root : Root)
+    (retired : retireRoot database observation readTime published protected root = true) :
+    ∃ head, (observation = .returned head ∨ observation = .read head) ∧
+      head.database = root.database ∧ root.position ≤ head.floor.position ∧
+      root.time ≤ head.floor.time.getD (-9223372036854775808) := by
+  cases selected : confirmedFloor database observation with
+  | none => simp [retireRoot, selected] at retired
+  | some floor =>
+      have eligible : root.database = database ∧
+          (root.position ≤ floor.position ∧ root.time ≤ floor.time.getD (-9223372036854775808) ∧
+          root.time ≤ readTime) ∧
+          protected = false ∧ floorBasis floor readTime published ≠ some root := by
+        simpa [retireRoot, selected, atOrBelow, and_assoc] using retired
+      obtain ⟨head, source, named, annex⟩ := confirmed_floor_names_the_head_and_database database observation floor selected
+      exact ⟨head, source, named.trans eligible.1.symm, annex.symm ▸ eligible.2.1.1, annex.symm ▸ eligible.2.1.2.1⟩
+
+end RTDB.Serve.RestorableFloor

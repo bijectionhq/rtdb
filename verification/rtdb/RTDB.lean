@@ -26,6 +26,7 @@ import RTDB.Multi.Activation
 import RTDB.Serve.DropDeadline
 import RTDB.Serve.Lease
 import RTDB.Serve.Placement
+import RTDB.Serve.RestorableFloor
 import RTDB.Serve.ScopedDelivery
 import RTDB.Serve.SealEvidence
 import RTDB.Serve.TerminalSuccessor
