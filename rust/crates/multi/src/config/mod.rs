@@ -15,7 +15,8 @@ use rtdb_format::{config::{Yaml, YamlFields, default_database_config, decode_dat
 use rtdb_types::{Anomaly, Result, SourcePosition};
 
 pub use remotes::RemoteConfig;
-pub use crate::custody_provider::Settings as CustodyProviderSettings;
+mod custody_provider;
+use custody_provider::Settings as CustodyProviderSettings;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
 pub use properties::object_sort_properties;
 pub use host_zone::host_timezone_from;
@@ -415,7 +416,7 @@ fn flight(value: Yaml) -> Result<FlightSettings> {
 
 fn custody_providers(fields: &mut YamlFields) -> Result<Vec<CustodyProviderSettings>> {
     let providers = fields.sequence("custodyProviders")?.unwrap_or_default().into_iter()
-        .map(crate::custody_provider::read_settings).collect::<Result<Vec<_>>>()?;
+        .map(custody_provider::read_settings).collect::<Result<Vec<_>>>()?;
     if providers.iter().map(|provider| &provider.database).collect::<BTreeSet<_>>().len() != providers.len() {
         return Err(Anomaly::incorrect("rtdb/custody-provider-configuration", "A database accepts one configured original custody provider"));
     }

@@ -5045,6 +5045,7 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "parking_lot",
+ "reqwest 0.13.4",
  "rtdb-erasure",
  "rtdb-fold",
  "rtdb-format",
@@ -5065,7 +5066,9 @@ dependencies = [
  "tokio-rustls 0.26.6",
  "tokio-util",
  "tracing",
+ "url",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

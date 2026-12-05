@@ -35,7 +35,6 @@ pub mod process_runtime;
 pub mod node_assembly;
 mod sealing_metrics;
 pub mod cache_metrics;
-mod custody_provider;
 mod resources;
 #[cfg(feature = "multi")]
 pub mod domain;

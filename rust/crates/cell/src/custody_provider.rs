@@ -1,109 +1,23 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_session::auth::Secret;
-use rtdb_columnar::MemoryBudget;
-use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
-use rtdb_session::serving::custody_release::CustodyProviderInstallation;
-use rtdb_cell::custody_retirement::{
+use crate::custody_retirement::{
     CarrierObservation, ClosureSurvivorAttestation, ClosureSurvivorRequest,
     EpochDerivativePage, EpochDerivativePageRequest,
     FactDerivativePage, FactDerivativePageRequest,
     InheritedFamily, InheritedFamilyPoint,
-    OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
+    OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt,
     PredecessorEpochDerivativePageRequest, PredecessorEpochInventory, PredecessorEpochInventoryRequest,
     RegisteredCustodyResponse, RetiredEpochDerivativePageRequest, same_original_installation,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 const MAX_RESPONSE: usize = 512 * 1024;
-
-#[derive(Clone, Debug)]
-pub struct Settings {
-    pub database: String,
-    pub owner: Option<String>,
-    endpoint: Url,
-    ca_certificate: Option<String>,
-    bearer: Secret,
-    public_key: [u8; 32],
-    authority: CustodyCarrierAuthority,
-    writer: OriginalWriterPoint,
-}
-
-pub(crate) fn read_settings(value: Yaml) -> Result<Settings> {
-    let mut fields = YamlFields::new(value, "flightSql.custodyProviders")?;
-    let database = fields.required_string("database")?;
-    let owner = fields.string("owner")?;
-    if database.is_empty() || owner.as_deref().is_some_and(str::is_empty) {
-        return Err(invalid());
-    }
-    let endpoint = Url::parse(&fields.required_string("endpoint")?).map_err(|_| invalid())?;
-    if endpoint.scheme() != "https"
-        || endpoint.host_str().is_none()
-        || !endpoint.username().is_empty()
-        || endpoint.password().is_some()
-        || endpoint.query().is_some()
-        || endpoint.fragment().is_some()
-    {
-        return Err(invalid());
-    }
-    let bearer = fields.required_string("bearerToken")?;
-    if !(16..=2048).contains(&bearer.len()) || !bearer.bytes().all(|byte| byte.is_ascii_graphic()) {
-        return Err(invalid());
-    }
-    let writer_table = fields.required_string("writerTable")?;
-    let (schema, table) = writer_table
-        .split_once('.')
-        .filter(|(schema, table)| !schema.is_empty() && !table.is_empty() && !table.contains('.'))
-        .ok_or_else(invalid)?;
-    let writer_id = fields.required_string("writerId")?;
-    if writer_id.is_empty() {
-        return Err(invalid());
-    }
-    let writer = OriginalWriterPoint {
-        table: TableRef::new(schema, table),
-        id: EntityId::String(writer_id),
-        valid_at: Timestamp(
-            fields
-                .required_string("writerValidAtMicros")?
-                .parse()
-                .map_err(|_| invalid())?,
-        ),
-    };
-    let authority = CustodyCarrierAuthority {
-        database_id: fixed_hex(&fields.required_string("database_id")?)?,
-        source_history: fixed_hex(&fields.required_string("sourceHistory")?)?,
-        installation: fixed_hex(&fields.required_string("installation")?)?,
-        registry: fixed_hex(&fields.required_string("registry")?)?,
-        original_writer: fixed_hex(&fields.required_string("originalWriter")?)?,
-    };
-    let public_key = fixed_hex(&fields.required_string("providerPublicKey")?)?;
-    let ca_certificate = fields.nullable_string("caCertificate")?;
-    fields.finish()?;
-    if authority.database_id == [0; 16]
-        || authority.installation == [0; 16]
-        || authority.source_history == [0; 32]
-        || authority.registry == [0; 32]
-        || authority.original_writer == [0; 32]
-        || public_key == [0; 32]
-    {
-        return Err(invalid());
-    }
-    Ok(Settings {
-        database,
-        owner,
-        endpoint,
-        ca_certificate,
-        bearer: Secret::new(bearer),
-        public_key,
-        authority,
-        writer,
-    })
-}
 
 fn invalid() -> Anomaly {
     Anomaly::incorrect(
@@ -275,46 +189,32 @@ struct Provider {
     client: reqwest::Client,
     memory: Arc<MemoryBudget>,
     endpoint: Url,
-    bearer: Secret,
+    bearer: Zeroizing<String>,
     public_key: [u8; 32],
     authority: CustodyCarrierAuthority,
 }
 
-impl Settings {
-    pub(crate) fn installation(
-        &self,
-        memory: Arc<MemoryBudget>,
-    ) -> Result<CustodyProviderInstallation> {
-        let mut client = reqwest::Client::builder()
-            .https_only(true)
-            .no_proxy()
-            .timeout(Duration::from_secs(5))
-            .redirect(reqwest::redirect::Policy::none());
-        if let Some(pem) = &self.ca_certificate {
-            if pem.len() > 64 * 1024 {
-                return Err(invalid());
-            }
-            let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| invalid())?;
-            if certs.is_empty() {
-                return Err(invalid());
-            }
-            client = client.tls_certs_only(certs);
+pub fn open(
+    endpoint: Url, ca_certificate: Option<&str>, bearer: &str, public_key: [u8; 32],
+    authority: CustodyCarrierAuthority, memory: Arc<MemoryBudget>,
+) -> Result<Arc<dyn OriginalCarrierObservations>> {
+    let mut client = reqwest::Client::builder()
+        .https_only(true)
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none());
+    if let Some(pem) = ca_certificate {
+        if pem.len() > 64 * 1024 {
+            return Err(invalid());
         }
-        let client = client.build().map_err(|_| invalid())?;
-        let observations = Arc::new(Provider {
-            client,
-            memory,
-            endpoint: self.endpoint.clone(),
-            bearer: self.bearer.clone(),
-            public_key: self.public_key,
-            authority: self.authority,
-        });
-        Ok(CustodyProviderInstallation {
-            authority: self.authority,
-            writer: self.writer.clone(),
-            observations,
-        })
+        let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| invalid())?;
+        if certs.is_empty() {
+            return Err(invalid());
+        }
+        client = client.tls_certs_only(certs);
     }
+    let client = client.build().map_err(|_| invalid())?;
+    Ok(Arc::new(Provider { client, memory, endpoint, bearer: Zeroizing::new(bearer.to_owned()), public_key, authority }))
 }
 
 impl Provider {
@@ -334,7 +234,7 @@ impl Provider {
                 let mut response = self
                     .client
                     .post(self.endpoint.clone())
-                    .bearer_auth(self.bearer.expose())
+                    .bearer_auth(self.bearer.as_str())
                     .header(reqwest::header::CONTENT_TYPE, "application/json")
                     .body(request.clone())
                     .send()
@@ -552,5 +452,19 @@ impl OriginalCarrierObservations for Provider {
             read_proofs_sha256: observed.read_proofs_sha256,
             contributors,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn original_custody_response_requires_authentication_before_decode() {
+        let response = serde_json::json!({ "payload_hex": "6e756c6c", "signature_hex": "00".repeat(64) });
+        let bytes = serde_json::to_vec(&response).unwrap();
+        let error = open_response::<serde_json::Value>(&[9; 32], b"challenge", &bytes).unwrap_err();
+
+        assert_eq!(error.code, "rtdb/custody-provider-signature");
     }
 }
