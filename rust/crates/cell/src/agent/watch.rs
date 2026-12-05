@@ -34,7 +34,8 @@ mod drop_record_tests {
     use rtdb_log::{SignedTime, WitnessSource};
     use rtdb_types::{Anomaly, Result, Timestamp};
 
-    use crate::agent::{DISPOSAL_RETRY_MS, collect_drop_record, restore_drop_timer_page};
+    use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
+    use crate::agent::restore_drop_timer_page;
     use crate::control::RETRY_FOR;
 
     struct Witness(Option<Timestamp>);
@@ -496,8 +497,8 @@ use rtdb_identity::{Clock as _, SystemClock};
     }
 
     /// A disposal that waits for its fork family's custody key destroy fires its `dispose` marker again
-    /// [`DISPOSAL_RETRY_MS`](crate::agent::DISPOSAL_RETRY_MS) later, through the agent's own deferral
-    /// ([`crate::agent::disposal_deferred`]), and goes ahead at that firing once the destroy is discharged.
+    /// [`DISPOSAL_RETRY_MS`](crate::agent::disposal::DISPOSAL_RETRY_MS) later, through the agent's own deferral
+    /// ([`crate::agent::disposal::disposal_deferred`]), and goes ahead at that firing once the destroy is discharged.
     #[tokio::test]
     async fn a_deferred_disposal_fires_again_thirty_seconds_on_and_proceeds_once_the_destroy_is_discharged() {
         use logkeeper_contract::Heads;
@@ -516,7 +517,7 @@ use rtdb_identity::{Clock as _, SystemClock};
                 } else {
                     Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, rtdb_erasure::DISPOSAL_AWAITS_DESTROY, "a destroy is owed"))
                 };
-                let retry = crate::agent::disposal_deferred(disposed, SystemClock.unix_millis());
+                let retry = crate::agent::disposal::disposal_deferred(disposed, SystemClock.unix_millis());
                 Box::pin(async move { retry })
             }
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
@@ -553,7 +554,7 @@ use rtdb_identity::{Clock as _, SystemClock};
         assert_eq!(runner.pass_prefix(prefix.clone(), first).await.unwrap(), 1, "the deferral settles the marker that fired");
         let retry = dispose(&registers).await;
         assert_eq!(retry.len(), 1, "and arms the next one");
-        assert!((first + crate::agent::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::DISPOSAL_RETRY_MS).contains(&retry[0].at),
+        assert!((first + crate::agent::disposal::DISPOSAL_RETRY_MS..=SystemClock.unix_millis() + crate::agent::disposal::DISPOSAL_RETRY_MS).contains(&retry[0].at),
             "thirty seconds on: {} after {first}", retry[0].at);
         assert_eq!(runner.pass_prefix(retry[0].prefix(), retry[0].at - 1).await.unwrap(), 0, "not before then");
 

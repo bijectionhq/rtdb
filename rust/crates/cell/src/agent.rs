@@ -14,6 +14,7 @@
 pub mod admission;
 mod collect;
 mod deadlines;
+mod disposal;
 mod member;
 mod watch;
 
@@ -25,7 +26,6 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_log::FreshProbe;
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
 use rtdb_unit_store::crypt::lineage::ChildBirth;
@@ -37,18 +37,17 @@ use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool};
 use crate::registers::Registers;
 use rtdb_identity::Clock as _;
-use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
+use rtdb_erasure::Reclamation;
 use rtdb_tx::external_source::SourceFactories;
 use crate::registers::member::{MemberKey, MemberRecord};
-use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use crate::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use crate::registers::ring_position;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
-use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
-use rtdb_log::{DatabaseLog, KeeperWitness, PoolLog, WitnessSource, log_error};
+use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Versioned, Writer as LogWriter};
+use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use crate::{PlacementAt, PlacedOpenPermit, database_handle::DatabaseHandle};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::Notify;
@@ -61,7 +60,7 @@ use crate::edge::writer_digest;
 use crate::decide::{Outcome, loss_undeclared};
 use crate::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
 use crate::seam::{
-    BirthStorage, ChildWindow, DisposalStorage, DisposalWriter, ForkAt, ForkPoint, ForkSelection, ForkStorage,
+    BirthStorage, ChildWindow, DisposalWriter, ForkAt, ForkPoint, ForkSelection, ForkStorage,
     ForkWriter, Fut, LifecycleStorage, LossStorage, MaintenanceWriter, Owed, ParkWriter, ParkedSource,
     ParkedStorage, PreparedPark, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, RestoreStorage,
     RestoreWriter, RetainedForkSeals, SeatStorage, SeatWriter, SettledHead, SourceDeclaration, SourceWatch,
@@ -71,6 +70,7 @@ use crate::wire::parse_writer;
 use crate::timers::{Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
 use deadlines::Deadlines;
+use disposal::{DisposalRunner, drop_deadline_retained_through, lost_end};
 use crate::fresh::FreshProbes;
 use crate::rank;
 use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict, catalog_name};
@@ -437,14 +437,18 @@ impl Agent {
             workers,
             worker_client_tls(&identity)?,
         ));
+        let cell_id = rtdb_store::directory::Cell::new(identity.scope().cell.to_string());
+        let disposal = Arc::new(DisposalRunner::new(
+            clock, cell_id.clone(), pool.clone(), registers.clone(), logs.pools.of(&pool)?, databases.clone(),
+        ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
         let ports = LifecycleStorage {
             birth: storage.clone(), seat: storage.clone(), parked: storage.clone(),
-            forks: storage.clone(), restore: storage.clone(), loss: storage.clone(), disposal: storage.clone(),
+            forks: storage.clone(), restore: storage.clone(), loss: storage.clone(), disposal,
             source_watch: Some(storage.clone()), fork_seals: Some(storage.clone()),
         };
         let cell = CellLifecycle::new(registers.clone(), logs, ports, CellOptions {
-            cell: rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
+            cell: cell_id,
             pool: pool.clone(),
             node: member.clone(),
             me: writer_key,
@@ -779,19 +783,7 @@ impl Agent {
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
-        Ok(self.lost_end(parent).await?.map(rtdb_types::lost_end::LostEnd::successor))
-    }
-
-    /// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
-    async fn lost_end(&self, db: uuid::Uuid) -> Result<Option<rtdb_types::lost_end::LostEnd>> {
-        let log = self.log.database(db);
-        let head = match log.head().await {
-            Ok(versioned) => versioned.value,
-            Err(Refusal::NotFound) => return Ok(None),
-            Err(error) => return Err(log_error(error)),
-        };
-        checked(&log, &head)?;
-        Ok(rtdb_types::lost_end::LostEnd::checked(db, &head).ok())
+        Ok(lost_end(&self.log, parent).await?.map(rtdb_types::lost_end::LostEnd::successor))
     }
 
     /// Whether `db` may serve, given the parent it succeeds as a declared loss, if any (storage's
@@ -1033,67 +1025,6 @@ impl Agent {
         }
     }
 
-    /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
-    /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
-    pub async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        let db = Db(ended.db());
-        if self.registers.shared().quarantines().quarantine(self.cell.cell(), db).await?.is_some_and(|record| record.active())
-            && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
-        {
-            self.page_unfinished_drop(db.0).await;
-            return Ok(Some(self.clock.unix_millis() + DISPOSAL_RETRY_MS));
-        }
-        let step = self.dispose_step(ended).await;
-        if !matches!(step, Ok(None)) {
-            self.page_unfinished_drop(ended.db()).await;
-            return step;
-        }
-        let now = self.clock.unix_millis();
-        if self.databases.storage().disposed(ended.db()).await? {
-            return Ok(Some(now + DISPOSAL_RETRY_MS));
-        }
-        let witnesses = KeeperWitness::new(&self.log.database(ended.db()));
-        collect_drop_record(&self.registers, &self.pool, Db(ended.db()), now, &witnesses).await
-    }
-
-    /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
-    /// that record cannot be read.
-    async fn page_unfinished_drop(&self, db: uuid::Uuid) {
-        let collector = Collector::over(&self.databases.storage());
-        match self.registers.shared().drops().dropped(&self.pool, Db(db)).await {
-            Ok(Some(record)) => {
-                collector.page_unfinished_drop(db, Some(Timestamp(record.unreadable_by_micros))).await;
-            }
-            Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
-            Err(error) => {
-                tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the unfinished disposal pages");
-                collector.page_unfinished_drop(db, None).await;
-            }
-        }
-    }
-
-    async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        let reclamation = Reclamation::over(self.databases.storage());
-        let disposed = async {
-            if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
-                && let Some(lost) = self.lost_end(predecessor).await?
-            {
-                reclamation.release_lost_to_dropped(lost, ended).await?;
-            }
-            self.databases.dispose(ended).await
-        }.await;
-        let now = self.clock.unix_millis();
-        if let Some(retry) = disposal_deferred(disposed, now)? {
-            return Ok(Some(retry));
-        }
-        match reclamation.collect_disposed(ended.db()).await {
-            Ok(DisposalProgress::Gone) => Ok(None),
-            Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now + 1_000))),
-            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => Ok(Some(now + DISPOSAL_RETRY_MS)),
-            Err(error) => Err(error),
-        }
-    }
-
     pub(crate) fn member_record(&self) -> MemberRecord {
         let held = self.holdings.lock().len();
         MemberRecord {
@@ -1111,31 +1042,6 @@ impl Agent {
     }
 }
 
-/// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
-/// its `dispose` marker fires again.
-pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
-
-/// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
-async fn collect_drop_record(
-    registers: &Registers, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
-) -> Result<Option<Millis>> {
-    let drops = registers.shared().drops();
-    let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
-    let retain_through = drop_deadline_retained_through(record);
-    let next = retain_through.div_euclid(1_000) + 1;
-    if now < next { return Ok(Some(next)); }
-    if witnesses.bounded_time().await?.lower.0 <= retain_through {
-        return Ok(Some(now + DISPOSAL_RETRY_MS));
-    }
-    drops.forget_drop(pool, db).await?;
-    Ok(None)
-}
-
-fn drop_deadline_retained_through(record: DropRecord) -> i64 {
-    let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
-    record.unreadable_by_micros.saturating_add(retry_micros)
-}
-
 async fn restore_drop_timer_page(
     registers: &Registers, pool: &Pool, node: &str, after: Option<Db>, limit: usize,
 ) -> Result<Option<Db>> {
@@ -1148,19 +1054,6 @@ async fn restore_drop_timer_page(
         registers.timers().arm(&marker, node).await?;
     }
     Ok(ids.last().copied().filter(|_| ids.len() == limit))
-}
-
-/// When the `dispose` marker fires again after storage's disposal answered `disposed` at `now`: `Some` while it waits for
-/// a destroy or a resolution, `None` once it went ahead. Only the disposal waits; the erase's other obligations run on
-/// their own timers.
-pub(crate) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Option<Millis>> {
-    match disposed {
-        Ok(()) => Ok(None),
-        Err(error) if error.code == rtdb_erasure::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => {
-            Ok(Some(now + DISPOSAL_RETRY_MS))
-        }
-        Err(error) => Err(error),
-    }
 }
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
@@ -1452,39 +1345,6 @@ impl LossStorage for NodeStorage {
             }
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
-    }
-}
-
-impl DisposalStorage for NodeStorage {
-    fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
-        Box::pin(async move { self.agent()?.dispose_until(ended).await })
-    }
-
-    fn disposed(&self, db: Db) -> Fut<'_, bool> {
-        Box::pin(async move { self.agent()?.databases.storage().disposed(db.0).await })
-    }
-
-    /// A declared-loss successor's pass also releases the database it succeeds, once that database's checked `End`
-    /// names its successor. An owed obligation fails the pass, so the marker fires again; a successor with no root of its
-    /// own yet leaves the release to the `collect` its first root cut arms.
-    fn collect(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(async move {
-            let agent = self.agent()?;
-            let storage = agent.databases.storage();
-            let reclamation = Reclamation::over(&storage);
-            reclamation.collect_db(&agent.log.database(db.0)).await?;
-            let Some(lost) = reclamation.lost_predecessor(db.0).await? else { return Ok(()) };
-            let Some(ended) = agent.lost_end(lost).await? else { return Ok(()) };
-            match reclamation.release_lost(ended).await {
-                Ok(_) => Ok(()),
-                Err(error) if error.code == rtdb_erasure::LOSS_SUCCESSOR_UNROOTED => Ok(()),
-                Err(error) => Err(error),
-            }
-        })
-    }
-
-    fn erase(&self, db: Db) -> Fut<'_, ()> {
-        Box::pin(async move { Collector::over(&self.agent()?.databases.storage()).run_erasures(db.0).await.map(drop) })
     }
 }
 

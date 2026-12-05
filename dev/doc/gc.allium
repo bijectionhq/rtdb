@@ -402,7 +402,7 @@ rule ReleaseLostRoots {
     -- Once the last child and edge are gone, collection writes the disposal tombstone over the release's final retirement and runs the same reachability sweep as a dropped database.
     -- The sweep collects its prefixes, manifest and BirthRecord, then the release marker and the observed tombstones.
     -- If a late pass still has work for the released predecessor after the last child leaves, that child's disposal timer keeps retrying it.
-    -- See: erasure/src/passes/collection.rs (release_lost), types/src/lost_end.rs (LostEnd), cell/src/agent.rs (NodeStorage::collect)
+    -- See: erasure/src/passes/collection.rs (release_lost), types/src/lost_end.rs (LostEnd), cell/src/agent/disposal.rs (DisposalRunner::collect)
     when: ReleaseLostRoots(database)
 
     requires: lost_to(database) = successor

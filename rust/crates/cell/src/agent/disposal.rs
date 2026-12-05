@@ -1,0 +1,178 @@
+use std::sync::Arc;
+
+use logkeeper_contract::{Head, Refusal};
+use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
+use rtdb_identity::Clock as _;
+use rtdb_log::{KeeperWitness, PoolLog, WitnessSource, log_error};
+use rtdb_store::directory::{Cell, Db, Millis, Pool, log_ended::LogEnded, registers::dropped::DropRecord};
+use rtdb_types::{HostClock, Result, Timestamp};
+
+use crate::{databases::WriterDatabases, lifecycle::checked, registers::Registers, seam::{DisposalStorage, Fut}};
+
+pub(super) struct DisposalRunner {
+    clock: &'static dyn HostClock,
+    cell: Cell,
+    pool: Pool,
+    registers: Registers,
+    log: PoolLog,
+    databases: Arc<dyn WriterDatabases>,
+}
+
+impl DisposalRunner {
+    pub(super) fn new(
+        clock: &'static dyn HostClock, cell: Cell, pool: Pool, registers: Registers,
+        log: PoolLog, databases: Arc<dyn WriterDatabases>,
+    ) -> Self {
+        Self { clock, cell, pool, registers, log, databases }
+    }
+
+    /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
+    /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
+    async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
+        let db = Db(ended.db());
+        if self.registers.shared().quarantines().quarantine(&self.cell, db).await?.is_some_and(|record| record.active())
+            && matches!(self.log.database(db.0).head().await.map_err(log_error)?.value, Head::End { root: None, .. })
+        {
+            self.page_unfinished_drop(db.0).await;
+            return Ok(Some(self.clock.unix_millis() + DISPOSAL_RETRY_MS));
+        }
+        let step = self.dispose_step(ended).await;
+        if !matches!(step, Ok(None)) {
+            self.page_unfinished_drop(ended.db()).await;
+            return step;
+        }
+        let now = self.clock.unix_millis();
+        if self.databases.storage().disposed(ended.db()).await? {
+            return Ok(Some(now + DISPOSAL_RETRY_MS));
+        }
+        let witnesses = KeeperWitness::new(&self.log.database(ended.db()));
+        collect_drop_record(&self.registers, &self.pool, Db(ended.db()), now, &witnesses).await
+    }
+
+    /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool, or unconditionally where
+    /// that record cannot be read.
+    async fn page_unfinished_drop(&self, db: uuid::Uuid) {
+        let collector = Collector::over(&self.databases.storage());
+        match self.registers.shared().drops().dropped(&self.pool, Db(db)).await {
+            Ok(Some(record)) => {
+                collector.page_unfinished_drop(db, Some(Timestamp(record.unreadable_by_micros))).await;
+            }
+            Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
+            Err(error) => {
+                tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the unfinished disposal pages");
+                collector.page_unfinished_drop(db, None).await;
+            }
+        }
+    }
+
+    async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
+        let reclamation = Reclamation::over(self.databases.storage());
+        let disposed = async {
+            if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
+                && let Some(lost) = lost_end(&self.log, predecessor).await?
+            {
+                reclamation.release_lost_to_dropped(lost, ended).await?;
+            }
+            self.databases.dispose(ended).await
+        }.await;
+        let now = self.clock.unix_millis();
+        if let Some(retry) = disposal_deferred(disposed, now)? {
+            return Ok(Some(retry));
+        }
+        match reclamation.collect_disposed(ended.db()).await {
+            Ok(DisposalProgress::Gone) => Ok(None),
+            Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now + 1_000))),
+            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => Ok(Some(now + DISPOSAL_RETRY_MS)),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// The witness of `db`'s declared loss, from its checked head: `None` unless its `End` names a successor.
+pub(super) async fn lost_end(pool: &PoolLog, db: uuid::Uuid) -> Result<Option<rtdb_types::lost_end::LostEnd>> {
+    let log = pool.database(db);
+    let head = match log.head().await {
+        Ok(versioned) => versioned.value,
+        Err(Refusal::NotFound) => return Ok(None),
+        Err(error) => return Err(log_error(error)),
+    };
+    checked(&log, &head)?;
+    Ok(rtdb_types::lost_end::LostEnd::checked(db, &head).ok())
+}
+
+impl DisposalStorage for DisposalRunner {
+    fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
+        Box::pin(self.dispose_until(ended))
+    }
+
+    fn disposed(&self, db: Db) -> Fut<'_, bool> {
+        Box::pin(self.databases.storage().disposed(db.0))
+    }
+
+    fn collect(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let reclamation = Reclamation::over(self.databases.storage());
+            reclamation.collect_db(&self.log.database(db.0)).await?;
+            let Some(lost) = reclamation.lost_predecessor(db.0).await? else { return Ok(()) };
+            let Some(ended) = lost_end(&self.log, lost).await? else { return Ok(()) };
+            match reclamation.release_lost(ended).await {
+                Ok(_) => Ok(()),
+                Err(error) if error.code == rtdb_erasure::LOSS_SUCCESSOR_UNROOTED => Ok(()),
+                Err(error) => Err(error),
+            }
+        })
+    }
+
+    fn erase(&self, db: Db) -> Fut<'_, ()> {
+        Box::pin(async move { Collector::over(self.databases.storage()).run_erasures(db.0).await.map(drop) })
+    }
+}
+
+/// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
+/// its `dispose` marker fires again.
+pub(super) const DISPOSAL_RETRY_MS: Millis = 30_000;
+
+/// Collects the deadline after the completed drop's final retry window, as judged by the keepers.
+pub(super) async fn collect_drop_record(
+    registers: &Registers, pool: &Pool, db: Db, now: Millis, witnesses: &dyn WitnessSource,
+) -> Result<Option<Millis>> {
+    let drops = registers.shared().drops();
+    let Some(record) = drops.dropped(pool, db).await? else { return Ok(None) };
+    let retain_through = drop_deadline_retained_through(record);
+    let next = retain_through.div_euclid(1_000) + 1;
+    if now < next { return Ok(Some(next)); }
+    if witnesses.bounded_time().await?.lower.0 <= retain_through {
+        return Ok(Some(now + DISPOSAL_RETRY_MS));
+    }
+    drops.forget_drop(pool, db).await?;
+    Ok(None)
+}
+
+pub(super) fn drop_deadline_retained_through(record: DropRecord) -> i64 {
+    let retry_micros = i64::try_from(crate::control::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
+    record.unreadable_by_micros.saturating_add(retry_micros)
+}
+
+/// When the `dispose` marker fires again after storage's disposal answered `disposed` at `now`: `Some` while it waits for
+/// a destroy or a resolution, `None` once it went ahead. Only the disposal waits; the erase's other obligations run on
+/// their own timers.
+pub(super) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Option<Millis>> {
+    match disposed {
+        Ok(()) => Ok(None),
+        Err(error) if error.code == rtdb_erasure::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => {
+            Ok(Some(now + DISPOSAL_RETRY_MS))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_disposal_waiting_for_resolution_retries_and_other_failures_surface() {
+    use rtdb_types::{Anomaly, AnomalyCategory};
+
+    let waiting = Anomaly::new(AnomalyCategory::Busy, rtdb_erasure::DISPOSAL_AWAITS_RESOLUTION, "Erase resolution is owed");
+    assert_eq!(disposal_deferred(Err(waiting), 1_000).unwrap(), Some(31_000));
+    let failure = Anomaly::fault("rtdb.test/disposal", "Disposal failed");
+    assert_eq!(disposal_deferred(Err(failure), 1_000).unwrap_err().code, "rtdb.test/disposal");
+}
