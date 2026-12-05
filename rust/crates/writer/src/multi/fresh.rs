@@ -8,13 +8,13 @@ impl SeatLifecycle<'_> {
     /// Has this database's fresh reads, and its exact mirror's probe, share `probe`'s rounds. A writer that opens
     /// without one takes a probe of its own over its won log.
     pub fn read_fresh(&mut self, probe: FreshProbe) {
-        self.database.seat_state.fresh = Some(probe);
+        self.database.seat.fresh = Some(probe);
     }
 
     /// Makes this database's state cover every commit up to now, or refuses: what a linearizable read and a lookup
     /// that must see every commit wait on. It never guesses; a database with no probe refuses.
     pub(super) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
-        let Some(probe) = self.database.seat_state.fresh.clone() else { return Err(unprobed()) };
+        let Some(probe) = self.database.seat.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
         self.confirm_cut(cut).await
     }
@@ -41,7 +41,7 @@ impl SeatLifecycle<'_> {
                 }
                 _ => {
                     if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
-                    self.database.seat_state.epoch = None;
+                    self.database.seat.epoch = None;
                     self.database.writes().withdraw_writer();
                     return Err(rtdb_log::no_writer());
                 }
@@ -49,7 +49,7 @@ impl SeatLifecycle<'_> {
         } else {
             match cut {
                 FreshCut::Hot { target, .. } => self.database.catch_up(target).await?,
-                FreshCut::Cold { through, .. } if self.database.committed.as_ref().is_some_and(|state| state.head == through) => {}
+                FreshCut::Cold { through, .. } if self.database.seat.health.prefix().is_some_and(|state| state.head == through) => {}
                 FreshCut::Cold { .. } => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/parked",
                     "The database is parked at a root this database has not opened")),
             }
@@ -61,7 +61,7 @@ impl SeatLifecycle<'_> {
 
 impl SeatStatus<'_> {
     /// The probe this database's fresh reads go through, once it has one.
-    pub fn fresh_probe(&self) -> Option<FreshProbe> { self.database.seat_state.fresh.clone() }
+    pub fn fresh_probe(&self) -> Option<FreshProbe> { self.database.seat.fresh.clone() }
 }
 
 pub(super) fn unprobed() -> Anomaly {

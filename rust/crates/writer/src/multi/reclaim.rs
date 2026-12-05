@@ -120,7 +120,7 @@ impl ErasureWork<'_> {
         let head = self.database.catalogs.following(self.database.state().transactions.head().clone());
         let resident: Vec<_> = head.catalog.tables().filter(|table| head.catalog.is_resident(table)).cloned().collect();
         let followed = head.make_resident(&resident).await?;
-        self.database.committed.as_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
+        self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?.transactions.rebase(followed)?;
         let pipeline = self.database.write_view().new_pipeline()?;
         self.database.write_state.writer.as_mut().ok_or_else(rtdb_log::no_writer)?.pipeline = pipeline;
         Ok(())
@@ -148,12 +148,12 @@ impl ErasureView<'_> {
     /// or no refresh has read them yet. Reads no record: an ancestor's new one reaches a parked or idle database
     /// through the `Revoke` due item its writer arms here, whose reclaim pass refreshes the ledgers.
     fn inherited_revocation_owed(&self) -> bool {
-        self.database.committed.is_some() && (self.database.ledger_reads.revocation_mark().is_none() || !self.inherited_revocations_owed().is_empty())
+        self.database.seat.health.prefix().is_some() && (self.database.ledger_reads.revocation_mark().is_none() || !self.inherited_revocations_owed().is_empty())
     }
 
     /// The custody groups an ancestor's revocation records name, as last read, that the fold still holds live.
     fn inherited_revocations_owed(&self) -> Vec<[u8; 16]> {
-        let Some(committed) = self.database.committed.as_ref() else { return Vec::new() };
+        let Some(committed) = self.database.seat.health.prefix() else { return Vec::new() };
         let meta = &committed.transactions.head().meta;
         self.database.ledger_reads.current().revoked_groups().iter().copied()
             .filter(|group| meta.custody_group_live(*group).unwrap_or(false))
@@ -228,7 +228,7 @@ impl ErasureView<'_> {
     /// every key destroyed can owe another.
     /// A database with no recovered prefix (not yet opened, or withdrawn) owes nothing it could act on yet.
     pub fn revocation_owed(&self) -> bool {
-        let Some(committed) = self.database.committed.as_ref() else { return false };
+        let Some(committed) = self.database.seat.health.prefix() else { return false };
         let latest = committed.transactions.head().meta.latest_custody_revocation();
         latest.is_some() && self.database.custody.settled() != latest
             || self.inherited_revocation_owed()

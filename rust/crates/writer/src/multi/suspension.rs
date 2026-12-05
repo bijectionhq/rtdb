@@ -21,18 +21,18 @@ impl SeatLifecycle<'_> {
     /// What the writer this database opens admits: the database's suspension register as the wake read it before its
     /// seal.
     pub fn admit_writes(&mut self, admission: WriterAdmission) {
-        self.database.seat_state.admission = admission;
+        self.database.seat.admission = admission;
     }
 }
 
 impl MultiDatabase {
-    pub fn admission(&self) -> WriterAdmission { self.seat_state.admission }
+    pub fn admission(&self) -> WriterAdmission { self.seat.admission }
 
     /// Refuses [`rtdb_types::SUSPENDED`] a commit this writer does not admit: any while its database is suspended, but one
     /// that is `erasure_only`.
     pub(super) fn require_admitted(&self, erasure_only: bool) -> Result<()> {
         self.require_locally_clear()?;
-        match self.seat_state.admission {
+        match self.seat.admission {
             WriterAdmission::Suspended { .. } if !erasure_only => self.require_unsuspended(),
             WriterAdmission::Suspended { .. } | WriterAdmission::Serving { .. } => Ok(()),
         }
@@ -40,7 +40,7 @@ impl MultiDatabase {
 
     fn require_unsuspended(&self) -> Result<()> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        self.seat_state.admission.require_unsuspended(&seat.log.db)
+        self.seat.admission.require_unsuspended(&seat.log.db)
     }
 
     /// Checks the scope at admission and after taking a scoped read's snapshot.
@@ -62,9 +62,9 @@ impl MultiDatabase {
         let admission = match self.options.domain_storage.directory_registers() {
             Some(registers) => {
                 registers.suspensions().suspension(&Cell::new(log.db.cell.as_str()), Db(self.options.database)).await?
-                    .map_or(self.seat_state.admission, |record| SuspensionRecord::admission(Some(&record.value)))
+                    .map_or(self.seat.admission, |record| SuspensionRecord::admission(Some(&record.value)))
             }
-            None => self.seat_state.admission,
+            None => self.seat.admission,
         };
         if seat.has_head_lease().is_some() && self.authority().is_ok() {
             return admission.require_scope(&log.db, seat.epoch.0, writer_epoch);
@@ -119,9 +119,9 @@ impl MultiDatabase {
     /// through which its segments were read ([`WriteView::release_segments`]), and at least the end below its log's floor,
     /// which a park or an earlier reading already read before it dropped it; any end otherwise.
     pub(super) fn drop_limit(&self) -> Lsn {
-        match self.seat_state.admission {
+        match self.seat.admission {
             WriterAdmission::Suspended { fence: Some(_), .. } => {
-                Lsn(self.seat_state.segments_read.max(self.state().log_floor.0.saturating_sub(1)))
+                Lsn(self.seat.segments_read.max(self.state().log_floor.0.saturating_sub(1)))
             }
             WriterAdmission::Suspended { fence: None, .. } | WriterAdmission::Serving { .. } => Lsn(u64::MAX),
         }
@@ -131,7 +131,7 @@ impl MultiDatabase {
 impl SeatLifecycle<'_> {
     /// Lets the segments ending at or below `through` drop once a root covers them: their records were read.
     pub fn release_segments(&mut self, through: u64) {
-        self.database.seat_state.segments_read = self.database.seat_state.segments_read.max(through);
+        self.database.seat.segments_read = self.database.seat.segments_read.max(through);
     }
 }
 
@@ -140,7 +140,7 @@ impl WriteView<'_> {
     /// A retry uses the register's verified cut in place of the release cut.
     /// The caller records the reading before releasing segments ([`SeatLifecycle::release_segments`]).
     pub async fn read_suspended(&self, to: ReadTo, retry_from: Option<u64>) -> Result<Option<SegmentReading>> {
-        let from = match self.database.seat_state.admission {
+        let from = match self.database.seat.admission {
             WriterAdmission::Suspended { fence: Some(fence), .. } => {
                 retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)
             }
@@ -230,7 +230,7 @@ impl WriteView<'_> {
     /// The append-time backstop of [`MultiDatabase::require_admitted`]: refuses [`rtdb_types::SUSPENDED`] a record that
     /// commits more than an erase while the database is suspended.
     pub(super) fn require_append_admitted(&self, record: &Record) -> Result<()> {
-        let admission = self.database.seat_state.admission;
+        let admission = self.database.seat.admission;
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
             WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => self.database.require_unsuspended(),

@@ -1725,7 +1725,7 @@ impl Writes<'_> {
             Record::RootPublish(root) => Some(root.writer_history_floor),
             _ => None,
         }).max().unwrap_or(0);
-        if self.database.committed.is_none() {
+        if self.database.seat.health.prefix().is_none() {
             self.database.catch_up(through).await?;
         }
         let coordinates = self.database.state().coordinates;
@@ -1735,7 +1735,7 @@ impl Writes<'_> {
                 .map(|folded| FoldMetaEffect::Witnessed { lo: Timestamp(folded.witness.lo) }));
             anchors.extend(control_effect(&write.entry.record, coordinates.position(write.at)?));
         }
-        let mut state = self.database.committed.take().ok_or_else(no_writer)?;
+        let mut state = self.database.seat.health.take_ready().ok_or_else(no_writer)?;
         // Each admission drops here, once its batch is in the live index.
         for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
             if at > state.head {
@@ -1852,13 +1852,13 @@ impl Writes<'_> {
         self.database.require_authority(writer_epoch)?;
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
         let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::segment_log_error)? else {
-            self.database.seat_state.epoch = None;
+            self.database.seat.epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
         };
         self.database.catch_up(head).await?;
         self.database.require_authority(writer_epoch)?;
-        let state = self.database.committed.as_ref().ok_or_else(no_writer)?;
+        let state = self.database.seat.health.prefix().ok_or_else(no_writer)?;
         if head < acknowledged {
             // The writer acknowledged commits the log no longer holds.
             self.withdraw_writer();
@@ -2038,11 +2038,11 @@ impl WriteView<'_> {
     /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
         self.database.require_admitted(request.erasure_only())?;
-        if self.database.seat_state.seating.parking() {
+        if self.database.seat.seating.parking() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));
         }
-        if self.database.committed.is_none() {
+        if self.database.seat.health.prefix().is_none() {
             return Err(no_writer());
         }
         let head = self.database.durable_transactions().head();
@@ -2100,7 +2100,7 @@ impl Writes<'_> {
                 return Err(no_writer());
             }
             // No writer is installed yet: the writer epoch this database was opened under is what authorises the terminal.
-            if self.database.seat_state.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
+            if self.database.seat.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
                 return Err(no_writer());
             }
             self.append_under(writer_epoch, envelope(terminal, self.database.state().coordinates)?).await?;
@@ -2291,7 +2291,7 @@ impl Writes<'_> {
             Ok(head) if head == at => {}
             Ok(_) => {
                 self.database.write_state.writer = None;
-                self.database.committed = None;
+                drop(self.database.seat.health.take_ready());
                 self.database.clear_exact_mirror();
                 return Err(Anomaly::fault(
                     "rtdb/log-position",
@@ -2311,8 +2311,7 @@ impl Writes<'_> {
             }));
         }
         let mut state = self.database
-            .committed
-            .take()
+            .seat.health.take_ready()
             .expect("append requires a recovered prefix");
         let receipt = match state.apply(at, entry, charge) {
             Ok(receipt) => receipt,
@@ -2334,7 +2333,7 @@ impl Writes<'_> {
             self.refuse_pending(writer_epoch).await?;
             self.database.erasure_work().finish_pending_erasure().await
         }.await;
-        self.database.seat_state.epoch = None;
+        self.database.seat.epoch = None;
         self.withdraw_writer();
         result
     }
@@ -2373,7 +2372,7 @@ impl Writes<'_> {
 
     pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
         if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }) {
-            self.database.seat_state.epoch = None;
+            self.database.seat.epoch = None;
         }
         if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::Ended { .. }
             | SegmentLogError::Conflict { .. } | SegmentLogError::Unavailable)
@@ -2437,7 +2436,7 @@ impl WriteView<'_> {
 
     /// Whether the witness of this writer's newest append has waited `beta` with no append to fold it into.
     pub fn witness_beacon_due(&self, beta: std::time::Duration) -> bool {
-        self.database.write_state.writer.is_some() && self.database.witnessed.beacon_due(beta)
+        self.database.write_state.writer.is_some() && self.database.seat.witnessed.beacon_due(beta)
     }
 }
 

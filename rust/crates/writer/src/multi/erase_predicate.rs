@@ -57,7 +57,7 @@ impl ErasureView<'_> {
 
     /// How this database resolves an ancestor's predicate at its committed head: as its writer where it holds one.
     pub(super) fn predicate_resolver(&self) -> Option<HeadPredicates> {
-        let head = self.database.committed.as_ref()?.transactions.head().clone();
+        let head = self.database.seat.health.prefix()?.transactions.head().clone();
         Some(HeadPredicates {
             head,
             buffers: Arc::clone(&self.database.buffers),

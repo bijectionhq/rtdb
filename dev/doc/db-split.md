@@ -69,7 +69,7 @@ A Monitor Object exposes progress that another task can wait for and read again.
 | `multi/quarantine.rs` | Passive writer withdrawal on equivocation and checked recovery-bound recording. |
 | `multi/reclaim.rs` | Passive completion of committed erase receipts, key-destroy work and publication of successor views. |
 | `multi/restore.rs` | Passive retained cut selection, restore append, and private successor publication. |
-| `multi/seat.rs` | Passive seat installation against the won head, epoch roll and withdrawal. |
+| `multi/seat.rs` | Passive seat with keeper time, lifecycle state and one health value for the applied prefix, log regression or equivocation quarantine. |
 | `multi/store_floor.rs` | Passive ordered Store floor advance and reclamation. |
 | `multi/store_hold.rs` | Passive Store lease admission and timed read turns. |
 | `multi/store_hold/leases.rs` | Passive registry of Store receipt and turn leases for one writer epoch. |

@@ -567,7 +567,7 @@ impl FlushWriter<'_> {
         self.database.observe_reader_leases().await;
         let event = CatalogEvent::Publish(record.clone());
         let resident = self.database.state().transactions.head().make_event_resident(&event).await?;
-        self.database.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
+        self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(resident)?;
         let state = self.database.state();
         let at = Pos(state.coordinates.position(next(state.head)?)?);
         if record.publication().horizon.is_some_and(|horizon| horizon > self.database.flush_read().compaction_horizon()) {
@@ -706,7 +706,7 @@ impl FlushWriter<'_> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
         let cleared = self.database.state().transactions.head().without_pending_sketches();
-        self.database.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
+        self.database.seat.health.ready_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
         let state = self.database.state();
         let through = Pos(state.coordinates.position(end)?);
         let head = state.transactions.head();
@@ -810,7 +810,7 @@ impl FlushRead<'_> {
 
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        let writer_epoch = self.database.seat_state.epoch?;
+        let writer_epoch = self.database.seat.epoch?;
         self.database.state().newest_root()
             .map(|root| JobRoot {
                 through: root.root_publish.through.0, digest: root.root_publish.root,
@@ -904,7 +904,7 @@ impl FlushRead<'_> {
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     pub(super) fn publications(&self) -> Publications {
-        self.publications_tagged(self.database.seat_state.epoch.map(|writer_epoch| writer_epoch.epoch.0))
+        self.publications_tagged(self.database.seat.epoch.map(|writer_epoch| writer_epoch.epoch.0))
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no

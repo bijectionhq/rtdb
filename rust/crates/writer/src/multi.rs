@@ -238,18 +238,11 @@ pub struct MultiDatabase {
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_keys::storage::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    seat_state: seat::SeatState,
+    seat: seat::Seat,
     custody: custody::Custody,
     write_state: pipeline::WriteState,
-    /// The interval the keepers witnessed at this database's newest append, which its seat takes.
-    witnessed: Arc<rtdb_log::WitnessedTime>,
-    /// Bound to the log each seating installs.
-    keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
-    /// What timed and funded writes are decided on: `keepers`, unless the options replace it.
-    time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     catalogs: Catalogs,
     flush_cut: FlushCut,
-    committed: Option<Committed>,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
     apply_fault: Option<Anomaly>,
@@ -259,10 +252,6 @@ pub struct MultiDatabase {
     applied: tokio::sync::watch::Sender<u64>,
     on_progress: Option<Box<dyn Fn() + Send + Sync>>,
     reader_leases: store_hold::ReaderLeases,
-    /// Set once the log moved backwards (`rtdb/log-regressed`). Every
-    /// later catch-up refuses with it: nothing rebuilds a rewound log.
-    regressed: Option<Anomaly>,
-    quarantine: Option<rtdb_store::directory::registers::quarantine::QuarantineRecord>,
 }
 
 impl MultiDatabase {
@@ -291,26 +280,19 @@ impl MultiDatabase {
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
-        let runtime_clock = options.runtime_clock;
-        let witnessed = Arc::new(rtdb_log::WitnessedTime::new(move || runtime_clock.runtime_now()));
-        let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
-        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
-        let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));
+        let seat = seat::Seat::unseated(&options);
+        let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&seat.time_witnesses), *options.database.as_bytes()));
         Ok(Self {
             db_log,
             options,
             store,
             buffers,
             clock,
-            seat_state: seat::SeatState::unseated(),
+            seat,
             custody: custody::Custody::new(token_keys, tokens),
             write_state: pipeline::WriteState::new(unpublished, decision_clock),
-            witnessed,
-            keepers,
-            time_witnesses,
             catalogs,
             flush_cut,
-            committed: None,
             #[cfg(test)]
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
@@ -318,8 +300,6 @@ impl MultiDatabase {
             applied: tokio::sync::watch::channel(0).0,
             on_progress: None,
             reader_leases: store_hold::ReaderLeases::default(),
-            regressed: None,
-            quarantine: None,
         })
     }
 
@@ -330,7 +310,7 @@ impl MultiDatabase {
     }
 
     pub fn retained_log_bytes(&self) -> Option<u64> {
-        self.committed.as_ref().and_then(Committed::retained_bytes)
+        self.seat.health.prefix().and_then(Committed::retained_bytes)
     }
 
     pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
@@ -390,7 +370,7 @@ impl MultiDatabase {
     /// The applied head: the live index over the current catalog, and the fold metadata.
     /// A cheap clone, read without refreshing; call `head_at` or `watch_applied` for freshness.
     pub fn head(&self) -> HeadState {
-        let head = match &self.committed {
+        let head = match self.seat.health.prefix() {
             Some(_) => self.durable_transactions().head().clone(),
             None => rtdb_fold::catalog::roots::empty(self.options.database, &self.catalogs),
         };
@@ -453,7 +433,7 @@ impl MultiDatabase {
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
-        ExactQuorumMirror::new(self.seat_state.fresh.clone(), Arc::clone(&self.exact_mirror))
+        ExactQuorumMirror::new(self.seat.fresh.clone(), Arc::clone(&self.exact_mirror))
     }
 
     pub(crate) fn clear_exact_mirror(&self) {
@@ -461,7 +441,7 @@ impl MultiDatabase {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = self.committed.as_ref().map(|state| VerifiedExactState {
+        let next = self.seat.health.ready().map(|state| VerifiedExactState {
             database_id: self.database_id(),
             head: self.erasure().masked(self.durable_transactions().head()),
             committed_head: state.head.0,
@@ -471,11 +451,11 @@ impl MultiDatabase {
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
-        if self.write_state.writer.is_some() || self.seat_state.epoch.is_some() || self.seat_state.assigned_follower.strong_count() != 0 {
+        if self.write_state.writer.is_some() || self.seat.epoch.is_some() || self.seat.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
         self.refresh().await?;
-        self.seat_state.assigned_follower = Arc::downgrade(owner);
+        self.seat.assigned_follower = Arc::downgrade(owner);
         Ok(())
     }
 
@@ -503,10 +483,11 @@ impl MultiDatabase {
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
-        if !self.seat_state.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.write_state.writer.is_some() {
+        self.require_locally_clear()?;
+        if !self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.write_state.writer.is_some() {
             return Err(follower_unavailable());
         }
-        self.committed.as_ref().ok_or_else(follower_unavailable)
+        self.seat.health.prefix().ok_or_else(follower_unavailable)
     }
 
     pub async fn follower_writer_head(&mut self, owner: &Arc<()>) -> Result<(Basis, u64)> {
@@ -530,14 +511,14 @@ impl MultiDatabase {
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
     /// only once the parent's checked `End` names it as its lost successor.
     pub fn lost_parent(&self) -> Option<Uuid> {
-        self.committed.as_ref()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
+        self.seat.health.prefix()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
     }
 
     fn install_committed(&mut self, state: Committed) {
         let head = state.head.0;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
-        self.committed = Some(state);
+        self.seat.health = seat::Health::Ready(state);
         self.publish_exact_mirror();
         if advanced && let Some(notify) = &self.on_progress {
             notify();
@@ -551,16 +532,18 @@ impl MultiDatabase {
 
     /// Why this database refuses to catch up again, once its log moved backwards; nothing rebuilds a rewound log.
     pub fn failure(&self) -> Option<&Anomaly> {
-        self.regressed.as_ref()
+        match &self.seat.health {
+            seat::Health::Regressed { error, .. } => Some(error),
+            _ => None,
+        }
     }
 
     pub fn retained_floor(&self) -> Option<Lsn> {
-        self.committed.as_ref().map(|state| state.floor)
+        self.seat.health.prefix().map(|state| state.floor)
     }
 
     fn state(&self) -> &Committed {
-        self.committed
-            .as_ref()
+        self.seat.health.prefix()
             .expect("operation requires a recovered prefix")
     }
 
@@ -581,7 +564,7 @@ impl MultiDatabase {
         }
         tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
             local_epoch = ?self.write_state.writer.as_ref().map(|writer| writer.writer_epoch.epoch),
-            log_epoch = ?self.committed.as_ref().map(|state| state.epoch),
+            log_epoch = ?self.seat.health.prefix().map(|state| state.epoch),
             recovering = self.write_state.writer.as_ref().is_some_and(|writer| writer.recovering), "Log writer refused authority");
         Err(no_writer())
     }

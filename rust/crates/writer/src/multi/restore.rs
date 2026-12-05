@@ -273,7 +273,7 @@ impl Forks<'_> {
         }
         let stored = rtdb_fold::digest::stored_frame_digest(&accepted);
         let digest = rtdb_tx::log_entry::frame_evidence(&accepted)?.0;
-        let state = self.database.committed.as_mut().ok_or_else(rtdb_log::no_writer)?;
+        let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.apply(at, entry, charge)?;
         state.read_back(stored, digest);
 
@@ -397,6 +397,7 @@ impl Forks<'_> {
     }
 
     async fn install_cold(&mut self, image: &ColdImage) -> Result<()> {
+        self.database.require_locally_clear()?;
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &image.decode()?).await?;
         self.database.install_committed(state);
         Ok(())

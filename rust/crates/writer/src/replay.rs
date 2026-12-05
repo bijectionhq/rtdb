@@ -5,26 +5,26 @@ use rtdb_keys::storage::{IoClass, IoRegion};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_types::{Anomaly, Result};
 
-use super::MultiDatabase;
+use super::{MultiDatabase, seat::Health};
 
 impl MultiDatabase {
     pub async fn refresh(&mut self) -> Result<()> {
         Box::pin(async move {
         // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
-        if self.db_log.seat().is_none() && self.committed.is_some() {
+        if self.db_log.seat().is_none() && self.seat.health.ready().is_some() {
             return self.erasure_work().refresh_ledgers().await;
         }
         match self.replay(None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
-            Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
-                self.seat_state.epoch = None;
+            Err(error) if error.code == "rtdb/writer-fenced" && self.seat.health.prefix().is_some() => {
+                self.seat.epoch = None;
                 self.writes().withdraw_writer();
             }
             replayed => replayed?,
         }
         self.erasure_work().refresh_ledgers().await?;
         if self.write_state.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
-            self.seat_state.epoch = None;
+            self.seat.epoch = None;
             self.writes().withdraw_writer();
         }
         Ok(())
@@ -38,12 +38,9 @@ impl MultiDatabase {
     async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
         Box::pin(async move {
         self.require_quarantine_clear().await?;
-        if let Some(regressed) = &self.regressed {
-            return Err(regressed.clone());
-        }
         if end.is_none()
             && self.write_state.writer.as_ref().is_some_and(|writer| !writer.recovering)
-            && let Some(state) = &self.committed
+            && let Some(state) = self.seat.health.prefix()
         {
             match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.db_log)).await {
                 Ok(true) => return Ok(()),
@@ -52,7 +49,7 @@ impl MultiDatabase {
                 Err(error) => return Err(error),
             }
         }
-        let previous = self.committed.take();
+        let previous = self.seat.health.take_ready();
         // A cancelled replay drops the prefix and its writer together.
         let writer = self.write_state.writer.take();
         let class = if writer.as_ref().is_some_and(|writer| !writer.recovering) {
@@ -81,10 +78,10 @@ impl MultiDatabase {
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
         match error {
             ReplayError::Failed { error, resume } => {
-                self.committed = resume.map(|resume| *resume);
+                self.seat.health = resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume));
                 self.publish_exact_mirror();
                 if error.code == rtdb_log::WRITER_EQUIVOCATED { return self.fail_regressed(error); }
-                if self.committed.is_none() { self.writes().withdraw_writer(); }
+                if self.seat.health.prefix().is_none() { self.writes().withdraw_writer(); }
                 error
             }
             ReplayError::Regressed(error) => self.fail_regressed(error),
@@ -96,9 +93,11 @@ impl MultiDatabase {
     fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
         tracing::error!(database = %self.options.database, code = %error.code,
             "{}", error.message.as_deref().unwrap_or(""));
-        self.seat_state.epoch = None;
+        self.seat.epoch = None;
         self.writes().withdraw_writer();
-        self.regressed = Some(error.clone());
+        let prefix = self.seat.health.take_ready();
+        self.seat.health = Health::Regressed { error: error.clone(), prefix };
+        self.clear_exact_mirror();
         error
     }
 }

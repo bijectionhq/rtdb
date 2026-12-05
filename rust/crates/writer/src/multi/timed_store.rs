@@ -162,7 +162,7 @@ impl Writes<'_> {
         if !settled {
             return Err(late());
         }
-        let durable_by = SignedTime { upper: witnessed, ..rtdb_log::signed_time::fresh(self.database.time_witnesses.as_ref()).await? };
+        let durable_by = SignedTime { upper: witnessed, ..rtdb_log::signed_time::fresh(self.database.seat.time_witnesses.as_ref()).await? };
         Ok(TimedStoreReceipt {
             receipt: receipt_for(receipts, coordinates.position(terminal_at)?, &effect.key)?,
             admitted,
@@ -182,7 +182,7 @@ impl WriteView<'_> {
         if decision_before > cutoff.before() {
             return Err(late());
         }
-        let signed = rtdb_log::signed_time::fresh(self.database.time_witnesses.as_ref()).await?;
+        let signed = rtdb_log::signed_time::fresh(self.database.seat.time_witnesses.as_ref()).await?;
         if signed.lower >= decision_before {
             return Err(late());
         }

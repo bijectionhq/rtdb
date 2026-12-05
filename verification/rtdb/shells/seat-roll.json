@@ -69,7 +69,7 @@
         "rust/crates/writer/src/multi/adapter_submit.rs"
       ],
       "require": {
-        "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.seat_state\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat_state\\.seating = Seating::HandedOff;\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
+        "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.seat\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat\\.seating = Seating::HandedOff;\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
       }
     },
     {

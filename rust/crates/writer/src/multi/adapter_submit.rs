@@ -52,9 +52,9 @@ impl SeatLifecycle<'_> {
         let cut = self.database.head().cut();
         let version = super::seat::seat_version(&seat).await?.0;
         let last_writer = seat.segment().genesis.writer;
-        self.database.seat_state.epoch = None;
+        self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
-        self.database.seat_state.seating = Seating::HandedOff;
+        self.database.seat.seating = Seating::HandedOff;
         Ok(AdapterHandoff { epoch, cut, version, last_writer })
     }
 }

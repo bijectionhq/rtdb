@@ -77,7 +77,7 @@ impl SeatLifecycle<'_> {
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-            self.database.seat_state.epoch = None;
+            self.database.seat.epoch = None;
             self.database.writes().withdraw_writer();
             if fenced != end {
                 return Err(tail_moving());
@@ -103,9 +103,9 @@ impl SeatLifecycle<'_> {
         seat.stand().mark_fenced();
         let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        self.database.seat_state.epoch = None;
+        self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
-        self.database.seat_state.seating = Seating::Unseated;
+        self.database.seat.seating = Seating::Unseated;
         Ok(end)
     }
 
@@ -115,12 +115,12 @@ impl SeatLifecycle<'_> {
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned<Head>> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        self.database.seat_state.seating.held().ok_or_else(no_writer)?;
+        self.database.seat.seating.held().ok_or_else(no_writer)?;
         let version = super::seat::seat_version(&seat).await?;
         let writer_epoch = WriterEpoch { epoch: rtdb_log::segment_log::Epoch(version.0) };
         match seat.log.seal_parked(version, parked.root.park(parked.chain)?, parked.recorded).await {
             Ok(head) => {
-                self.database.seat_state.seating = Seating::Unseated;
+                self.database.seat.seating = Seating::Unseated;
                 let image = ColdImage::of_cold_head(&head.value)
                     .ok_or_else(|| Anomaly::fault("rtdb/park-head", "A park's seal installed no Cold head"))?;
                 put_cold(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &image).await?;

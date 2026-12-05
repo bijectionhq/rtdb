@@ -12,8 +12,9 @@ use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::Pos};
 use uuid::Uuid;
 
-use super::{MultiDatabase, WriterEpoch};
-use rtdb_log::segment_log::Seat;
+use super::{MultiDatabase, MultiOptions, WriterEpoch};
+use rtdb_log::segment_log::Seat as LogSeat;
+use rtdb_store::directory::registers::quarantine::QuarantineRecord;
 
 use rtdb_tx::replay::Committed;
 
@@ -69,7 +70,11 @@ impl Seating {
     }
 }
 
-pub(super) struct SeatState {
+pub(super) struct Seat {
+    pub(super) health: Health,
+    pub(super) witnessed: Arc<rtdb_log::WitnessedTime>,
+    pub(super) keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
+    pub(super) time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
     /// The epoch this database opened under when it won a seat.
     pub(super) epoch: Option<WriterEpoch>,
     pub(super) seating: Seating,
@@ -83,12 +88,67 @@ pub(super) struct SeatState {
     pub(super) segments_read: u64,
 }
 
-impl SeatState {
-    pub(super) fn unseated() -> Self {
+impl Seat {
+    pub(super) fn unseated(options: &MultiOptions) -> Self {
+        let clock = options.runtime_clock;
+        let keepers = Arc::new(rtdb_log::signed_time::SeatedKeeperWitness::default());
+        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn rtdb_log::WitnessSource>);
         Self {
+            health: Health::Unloaded,
+            witnessed: Arc::new(rtdb_log::WitnessedTime::new(move || clock.runtime_now())),
+            keepers,
+            time_witnesses,
             epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new(),
             admission: rtdb_store::directory::registers::suspension::WriterAdmission::Serving { retired_through: 0 },
             segments_read: 0,
+        }
+    }
+}
+
+pub(super) enum Health {
+    Unloaded,
+    Ready(Committed),
+    Regressed { error: Anomaly, prefix: Option<Committed> },
+    Quarantined { incident: QuarantineRecord, prefix: Option<Committed> },
+}
+
+impl Health {
+    pub(super) fn prefix(&self) -> Option<&Committed> {
+        match self {
+            Self::Ready(prefix) => Some(prefix),
+            Self::Regressed { prefix, .. } | Self::Quarantined { prefix, .. } => prefix.as_ref(),
+            Self::Unloaded => None,
+        }
+    }
+
+    pub(super) fn ready(&self) -> Option<&Committed> {
+        match self {
+            Self::Ready(prefix) => Some(prefix),
+            _ => None,
+        }
+    }
+
+    pub(super) fn ready_mut(&mut self) -> Option<&mut Committed> {
+        match self {
+            Self::Ready(prefix) => Some(prefix),
+            _ => None,
+        }
+    }
+
+    pub(super) fn take_ready(&mut self) -> Option<Committed> {
+        match self {
+            Self::Ready(_) => {
+                let Self::Ready(prefix) = std::mem::replace(self, Self::Unloaded) else { unreachable!() };
+                Some(prefix)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn incident(&self) -> Option<&QuarantineRecord> {
+        match self {
+            Self::Quarantined { incident, .. } => Some(incident),
+            _ => None,
         }
     }
 }
@@ -140,9 +200,9 @@ impl SeatLifecycle<'_> {
                 let segment = hot.segment().ok_or_else(rtdb_log::no_writer)?;
                 let (root, tail) = walk(&log, store, &segment).await?;
                 let clock = database.options.runtime_clock;
-                let seat = Seat {
+                let seat = LogSeat {
                     log: log.clone(), writer: Arc::new(SeatWriter::reading(segment, tail, move || clock.runtime_now())), epoch: Epoch(head.version.0),
-                    witnessed: Arc::clone(&database.witnessed),
+                    witnessed: Arc::clone(&database.seat.witnessed),
                 };
                 database.db_log = database.db_log.seated(seat);
                 root
@@ -205,17 +265,17 @@ impl SeatLifecycle<'_> {
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let writer_epoch = WriterEpoch { epoch: Epoch(version.0) };
-        self.database.keepers.seat(rtdb_log::KeeperWitness::new(&log));
-        if self.database.seat_state.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
-            self.database.seat_state.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
+        self.database.seat.keepers.seat(rtdb_log::KeeperWitness::new(&log));
+        if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
+            self.database.seat.fresh = Some(rtdb_log::FreshProbe::new(log.clone()));
         }
         let clock = self.database.runtime_clock();
-        self.database.db_log = self.database.db_log.seated(Seat {
+        self.database.db_log = self.database.db_log.seated(LogSeat {
             log, writer: Arc::new(SeatWriter::new(writer, tail, move || clock.runtime_now())
                 .with_archive_limit(rtdb_types::seal_pack::MAX_RECORDS)), epoch: writer_epoch.epoch,
-            witnessed: Arc::clone(&self.database.witnessed),
+            witnessed: Arc::clone(&self.database.seat.witnessed),
         });
-        self.database.seat_state.seating = Seating::Seated(WriterSeat { version, opened });
+        self.database.seat.seating = Seating::Seated(WriterSeat { version, opened });
         self.database.clear_exact_mirror();
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
         self.database.install_committed(state);
@@ -229,11 +289,11 @@ impl SeatLifecycle<'_> {
         }
         self.database.recover_archive_prefix(opened).await?;
         self.database.refresh().await?;
-        self.database.witnessed.resume(self.database.state().witnessed.clone());
+        self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {
             return Err(rtdb_log::no_writer());
         }
-        self.database.seat_state.epoch = Some(writer_epoch);
+        self.database.seat.epoch = Some(writer_epoch);
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
@@ -343,7 +403,7 @@ impl SeatLifecycle<'_> {
     /// seat once every append and checkpoint in flight has returned: what the writer's self-seal consumes. `None` when
     /// no writer is seated here, or its capability was already taken.
     pub async fn withdraw(&mut self) -> Option<Withdrawn> {
-        self.database.seat_state.epoch = None;
+        self.database.seat.epoch = None;
         self.database.writes().withdraw_writer();
         let seat = self.database.db_log.seat()?.clone();
         let writer = seat.writer.withdraw().await?;
@@ -352,15 +412,15 @@ impl SeatLifecycle<'_> {
 
     /// Starts a park of the seated writer: admission refuses new batches until [`Self::end_parking`].
     pub(super) fn begin_parking(&mut self) -> Result<WriterSeat> {
-        let Seating::Seated(seat) = self.database.seat_state.seating else { return Err(rtdb_log::no_writer()) };
-        self.database.seat_state.seating = Seating::Parking(seat);
+        let Seating::Seated(seat) = self.database.seat.seating else { return Err(rtdb_log::no_writer()) };
+        self.database.seat.seating = Seating::Parking(seat);
         Ok(seat)
     }
 
     /// Ends the park [`Self::begin_parking`] started: `Parked` once its fence withdrew the writer, else seated again.
     pub(super) fn end_parking(&mut self, fenced: bool) {
-        if let Seating::Parking(seat) = self.database.seat_state.seating {
-            self.database.seat_state.seating = if fenced { Seating::Parked(seat) } else { Seating::Seated(seat) };
+        if let Seating::Parking(seat) = self.database.seat.seating {
+            self.database.seat.seating = if fenced { Seating::Parked(seat) } else { Seating::Seated(seat) };
         }
     }
 }
@@ -370,7 +430,7 @@ impl SeatStatus<'_> {
     /// must roll, in place ([`SeatLifecycle::roll`]) or by a self-seal ([`SeatLifecycle::withdraw`], then
     /// [`Withdrawn::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.database.quarantine.is_some() || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+        self.database.seat.health.incident().is_some() || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
     /// When this writer's segment comes due to roll by its age alone (`SeatWriter::roll_due`); `None` with no seat.
@@ -380,18 +440,18 @@ impl SeatStatus<'_> {
 
     /// The head version this writer's next seal expects, once [`SeatLifecycle::open_writer`] installed it.
     pub fn head_version(&self) -> Option<HeadVersion> {
-        self.database.seat_state.seating.held().map(|seat| seat.version)
+        self.database.seat.seating.held().map(|seat| seat.version)
     }
 
     /// An adapter handoff ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer,
     /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
     pub fn handed_off(&self) -> bool {
-        matches!(self.database.seat_state.seating, Seating::HandedOff)
+        matches!(self.database.seat.seating, Seating::HandedOff)
     }
 }
 
 /// The head version a seal over `seat` expects: the head's, while it names the seat's segment, else `rtdb/no-writer`.
-pub(super) async fn seat_version(seat: &Seat) -> Result<HeadVersion> {
+pub(super) async fn seat_version(seat: &LogSeat) -> Result<HeadVersion> {
     let head = seat.log.head().await.map_err(log_anomaly)?;
     match head.value {
         Head::Hot { segment, .. } if segment == seat.segment().id => Ok(head.version),
@@ -401,3 +461,26 @@ pub(super) async fn seat_version(seat: &Seat) -> Result<HeadVersion> {
 
 /// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
 pub const FORK_ROOT_BASIS: &str = "rtdb/fork-basis";
+
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_regressed_seat_keeps_its_prefix_but_refuses_refresh_and_append_authority() {
+    use super::test_support::{Cell, DATABASE};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut database = cell.writer(DATABASE, 1).await;
+    let cut = database.head().cut();
+    let prefix = database.seat.health.take_ready();
+    database.writes().withdraw_writer();
+    database.seat.health = Health::Regressed {
+        error: Anomaly::fault("rtdb/log-regressed", "The log moved backwards"),
+        prefix,
+    };
+
+    assert_eq!(database.head().cut(), cut);
+    assert_eq!(database.refresh().await.unwrap_err().code, "rtdb/log-regressed");
+    assert_eq!(database.authority().err().unwrap().code, "rtdb/log-regressed");
+    assert!(database.seat.health.take_ready().is_none());
+}

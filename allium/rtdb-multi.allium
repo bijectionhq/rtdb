@@ -475,6 +475,10 @@ contract HostedMulti {
         -- Verification of an unchanged log head keeps the writer's applied prefix while waiting for the log.
         -- A cancelled verification preserves the writer's eligibility while the head still names it and its segment is unfenced.
 
+    @invariant WithdrawnWriterPrefix
+        -- A writer withdrawn for a regressed log or an equivocation retains its last verified prefix for inspection.
+        -- Its local seat refuses further recovery and appends.
+
     @invariant RegionalPlacementAuthority
         -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
         -- Activation records the application seal epoch before advancing the log fence after grant drain.

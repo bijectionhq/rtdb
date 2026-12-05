@@ -38,7 +38,7 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let before = writer.db_log.head().await.unwrap();
-    writer.seat_state.seating = super::seat::Seating::Parking(writer.seat_state.seating.held().unwrap());
+    writer.seat.seating = super::seat::Seating::Parking(writer.seat.seating.held().unwrap());
     assert_eq!(writer.writes().transact(&put(1, 1, "late")).await.unwrap_err().code, "rtdb/parking");
     assert_eq!(writer.db_log.head().await.unwrap(), before);
 }
@@ -172,10 +172,10 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(1, 1, "witnessed")).await.unwrap();
-    assert!(writer.witnessed.latest().is_some_and(|append| append.lo < 5_000));
+    assert!(writer.seat.witnessed.latest().is_some_and(|append| append.lo < 5_000));
 
     cell.logs.log().lock().unwrap().set_time(5_000);
-    let signed = rtdb_log::signed_time::fresh(writer.keepers.as_ref()).await.unwrap();
+    let signed = rtdb_log::signed_time::fresh(writer.seat.keepers.as_ref()).await.unwrap();
     assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
 
     let reader = cell.reader(DATABASE).await;
@@ -194,7 +194,7 @@ async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     assert_eq!(parked.through.0 + 1, parked.publish_at.0);
     assert_eq!(writer.retained_floor(), Some(Lsn(1)), "a park trims nothing: its segment goes whole, under the parked root's checkpoint");
     assert!(writer.head().live().last_writes().is_empty());
-    assert!(!writer.seat_state.seating.parking(), "admission reopens once parking returns");
+    assert!(!writer.seat.seating.parking(), "admission reopens once parking returns");
 
     let mut woken = cell.writer(DATABASE, 2).await;
     assert!(woken.head().live().last_writes().is_empty());
