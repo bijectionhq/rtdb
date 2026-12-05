@@ -959,7 +959,7 @@ fn erase_pull_preserves_pending_order_and_never_resurrects_inherited_commits() {
 #[test]
 fn erase_differential() {
     let fixtures =
-        include_str!("../../../../verification/rtdb/link/areas/erase_kernel/fixtures.tsv");
+        include_str!("../../../../../verification/rtdb/link/areas/erase_kernel/fixtures.tsv");
     let policy = ArmPolicy::for_lease(30_000_000, 1_000, 1_000_000).unwrap();
     assert_eq!(fixtures.lines().count(), 4096);
     for (seed, line) in fixtures.lines().enumerate() {
