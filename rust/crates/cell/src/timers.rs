@@ -310,14 +310,17 @@ impl Runner {
     async fn pass_shard(&self, shard: &DueShard, split: bool, now: Millis) -> Result<usize> {
         let timers = self.registers.timers();
         let batch = self.batch.max(1);
-        let Some(work) = timers.due_batch(&self.pool, shard, now, batch.saturating_add(1)).await? else { return Ok(0); };
+        let Some(work) = timers.due_batch(&self.pool, shard, now, batch.saturating_add(1)).await? else {
+            if split { timers.merge_if_empty(&self.pool, shard).await?; }
+            return Ok(0);
+        };
         let split = split || (work.len() > batch && timers.split(&self.pool, shard).await?);
         let work = &work[..work.len().min(batch)];
         let (a, b, c, d) = tokio::join!(
             self.fire_lane(work, split, 0, now), self.fire_lane(work, split, 1, now),
             self.fire_lane(work, split, 2, now), self.fire_lane(work, split, 3, now),
         );
-        timers.refresh_summary(&self.pool, shard).await?;
+        timers.refresh_summary(&self.pool, shard, None).await?;
         Ok(a + b + c + d)
     }
 
@@ -326,9 +329,8 @@ impl Runner {
         let mut fired = 0;
         for work in work.iter().skip(lane).step_by(4) {
             let result = async {
-                if split {
-                    timers.relocate(work).await?;
-                } else if timers.current(work).await? {
+                if split && timers.relocate(work).await? { return Ok(false); }
+                if timers.current(work).await? {
                     match self.act(&work.marker, now).await {
                         Ok(true) => {
                             timers.settle(work).await?;

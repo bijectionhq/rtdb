@@ -623,6 +623,7 @@ The register of formats:
 | 152 | The pinned Logkeeper uses segment wire `0xE8`, keeper WAL `LKSEGW26`, manifest `LKCUT007` and slot `LKSLOT07`. The keeper refuses the previous encodings at open, and RTDB refuses format 151 stores. Logkeeper head records retain format 20. |
 | 153 | Lifecycle retry expiry uses format 3 timer invitations in the shared shard map. Readers refuse format 152 stores. With writers stopped, retire the fixed retry-expiry queues and arm the retained retry records in the shared queues using their original expiry. |
 | 154 | The pinned Logkeeper writes segment wire `0xE7`, keeper WAL `LKSEGW27`, manifest `LKCUT008` and slot `LKSLOT08`. The checkpoint persists the feed generation and retains advances by scope and feed key. The keeper refuses the previous encodings, and RTDB refuses format 153 stores. Logkeeper head records retain format 20. |
+| 155 | Timer shard maps use format 2 with split generations, and summaries use format 4 with a retired-generation fence. Readers refuse format 154 stores, format 1 shard maps and format 3 summaries. With writers stopped, retire the old map and summaries and re-arm the outstanding timers against the new topology. |
 
 For the format 136 cutover, stop the old writers before rewriting birth records or enabling the create-only node policy.
 Rewrite `named/` records with envelope format 4, preserving feed keys and declared-loss links.
