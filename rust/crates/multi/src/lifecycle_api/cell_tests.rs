@@ -155,9 +155,14 @@ impl ConditionalStore for NodeRegisters {
 
 /// [`local`], with the storage double its node writes through.
 fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
+    local_with_feed(registers, None)
+}
+
+fn local_with_feed(registers: &Registers, feed: Option<Arc<rtdb_log::head_feed::HeadFeed>>) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
     let log = SharedLog::default().as_writer(key(1));
-    let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0), seal_fault: AtomicU8::new(SealFault::None as u8) });
+    let node = cell::node_with_head_feed(registers, &storage, vec![(pool("p"), log)], "x", key(1), feed);
+    let local = Local::on(node, SealFault::None);
     (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock()), local, storage)
 }
 
@@ -537,6 +542,56 @@ async fn deadline_edits_replay_the_same_generation_and_leave_the_database_parked
     assert!(cancelled.event_id.is_empty());
     assert!(registers.deadlines().state(&p, db).await.unwrap().unwrap().value.slots["refresh"].is_none());
     assert_eq!(rtdb_testkit::cell::head(&local.node.log, db).await, parked);
+}
+
+#[tokio::test]
+async fn a_fired_deadline_edit_replays_its_first_acknowledgement() {
+    use logkeeper::{Condition, MemoryRegisters, RegisterError, RegisterStore, Tag as KeeperTag};
+    use logkeeper_contract::{BoxFuture, DbRef};
+    use proto::edit_deadline_request::Edit;
+    use rtdb_log::head_feed::{FeedRegisters, HeadFeed};
+    use rtdb_store::directory::registers::due::DueKind;
+
+    struct Feed(MemoryRegisters);
+
+    impl RegisterStore for Feed {
+        fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, KeeperTag)>, RegisterError>> {
+            self.0.get(key)
+        }
+
+        fn put<'a>(&'a self, key: &'a str, value: Bytes, condition: Condition) -> BoxFuture<'a, Result<KeeperTag, RegisterError>> {
+            self.0.put(key, value, condition)
+        }
+    }
+
+    impl FeedRegisters for Feed {
+        fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, Result<Vec<u8>, RegisterError>> {
+            Box::pin(async move { Ok(db.db.0.to_be_bytes().to_vec()) })
+        }
+
+        fn delete<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<(), RegisterError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    let registers = registers();
+    let feed = Arc::new(HeadFeed::new(Arc::new(Feed(MemoryRegisters::new()))));
+    let (api, local, storage) = local_with_feed(&registers, Some(feed));
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    let p = pool("p");
+    let request = proto::EditDeadlineRequest {
+        database_id: created.database_id, slot: "refresh".into(), retry_key: retry_key(2),
+        edit: Some(Edit::SetAtMillis(50_000)),
+    };
+    let first = backend.edit_deadline(request.clone()).await.unwrap();
+    let due = registers.timers().markers_of(&p, &db.to_string()).await.unwrap().into_iter()
+        .find(|marker| marker.kind == DueKind::Deadline).unwrap();
+    cell::runner_of(&registers, &storage, &p, &local.node, "x").fire(&due, due.at).await.unwrap();
+    assert!(registers.deadlines().state(&p, db).await.unwrap().unwrap().value.slots["refresh"].is_none());
+    assert_eq!(api.bind("alice").edit_deadline(request).await.unwrap(), first);
+    assert!(registers.deadlines().state(&p, db).await.unwrap().unwrap().value.slots["refresh"].is_none());
 }
 
 #[tokio::test]

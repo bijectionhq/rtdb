@@ -1538,6 +1538,7 @@ rule SnapshotOverAnEraseResurrectsNothing {
 rule NamedDeadlineFires {
     -- A database has four named slots, each with at most one scheduled deadline.
     -- Setting, moving and cancelling a slot records the outcome under the caller's retry key.
+    -- While the retry key is retained, a replay returns the first acknowledgement even after its scheduled generation fires.
     -- A fire claims exactly the current scheduled generation and publishes a Due entry in the database's pool feed shard.
     -- The Due entry carries a stable event identity for redelivery.
     -- Delivery carries a 30-second ticket from the pool's built-in root, bound to the feed client's certificate and scoped to the entry's database.
