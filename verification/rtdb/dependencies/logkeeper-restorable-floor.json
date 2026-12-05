@@ -13,7 +13,7 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "a seal CAS keeps the annex it read": "let\\s+record\\s+=\\s+HeadRecord\\s+\\{\\s+db:\\s+db\\.clone\\(\\),\\s+feed_key:\\s+current\\.feed_key\\.clone\\(\\),\\s+version:\\s+HeadVersion\\(current\\.version\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\),\\s+nonce:\\s+random_nonce\\(\\),\\s+head:\\s+value,\\s+annex:\\s+current\\.annex\\.clone\\(\\),\\s+\\};\\s+let\\s+\\(outcome,\\s+cas_error\\)\\s+=\\s+match\\s+self\\.put_head\\(\\&record,\\s+Condition::Matches\\(tag\\)\\)\\.await\\s+\\{"
+        "a seal CAS keeps the annex it read": "let\\s+record\\s+=\\s+HeadRecord\\s+\\{\\s+db:\\s+db\\.clone\\(\\),\\s+feed_key:\\s+current\\.feed_key\\.clone\\(\\),\\s+version:\\s+HeadVersion\\(current\\.version\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\),\\s+nonce:\\s+random_nonce\\(\\),\\s+head:\\s+value,\\s+annex:\\s+current\\.annex\\.clone\\(\\),\\s+\\};\\s+let\\s+\\(outcome,\\s+cas_error\\)\\s+=\\s+match\\s+self\\.heads\\.put_head\\(\\&record,\\s+Condition::Matches\\(tag\\)\\)\\.await\\s+\\{"
       }
     }
   ]

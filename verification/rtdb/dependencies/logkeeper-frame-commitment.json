@@ -23,7 +23,7 @@
         "keeper/src/core/trim.rs"
       ],
       "require": {
-        "drop replays a dropped slot after the fence": "if\\s+!live\\.fenced\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+event\\s+=\\s+Event::Dropped\\s+\\{\\s+segment:\\s+id\\s+\\};\\s+self\\.replay\\(event\\.clone\\(\\),\\s+0\\)\\.expect\\(\"valid\\s+replay\\s+event\"\\);\\s+\\(SegReply::Fenced\\(state\\),\\s+vec!\\[event\\]\\)"
+        "drop replays a dropped slot after the fence": "if\\s+!live\\.fenced\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+event\\s+=\\s+Event::Dropped\\s+\\{\\s+segment:\\s+id\\s+\\};\\s+self\\.replay\\(event\\.clone\\(\\),\\s+0\\)\\.expect\\(\"valid\\s+replay\\s+event\"\\);\\s+\\(SegReply::State\\(state\\),\\s+vec!\\[event\\]\\)"
       }
     },
     {

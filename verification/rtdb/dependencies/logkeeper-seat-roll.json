@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "src/log/writer_host.rs"
+        "src/log/segment_io.rs"
       ],
       "require": {
-        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_handle\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment, \\.\\. \\} if \\*segment == handle\\.core\\.segment\\.id => \\{\\s*let mut sent = false;\\s*match self\\s*\\.seal_steps\\(&db, head\\.version, Next::Hot \\{ checkpoint \\}, &mut sent\\)\\s*\\.await\\s*\\{\\s*//[^\\n]*\\n\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => Ok\\(writer\\),"
+        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_segment\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment: current, \\.\\. \\} if \\*current == segment\\.id => \\{\\s*let mut sent = false;\\s*match self\\s*\\.seal_steps\\(db, head\\.version, Some\\(&head\\.value\\), Next::Hot \\{ checkpoint \\}, &mut sent\\)\\s*\\.await\\s*\\{\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => Ok\\(writer\\),"
       }
     },
     {
@@ -13,10 +13,17 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected \\{.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{(?:(?!self\\.put_head).)*?self\\.prepare\\(db, current\\.version, Lsn\\(base\\), predecessor, masking\\)\\.await\\?;(?:(?!self\\.put_head).)*?self\\.put_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
-        "the hot successor carries this attempt's certificate for its predecessor": "\\(Head::Hot\\s*\\{\\s*\\.\\.\\s*\\},\\s*Some\\(segment\\),\\s*Some\\(r\\)\\)\\s*=>\\s*\\(\\s*r\\.masking,\\s*Predecessor::Segment\\s*\\{\\s*id:\\s*segment\\.id,\\s*base:\\s*segment\\.genesis\\.base,\\s*end:\\s*r\\.end,\\s*members:\\s*segment\\.genesis\\.members\\.clone\\(\\),\\s*chain:\\s*r\\.chain,\\s*seal:\\s*r\\.seal\\.clone\\(\\),\\s*fence:\\s*r\\.certificate\\.clone\\(\\),",
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected\\s*&& !annex_only\\s*&& current\\.head\\.end_kind\\(\\) != Some\\(law::EndKind::Split\\)\\s*\\{\\s*return Err\\(seal_conflict\\(current\\)\\.into\\(\\)\\);\\s*\\}.*?Planned::Install \\{ base, predecessor, masking \\} => \\{(?:(?!\\.put_head).)*?self\\s*\\.prepare\\(db, &current\\.feed_key, current\\.version, base, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.put_head).)*?self\\.heads\\.put_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);",
-        "the losing CAS records the prepared orphan and returns head moved": "let\\s+after\\s+=\\s+law::after_cas\\(outcome\\);\\s+if\\s+let\\s+Some\\(\\(segment,\\s+_,\\s+_\\)\\)\\s+=\\s+\\&prepared\\s+\\{\\s+if\\s+after\\.record_orphan\\s+\\{\\s+self\\.record_orphan\\(db,\\s+segment\\.id,\\s+segment\\.genesis\\.base\\);\\s+\\}\\s+if\\s+after\\.fence_unused\\s+\\{\\s+self\\.fence_unused\\(segment\\)\\.await;\\s+\\}\\s+\\}(?s:.*?)if\\s+!won\\s+\\{\\s+let\\s+now\\s+=\\s+match\\s+self\\.read_head\\(db\\)\\.await\\s+\\{\\s+Ok\\(Some\\(\\(record,\\s+_\\)\\)\\)\\s+=>\\s+record,\\s+_\\s+=>\\s+current,\\s+\\};\\s+return\\s+Err\\(Refusal::HeadMoved\\s+\\{"
+        "the losing CAS records the prepared orphan and returns head moved": "(?s)let Some\\(sealed\\) = self\\.seal_attempt\\(db, &current, tag, next\\.clone\\(\\), sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}\\s*let Ok\\(Some\\(\\(now, now_tag\\)\\)\\) = self\\.heads\\.read_head\\(db\\)\\.await else \\{\\s*return Err\\(seal_conflict\\(current\\)\\.into\\(\\)\\);\\s*\\};\\s*if now\\.version <= current\\.version \\|\\| now\\.nonce != current\\.nonce \\|\\| now\\.head != current\\.head \\{\\s*return Err\\(seal_conflict\\(now\\)\\.into\\(\\)\\);\\s*\\}.*?let after = law::after_cas\\(outcome\\);\\s*if let Some\\(\\(segment, _, _\\)\\) = &prepared \\{\\s*if after\\.record_orphan \\{\\s*self\\.record_orphan\\(db, segment\\.id, segment\\.genesis\\.base\\);\\s*\\}\\s*if after\\.fence_unused \\{\\s*self\\.fence_unused\\(segment\\)\\.await;\\s*\\}\\s*\\}.*?let won = after\\.install;\\s*if !won \\{\\s*return Ok\\(None\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/seal_plan.rs"
+      ],
+      "require": {
+        "the hot successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.seal,\\s*fence: r\\.certificate,"
       }
     },
     {
@@ -24,7 +31,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "prepare waits for the segment key before it can return ready": "(?s)let key_fut = self\\.inner\\.segment_keys\\.create\\(db, seg_id, expected, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*QUORUM,\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
+        "prepare waits for the segment key before it can return ready": "(?s)let key_fut = self\\.segments\\.segment_keys\\.create\\(db, seg_id, expected, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*QUORUM,\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
       }
     },
     {
@@ -51,15 +58,15 @@
       ],
       "require": {
         "each attempt derives the recovered end from its own fenced quorum": "if\\s+fenced\\.len\\(\\)\\s+<\\s+QUORUM\\s+\\{(?s:.*?)let\\s+end\\s+=\\s+fenced\\s+\\.iter\\(\\)\\s+\\.map\\(\\|\\(_,\\s+s\\)\\|\\s+s\\.accepted\\)\\s+\\.max\\(\\)\\s+\\.unwrap_or\\(segment\\.genesis\\.predecessor_end\\(\\)\\);",
-        "recovery verifies its certificate against the chosen segment chain and end": "certificate\\.admits\\(segment,\\s+end,\\s+\\&chain,\\s+false,\\s+self\\.verifier\\(\\)\\)\\?;"
+        "recovery verifies its certificate against the chosen segment chain and end": "certificate\\.admits\\(segment,\\s+end,\\s+\\&chain,\\s+logkeeper_contract::Admit::Fenced,\\s+self\\.heads\\.verifier\\.as_ref\\(\\)\\)\\?;"
       }
     },
     {
       "paths": [
-        "src/log/writer_host.rs"
+        "src/writer/append.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "if\\s+acks\\.len\\(\\)\\s*>=\\s*QUORUM\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*self\\.note_acks\\(\\&acks,\\s*sent_at\\);(?s:.*?)Ok\\(Appended\\s*\\{\\s*end:\\s*last,"
+        "an append acknowledges only after a quorum has accepted its batch": "if\\s+acks\\.len\\(\\)\\s*>=\\s*QUORUM\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*io\\.note_acks\\(\\&acks,\\s*sent_at\\);(?s:.*?)Ok\\(Appended\\s*\\{\\s*end:\\s*last,"
       }
     },
     {
@@ -67,7 +74,7 @@
         "keeper/src/core/fence.rs"
       ],
       "require": {
-        "each fence response signs the keeper's accepted prefix for this segment": "SignedFenced::sign\\(identity,\\s*id,\\s*state\\.accepted,\\s*chain,\\s*at_ms\\)\\.ok\\(\\);(?s:.*?)let\\s+state\\s*=\\s*live\\.state\\(\\);\\s*let\\s+chain\\s*=\\s*live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*\\(\\s*Self::fenced\\(identity,\\s*live\\.id,\\s*state,\\s*chain,\\s*wall_us\\),\\s*events,"
+        "each fence response signs the keeper's accepted prefix for this segment": "identity\\.and_then\\(\\|signer\\| SignedFenced::sign\\(signer,\\s*id,\\s*state\\.accepted,\\s*chain,\\s*at_ms\\)\\.ok\\(\\)\\);(?s:.*?)let\\s+state\\s*=\\s*live\\.state\\(\\);\\s*let\\s+chain\\s*=\\s*live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*\\(\\s*Self::fenced\\(identity,\\s*live\\.id,\\s*state,\\s*chain,\\s*wall_us\\),\\s*events,"
       }
     }
   ]

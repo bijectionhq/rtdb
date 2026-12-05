@@ -1273,6 +1273,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(query): consult every nomination an index supports` (eg-s8/w3d4c). Built: no. Run `cargo test --locked -p rtdb-query --lib an_index_can_decline_one_ask_and_narrow_the_next` from `rust/`.
 
 - `fix(verification): enforce current shell mutation controls` (eg-s8/selftest-fix). Built: no. Run `python3 verification/rtdb/shell_gate.py` and `python3 verification/rtdb/shell_gate.py --selftest` with `--logkeeper-root` at the final pin.
+- `fix(verification): rebind controls to pinned Logkeeper` (eg-s8/selftest-fix). Built: no. Repeat the shell checks and their selftest with `--logkeeper-root` at the final pin.
 
 ## Regressions
 

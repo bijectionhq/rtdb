@@ -1523,17 +1523,19 @@ class ShellTests(unittest.TestCase):
     def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        prepare = "self.prepare(db, current.version, Lsn(base), predecessor, masking).await?;"
-        cas = "self.put_head(&record, Condition::Matches(tag)).await"
+        prepare = ("let (segment, signer, data_key) = self\n"
+                   "                    .prepare(db, &current.feed_key, current.version, base, *predecessor, masking)\n"
+                   "                    .await?;")
+        cas = "self.heads.put_head(current, Condition::Matches(tag.clone())).await?;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
-            prepare, (f"{cas};\n{prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
+            prepare, (f"{cas}\n                {prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
         )
 
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        cas = "self.put_head(&record, Condition::Matches(tag)).await"
+        cas = "self.heads.put_head(&record, Condition::Matches(tag)).await"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),
@@ -1544,8 +1546,8 @@ class ShellTests(unittest.TestCase):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         end = ".map(|(_, s)| s.accepted)\n            .max()"
-        verifies = "certificate.admits(segment, end, &chain, false, self.verifier())?;"
-        certificate = "fence: r.certificate.clone(),"
+        verifies = "certificate.admits(segment, end, &chain, logkeeper_contract::Admit::Fenced, self.heads.verifier.as_ref())?;"
+        certificate = "fence: r.certificate,"
         for law, original, changed in (
             ("each attempt derives the recovered end from its own fenced quorum", end, end.replace(".max()", ".min()")),
             ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),

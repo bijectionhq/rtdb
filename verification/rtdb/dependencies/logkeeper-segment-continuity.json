@@ -6,7 +6,7 @@
       ],
       "require": {
         "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let\\s+verified:\\s+Vec<bool>\\s+=\\s+self\\s+\\.replies\\s+\\.iter\\(\\)\\s+\\.map\\(\\|r\\|\\s+r\\.verifies\\(id,\\s+verifier\\)\\)\\s+\\.collect\\(\\);\\s+let\\s+end\\s+=\\s+law::fence_end\\(\\s+\\&members,\\s+\\&keepers,\\s+\\&accepted,\\s+\\&chains,\\s+\\&verified,\\s+predecessor_end\\.0,\\s+\\&base_chain,\\s+QUORUM,\\s+\\)\\s+\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+let\\s+chain\\s+=\\s+end\\.at\\.map_or\\(base_chain,\\s+\\|k\\|\\s+self\\.replies\\[k\\]\\.chain\\);\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+chain,\\s+end\\.quorum\\)\\)",
-        "a certificate checks its quorum against the requested end and chain": "let\\s+\\(max,\\s+at,\\s+quorum\\)\\s+=\\s+self\\.check_for\\(id,\\s+predecessor_end,\\s+members,\\s+verifier\\)\\?;\\s+let\\s+ok\\s+=\\s+law::certificate_admits\\(\\s+lost,\\s+quorum,\\s+end\\.0,\\s+max\\.0,\\s+\\*chain\\s+==\\s+at,\\s+predecessor_end\\.0,\\s+lost\\s+\\&\\&\\s+\\*chain\\s+==\\s+chain_base\\(id\\),\\s+\\);\\s+if\\s+ok\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(Refusal::InvalidFence\\)\\s+\\}"
+        "a certificate checks its quorum against the requested end and chain": "let\\s+\\(max,\\s+at,\\s+quorum\\)\\s+=\\s+self\\.check_for\\(id,\\s+predecessor_end,\\s+members,\\s+verifier\\)\\?;\\s+let lost = admit == Admit::Lost;\\s+let\\s+ok\\s+=\\s+law::certificate_admits\\(\\s+lost,\\s+quorum,\\s+end\\.0,\\s+max\\.0,\\s+\\*chain\\s+==\\s+at,\\s+predecessor_end\\.0,\\s+lost\\s+\\&\\&\\s+\\*chain\\s+==\\s+chain_base\\(id\\),\\s+\\);\\s+if\\s+ok\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(Refusal::InvalidFence\\)\\s+\\}"
       }
     },
     {
@@ -24,7 +24,7 @@
         "contract/src/checkpoint.rs"
       ],
       "require": {
-        "sealed checkpoint evidence admits the exact end and chain under its own genesis quorum": "CheckpointEvidence::Sealed\\s+\\{\\s+genesis,\\s+fence_certificate,\\s+\\}\\s+=>\\s+fence_certificate\\s+\\.admits_for\\(\\s+genesis\\.id\\(\\),\\s+genesis\\.predecessor_end\\(\\),\\s+\\&genesis\\.members,\\s+self\\.through,\\s+\\&self\\.chain,\\s+false,\\s+verifier,\\s+\\)\\s+\\.map_err\\(\\|_\\|\\s+CheckpointError::BadQuorum\\),"
+        "sealed checkpoint evidence admits the exact end and chain under its own genesis quorum": "CheckpointEvidence::Sealed\\s+\\{\\s+genesis,\\s+fence_certificate,\\s+\\}\\s+=>\\s+fence_certificate\\s+\\.admits_for\\(\\s+genesis\\.id\\(\\),\\s+genesis\\.predecessor_end\\(\\),\\s+\\&genesis\\.members,\\s+self\\.through,\\s+\\&self\\.chain,\\s+crate::Admit::Fenced,\\s+verifier,\\s+\\)\\s+\\.map_err\\(\\|_\\|\\s+CheckpointError::BadQuorum\\),"
       }
     },
     {
