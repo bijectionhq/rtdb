@@ -47,7 +47,6 @@ pub trait PartitionWork: BatchWork + Clone + Send + 'static {
     type Filter: PartitionFilter;
 
     fn source_for(&self, database: &str, storage: &Arc<BufferPool>) -> Result<Arc<dyn ScanSource>>;
-    fn spatial_refinement(&self) -> bool;
     fn bypass_temporal_pruning(&self) -> bool;
     fn observes_operators(&self) -> bool;
     fn admits_range_event_positions(&self, table: &QualifiedTable) -> bool;
@@ -662,7 +661,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             && may_satisfy_not_null(&self.read.scan, columns) && page_test.matches(columns)?)
     }
     async fn scan_batch(&mut self, selected: &[usize]) -> Result<Option<RangeReadBatch>> {
-        if self.read.execution.spatial_refinement() || selected.len() < 2 || self.loaded.contains_key(&selected[0]) {
+        if selected.len() < 2 || self.loaded.contains_key(&selected[0]) {
             return Ok(None);
         }
         let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
@@ -685,7 +684,7 @@ impl<W: PartitionWork> PartitionScan<W> {
 
     fn scan_ahead(&mut self, index: usize, pruning: PruningOptions) -> Result<Option<RangeReadBatch>> {
         if self.counts.rows_read == 0 || self.read.confined.is_some() || self.read.scan.iids.is_some()
-            || self.candidate_iids.is_some() || self.read.pushdowns.is_some() || self.read.execution.spatial_refinement()
+            || self.candidate_iids.is_some() || self.read.pushdowns.is_some()
         {
             return Ok(None);
         }
@@ -756,23 +755,17 @@ impl<W: PartitionWork> PartitionScan<W> {
             (PageSource::Live { table, rows }, _) => ActiveRows::Live { table: Arc::clone(table), rows: Arc::clone(rows) },
             (PageSource::File { file, .. }, Some(held)) => {
                 self.files.entries[*file].record_cached_read();
-                if !self.read.execution.spatial_refinement() {
-                    charge = Some(self.read.execution.memory().reserve(held.bound)?);
-                }
+                charge = Some(self.read.execution.memory().reserve(held.bound)?);
                 cached = true;
                 ActiveRows::File(Arc::clone(&held.batch))
             }
             (PageSource::File { file, page: page_index, .. }, None) => {
                 let context = &self.read.execution;
                 let scan = &self.read.scan;
-                let columns = if context.spatial_refinement() {
-                    scan.columns.iter().map(|field| field.name.clone()).collect()
-                } else {
-                    scan_put_columns(scan, &self.ranking)
-                };
+                let columns = scan_put_columns(scan, &self.ranking);
                 let filter = filter.filter(|_| self.ranking.is_none() && scan.matches.is_empty());
                 let decoded = self.files.entries[*file].decode(RangePageRead {
-                    page: *page_index, columns, filter, spatial: context.spatial_refinement(), wire, memory: context.memory(),
+                    page: *page_index, columns, filter, wire, memory: context.memory(),
                 }).await?;
                 let batch = decoded.rows;
                 deferred = decoded.deferred;
@@ -1084,7 +1077,7 @@ impl<W: PartitionWork> PartitionScan<W> {
             if !source.deferred { continue; }
             let data = &mut self.files.entries[source.file];
             let columns = scan_put_columns(&self.read.scan, &self.ranking);
-            let decoded = data.decode(RangePageRead { page: source.page, columns, filter: None, spatial: false, wire: None, memory }).await?;
+            let decoded = data.decode(RangePageRead { page: source.page, columns, filter: None, wire: None, memory }).await?;
             let batch = decoded.rows;
             let charge = decoded.reservation;
             let original = &task.batches[index];

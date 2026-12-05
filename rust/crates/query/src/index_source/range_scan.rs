@@ -90,12 +90,7 @@ impl RangeFile for PrimaryRangeFile {
     }
 
     async fn decode(&mut self, read: RangePageRead<'_>) -> Result<DecodedRangePage> {
-        let RangePageRead { page, columns, filter, spatial, wire, memory } = read;
-        if spatial {
-            let (batch, charged) = self.0.decode_spatial_page(page, memory, PageProjection::PutColumns(&columns), None).await?;
-            let rows = IndexBatch::from_owned(OwnedBatch::with_reservation(batch, charged)?)?;
-            return Ok(DecodedRangePage { rows, reservation: None, deferred: false });
-        }
+        let RangePageRead { page, columns, filter, wire, memory } = read;
         if let Some(filter) = filter.filter(|_| wire.is_none())
             && self.0.storage().object_store().reserved_reads().authenticated_scan_alignment(self.0.key()).is_some()
         {

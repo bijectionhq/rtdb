@@ -1425,7 +1425,6 @@ impl PartitionWork for Execution {
         Ok(self.context.catalog.database(database)?.source_for(storage))
     }
 
-    fn spatial_refinement(&self) -> bool { self.context.spatial_refinement }
     fn bypass_temporal_pruning(&self) -> bool { self.context.options.bypass_temporal_pruning }
     fn observes_operators(&self) -> bool { crate::trace::operator_evidence_enabled(&self.context) }
     fn admits_range_event_positions(&self, table: &rtdb_plan::QualifiedTable) -> bool {

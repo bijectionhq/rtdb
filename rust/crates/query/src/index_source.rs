@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use rtdb_keys::storage::cache::{BufferPool, Cached, View};
 use rtdb_columnar::{IidView, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{data::EventBatch, ipc::PageProjection};
+use rtdb_format::data::EventBatch;
 use rtdb_fold::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_fold::inventory::CatalogTrie;
 use rtdb_fold::live::IndexBatch;
@@ -281,7 +281,7 @@ pub async fn visit_trie_iids(
             if page_rows > limit - rows { return Ok(None); }
 
             check_cancelled()?;
-            let (batch, _charged) = file.decode_spatial_page(page, memory, PageProjection::Iid, Some(metadata.as_slice())).await?;
+            let (batch, _charged) = file.decode_iid_page(page, memory, metadata.as_slice()).await?;
             let column = batch.column_by_name("_iid").ok_or_else(|| invalid("page-iid", "Arrow page has no IID field"))?;
             let iids = IidView::new(column.as_ref())?;
             if iids.len() != page_rows {

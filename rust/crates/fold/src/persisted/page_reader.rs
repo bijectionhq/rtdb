@@ -346,26 +346,22 @@ impl PageReader {
         Ok(Ok((batch, charged)))
     }
 
-    pub async fn decode_spatial_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, projection: PageProjection<'_>, expected_metadata: Option<&[u8]>) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
+    pub async fn decode_iid_page(&mut self, page: usize, memory: &Arc<MemoryBudget>, expected_metadata: &[u8]) -> Result<(arrow_array::RecordBatch, Arc<MemoryReservation>)> {
         self.storage.record_batch_requested();
         self.open(memory).await?;
         let opened = self.opened.as_ref().expect("the data file is open");
         let reader = &opened.layout.decoder;
         let wire = self.read_page(page, ReadPriority::Interactive, memory).await?;
-        if expected_metadata.is_some_and(|metadata| !wire.as_slice().starts_with(metadata)) {
+        if !wire.as_slice().starts_with(expected_metadata) {
             return Err(invalid("page-metadata", "Arrow page header changed after row admission"));
         }
-        if let Some(projected) = decode_projected_page(reader, page, &wire, projection, memory)? {
+        if let Some(projected) = decode_projected_page(reader, page, &wire, PageProjection::Iid, memory)? {
             return Ok(projected);
         }
 
         let bound = reader.full_page_decode_bound(page, wire.as_slice())?;
         let charge = memory.reserve(bound)?;
-        let bytes = match projection {
-            PageProjection::Iid => Buffer::from(Bytes::from_owner(wire)),
-            PageProjection::PutColumns(_) => page_buffer(wire),
-        };
-        let batch = reader.decode_page(page, bytes)?;
+        let batch = reader.decode_page(page, Buffer::from(Bytes::from_owner(wire)))?;
         Ok((batch, charge))
     }
 

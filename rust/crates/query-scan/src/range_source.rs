@@ -31,7 +31,6 @@ pub struct RangePageRead<'a> {
     pub page: usize,
     pub columns: Vec<String>,
     pub filter: Option<&'a Schema>,
-    pub spatial: bool,
     pub wire: Option<CacheLease>,
     pub memory: &'a Arc<MemoryBudget>,
 }
