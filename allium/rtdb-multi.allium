@@ -216,6 +216,7 @@ contract DomainCollection {
         -- The erase job reaches its issuer, its declared-loss predecessors and their child edges.
         -- For objects it may puncture, it follows a sharing edge outside that scope only when the edge’s reverse birth-root reference can reach one of those objects.
         -- The collection audit reads the database's own prefixes and allocations named by its upload tags.
+        -- A node distributes collection audits across the interval, taking one database it writes at a time in database id order and wrapping at the end.
         -- After each pass that reached a database, an audit walks every current root of the issuer and its descendants as that database reads it, through its successors, and reads every file of an erased table it reaches, trusting no summary and no locator.
         -- It reads the data pages each file's page index routes an erased iid to, through the scan path's page reader, and every document of each search run the file carries, through the object its record or, failing that, its artefact names, and finds no version of an erased iid at or below t_e; and no sketch page of an erased table from before its database's drop still opens, but one a root outside the subtree names.
         -- It reads each original file only the subtree reads as it is stored, past its successors and page by page, from its footer where its metadata no longer opens, so a page holding an erased version that still opens fails the audit whatever was punctured beside it.
@@ -1501,6 +1502,13 @@ rule StoreReadersLeaseHistoryInTheirWriterEpoch {
     -- A reader that reconnects to a successor obtains a new receipt at its retained basis.
     when: StoreReaderLeaseRequested(database, basis, deadline)
     ensures: AdmittedStoreReaderLease(database, basis, deadline) or RefusedStoreReaderLease(database)
+}
+
+rule NodeDrainMovesWritersInPages {
+    -- A draining node takes bounded pages of the databases it writes in database id order.
+    -- It moves each database to its ranked successor, or parks it if it has no successor, prioritizing unflushed bytes within the page.
+    when: NodeDrainBegins(node)
+    ensures: MoveOrParkAtDrainRate(node)
 }
 
 rule WriterTickVisitsOnlyTheDatabasesDue {

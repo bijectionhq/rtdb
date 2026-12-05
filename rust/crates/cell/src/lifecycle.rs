@@ -186,13 +186,6 @@ impl CellLifecycle {
     /// The writer of `db` on this node, if this node writes it.
     pub fn writer(&self, db: Db) -> Option<Arc<WriterPorts>> { self.held.lock().get(&db).map(|held| Arc::clone(&held.writer)) }
 
-    /// The databases this node writes, most unflushed bytes first: the order of a reseal or drain storm (§9 Q7).
-    pub fn storm_order(&self) -> Vec<Db> {
-        let mut order: Vec<(Db, u64)> = self.held.lock().iter().map(|(db, held)| (*db, held.writer.seat.unflushed_bytes())).collect();
-        order.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
-        order.into_iter().map(|(db, _)| db).collect()
-    }
-
     /// `db`'s turn on this node: no seal, park, reseal or wake of `db` here runs until the guard drops.
     pub async fn hold_turn(&self, db: Db) -> tokio::sync::OwnedMutexGuard<()> { self.turn(db).lock_owned().await }
 

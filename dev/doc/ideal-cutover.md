@@ -346,6 +346,7 @@ Forks and restores preserve the counter when selecting earlier custody state.
 A sharing fork records the parent root it opens in `lineage/<parent>/birth-roots/<child>` before its own birth root is written.
 The parent collector holds the birth catalog until the final referring edge unlinks.
 The periodic collection audit reads each database independently.
+A node advances a cursor through the databases it writes, pacing one audit at a time over the configured interval.
 Ordinary custody collection reads the database's own origin prefix for owed key destroys.
 Disposal and loss release use that origin prefix before removing any revocation evidence.
 The founder checks the remaining debt under the family prefix once its last child has unlinked and it can destroy the lineage key.

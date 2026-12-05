@@ -18,8 +18,10 @@ mod disposal;
 mod member;
 mod watch;
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
@@ -93,7 +95,7 @@ pub struct AgentOptions {
     pub park_after: Option<Duration>,
     /// How far ahead a member record's `expires_at` is set; it is refreshed every third of it.
     pub member_ttl: Duration,
-    /// Databases a drain moves per second, most unflushed bytes first (§9 Q7).
+    /// Databases a drain moves per second.
     pub drain_per_second: u32,
     /// How often, before jitter, the node considers an audit of its storage domain's collection.
     pub collection_every: Duration,
@@ -194,6 +196,15 @@ impl Tenancies {
     fn get(&self, db_id: &LineageDbId) -> Option<&Tenancy> { self.held.get(db_id) }
     fn get_mut(&mut self, db_id: &LineageDbId) -> Option<&mut Tenancy> { self.held.get_mut(db_id) }
     fn len(&self) -> usize { self.held.len() }
+
+    fn after(&self, cursor: Option<LineageDbId>) -> impl Iterator<Item = (LineageDbId, &Tenancy)> {
+        self.held.range((cursor.map_or(Unbounded, Excluded), Unbounded))
+            .map(|(&id, tenancy)| (id, tenancy))
+    }
+
+    fn next_audit(&self, cursor: Option<LineageDbId>) -> Option<LineageDbId> {
+        self.after(cursor).next().or_else(|| self.after(None).next()).map(|(id, _)| id)
+    }
 
     /// Holds `tenancy` for `db_id`, replacing any it held, due for a visit at once.
     fn insert(&mut self, db_id: LineageDbId, mut tenancy: Tenancy, now: Instant) {
@@ -954,8 +965,8 @@ impl Agent {
         }
     }
 
-    /// Drain: member `draining`, then each database moves to its `rank` successor, most unflushed bytes first, at the
-    /// drain rate; then the member record goes. Databases left at the stop timeout fail over after `q`.
+    /// Drain: member `draining`, then each database moves to its `rank` successor at the drain rate; then the member
+    /// record goes. Databases left at the stop timeout fail over after `q`.
     pub async fn drain(&self) -> Result<()> {
         let held = self.holdings.lock().len();
         let key = self.presence.begin_drain(held).await;
@@ -971,23 +982,32 @@ impl Agent {
             .filter(|candidate| &candidate.key.node != self.presence.node()).collect()
     }
 
-    /// Moves every written database to its `rank` successor, most unflushed bytes first (§9 Q7), paced by the drain
-    /// rate; one with no successor parks.
     async fn move_all(&self) {
+        const PAGE: usize = 32;
         let pace = Duration::from_secs(1) / self.options.drain_per_second.max(1);
-        for db in self.cell.storm_order() {
-            let now = self.clock.unix_millis();
-            let ranked = self.ranked_successors(db, now);
-            let successor = ranked.iter()
-                .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
-            let moved = match successor {
-                Some((to, addr)) => self.hand_over(db, to, &addr).await,
-                None => self.cell.park(db).await.map(drop),
-            };
-            if let Err(error) = moved {
-                tracing::warn!(%db, code = %error.code, "A drain move failed; the database fails over after q");
+        let mut cursor = None;
+        loop {
+            let mut page: Vec<_> = self.holdings.lock().after(cursor).take(PAGE)
+                .map(|(id, tenancy)| (id, tenancy.serving.writer().status().unflushed_bytes))
+                .collect();
+            let Some(&(last, _)) = page.last() else { return };
+            cursor = Some(last);
+            page.sort_unstable_by_key(|&(id, bytes)| (Reverse(bytes), id));
+            for (id, _) in page {
+                let db = Db(id.0);
+                let now = self.clock.unix_millis();
+                let ranked = self.ranked_successors(db, now);
+                let successor = ranked.iter()
+                    .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
+                let moved = match successor {
+                    Some((to, addr)) => self.hand_over(db, to, &addr).await,
+                    None => self.cell.park(db).await.map(drop),
+                };
+                if let Err(error) = moved {
+                    tracing::warn!(%db, code = %error.code, "A drain move failed; the database fails over after q");
+                }
+                tokio::time::sleep(pace).await;
             }
-            tokio::time::sleep(pace).await;
         }
     }
 
@@ -1378,7 +1398,6 @@ impl SeatWriter for NodeWriter {
         Box::pin(async move { Ok(owed(&self.serving.writer().owing().await?)) })
     }
 
-    /// The drain order (§9 Q7) uses the last applied charge.
     fn unflushed_bytes(&self) -> u64 {
         self.serving.writer().status().unflushed_bytes
     }
@@ -1538,6 +1557,34 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
     assert!(tokio::time::timeout(Duration::ZERO, demand.notified()).await.is_err());
     assert!(plan.observe((1, [2; 32])).is_none());
     tokio::time::timeout(Duration::ZERO, demand.notified()).await.unwrap();
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
+    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let ids = [1, 2, 3].map(|id| LineageDbId(uuid::Uuid::from_u128(id)));
+    let now = Instant::now();
+    let mut holdings = Tenancies::default();
+    for id in ids {
+        cell.create(id.0).await;
+        holdings.insert(id, Tenancy {
+            serving: Arc::new(DatabaseHandle::open(cell.reader(id.0).await)),
+            version: 1,
+            last_used: now,
+            usage: Usage::Serving(0),
+            due: None,
+            appended: None,
+            jobs: JobPlan::Deferred { recovering: false },
+        }, now);
+    }
+
+    let page: Vec<_> = holdings.after(None).take(2).map(|(id, _)| id).collect();
+    assert_eq!(page, ids[..2]);
+    holdings.remove(&ids[1]);
+    assert_eq!(holdings.after(Some(ids[1])).map(|(id, _)| id).collect::<Vec<_>>(), [ids[2]]);
+    assert_eq!(holdings.next_audit(Some(ids[1])), Some(ids[2]));
+    assert_eq!(holdings.next_audit(Some(ids[2])), Some(ids[0]));
 }
 
 #[cfg(test)]

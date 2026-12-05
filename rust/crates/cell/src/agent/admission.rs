@@ -134,13 +134,9 @@ pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
 /// The fewest databases a node admits by default, however small its memory.
 pub const MIN_OPEN: usize = 8;
 
-/// The most databases a node admits by default, however large its memory: the drain and the collection audit still
-/// walk every held database.
-pub const MAX_OPEN: usize = 4_096;
-
-/// How many awake databases `memory_bytes` holds at `per_open` each, within [`MIN_OPEN`] and [`MAX_OPEN`].
+/// How many awake databases `memory_bytes` holds at `per_open` each, with a floor of [`MIN_OPEN`].
 pub fn max_open_for(memory_bytes: u64, per_open: u64) -> usize {
-    usize::try_from(memory_bytes / per_open.max(1)).unwrap_or(usize::MAX).clamp(MIN_OPEN, MAX_OPEN)
+    usize::try_from(memory_bytes / per_open.max(1)).unwrap_or(usize::MAX).max(MIN_OPEN)
 }
 
 impl AdmissionOptions {
@@ -394,12 +390,11 @@ mod tests {
     fn load() -> Load { Load { memory_available: 1 << 30, open: 0, writes_in_flight: 0 } }
 
     #[test]
-    fn the_default_open_cap_is_the_nodes_memory_over_the_idle_footprint_within_its_floor_and_ceiling() {
+    fn the_default_open_cap_is_the_nodes_memory_over_the_idle_footprint_with_a_floor() {
         assert_eq!(max_open_for(512 << 20, AWAKE_IDLE_FOOTPRINT), 64);
         assert_eq!(max_open_for(16 << 30, AWAKE_IDLE_FOOTPRINT), 2_048);
         assert_eq!(max_open_for(16 << 20, AWAKE_IDLE_FOOTPRINT), MIN_OPEN);
-        assert_eq!(max_open_for(1 << 40, AWAKE_IDLE_FOOTPRINT), MAX_OPEN);
-        assert_eq!(max_open_for(1 << 30, 0), MAX_OPEN, "a zero footprint leaves the ceiling");
+        assert_eq!(max_open_for(1 << 40, AWAKE_IDLE_FOOTPRINT), 131_072);
         let options = AdmissionOptions::for_memory(512 << 20);
         assert_eq!((options.max_open, options.memory_per_open), (64, AWAKE_IDLE_FOOTPRINT));
         assert_eq!(AdmissionOptions::default().max_open, 64, "the default node's 512 MiB");

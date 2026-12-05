@@ -1920,3 +1920,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(plan): resolve scalar signatures from bound function identities` (fn-signature). Built: no. From `rust/`, run `cargo test --locked -p rtdb-plan --lib function_id`, `cargo test --locked -p rtdb-plan --test like_regex`, `cargo test --locked -p rtdb-expr --test temporal_functions`, `cargo test --locked -p rtdb-query --test scalar_aliases`, and `cargo check --locked -p rtdb-query-functions -p rtdb-query-operators -p rtdb-sql -p rtdb-xtql --all-targets`.
 
 - `fix(cell): share keeper hint membership across pool watches` (eg-s8/s2s3). Built: no. Run `cargo test --locked -p rtdb-cell --lib pool_watch_membership_reuses_a_bucket_version_until_refresh_and_filters_expired_hints`.
+
+- `fix(cell): drain and audit open databases incrementally` (eg-s8/s6s10s14). Built: no. From `rust/`, run `cargo test --locked -p rtdb-cell --lib tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps` and `cargo test --locked -p rtdb-cell --lib agent::admission`.

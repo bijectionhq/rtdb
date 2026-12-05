@@ -3,7 +3,7 @@
 //! released, a writer's term ending and a disposal. Nodes collect, never workers: a worker's role may create and read, never
 //! delete (OD-SP14).
 //!
-//! Every `collection_every`, a node audits each database it writes.
+//! A node spreads audits of the databases it writes over `collection_every`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,23 +19,28 @@ impl Agent {
         let storage = self.databases.storage().clone();
         let reclamation = Reclamation::over(&storage);
         let domain = Domain::new(storage.domain().as_str());
+        let every = jittered(self.options.collection_every);
+        let mut cursor = None;
         loop {
+            let held = u32::try_from(self.holdings.lock().len()).unwrap_or(u32::MAX).max(1);
+            let delay = (every / held).max(Duration::from_millis(1));
             tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(jittered(self.options.collection_every)) => {}
+                _ = tokio::time::sleep(delay) => {}
             }
-            if self.is_draining() { continue; }
-            for db_id in self.held().into_keys() {
-                tokio::select! {
-                    _ = cancellation.cancelled() => return,
-                    _ = self.exit.cancelled() => return,
-                    audit = reclamation.audit(db_id.0) => match audit {
-                        Ok(audit) => report(&domain, db_id.0, &audit),
-                        Err(error) => tracing::warn!(domain = domain.as_str(), database = %db_id.0, code = %error.code,
-                            "A collection audit failed"),
-                    },
-                }
+            if self.is_draining() { return; }
+            let next = self.holdings.lock().next_audit(cursor);
+            cursor = next;
+            let Some(id) = next else { continue };
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = self.exit.cancelled() => return,
+                audit = reclamation.audit(id.0) => match audit {
+                    Ok(audit) => report(&domain, id.0, &audit),
+                    Err(error) => tracing::warn!(domain = domain.as_str(), database = %id.0, code = %error.code,
+                        "A collection audit failed"),
+                },
             }
         }
     }
