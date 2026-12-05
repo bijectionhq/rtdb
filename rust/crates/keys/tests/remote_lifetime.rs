@@ -1,3 +1,4 @@
+use rtdb_keys::storage::provider_publication::ProviderPublication;
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{fmt, future::{Future, poll_fn}, pin::Pin, sync::{Arc, atomic::{AtomicUsize, Ordering}}, task::Poll, time::Duration};
@@ -316,6 +317,32 @@ fn classic_mode(provider: Arc<ControlledStore>, prefix: Option<ObjectKey>) -> Pu
 }
 
 #[tokio::test]
+async fn a_cached_read_accepts_only_the_publication_address_injected_at_open() {
+    use rtdb_keys::storage::{cache::BufferPool, disk_cache::DiskCache};
+
+    let provider = ControlledStore::new(Hooks { put_version: Some("version-1"), ..Default::default() });
+    let prefix = ObjectKey::new("cell").unwrap();
+    let remote = Arc::new(RemoteStore::with_publication(
+        provider.clone(), Some(prefix.clone()), IoRegion::new(), classic_mode(provider, Some(prefix)),
+    ));
+    let key = ObjectKey::new("data/page").unwrap();
+    let bytes = Bytes::from_static(b"page");
+    let written = remote.put_if(&key, bytes, rtdb_store::Condition::AbsentOrIdentical)
+        .await.unwrap().publication(&key).unwrap().unwrap().into_version().unwrap();
+
+    let directory = tempfile::tempdir().unwrap();
+    let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20), &rtdb_testkit::TestHostClock).unwrap();
+    let cached = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
+    let pool = BufferPool::new(cached, 1 << 20, &rtdb_testkit::TestHostClock);
+    assert!(!pool.serves_version(&key, &written));
+
+    let pool = pool.with_provider_publication(remote);
+    assert!(pool.serves_version(&key, &written));
+    assert!(!pool.serves_version(&ObjectKey::new("data/another").unwrap(), &written));
+    cache.close_and_wait().await;
+}
+
+#[tokio::test]
 async fn publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes() {
     let path = ObjectKey::new("data.arrow").unwrap();
     let contents = Bytes::from_static(b"sealed");
@@ -341,7 +368,7 @@ async fn publication_versions_come_from_the_acknowledgement_or_verified_existing
         let retried = store.put_if(&path, contents.clone(), rtdb_store::Condition::AbsentOrIdentical).await.unwrap().publication(&path).unwrap().unwrap().into_version().unwrap();
         assert_eq!(retried.version, "retried-version", "the same read must supply the body and version");
         assert_eq!(retried.namespace, written.namespace);
-        assert_eq!(rtdb_keys::storage::provider_publication::of(&store).retirement_version(&path).await.unwrap().unwrap().version, "unbound-current-version");
+        assert_eq!(store.retirement_version(&path).await.unwrap().unwrap().version, "unbound-current-version");
         assert!(matches!(store.put_if(&path, Bytes::from_static(b"other"), rtdb_store::Condition::AbsentOrIdentical).await, Ok(rtdb_store::PutOutcome::Conflict)));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
@@ -368,7 +395,7 @@ async fn multipart_file_publication_reports_the_version_whose_bytes_were_verifie
         assert_eq!(publication.key, key.as_str());
         assert_eq!(publication.version, "verified-version");
     }
-    assert_eq!(rtdb_keys::storage::provider_publication::of(&store).retirement_version(&key).await.unwrap().unwrap().version, "unverified-head-version");
+    assert_eq!(store.retirement_version(&key).await.unwrap().unwrap().version, "unverified-head-version");
     contents[1024 * 1024] = 29;
     std::fs::write(&file, &contents).unwrap();
     assert!(matches!(store.put_file_with_publication(&key, &file).await, Err(Error::ConflictingObject(_))));

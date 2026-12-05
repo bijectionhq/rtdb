@@ -329,13 +329,16 @@ impl EncryptingStore {
                 };
             }
         };
-        if (!with_publication || matches!(self.keys, ObjectKeys::Units(_)))
-            && let Some(existing) = self.existing_for_put(key).await?
-        {
-            if !file.matches(&existing).await? {
-                return Err(Error::ConflictingObject(key.to_string()));
+        if with_publication {
+            if matches!(self.keys, ObjectKeys::Units(_))
+                && let Some((existing, tag)) = self.tagged_existing_for_put(key).await?
+            {
+                if !file.matches(&existing).await? { return Err(Error::ConflictingObject(key.to_string())); }
+                return rtdb_store::PutOutcome::Applied(tag).publication(key);
             }
-            return if with_publication { crate::storage::provider_publication::of(&*self.inner).retirement_publication(key).await } else { Ok(None) };
+        } else if let Some(existing) = self.existing_for_put(key).await? {
+            if !file.matches(&existing).await? { return Err(Error::ConflictingObject(key.to_string())); }
+            return Ok(None);
         }
         let publication = self.publication(key);
         let sealed = match publication {
@@ -350,9 +353,14 @@ impl EncryptingStore {
         if !matches!(written, Err(Error::ConflictingObject(_))) {
             return written;
         }
-        let existing = match self.inner.read_object(key, ObjectRead::Fresh).await {
-            Err(Error::MissingObject(_)) => return written,
-            result => result?,
+        let (existing, tag) = if with_publication {
+            let Some((existing, tag)) = self.inner.get_tagged(key).await? else { return written; };
+            (existing, Some(tag))
+        } else {
+            match self.inner.read_object(key, ObjectRead::Fresh).await {
+                Err(Error::MissingObject(_)) => return written,
+                result => (result?, None),
+            }
         };
         let matches = match publication {
             Some(publication) => match publication.sealed_here(&existing) {
@@ -365,7 +373,10 @@ impl EncryptingStore {
         if !matches {
             return written;
         }
-        if with_publication { crate::storage::provider_publication::of(&*self.inner).retirement_publication(key).await } else { Ok(None) }
+        match tag {
+            Some(tag) => rtdb_store::PutOutcome::Applied(tag).publication(key),
+            None => Ok(None),
+        }
     }
 
     fn coalesces_scan_ranges(&self, key: &ObjectKey) -> bool {
@@ -718,26 +729,12 @@ impl rtdb_store::ObjectStore for EncryptingStore {
 #[async_trait]
 impl ObjectStore for EncryptingStore {
     fn search_staging(&self) -> Option<&dyn crate::storage::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn crate::storage::provider_publication::ProviderPublication> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> rtdb_types::store::Result<()> {
         self.inner.forget(key).await
-    }
-}
-
-#[async_trait]
-impl crate::storage::provider_publication::ProviderPublication for EncryptingStore {
-    fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
-        crate::storage::provider_publication::of(&*self.inner).s3_publication_address(key)
-    }
-    async fn retirement_version(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectVersion>> {
-        crate::storage::provider_publication::of(&*self.inner).retirement_version(key).await
-    }
-    async fn retirement_publication(&self, key: &ObjectKey) -> rtdb_types::store::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        crate::storage::provider_publication::of(&*self.inner).retirement_publication(key).await
     }
 }
 

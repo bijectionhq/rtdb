@@ -205,8 +205,6 @@ pub trait ObjectStore: rtdb_store::ObjectStore {
     fn has_provider_admission(&self) -> bool { false }
     /// This store's part in search; `None` stages nothing.
     fn search_staging(&self) -> Option<&dyn crate::storage::search_staging::SearchStaging> { None }
-    /// This store's provider publications; `None` publishes no provider version.
-    fn provider_publication(&self) -> Option<&dyn crate::storage::provider_publication::ProviderPublication> { None }
     /// Fills this node's cache with `key` from a zone peer where the cache holds none of it, before a read that
     /// will read the whole object in ranges. Only a copy whose stored bytes match `expected` is kept; a store with no
     /// such tiers does nothing.

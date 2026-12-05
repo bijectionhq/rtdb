@@ -239,6 +239,7 @@ fn view_overhead(key: &ObjectKey) -> usize { key.as_str().len().saturating_mul(2
 
 pub struct BufferPool {
     store: Arc<dyn ObjectStore>,
+    publication: Option<Arc<dyn crate::storage::provider_publication::ProviderPublication>>,
     shares_reads: bool,
     budget: Arc<CacheBudget>,
     memory: Arc<MemoryBudget>,
@@ -302,7 +303,7 @@ impl BufferPool {
         let id = budget.pools.fetch_add(1, Ordering::Relaxed);
         let memory = budget.memory.scope();
         let shares_reads = store.reserved_reads().permits_shared_read_cache();
-        Self { store, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
+        Self { store, publication: None, shares_reads, budget, memory, id, metadata, scan_timing: ScanTiming::default() }
     }
 
     /// Charges the bookkeeping of retained objects to `metadata`, and their bytes and every view to `budget`.
@@ -326,6 +327,16 @@ impl BufferPool {
 
     /// Bytes charged to this pool, including decoded views and outstanding read leases.
     pub fn pool_retained_bytes(&self) -> usize { self.memory.used_bytes() }
+
+    pub fn with_provider_publication(mut self, publication: Arc<dyn crate::storage::provider_publication::ProviderPublication>) -> Self {
+        self.publication = Some(publication);
+        self
+    }
+
+    pub fn serves_version(&self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion) -> bool {
+        self.publication.as_ref().and_then(|provider| provider.s3_publication_address(key))
+            .is_some_and(|(namespace, path)| version.namespace == namespace && version.key == path)
+    }
 
     pub fn object_store(&self) -> &Arc<dyn ObjectStore> { &self.store }
     /// Whether this pool keeps what it reads for later reads, as its store permits.

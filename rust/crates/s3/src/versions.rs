@@ -1175,6 +1175,7 @@ mod tests {
 
     #[tokio::test]
     async fn versions_delete_markers_and_pending_uploads_are_purged_under_the_encoded_deployment_prefix() {
+        use rtdb_keys::storage::provider_publication::ProviderPublication;
         let Ok(endpoint) = std::env::var("RTDB_S3_ENDPOINT") else { return };
         let endpoint_url = url::Url::parse(&endpoint).unwrap();
         if !matches!(endpoint_url.host(), Some(url::Host::Ipv4(host)) if host.is_loopback()) { return; }
@@ -1196,10 +1197,10 @@ mod tests {
         let cell = config.open_cell(&root, &remotes, rtdb_keys::storage::IoRegion::new()).await.unwrap();
         let observed_key = ObjectKey::new("observed/logical ~file").unwrap();
         let physical_key = Path::from(format!("{}/{observed_key}", inventory.root)).to_string();
-        assert_eq!(rtdb_keys::storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap(), None);
+        assert_eq!(cell.retirement_version(&observed_key).await.unwrap(), None);
         let initial = client.put_object().bucket(&bucket).key(&physical_key)
             .body(ByteStream::from_static(b"old version")).send().await.unwrap();
-        let observed = rtdb_keys::storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap().unwrap();
+        let observed = cell.retirement_version(&observed_key).await.unwrap().unwrap();
         assert_eq!(observed.namespace.bucket, bucket);
         assert_eq!(observed.namespace.endpoint, Some(endpoint_url.to_string()));
         assert_eq!(observed.namespace.region.as_deref(), Some("us-east-1"));

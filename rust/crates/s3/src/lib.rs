@@ -469,6 +469,7 @@ mod tests {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
 
+        use rtdb_keys::storage::provider_publication::ProviderPublication;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let mut config = S3Config::new("cell");
@@ -501,7 +502,7 @@ mod tests {
             }
         });
         let result = async {
-            let observed = rtdb_keys::storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap().unwrap();
+            let observed = store.retirement_version(&file).await.unwrap().unwrap();
             assert_eq!(observed, rtdb_types::PhysicalObjectVersion {
                 namespace: S3ObjectNamespace {
                     bucket: "cell".into(),
@@ -512,7 +513,7 @@ mod tests {
                 version: "version+/=".into(),
             });
             for _ in 0..4 {
-                assert_eq!(rtdb_keys::storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap(), None, "retirement observation returned an unusable provider version");
+                assert_eq!(store.retirement_version(&file).await.unwrap(), None, "retirement observation returned an unusable provider version");
             }
             server.await.unwrap();
         };

@@ -197,31 +197,11 @@ impl rtdb_store::ObjectStore for CachedStore {
 #[async_trait]
 impl ObjectStore for CachedStore {
     fn search_staging(&self) -> Option<&dyn crate::storage::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn crate::storage::provider_publication::ProviderPublication> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn put_unit(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put(self, name, bytes).await }
     async fn put_unit_file(&self, name: &crate::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::storage::StoredUnit> { crate::storage::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
-}
-
-#[async_trait]
-impl crate::storage::provider_publication::ProviderPublication for CachedStore {
-    fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
-        crate::storage::provider_publication::of(&*self.remote).s3_publication_address(key)
-    }
-    async fn retirement_version(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectVersion>> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        let remote = crate::storage::provider_publication::of(&*self.remote);
-        self.cache.cancellation.run_until_cancelled(remote.retirement_version(key)).await.ok_or_else(cache_closed)?
-    }
-    async fn retirement_publication(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        let remote = crate::storage::provider_publication::of(&*self.remote);
-        self.cache.cancellation.run_until_cancelled(remote.retirement_publication(key)).await.ok_or_else(cache_closed)?
-    }
 }
 
 #[async_trait::async_trait]
